@@ -68,6 +68,8 @@ def hardware(monkeypatch):
     discover_biosemi = Mock(return_value=())
     enumerate_ports = Mock(return_value=frozenset())
     popup = Mock()
+    info = Mock()
+    monkeypatch.setattr(tester_module.QMessageBox, "information", info)
     monkeypatch.setattr(tester_module, "BackgroundTask", task)
     monkeypatch.setattr(tester_module, "send_test_trigger", send)
     monkeypatch.setattr(tester_module, "SerialBackend", serial)
@@ -85,7 +87,7 @@ def hardware(monkeypatch):
         tasks=tasks, send=send, serial=serial, triggerbox=triggerbox, parallel=parallel,
         unicorn=unicorn, egi=egi, ant=ant,
         check=check, discover=discover, discover_biosemi=discover_biosemi,
-        enumerate_ports=enumerate_ports, popup=popup,
+        enumerate_ports=enumerate_ports, popup=popup, info=info,
     )
 
 
@@ -161,6 +163,12 @@ def test_startup_checks_access_before_sending_exact_digits(
     hardware.check.assert_not_called()
     _assert_dialog_geometry(qtbot, dialog)
     hardware.tasks[0].complete()
+    hardware.info.assert_called_once()
+    notice = hardware.info.call_args.args[2]
+    assert port in notice
+    assert ("Connected to" if adapter == "triggerbox" else "Studio opened") in notice
+    recorder = "BrainVision Recorder" if adapter == "triggerbox" else "ActiView"
+    assert recorder in notice
     hardware.check.assert_called_once_with(port, baudrate=baudrate)
     hardware.send.assert_not_called()
     getattr(hardware, adapter).assert_not_called()
@@ -190,7 +198,7 @@ def test_startup_checks_access_before_sending_exact_digits(
         hardware.send.assert_called_with(getattr(hardware, adapter).return_value, digit)
         expected = (
             "Studio wrote 0 (idle). It may not appear as a marker."
-            if digit == 0 else f"Studio sent trigger {digit}. Check the recording software."
+            if digit == 0 else f"Studio sent trigger {digit}. Check {recorder}."
         )
         assert dialog.status_label.text() == expected
     assert getattr(hardware, adapter).call_args.kwargs["port"] == port
@@ -279,7 +287,7 @@ def test_named_biosemi_port_uses_project_baudrate_and_reports_selection_errors(q
     assert "access was denied" in dialog.status_label.text()
     assert denied in dialog.status_label.toolTip()
     assert not any(button.isEnabled() for button in dialog.digit_buttons)
-    hardware.popup.assert_not_called()
+    assert hardware.popup.called
     _assert_dialog_geometry(qtbot, dialog)
 
 
@@ -305,7 +313,7 @@ def test_biosemi_find_port_requires_one_port_added_after_reconnecting(qtbot, har
     hardware.tasks[-1].complete()
     assert hardware.enumerate_ports.call_count == 2
     hardware.send.assert_not_called()
-    hardware.popup.assert_not_called()
+    assert hardware.popup.called == (len(new_ports) != 1)
 
     if len(new_ports) == 1:
         hardware.check.assert_called_once_with("COM17", baudrate=57600)
@@ -344,7 +352,7 @@ def test_triggerbox_requires_one_named_candidate_and_supports_manual_retry(
 
     hardware.discover.assert_called_once()
     hardware.check.assert_not_called()
-    hardware.popup.assert_not_called()
+    assert hardware.popup.called
     assert not dialog.port_edit.isVisible()
     assert dialog.check_port_button.isEnabled()
     assert not any(button.isEnabled() for button in dialog.digit_buttons)
@@ -396,7 +404,7 @@ def test_triggerbox_access_failure_is_inline_and_recheck_rediscovers(qtbot, hard
     hardware.tasks[0].complete()
 
     hardware.check.assert_called_once_with("COM42", baudrate=2_000_000)
-    hardware.popup.assert_not_called()
+    assert hardware.popup.called
     message = dialog.status_label.text()
     assert message.startswith("Windows lists the BrainVision TriggerBox on COM42.")
     assert "access was denied" in message
@@ -466,7 +474,7 @@ def test_manual_triggerbox_distinguishes_wrong_port_from_denied_access(qtbot, ha
     assert hardware.discover.call_count == 4
     assert all(button.isEnabled() for button in dialog.digit_buttons)
     hardware.send.assert_not_called()
-    hardware.popup.assert_not_called()
+    assert hardware.popup.called
 
 
 def test_manual_triggerbox_missing_port_reports_unidentified_selection(qtbot, hardware):
@@ -489,7 +497,7 @@ def test_manual_triggerbox_missing_port_reports_unidentified_selection(qtbot, ha
     assert raw_error in dialog.status_label.toolTip()
     assert not any(button.isEnabled() for button in dialog.digit_buttons)
     hardware.send.assert_not_called()
-    hardware.popup.assert_not_called()
+    assert hardware.popup.called
     _assert_dialog_geometry(qtbot, dialog)
 
 
@@ -515,7 +523,7 @@ def test_busy_send_blocks_close_and_reenables_controls_after_failure(qtbot, hard
 
     hardware.tasks[-1].complete()
     hardware.popup.assert_called_once()
-    assert hardware.popup.call_args.args[:2] == (dialog, "Send Test Trigger")
+    assert dialog.output_combo.currentText() in hardware.popup.call_args.args[1]
     assert str(hardware.popup.call_args.args[2]) == message
     _assert_dialog_geometry(qtbot, dialog)
     assert dialog.close_button.isEnabled()
@@ -528,7 +536,7 @@ def test_busy_send_blocks_close_and_reenables_controls_after_failure(qtbot, hard
     hardware.tasks[-1].complete()
     qtbot.mouseClick(dialog.digit_buttons[3], Qt.MouseButton.LeftButton)
     hardware.tasks[-1].complete()
-    assert dialog.status_label.text() == "Studio sent trigger 3. Check the recording software."
+    assert dialog.status_label.text() == "Studio sent trigger 3. Check ActiView."
     qtbot.mouseClick(dialog.close_button, Qt.MouseButton.LeftButton)
     assert not dialog.isVisible()
 
@@ -636,7 +644,9 @@ def test_egi_uses_saved_transport_for_repeated_codes_idle_and_retry(qtbot, hardw
     hardware.send.side_effect = failure
     qtbot.keyClick(dialog, Qt.Key.Key_1)
     hardware.tasks[-1].complete()
-    hardware.popup.assert_called_once_with(dialog, "Send Test Trigger", failure, message=None)
+    assert hardware.popup.call_args.args == (
+        dialog, f"{dialog.output_combo.currentText()} trigger 1", failure,
+    )
     assert "failed" in dialog.status_label.text()
     assert str(failure) in dialog.status_label.toolTip()
     hardware.send.side_effect = None
@@ -716,7 +726,7 @@ def test_ant_tester_reports_send_failure_and_allows_idle_reset(qtbot, hardware):
     hardware.tasks[-1].complete()
     assert str(error) in dialog.status_label.toolTip()
     assert "failed" in dialog.status_label.text()
-    hardware.popup.assert_called_once_with(dialog, "Send Test Trigger", error, message=None)
+    assert hardware.popup.call_args.args[2] is error
     hardware.send.side_effect = None
     qtbot.mouseClick(dialog.digit_buttons[0], Qt.MouseButton.LeftButton)
     hardware.tasks[-1].complete()
@@ -790,11 +800,11 @@ def test_unicorn_reports_failure_inline_and_can_retry_or_switch_output(qtbot, ha
 
     qtbot.mouseClick(dialog.digit_buttons[5], Qt.MouseButton.LeftButton)
     hardware.tasks[-1].complete()
-    assert "Unicorn UDP trigger test failed" in dialog.status_label.text()
+    assert "Unicorn Recorder UDP trigger test failed" in dialog.status_label.text()
     assert "UDP socket rejected the datagram" in dialog.status_label.toolTip()
     assert dialog.digit_buttons[5].isEnabled()
     assert not dialog.digit_buttons[0].isEnabled()
-    hardware.popup.assert_not_called()
+    assert hardware.popup.called
     _assert_dialog_geometry(qtbot, dialog)
 
     hardware.send.side_effect = None

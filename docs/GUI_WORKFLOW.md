@@ -745,7 +745,10 @@ backward-counting tasks are documented in
 
 Open a project, then choose **Tools > Trigger Tester**. The tester preselects the
 effective project recording device and uses its configured parameters. Press a
-digit on the top row or numeric keypad, or click its button.
+digit on the top row or numeric keypad, or click its button. A successful serial
+check opens a confirmation identifying the device or the accessible COM port.
+A failed check or test opens a hardware-specific error with recovery guidance.
+Successful sends stay inline so you can test several codes in sequence.
 
 For **BrainVision (TriggerBox / Plus)**, Studio automatically looks for a single
 TriggerBox listed by the driver, opens and closes the connection without sending a

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QVBoxLayout,
@@ -102,6 +103,8 @@ class TriggerTesterDialog(QDialog):
         self._checked_port: tuple[str, str] | None = None
         self._disconnected_ports: frozenset[str] | None = None
         self._reconnected_port: str | None = None
+        self._test_code = 0
+        self._connection_notice: str | None = None
         self._pending_error: tuple[str, Exception, str | None] | None = None
 
         layout = QVBoxLayout(self)
@@ -506,6 +509,7 @@ class TriggerTesterDialog(QDialog):
             "Studio could not list serial ports. Check Device Manager and retry."
         )
         self.status_label.setToolTip(str(error))
+        self._queue_connection_error(_coerce_exception(error))
 
     def _entered_word_code(self) -> int | None:
         text = self.word_code_edit.text().strip()
@@ -525,6 +529,7 @@ class TriggerTesterDialog(QDialog):
         button = self.digit_buttons[code] if 0 <= code <= 9 else self.word_code_button
         if not button.isEnabled():
             return
+        self._test_code = code
         output = self._output
         port = self._checked_port[1] if self._checked_port is not None else ""
         address = self._parallel_address
@@ -580,6 +585,9 @@ class TriggerTesterDialog(QDialog):
             self.status_label.setText(
                 "Studio could not start the operation. Restart Studio and retry."
             )
+            self._pending_error = (
+                self.output_combo.currentText(), error, self.status_label.text(),
+            )
             task.deleteLater()
             self._finish_task()
 
@@ -587,6 +595,14 @@ class TriggerTesterDialog(QDialog):
     def _show_port_access_success(self, result: tuple[str, str, bool]) -> None:
         output, port, identified = result
         endpoint = (output, port)
+        recorder = "ActiView" if output == "serial" else "BrainVision Recorder"
+        device = self.output_combo.currentText()
+        connection = (
+            f"Connected to {device} on {port}." if identified
+            else f"Studio opened {port}. Check that your {device} is on this port."
+        )
+        if output == self._output:
+            self._connection_notice = f"{connection} Send a test marker and check {recorder}."
         if (
             output == self._output
             and (self._automatic_connection or self.find_port_button.isChecked())
@@ -616,6 +632,12 @@ class TriggerTesterDialog(QDialog):
             self._checked_port = current
         self.status_label.setText(self._configuration_issue())
 
+    def _queue_connection_error(self, failure: Exception) -> None:
+        self._pending_error = (
+            f"{self.output_combo.currentText()} connection check",
+            failure, self.status_label.text(),
+        )
+
     @Slot(object)
     def _remember_port_access_error(self, error: object) -> None:
         failure = _coerce_exception(error)
@@ -623,6 +645,7 @@ class TriggerTesterDialog(QDialog):
             message, _, details = str(failure).partition("Details:")
             self.status_label.setText(message.strip())
             self.status_label.setToolTip(details.strip())
+            self._queue_connection_error(failure)
             return
         if self._output == "brainproducts_triggerbox" or self.find_port_button.isChecked():
             if isinstance(failure, (ImportError, SerialPortAccessError)):
@@ -631,8 +654,11 @@ class TriggerTesterDialog(QDialog):
                     "unavailable. Repair or reinstall Studio, then try again."
                 )
             else:
-                self.status_label.setText("Studio could not check the connection.")
+                self.status_label.setText(
+                    "Check the USB cable and the port in Device Manager, then retry."
+                )
             self.status_label.setToolTip(str(failure))
+            self._queue_connection_error(failure)
             return
         with QSignalBlocker(self.manual_port_button):
             self.manual_port_button.setChecked(True)
@@ -656,30 +682,39 @@ class TriggerTesterDialog(QDialog):
                 f"Studio submitted UDP trigger {code}. Verify receipt in Unicorn Recorder."
             )
             return
+        recorder = "ActiView" if self._output == "serial" else "BrainVision Recorder"
         self.status_label.setText(
             "Studio wrote 0 (idle). It may not appear as a marker." if code == 0
-            else f"Studio sent trigger {code}. Check the recording software."
+            else f"Studio sent trigger {code}. Check {recorder}."
         )
 
     @Slot(object)
     def _remember_send_error(self, error: object) -> None:
         failure = _coerce_exception(error)
-        if self._output == "unicorn_udp" or self._output in _WIRED_MARKERS:
-            output = (
-                "Unicorn UDP" if self._output == "unicorn_udp" else self.output_combo.currentText()
+        output = self.output_combo.currentText()
+        if self._output == "unicorn_udp":
+            recovery = (
+                f"Enable Trigger UDP Input in Unicorn Recorder and check UDP port "
+                f"{self._unicorn_udp_port}."
             )
-            self.status_label.setText(f"{output} trigger test failed. See details, then retry.")
-            self.status_label.setToolTip(str(failure))
-            if self._output in _WIRED_MARKERS:
-                self._pending_error = ("Send Test Trigger", failure, None)
-            return
-        self._checked_port = None
-        self.status_label.setText(self._configuration_issue())
-        self._pending_error = ("Send Test Trigger", failure, None)
+        elif self._output in self._ports:
+            port = self._checked_port[1] if self._checked_port else self.port_edit.text().strip()
+            recovery = f"Reconnect the USB cable, then check {port} again."
+            self._checked_port = None
+        else:
+            address = (self._wired_ports[self._output][0] if self._output in self._wired_ports
+                       else self._parallel_address)
+            recovery = f"Check the parallel driver, I/O address {address} and trigger cable."
+        self.status_label.setText(f"{output} trigger test failed. {recovery}")
+        self.status_label.setToolTip(str(failure))
+        self._pending_error = (
+            f"{output} trigger {self._test_code}", failure, f"{failure}\n\n{recovery}",
+        )
 
     @Slot()
     def _finish_task(self) -> None:
         self._task = None
+        notice, self._connection_notice = self._connection_notice, None
         error, self._pending_error = self._pending_error, None
         self._refresh_controls()
         if self.word_code_edit.hasFocus():
@@ -691,3 +726,5 @@ class TriggerTesterDialog(QDialog):
         if error is not None and self.isVisible():
             title, failure, message = error
             _show_error_dialog(self, title, failure, message=message)
+        elif notice and self.isVisible():
+            QMessageBox.information(self, "Trigger Tester connection", notice)
