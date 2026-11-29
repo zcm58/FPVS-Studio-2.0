@@ -64,8 +64,12 @@ Proposals are not implemented behavior. Start in `planned/` and move a plan to
   Optional question styling remains a separate slice.
 - [Named local recording profiles](exec-plans/planned/lab-independent-recording-setup.md)
   builds reusable per-computer profiles on the current Recording settings and selected-display preflight.
+- [Sequence contrast fades](exec-plans/planned/sequence-contrast-fades.md)
+  adds per-condition fade-in and fade-out controls to Timing for sinusoidal image streams.
+- [Side-by-side frequency tagging](exec-plans/planned/side-by-side-frequency-tagging.md)
+  adds two independently timed image streams on one display with explicit counterbalancing.
 
-These future changes came out of the November 22 optimization review.
+The November 22 optimization review identified the first three proposals.
 
 
 ## Plan Rules and History
