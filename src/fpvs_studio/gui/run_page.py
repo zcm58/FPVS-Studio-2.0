@@ -1175,7 +1175,7 @@ class RunPage(QWidget):
                 "Completed Conditions: "
                 f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
                 f"{output_line}\n\n"
-                + "Review saved results with View > Open Participant Results.",
+                + "Review saved results with View > Open Participant Results Workbook.",
             )
             return
         extra_lines = [
@@ -1189,8 +1189,8 @@ class RunPage(QWidget):
             self,
             "Launch Complete",
             "The experiment finished. "
-            "Choose View > Open Participant Results for demographics, fixation accuracy, "
-            "reaction times and task answers.",
+            "Choose View > Open Participant Results Workbook for demographics, "
+            "fixation accuracy, reaction times and task answers.",
         )
 
     def _prompt_participant_number(self) -> str | ParticipantLaunchDetails | None:

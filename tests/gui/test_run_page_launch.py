@@ -1041,8 +1041,8 @@ def test_run_page_compact_export_completion_points_to_results_workbook(
     assert copy_folder_button.isHidden()
     assert messages == [
         "The experiment finished. "
-        "Choose View > Open Participant Results for demographics, fixation accuracy, "
-        "reaction times and task answers."
+        "Choose View > Open Participant Results Workbook for demographics, "
+        "fixation accuracy, reaction times and task answers."
     ]
 
 

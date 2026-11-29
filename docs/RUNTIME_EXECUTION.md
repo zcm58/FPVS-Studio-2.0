@@ -1191,9 +1191,12 @@ Participant results workbook:
 
 - `logs/participant_summary.xlsx`
   - the single automatic reader-facing Excel workbook in both export modes; the GUI
-    opens it through `View > Open Participant Results`
-  - refreshed after research commits and on demand from recorded history and original
-    participant-result sources, without consulting current editable questions
+    opens it through `View > Open Participant Results Workbook`
+  - refreshed after research commits. On demand, Studio reuses the existing workbook
+    if it is current and rebuilds it when missing, when source files are newer, or
+    when the workbook schema needs updating. Rebuilds use recorded history and
+    original participant-result sources, including the original question wording
+    when retained.
   - `Participant Summary` preserves the existing headers and one row per participant
     session, excluding admin/test participant IDs `0` and `00`; it includes demographics,
     visit identity, display-order seeds, target/hit/false-alarm counts, abort/inclusion

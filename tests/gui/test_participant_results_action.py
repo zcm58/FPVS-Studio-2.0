@@ -42,7 +42,7 @@ def _window(qtbot, controller, tmp_path, monkeypatch):
     return document, window
 
 
-def test_results_action_refreshes_active_project_before_opening_workbook(
+def test_results_action_checks_active_project_before_opening_workbook(
     qtbot, controller, tmp_path, monkeypatch,
 ):
     document, window = _window(qtbot, controller, tmp_path, monkeypatch)
@@ -50,8 +50,8 @@ def test_results_action_refreshes_active_project_before_opening_workbook(
     opened = []
     workbook = document.project_root / "logs" / "participant_summary.xlsx"
     monkeypatch.setattr(
-        "fpvs_studio.gui.main_window.write_participant_summary",
-        lambda root, *, require_data: calls.append((root, require_data)) or workbook,
+        "fpvs_studio.gui.main_window.ensure_participant_summary",
+        lambda root: calls.append(root) or workbook,
     )
     monkeypatch.setattr(
         "fpvs_studio.gui.main_window.QDesktopServices.openUrl",
@@ -70,7 +70,7 @@ def test_results_action_refreshes_active_project_before_opening_workbook(
     assert len(_DeferredTask.instances) == 1
 
     _DeferredTask.instances[-1].complete()
-    assert calls == [(document.project_root, True)]
+    assert calls == [document.project_root]
     assert [Path(path) for path in opened] == [workbook]
     assert window.participant_results_action.isEnabled()
     assert window._participant_results_task is None
@@ -93,7 +93,7 @@ def test_results_errors_are_actionable_and_allow_retry(
     def fail(*_args, **_kwargs):
         raise failure
 
-    monkeypatch.setattr("fpvs_studio.gui.main_window.write_participant_summary", fail)
+    monkeypatch.setattr("fpvs_studio.gui.main_window.ensure_participant_summary", fail)
     monkeypatch.setattr(
         window, "_show_participant_results_notice",
         lambda title, text, **kwargs: notices.append(text),
@@ -111,7 +111,7 @@ def test_results_do_not_open_after_window_handoff(qtbot, controller, tmp_path, m
     document, window = _window(qtbot, controller, tmp_path, monkeypatch)
     opened = []
     monkeypatch.setattr(
-        "fpvs_studio.gui.main_window.write_participant_summary",
+        "fpvs_studio.gui.main_window.ensure_participant_summary",
         lambda *_args, **_kwargs: document.project_root / "logs" / "participant_summary.xlsx",
     )
     monkeypatch.setattr(
@@ -131,7 +131,7 @@ def test_open_failure_notice_is_nonmodal_and_keeps_full_path_accessible(
     workbook = (document.project_root / "a long research project directory" /
                 "logs" / "participant_summary.xlsx")
     monkeypatch.setattr(
-        "fpvs_studio.gui.main_window.write_participant_summary",
+        "fpvs_studio.gui.main_window.ensure_participant_summary",
         lambda *_args, **_kwargs: workbook,
     )
     monkeypatch.setattr("fpvs_studio.gui.main_window.QDesktopServices.openUrl", lambda _url: False)

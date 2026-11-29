@@ -284,7 +284,7 @@ with an optional blank and a missing required answer. Save and reopen, then chec
 that Participant Information from Home and Run shows the same order and controls.
 Check the empty and restored questionnaires. Complete a compact session with a
 paragraph and checkbox selections, then inspect **Demographic Answers** in
-**View > Open Participant Results**.
+**View > Open Participant Results Workbook**.
 
 ## Launch
 
@@ -909,12 +909,12 @@ expanded `1448x1086` layout for clipping. Local Qt execution remains opt-in.
 
 ### Participant results workbook
 
-**View > Open Participant Results** refreshes the active project's
+**View > Open Participant Results Workbook** checks the active project's
 `logs/participant_summary.xlsx` in a background worker and opens it with the system's
-spreadsheet application. The same command is discoverable through Find Action. It is
-the main entry point for demographics, fixation accuracy/response times and before/after
-task answers. No-data and refresh/open failures leave the project usable; an Excel lock
-asks the operator to close the workbook and retry.
+spreadsheet application. The worker rebuilds the workbook only when it is missing or
+out of date. Find Action offers the same command. The workbook is the main entry
+point for demographics, fixation results and before/after task answers. If a rebuild
+is needed and Excel has locked the file, close it and try again.
 
 The workbook includes Participant Summary, Demographics, Demographic Answers,
 Fixation by Condition, Fixation Responses and Task Answers. Demographic Answers shows
@@ -942,10 +942,13 @@ question answers; explicit Rebuild responses remains available for the legacy
 post-condition CSV.
 
 Visible smoke path in an approved environment: run a compact session with before/after
-questions, choose Open Participant Results, inspect demographics and both time units,
-then repeat with a second visit. Verify no-data, background refresh, Excel-lock retry
-and open failure states; confirm Settings still enables detailed run folders. Registered
-GUI coverage uses fake refresh/open services and does not launch presentation hardware.
+questions and choose Open Participant Results Workbook from View at the 760×520
+minimum and 1120×720 default Home sizes. Check that the menu shows the full label.
+Inspect demographics and both time units. Reopen the current workbook and check
+that its modification time is unchanged. With Excel closed, move a synthetic
+test project's workbook out of its logs folder and confirm the command recreates it.
+Verify the no-data, stale workbook, Excel-lock retry and open failure states.
+Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
 ### Attentional Blink accuracy
 
@@ -1299,8 +1302,8 @@ The authoring window is organized around two user-facing modes:
   - `Export Excel...` opens the native save dialog and writes the currently displayed
     summary to the selected `.xlsx` path in the background; cancelling makes no changes,
     and export errors leave the loaded results available
-- `View > Open Participant Results`
-  - refreshes the single participant workbook in a worker, then opens it; see
+- `View > Open Participant Results Workbook`
+  - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
 - `Tools > Image Resizer`
   - in-window utility for optimizing an arbitrary folder of source images
@@ -1338,9 +1341,9 @@ session details pane shows the preview, validation issues, or launch feedback.
 Run exposes `Open Folder` and `Copy Folder Path` after a launch
 completion or abort when the runtime summary includes an output directory. In compact
 summary export mode, the runtime summary has no run-folder output path, so those buttons
-stay hidden and completion text points users to `View > Open Participant Results`.
-The participant workbook is refreshed after launch and on explicit open, not as a
-blocking project-open prerequisite. Manual group-summary export calculates its rows
+stay hidden and completion text points users to `View > Open Participant Results Workbook`.
+Studio refreshes the participant workbook after launch and checks its freshness on
+explicit open. Project opening can proceed independently. Manual group-summary export calculates its rows
 directly from recorded condition history, without creating a duplicate participant CSV
 or refreshing the complete results workbook. A results-workbook lock or malformed raw
 task-answer file therefore does not block the separate fixation-only group export.
@@ -2037,7 +2040,7 @@ The current GUI supports:
   `View > Fixation Task Accuracy...` without modifying logs or scoring, with an optional
   Excel export written only to the user-selected destination
 - opening demographics, condition fixation measures and original before/after task
-  answers together through `View > Open Participant Results`
+  answers together through `View > Open Participant Results Workbook`
 - adding, duplicating and editing ordinary conditions
 - importing base and oddball image folders
 - authoring base and oddball word lists for word-based conditions

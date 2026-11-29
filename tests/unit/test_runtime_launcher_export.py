@@ -42,6 +42,7 @@ from fpvs_studio.runtime.session_export import (
     GROUP_SUMMARY_XLSX_SHEET_NAME,
     SESSION_CONDITION_HISTORY_HEADER,
     _weighted_mean_rt_ms,
+    ensure_participant_summary,
     refresh_participant_summary_if_stale,
     write_group_summary,
     write_participant_summary,
@@ -859,6 +860,72 @@ def test_refresh_participant_summary_if_stale_rebuilds_missing_xlsx(
     inventory.assert_called_once_with(tmp_path)
 
 
+def test_open_participant_summary_reuses_current_workbook_and_updates_stale_workbook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fpvs_studio.runtime import session_export
+
+    history = tmp_path / "logs" / "session_condition_history.csv"
+    history.parent.mkdir()
+    with history.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=SESSION_CONDITION_HISTORY_HEADER)
+        writer.writeheader()
+        writer.writerow({"participant_number": "1", "session_id": "first", "run_id": "first-run"})
+
+    path = ensure_participant_summary(tmp_path)
+    assert path == history.with_name("participant_summary.xlsx")
+    generated = path.read_bytes()
+    generated_mtime = path.stat().st_mtime_ns
+    writer_spy = Mock(wraps=session_export._write_participant_summary_xlsx)
+    monkeypatch.setattr(session_export, "_write_participant_summary_xlsx", writer_spy)
+
+    assert ensure_participant_summary(tmp_path) == path
+    writer_spy.assert_not_called()
+    assert path.read_bytes() == generated
+    assert path.stat().st_mtime_ns == generated_mtime
+
+    with history.open("a", encoding="utf-8", newline="") as stream:
+        csv.DictWriter(stream, fieldnames=SESSION_CONDITION_HISTORY_HEADER).writerow(
+            {"participant_number": "2", "session_id": "second", "run_id": "second-run"},
+        )
+    old_mtime = history.stat().st_mtime_ns - 1_000_000_000
+    os.utime(path, ns=(old_mtime, old_mtime))
+    assert ensure_participant_summary(tmp_path) == path
+    writer_spy.assert_called_once()
+    assert [row["PID"] for row in _read_participant_summary_rows(path)] == ["1", "2"]
+
+
+def test_open_participant_summary_propagates_denied_workbook_read(tmp_path, monkeypatch):
+    from fpvs_studio.runtime import session_export
+
+    path = write_participant_summary(tmp_path)
+    generated = path.read_bytes()
+    reader = Mock(side_effect=PermissionError("workbook is locked"))
+    monkeypatch.setattr(session_export, "load_workbook", reader)
+    with pytest.raises(PermissionError, match="workbook is locked"):
+        ensure_participant_summary(tmp_path)
+    reader.assert_called_once_with(path, read_only=True)
+    assert path.read_bytes() == generated
+
+
+def test_open_participant_summary_rejects_a_workbook_outside_the_project(tmp_path):
+    external = write_participant_summary(tmp_path / "other-project")
+    original = external.read_bytes()
+    root = tmp_path / "project"
+    workbook = root / "logs" / external.name
+    workbook.parent.mkdir(parents=True)
+    try:
+        workbook.symlink_to(external)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip("Windows requires permission to create file symlinks")
+
+    with pytest.raises(ValueError, match="Project-relative path escapes the project root"):
+        ensure_participant_summary(root)
+    assert external.read_bytes() == original
+
+
 def test_refresh_participant_summary_if_stale_regenerates_newer_history(
     tmp_path: Path,
 ) -> None:
@@ -1043,6 +1110,10 @@ def test_results_workbook_preserves_retired_csv_and_requires_data_on_request(tmp
     workbook_path = write_participant_summary(tmp_path)
     assert workbook_path == log_root / "participant_summary.xlsx"
     assert legacy_csv.read_bytes() == b"user-owned historical export"
+    workbook_bytes = workbook_path.read_bytes()
+    with pytest.raises(ValueError, match="Run a participant session first"):
+        ensure_participant_summary(tmp_path)
+    assert workbook_path.read_bytes() == workbook_bytes
     with pytest.raises(ValueError, match="Run a participant session first"):
         write_participant_summary(tmp_path, require_data=True)
 
