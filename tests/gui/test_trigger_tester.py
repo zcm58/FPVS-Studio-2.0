@@ -6,9 +6,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QDialog, QLabel, QMessageBox
 from tests.gui.helpers import assert_visible_children_within_parent, open_created_project
 
 from fpvs_studio.core.models import TriggerSettings
@@ -128,6 +128,13 @@ def _assert_dialog_geometry(qtbot, dialog) -> None:
     for label in labels:
         if not label.wordWrap():
             assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+    for action in (
+        dialog.check_port_button, dialog.manual_port_button, dialog.find_port_button,
+        dialog.close_button, dialog.word_code_button, *dialog.digit_buttons,
+    ):
+        assert action.property("compactAction") == "standard"
+        if action.isVisible():
+            assert action.fontMetrics().height() <= action.height() <= 36
     output = dialog.output_combo
     assert output.width() >= output.fontMetrics().horizontalAdvance(output.currentText()) + 32
     port = dialog.port_edit
@@ -816,3 +823,40 @@ def test_unicorn_reports_failure_inline_and_can_retry_or_switch_output(qtbot, ha
     assert dialog.port_edit.text() == "0xD010"
     assert dialog.digit_buttons[0].isEnabled()
     _assert_dialog_geometry(qtbot, dialog)
+
+
+@pytest.mark.parametrize("delivery", ["worker", "result_first", "cleanup_first"])
+def test_brainvision_missing_device_modal(qtbot, hardware, monkeypatch, delivery):
+    from fpvs_studio.gui.window_helpers import _show_error_dialog
+    from fpvs_studio.gui.workers import BackgroundTask
+
+    hardware.discover.return_value = ()
+    monkeypatch.setattr(tester_module, "_show_error_dialog", _show_error_dialog)
+    observed = []
+
+    def inspect_modal(box):
+        def dismiss():
+            observed.append((QApplication.activeModalWidget() is box, box.windowTitle()))
+            box.accept()
+
+        QTimer.singleShot(0, dismiss)
+        box.setOption(QMessageBox.Option.DontUseNativeDialog, True)
+        return QDialog.exec(box)
+
+    monkeypatch.setattr(QMessageBox, "exec", inspect_modal)
+    if delivery == "worker":
+        monkeypatch.setattr(tester_module, "BackgroundTask", BackgroundTask)
+    dialog = _open_tester(qtbot, output="brainproducts_triggerbox")
+    if delivery == "worker":
+        qtbot.waitUntil(lambda: bool(observed))
+    elif delivery == "cleanup_first":
+        task = hardware.tasks[0]
+        task.finished.emit()
+        assert not dialog.check_port_button.isEnabled()
+        task.deliver_result()
+    else:
+        hardware.tasks[0].complete()
+    assert observed == [(True, "BrainVision (TriggerBox / Plus) connection check")]
+    assert "could not find a BrainVision TriggerBox" in dialog.status_label.text()
+    assert dialog.check_port_button.isEnabled()
+    assert not dialog.digit_buttons[1].isEnabled()

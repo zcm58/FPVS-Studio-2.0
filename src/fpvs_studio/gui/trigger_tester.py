@@ -22,7 +22,11 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.models import ProjectRecordingSettings, TriggerSettings
-from fpvs_studio.gui.components import apply_dialog_theme, mark_secondary_action
+from fpvs_studio.gui.components import (
+    apply_dialog_theme,
+    mark_compact_action,
+    mark_secondary_action,
+)
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
 from fpvs_studio.gui.workers import BackgroundTask
 from fpvs_studio.runtime.recording import validate_recording_configuration
@@ -201,6 +205,11 @@ class TriggerTesterDialog(QDialog):
         self.port_edit.textChanged.connect(self._port_changed)
         self.port_edit.returnPressed.connect(self._check_port)
         self._select_output()
+        for button in (
+            self.check_port_button, self.manual_port_button, self.find_port_button,
+            self.word_code_button, self.close_button, *self.digit_buttons,
+        ):
+            mark_compact_action(button)
         apply_dialog_theme(self)
         for widget in (
             self, self.output_combo, self.port_edit, self.check_port_button,
@@ -575,9 +584,14 @@ class TriggerTesterDialog(QDialog):
         self.status_label.setText(status)
         self.status_label.setToolTip("")
         self._refresh_controls()
+        # The worker result and native thread cleanup arrive on separate signal paths.
+        self._result_received = False
+        self._thread_finished = False
         task.succeeded.connect(succeeded)
+        task.succeeded.connect(self._result_ready)
         task.failed.connect(failed)
-        task.finished.connect(self._finish_task)
+        task.failed.connect(self._result_ready)
+        task.finished.connect(self._thread_ready)
         try:
             task.start()
         except RuntimeError as error:
@@ -710,6 +724,18 @@ class TriggerTesterDialog(QDialog):
         self._pending_error = (
             f"{output} trigger {self._test_code}", failure, f"{failure}\n\n{recovery}",
         )
+
+    @Slot()
+    def _result_ready(self) -> None:
+        self._result_received = True
+        if self._thread_finished:
+            self._finish_task()
+
+    @Slot()
+    def _thread_ready(self) -> None:
+        self._thread_finished = True
+        if self._result_received:
+            self._finish_task()
 
     @Slot()
     def _finish_task(self) -> None:
