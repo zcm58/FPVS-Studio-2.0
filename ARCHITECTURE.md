@@ -1,7 +1,6 @@
 # Architecture
 
-Start with `AGENTS.md` and the [task index](docs/agent/agent-index.md). Source
-package guides add local rules.
+Start with `AGENTS.md` and the [task index](docs/agent/agent-index.md).
 
 ## Application Shape
 
@@ -65,18 +64,18 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | Effective frequency/duration and ordering | `core/condition_timing.py`, `core/session_ordering.py` |
 | Common display frame grid for mixed image rates | `core/validation.py`; shared by authoring, readiness and compilation |
 | Stimulus scheduling and participant reuse | `core/compiler_schedules.py`, `core/randomization.py`; [scheduling](docs/RUNSPEC.md#v1-scheduling-policy), [reuse](docs/SESSION_PLAN.md#independent-randomization) |
-| Task definitions and condition modifiers | `core/task_models.py`, `core/condition_modifiers.py`; [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering) |
+| Task definitions and condition modifiers | `core/task_models.py`, `core/condition_modifiers.py`, [authoring drafts](src/fpvs_studio/gui/condition_task_drafts.py); [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering) |
 | Optional single-target fixation onset window | `core/compiler_fixation.py`; compiled frame events remain the runtime contract |
 | Library mouse-task compatibility floor | `core/library_publish.py`; final prepared-bundle verification rechecks it |
 | Manifest schemas and persistence | `preprocessing/models.py`, `preprocessing/manifest.py` |
 | Portable paths and project persistence | `core/paths.py`, `core/project_service.py` |
-| Studio–Toolbox configs | `core/project_config.py`, `core/project_config_legacy.py`; [format](docs/PROJECT_CONFIG.md) |
+| Studio–Toolbox configs | [Conversion](src/fpvs_studio/core/project_config.py), [schema](src/fpvs_studio/core/project_config_models.py), [storage](src/fpvs_studio/core/project_config_storage.py); [format](docs/PROJECT_CONFIG.md) |
 | Guarded current-project Library replacement | `core/project_bundle_update.py`; ordinary imports never replace projects |
 | Recording and launch | `gui/participant_launch.py`, `gui/recording_dialog.py`, `gui/settings_dialog.py`, `gui/document_runtime.py`, `runtime/recording.py`, `runtime/acquisition_evidence.py` |
 | Windows/Mac presentation monitor | `gui/monitor_selection_dialog.py`, `runtime/windows_display.py`, `runtime/macos_display.py`, `runtime/display_refresh.py`, `runtime/macos_session_process.py`, `engines/psychopy_window.py`; [launch contract](docs/GUI_WORKFLOW.md#launch) |
 | Trigger Tester | `gui/trigger_tester.py`, `triggers/manual.py`, `triggers/unicorn_udp_backend.py`, port discovery |
 | Interrupted occurrence recovery | `runtime/condition_recovery.py` |
-| Participant results | `runtime/session_export.py`, `runtime/participant_results.py`; [contract](docs/RUNTIME_EXECUTION.md#exports) |
+| Participant results | `runtime/session_export.py`, `runtime/participant_results.py`, [workbooks](src/fpvs_studio/runtime/participant_workbooks.py); [contract](docs/RUNTIME_EXECUTION.md#exports) |
 | Settings preferences and account entry | `gui/settings_dialog.py`, `gui/controller.py`; [Settings workflow](docs/GUI_WORKFLOW.md#settings-appearance-and-layout) |
 | GUI task lifetime through native cleanup | `gui/update_lifecycle.py`, `gui/thread_completion.py` |
 | Mac repair/reporting/display/input adapters | `scripts/macos-source.sh`, `Repair Mac 2.py`, `Repair Mac 2.command`, `scripts/macos_pycharm.py`, `runtime/macos_display.py`, `runtime/macos_session_process.py`, `engines/psychopy_macos_display.py`, `gui/local_test_display_dialog.py`, `gui/native_files.py`; [support](docs/MACOS_SUPPORT.md) |

@@ -122,7 +122,7 @@ same explicit profile isolation. Refer to the Qt smoke skill before execution.
 
 | Task | First source/test | Current contract |
 | --- | --- | --- |
-| Participant workbook, demographics, fixation and original task answers | `runtime/participant_results.py`, `runtime/session_export.py`; `tests/unit/test_participant_results.py` | [Exports](../RUNTIME_EXECUTION.md#exports), [GUI access](../GUI_WORKFLOW.md#participant-results-workbook) |
+| Participant workbook, demographics, fixation and original task answers | `runtime/participant_results.py`, `runtime/participant_workbooks.py`, `runtime/task_response_export.py`; `tests/unit/test_participant_results.py` | [Exports](../RUNTIME_EXECUTION.md#exports), [GUI access](../GUI_WORKFLOW.md#participant-results-workbook) |
 | Existing-result consolidation and reversible cleanup | `scripts/consolidate_existing_results.py`; `tests/unit/test_results_consolidation.py` | [Maintenance](../RUNTIME_EXECUTION.md#existing-output-maintenance) |
 | Catalog/enrollment/startup lab code | `library/client.py`, `gui/library_access_dialog.py`, `gui/application.py` | [Service/access](../EXPERIMENT_LIBRARY.md#service-and-access-boundary) |
 | Current-project update, backups and rollback | `core/project_bundle_update.py`, `gui/project_update_controller.py`, `gui/project_version_dialog.py` | [Version checks](../EXPERIMENT_LIBRARY.md#project-version-checks) |
@@ -161,7 +161,7 @@ or email as an incidental test.
 | Reviewed session logs, report drafts and plain-language popup/inline errors | `gui/report_bug_dialog.py`, `gui/bug_report_controller.py`, `gui/error_dialogs.py`, `support/diagnostics.py`, `support/error_explanations.py` (`explain_error` / `describe_error`) | [Bug reporting](../BUG_REPORTING.md) |
 | Automatic crash consent, recovery and delivery | `support/crash_reporting.py`, `gui/crash_report_controller.py`; `tests/unit/test_automatic_crash_reporting.py`, `tests/unit/test_crash_reporting_gui_jobs.py` | [Bug reporting](../BUG_REPORTING.md), active automatic-crash plan |
 | Upload/download trust and decoding | Affected transfer owner; `tests/unit/test_transfer_security.py`, `tests/unit/test_image_decode_security.py` | [Security](../SECURITY.md) |
-| Atomic saves and compilation/intake efficiency | `core/serialization.py`, `core/compiler_inputs.py`, `core/compiler_tasks.py`, `preprocessing/importer.py`, `runtime/session_export.py` | Relevant run/session/runtime contract |
+| Atomic saves and compilation/intake efficiency | `core/serialization.py`, `core/compiler_inputs.py`, `core/compiler_tasks.py`, `preprocessing/importer.py`, `runtime/reporting_csv.py` | Relevant run/session/runtime contract |
 
 Use updates/packaging/GUI for updater seams. Inno owns full installed baseline/target
 verification and mutation; discovery authenticates a candidate, not every installed
