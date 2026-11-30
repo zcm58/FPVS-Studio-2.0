@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import struct
+import weakref
 import zlib
 from pathlib import Path
 from threading import Barrier, Event, Lock, current_thread
@@ -107,6 +108,26 @@ def test_parallel_execution_matches_serial_pngs(tmp_path, monkeypatch):
     assert [item.output_sha256 for item in serial.images] == [
         item.output_sha256 for item in parallel.images
     ]
+
+
+def test_source_working_pixels_are_released_before_output_verification(tmp_path, monkeypatch):
+    pair = _pair(tmp_path)
+    original_read = eq._read_grayscale
+    source_buffers = []
+    destination = eq.filesystem_path(pair.output_dir).resolve()
+
+    def read(path):
+        if path.parent == destination:
+            assert len(source_buffers) == 2
+            assert all(buffer() is None for buffer in source_buffers)
+        pixels, digest = original_read(path)
+        if path.parent != destination:
+            source_buffers.append(weakref.ref(pixels))
+        return pixels, digest
+
+    monkeypatch.setattr(eq, "_read_grayscale", read)
+    eq.equalize_image_folders([pair], max_workers=1)
+    assert len(source_buffers) == 2
 
 
 @pytest.mark.parametrize("kind", ["flat", "transparent", "corrupt", "animated", "depth", "cmyk"])

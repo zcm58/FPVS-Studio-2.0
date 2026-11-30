@@ -34,6 +34,17 @@ class ImageInspectionError(ValueError):
     """Raised when a stimulus image or source directory fails inspection."""
 
 
+def has_multiple_frames(image: Image.Image) -> bool:
+    """For TIFF probe only page two; counting all frames walks every directory."""
+    if image.format == "TIFF":
+        try:
+            image.seek(1)
+        except EOFError:
+            return False
+        return True
+    return getattr(image, "n_frames", 1) != 1
+
+
 @contextmanager
 def _image_errors(path: Path) -> Iterator[None]:
     try:
@@ -93,17 +104,7 @@ def validate_image_files(
                         raise ImageInspectionError(
                             f"Image exceeds the pixel or decoded-memory limit: {path.name}"
                         )
-                    if expected_format == "TIFF":
-                        # TIFF n_frames walks every IFD; reject as soon as page two exists.
-                        try:
-                            image.seek(1)
-                        except EOFError:
-                            multiple_frames = False
-                        else:
-                            multiple_frames = True
-                    else:
-                        multiple_frames = getattr(image, "n_frames", 1) != 1
-                    if multiple_frames:
+                    if has_multiple_frames(image):
                         raise ImageInspectionError(
                             f"Animated or multipage stimulus images are unsupported: {path.name}"
                         )
