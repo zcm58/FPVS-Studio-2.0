@@ -753,6 +753,36 @@ def test_required_invalid_response_aborts_and_checkpoint_preserves_partial_recor
     assert payloads[0]["valid"] is False
 
 
+@pytest.mark.parametrize("required_succeeds", [False, True])
+def test_questionnaire_keeps_each_attempt_and_stops_at_exhausted_required_question(
+    sample_project, sample_project_root, required_succeeds,
+) -> None:
+    questions = [
+        TaskQuestion(question_id=name, kind="short_text", prompt=name, required=name != "optional")
+        for name in ("optional", "required", "last")
+    ]
+    step = TaskStepSpec(step_id="survey", kind="questionnaire", random_seed=1,
+                        questions=questions, max_attempts=2, retry_on_invalid=True)
+    timeout = TaskEngineInput(timed_out=True)
+    answer = TaskEngineInput(text_value="answer")
+    inputs = [timeout, timeout, timeout, answer if required_succeeds else timeout, answer]
+    engine = _TaskEngine(inputs)
+    saved = []
+    outcome = run_task_modules(
+        engine, [_module(step)], project_root=sample_project_root,
+        run_spec=_compiled_run(sample_project, sample_project_root), block_index=0,
+        global_order_index=0, response_start_index=7,
+        checkpoint=TaskResponseCheckpoint(None, on_response=saved.append),
+    )
+    expected = [("optional", 0), ("optional", 1), ("required", 0), ("required", 1)]
+    if required_succeeds:
+        expected.append(("last", 0))
+    assert [(record.question_id, record.attempt_index) for record in saved] == expected
+    assert [record.response_index for record in saved] == list(range(7, 7 + len(saved)))
+    assert tuple(saved) == outcome.responses
+    assert outcome.aborted is (not required_succeeds)
+
+
 def test_questionnaire_uses_authored_text_limit_and_rating_endpoint_labels(
     sample_project,
     sample_project_root,
