@@ -33,6 +33,18 @@ _PREVIOUS_MANAGED_LIBRARY_SERVICE_URLS = frozenset({
 })
 
 
+def is_https_service_origin(value: str) -> bool:
+    """Check a single service origin. A malformed host or port raises ValueError."""
+    parsed = urlsplit(value)
+    _ = parsed.port  # urllib validates port syntax and range on access.
+    return (
+        parsed.scheme == "https" and bool(parsed.hostname)
+        and not parsed.username and not parsed.password
+        and parsed.path in ("", "/") and not parsed.query and not parsed.fragment
+        and all(ord(char) > 32 for char in value)
+    )
+
+
 def canonical_library_service_url(service_url: str) -> str:
     """Recognize prior managed origins without rewriting receipts or custom services."""
     if service_url in _PREVIOUS_MANAGED_LIBRARY_SERVICE_URLS:
@@ -65,15 +77,10 @@ class LibraryProjectOrigin(BaseModel):
     @classmethod
     def validate_service_url(cls, value: str) -> str:
         try:
-            parsed = urlsplit(value)
-            _ = parsed.port
+            valid = is_https_service_origin(value)
         except ValueError:
             raise ValueError("Library service must be a valid HTTPS origin.") from None
-        if (
-            parsed.scheme != "https" or not parsed.hostname
-            or parsed.username or parsed.password or parsed.path not in {"", "/"}
-            or parsed.query or parsed.fragment or any(ord(char) <= 32 for char in value)
-        ):
+        if not valid:
             raise ValueError("Library service must be one HTTPS origin without credentials.")
         return value.rstrip("/")
 

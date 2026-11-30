@@ -13,7 +13,6 @@ from pathlib import Path
 from threading import Event
 from typing import Protocol, TypeVar
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from pydantic import BaseModel, ValidationError
@@ -26,6 +25,7 @@ from fpvs_studio.core.data_sharing import (
     SharingProfile,
     SharingStudyChoices,
 )
+from fpvs_studio.core.library_origin import is_https_service_origin
 from fpvs_studio.data_sharing.credentials import sharing_credential_store
 from fpvs_studio.data_sharing.errors import (
     DataSharingCancelled,
@@ -79,53 +79,43 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 def _status_error(status: int, body: object = None) -> DataSharingError:
-    if (status in (401, 403) and isinstance(body, dict)
-            and set(body) == {"schema_version", "error", "message"}
-            and body["schema_version"] == "1.0"
-            and body["error"] in ("library_authorization", "library_lab_code_required")
-            and isinstance(body["message"], str)):
+    error = None
+    if (
+        status in (401, 403, 409, 429)
+        and isinstance(body, dict)
+        and body.keys() == {"schema_version", "error", "message"}
+        and body["schema_version"] == "1.0"
+        and isinstance(body["message"], str)
+    ):
+        error = body["error"]
+    if status in (401, 403) and error in ("library_authorization", "library_lab_code_required"):
         return DataSharingError(
             "Open Lab access and connect this computer with your lab code.",
             code="library_authorization",
         )
-    if (status == 403 and isinstance(body, dict)
-            and set(body) == {"schema_version", "error", "message"}
-            and body["schema_version"] == "1.0" and body["error"] == "project_not_enabled"
-            and isinstance(body["message"], str)):
+    if status == 403 and error == "project_not_enabled":
         return DataSharingError(
             "This study no longer accepts results from your lab. "
             "Refresh studies or contact the administrator.", code="study_unavailable",
         )
-    if (status == 409 and isinstance(body, dict)
-            and set(body) == {"schema_version", "error", "message"}
-            and body["schema_version"] == "1.0" and body["error"] == "too_many_projects"
-            and isinstance(body["message"], str)):
+    if status == 409 and error == "too_many_projects":
         return DataSharingError(
             "Too many matching studies are available. "
             "Ask the administrator to review your lab's study permissions.", code="study_limit",
         )
-    if (status == 409 and isinstance(body, dict)
-            and set(body) == {"schema_version", "error", "message"}
-            and body["schema_version"] == "1.0" and body["error"] == "credential_scope_conflict"
-            and isinstance(body["message"], str)):
+    if status == 409 and error == "credential_scope_conflict":
         return DataSharingError(
             "This connection request uses a different study or lab.",
             code="enrollment_scope",
         )
-    if (status == 429 and isinstance(body, dict)
-            and set(body) == {"schema_version", "error", "message"}
-            and body["schema_version"] == "1.0" and body["error"] == "project_storage_limit"
-            and isinstance(body["message"], str)):
+    if status == 429 and error == "project_storage_limit":
         return DataSharingError(
             "This OpenFPVS project or lab has reached its reporting budget. "
             "Ask its administrator to review capacity, then Retry pending. "
             "The local report is retained.",
             code="storage_limit",
         )
-    if (status == 403 and isinstance(body, dict)
-            and set(body) == {"schema_version", "error", "message"}
-            and body["schema_version"] == "1.0" and body["error"] == "results_approval_required"
-            and isinstance(body["message"], str)):
+    if status == 403 and error == "results_approval_required":
         return DataSharingError(
             "The OpenFPVS administrator must approve this results enrollment. "
             "After approval, choose Connect again.",
@@ -240,20 +230,10 @@ def _origin(value: str) -> str:
     if not value:
         return ""
     try:
-        parsed = urlsplit(value)
-        _ = parsed.port
+        valid = is_https_service_origin(value)
     except ValueError:
         raise DataSharingError("Invalid results-service origin.", code="configuration") from None
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.path not in ("", "/")
-        or parsed.query
-        or parsed.fragment
-        or any(ord(character) <= 32 for character in value)
-    ):
+    if not valid:
         raise DataSharingError(
             "The results service must use one HTTPS origin without paths or credentials.",
             code="configuration",

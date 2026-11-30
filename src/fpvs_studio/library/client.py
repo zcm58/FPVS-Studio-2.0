@@ -15,7 +15,6 @@ from pathlib import Path
 from threading import Event
 from typing import Any, BinaryIO, Literal
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from pydantic import ValidationError
@@ -25,6 +24,7 @@ from fpvs_studio.core.library_origin import (
     MANAGED_LIBRARY_SERVICE_URL,
     LibraryScope,
     canonical_library_service_url,
+    is_https_service_origin,
 )
 from fpvs_studio.library.cache import CHUNK_BYTES, DownloadCache, check_cancel, default_cache_root
 from fpvs_studio.library.credentials import CredentialStore, credential_store
@@ -63,20 +63,10 @@ class _NoRedirect(HTTPRedirectHandler):
 
 def _origin(value: str) -> str:
     try:
-        parsed = urlsplit(value)
-        _ = parsed.port
+        valid = is_https_service_origin(value)
     except ValueError:
         raise LibraryError("The Library service URL is invalid.") from None
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username
-        or parsed.password
-        or parsed.path not in ("", "/")
-        or parsed.query
-        or parsed.fragment
-        or any(ord(char) <= 32 for char in value)
-    ):
+    if not valid:
         raise LibraryError("The Library service must use one HTTPS origin without credentials.")
     return value.rstrip("/")
 

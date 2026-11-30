@@ -53,6 +53,19 @@ def test_pending_results_approval_has_an_actionable_message():
     assert not error.retryable
 
 
+@pytest.mark.parametrize("change", [
+    {"schema_version": "2.0"}, {"message": None}, {"error": ["project_storage_limit"]},
+    {"unexpected": "private"},
+])
+def test_malformed_storage_notice_keeps_the_ordinary_throttle_behavior(change):
+    body = {"schema_version": "1.0", "error": "project_storage_limit", "message": "private"}
+    ordinary = _status_error(429)
+    received = _status_error(429, {**body, **change})
+    assert (str(received), received.code, received.retryable) == (
+        str(ordinary), ordinary.code, ordinary.retryable,
+    )
+
+
 def test_storage_budget_requires_attention_and_throttling_keeps_backoff():
     error = _status_error(429, {
         "schema_version": "1.0", "error": "project_storage_limit", "message": "Private text",
