@@ -1,0 +1,708 @@
+"""Versioned Studio-Toolbox handoff schemas, wire validators and legacy normalization."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import re
+from datetime import datetime
+from pathlib import PurePosixPath
+from typing import Any, Literal
+
+from pydantic import (
+    Field,
+    JsonValue,
+    ModelWrapValidatorHandler,
+    SerializerFunctionWrapHandler,
+    StrictInt,
+    StrictStr,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
+
+from fpvs_studio.core.condition_modifiers import ConditionModifier
+from fpvs_studio.core.demographics import DemographicsQuestions
+from fpvs_studio.core.enums import (
+    BLOCK_ORDERING_POLICIES,
+    SAVED_ORDERING_POLICIES,
+    DutyCycleMode,
+    ExperimentCategory,
+    InterConditionMode,
+    SessionOrderingPolicy,
+    StimulusModality,
+    StimulusVariant,
+    TriggerBackendKind,
+)
+from fpvs_studio.core.execution import AcquisitionEvidence, RecordingSnapshot
+from fpvs_studio.core.experiment_categories import require_valid_experiment_category
+from fpvs_studio.core.models import (
+    AttentionalBlinkSettings,
+    AttentionalBlinkStreamSettings,
+    ConditionDefaults,
+    ConditionPresentationSettings,
+    FPVSBaseModel,
+    ProjectFile,
+    ProjectPresentationSettings,
+    ProjectRecordingSettings,
+    RandomizationAlgorithmVersion,
+    RandomizationModes,
+    RandomizationSeeds,
+    SessionSettings,
+    TaskBinding,
+    TaskModule,
+    validate_project_relative_path,
+    validate_slug,
+    with_inferred_experiment_category,
+    with_legacy_isi_source,
+)
+from fpvs_studio.core.post_questions import validate_post_question_bindings
+from fpvs_studio.core.project_config_legacy import (
+    normalize_legacy_config_payload,
+    validate_legacy_config_revision,
+)
+from fpvs_studio.core.recording_hardware import (
+    AcquisitionProfile,
+    acquisition_profile_for_recording,
+)
+from fpvs_studio.core.run_spec import RunRandomizationSpec
+from fpvs_studio.core.session_ordering import validate_saved_condition_order
+from fpvs_studio.core.task_assets import owned_image_references
+from fpvs_studio.core.trigger_codes import validate_oddball_trigger_code_policy
+from fpvs_studio.preprocessing.models import StimulusSetManifest
+
+HANDOFF_FORMAT: Literal["fpvs-handoff"] = "fpvs-handoff"
+HANDOFF_FORMAT_VERSION: Literal[2] = 2
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_TASK_ASSET_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
+
+
+class ProjectConfigError(ValueError):
+    """Raised when a `.fpvsconfig` file cannot be read, written, or imported safely."""
+
+
+class ProjectConfigProducer(FPVSBaseModel):
+    """Application metadata for the config producer."""
+
+    application: str = "FPVS Studio"
+    version: str = Field(min_length=1)
+    exported_at: datetime | None = None
+
+
+class ProjectConfigProject(FPVSBaseModel):
+    """Project identity and participant-session policy exported for setup handoff."""
+
+    project_id: str
+    name: str
+    template_id: str
+    description: str = ""
+    allow_repeated_participant_sessions: bool = False
+    demographics_questions: DemographicsQuestions | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_demographics(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.demographics_questions is None:
+            payload.pop("demographics_questions", None)
+        return payload
+
+    @field_validator("project_id")
+    @classmethod
+    def validate_project_id(cls, value: str) -> str:
+        return validate_slug(value, field_name="project_id")
+
+
+class ProjectConfigCondition(FPVSBaseModel):
+    """Condition setup fields needed by Studio and downstream setup tools."""
+
+    condition_id: str
+    name: str
+    trigger_code: StrictInt = Field(ge=0, le=255)
+    base_stimulus_set_id: str
+    oddball_stimulus_set_id: str
+    t2_stimulus_set_id: str | None = None
+    isi_stimulus_set_id: str | None = None
+    attentional_blink: AttentionalBlinkSettings | AttentionalBlinkStreamSettings | None = None
+    stimulus_variant: StimulusVariant = StimulusVariant.ORIGINAL
+    sequence_count: int = Field(gt=0)
+    oddball_cycle_repeats_per_sequence: int = Field(ge=1)
+    base_hz: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    stream_duration_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    presentation_count: StrictInt | None = Field(default=None, gt=0)
+    duty_cycle_mode: DutyCycleMode = DutyCycleMode.CONTINUOUS
+    order_index: int = Field(ge=0)
+    instructions: str = ""
+    presentation: ConditionPresentationSettings = Field(
+        default_factory=ConditionPresentationSettings
+    )
+    pre_task_bindings: list[TaskBinding] = Field(default_factory=list)
+    post_task_bindings: list[TaskBinding] = Field(default_factory=list)
+    masking_catch: bool = False
+
+    @model_serializer(mode="wrap")
+    def serialize_optional_masking_catch(
+        self, handler: SerializerFunctionWrapHandler,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if not self.masking_catch:
+            payload.pop("masking_catch", None)
+        if self.base_hz is None:
+            payload.pop("base_hz", None)
+        if self.stream_duration_seconds is None:
+            payload.pop("stream_duration_seconds", None)
+        if self.presentation_count is None:
+            payload.pop("presentation_count", None)
+        return payload
+
+    @field_validator("condition_id", "base_stimulus_set_id", "oddball_stimulus_set_id")
+    @classmethod
+    def validate_ids(cls, value: str) -> str:
+        return validate_slug(value, field_name="condition or stimulus set id")
+
+    @model_validator(mode="before")
+    @classmethod
+    def preserve_legacy_isi_source(cls, value: object) -> object:
+        return with_legacy_isi_source(value)
+
+    @field_validator("t2_stimulus_set_id", "isi_stimulus_set_id")
+    @classmethod
+    def validate_t2_id(cls, value: str | None) -> str | None:
+        return validate_slug(value, field_name="T2 stimulus set id") if value is not None else None
+
+
+class ProjectConfigStimulusSet(FPVSBaseModel):
+    """Editable stimulus-set payload preserved for config import/export."""
+
+    set_id: str
+    name: str
+    modality: StimulusModality = StimulusModality.IMAGE
+    source_dir: str | None = None
+    words: list[str] = Field(default_factory=list)
+
+    @field_validator("set_id")
+    @classmethod
+    def validate_set_id(cls, value: str) -> str:
+        return validate_slug(value, field_name="stimulus set id")
+
+    @field_validator("source_dir")
+    @classmethod
+    def validate_source_dir(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_project_relative_path(value)
+
+
+class ProjectConfigDisplay(FPVSBaseModel):
+    """Display geometry needed to reproduce the intended visual angle."""
+
+    fullscreen: bool = True
+    background_color: str | tuple[int, int, int]
+    monitor_name: str | None = None
+    preferred_refresh_hz: float | None = Field(default=None, gt=0)
+    stimulus_width_degrees: float = Field(gt=0)
+    viewing_distance_cm: float = Field(gt=0)
+    screen_width_cm: float = Field(gt=0)
+    screen_width_px: int = Field(gt=0)
+    screen_height_px: int = Field(gt=0)
+    use_current_screen_resolution: bool = False
+    stimulus_width_cm: float = Field(gt=0)
+    stimulus_width_px: int = Field(gt=0)
+
+
+class ProjectConfigProtocol(FPVSBaseModel):
+    """Project-wide FPVS base and oddball cadence."""
+
+    base_hz: float = Field(default=6.0, gt=0)
+    oddball_every_n: int = Field(default=5, ge=1)
+
+
+class ProjectConfigSession(FPVSBaseModel):
+    """Editable session settings exported with the config."""
+
+    block_count: int = Field(ge=1)
+    session_seed: int = Field(ge=0)
+    randomization_mode: Literal["fixed", "new"] | None = None
+    randomization_modes: RandomizationModes | None = None
+    stimulus_seed: StrictInt | None = Field(default=None, ge=0, lt=2**31)
+    fixation_seed: StrictInt | None = Field(default=None, ge=0, lt=2**31)
+    saved_condition_order: list[StrictStr] | None = None
+    condition_ordering: Literal["randomized_blocks"] | None = None
+    randomize_conditions_per_block: bool = True
+    randomize_across_blocks: bool = False
+    inter_condition_mode: InterConditionMode = InterConditionMode.MANUAL_CONTINUE
+    inter_condition_break_seconds: float = Field(ge=0)
+    continue_key: str = "space"
+    show_condition_title_on_screen: bool = False
+
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_randomization_settings(cls, value: object) -> object:
+        if isinstance(value, dict) and any(
+            value.get(field) is not None
+            for field in (
+                "randomization_mode", "randomization_modes", "stimulus_seed", "fixation_seed",
+                "saved_condition_order", "condition_ordering",
+            )
+        ):
+            # Preserve the source owner's strict seed/policy validation before coercion.
+            SessionSettings.model_validate(value)
+        return value
+
+    @model_serializer(mode="wrap")
+    def serialize_optional_randomization(
+        self, handler: SerializerFunctionWrapHandler,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        for field in (
+            "randomization_mode", "randomization_modes", "stimulus_seed", "fixation_seed",
+            "saved_condition_order", "condition_ordering",
+        ):
+            if getattr(self, field) is None:
+                payload.pop(field, None)
+        return payload
+
+
+class ProjectConfigTriggers(FPVSBaseModel):
+    """Trigger settings needed by Studio and Toolbox setup."""
+
+    backend: TriggerBackendKind
+    enabled: bool
+    serial_port: str | None = None
+    baudrate: int = Field(gt=0)
+    oddball_trigger_code: StrictInt = Field(ge=1, le=255)
+    allow_nonstandard_oddball_trigger_code: bool = False
+    pulse_width_ms: int = Field(ge=0)
+    reset_code: StrictInt | None = Field(default=None, ge=0, le=0)
+    reset_delay_ms: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_locked_oddball_trigger_code(self) -> ProjectConfigTriggers:
+        validate_oddball_trigger_code_policy(
+            self.oddball_trigger_code,
+            allow_nonstandard=self.allow_nonstandard_oddball_trigger_code,
+        )
+        return self
+
+
+class ProjectConfigToolbox(FPVSBaseModel):
+    """Toolbox-oriented setup fields kept simple for future import."""
+
+    project_title: str
+    event_map: dict[str, StrictInt] = Field(default_factory=dict)
+    oddball_trigger_code: StrictInt = Field(ge=1, le=255)
+    handoff_schema_version: Literal["1.0"] | None = Field(default=None, exclude=True)
+    acquisition_profile: AcquisitionProfile | None = None
+    experiment_id: str | None = None
+    experiment_version: str | None = None
+    protocol_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    study_id: str | None = None
+
+
+class ProjectConfigTriggerEvent(FPVSBaseModel):
+    """One compiled trigger event included in a completed config."""
+
+    frame_index: int = Field(ge=-1)
+    code: StrictInt = Field(ge=1, le=255)
+    label: str
+
+    @model_validator(mode="after")
+    def validate_pre_stream_marker(self) -> ProjectConfigTriggerEvent:
+        if self.frame_index == -1 and self.label != "condition_start":
+            raise ValueError("Only condition_start may use pre-stream marker frame -1.")
+        return self
+
+
+class ProjectConfigCompletedRun(FPVSBaseModel):
+    """One realized run entry from a completed session plan."""
+
+    global_order_index: int = Field(ge=0)
+    block_index: int = Field(ge=0)
+    index_within_block: int = Field(ge=0)
+    run_id: str
+    condition_id: str
+    condition_name: str
+    random_seed: int = Field(ge=0)
+    randomization: RunRandomizationSpec | None = None
+    trigger_events: list[ProjectConfigTriggerEvent] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def serialize_optional_randomization(
+        self, handler: SerializerFunctionWrapHandler,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.randomization is None:
+            payload.pop("randomization", None)
+        return payload
+
+
+class ProjectConfigCompletedSession(FPVSBaseModel):
+    """Optional reproducibility summary for a completed session."""
+
+    session_id: str
+    session_seed: int = Field(ge=0)
+    randomization_mode: Literal["fixed", "new"] | None = None
+    randomization_modes: RandomizationModes | None = None
+    randomization_seeds: RandomizationSeeds | None = None
+    randomization_algorithm_version: RandomizationAlgorithmVersion | None = None
+    ordering_policy: SessionOrderingPolicy | None = None
+    refresh_hz: float = Field(gt=0, allow_inf_nan=False)
+    block_orders: list[list[str]] = Field(default_factory=list)
+    source_run_dir: str
+    ordered_runs: list[ProjectConfigCompletedRun] = Field(default_factory=list)
+    execution_id: str | None = None
+    participant_number: str | None = None
+    participant_session_number: StrictInt | None = Field(default=None, ge=1)
+    acquisition_evidence: AcquisitionEvidence | None = None
+    manual_removed_electrodes: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_electrode_snapshot(
+        self, handler: SerializerFunctionWrapHandler,
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if "manual_removed_electrodes" in self.model_fields_set:
+            payload["manual_removed_electrodes"] = self.manual_removed_electrodes
+        for field in (
+            "randomization_mode", "randomization_modes", "randomization_seeds",
+            "randomization_algorithm_version",
+            "ordering_policy",
+        ):
+            if getattr(self, field) is None:
+                payload.pop(field, None)
+        return payload
+
+    @model_validator(mode="after")
+    def validate_randomization_provenance(self) -> ProjectConfigCompletedSession:
+        if self.ordering_policy in SAVED_ORDERING_POLICIES and (
+            (self.randomization_modes.condition_order if self.randomization_modes is not None
+                 else self.randomization_mode) != "fixed" or self.randomization_seeds is None
+        ):
+            raise ValueError("Saved ordering policy requires fixed randomization.")
+        if self.block_orders or self.ordering_policy is not None:
+            expected = [
+                (block_index, within_block, condition_id)
+                for block_index, block in enumerate(self.block_orders)
+                for within_block, condition_id in enumerate(block)
+            ]
+            if len(self.ordered_runs) != len(expected) or any(
+                run.global_order_index != index or
+                (run.block_index, run.index_within_block, run.condition_id) != expected[index]
+                for index, run in enumerate(self.ordered_runs)
+            ):
+                raise ValueError("Completed block order and positions must match the ordered runs.")
+        if self.randomization_modes is not None and (
+            self.randomization_mode != self.randomization_modes.aggregate
+        ):
+            raise ValueError("Per-category randomization must match the overall policy.")
+        values = (self.randomization_mode, self.randomization_seeds,
+                  self.randomization_algorithm_version)
+        if self.randomization_modes is not None or any(value is not None for value in values):
+            if any(value is None for value in values):
+                raise ValueError("Completed randomization provenance requires mode and all seeds.")
+            assert self.randomization_seeds is not None
+            if self.session_seed != self.randomization_seeds.condition_order_seed:
+                raise ValueError("Completed session_seed must match its condition-order seed.")
+            if any(run.randomization is None
+                   or run.randomization.seeds != self.randomization_seeds
+                   or run.randomization.mode != self.randomization_mode
+                   or run.randomization.modes != self.randomization_modes
+                   or run.randomization.algorithm_version != self.randomization_algorithm_version
+                   or run.randomization.stimulus_order_seed != run.random_seed
+                   for run in self.ordered_runs):
+                raise ValueError("Completed runs must match the resolved randomization provenance.")
+        elif any(run.randomization is not None for run in self.ordered_runs):
+            raise ValueError("Completed run randomization requires session provenance.")
+        return self
+
+    @field_validator("source_run_dir")
+    @classmethod
+    def validate_source_run_dir(cls, value: str) -> str:
+        return validate_project_relative_path(value)
+
+
+class ProjectConfigStimulusProvenance(FPVSBaseModel):
+    """Stimulus manifest provenance copied into the config."""
+
+    preprocessing_version: str | None = None
+    generated_at: datetime | None = None
+    sets: list[StimulusSetManifest] = Field(default_factory=list)
+
+
+class ProjectConfigTaskAsset(FPVSBaseModel):
+    """One self-contained task image carried by a portable config."""
+
+    task_id: str
+    relative_path: str
+    sha256: str
+    data_base64: str
+
+    @field_validator("task_id")
+    @classmethod
+    def validate_task_id(cls, value: str) -> str:
+        return validate_slug(value, field_name="task_id")
+
+    @field_validator("relative_path")
+    @classmethod
+    def validate_relative_path(cls, value: str) -> str:
+        return validate_project_relative_path(value)
+
+    @field_validator("sha256")
+    @classmethod
+    def validate_sha256(cls, value: str) -> str:
+        normalized = value.lower()
+        if not _SHA256_RE.fullmatch(normalized):
+            raise ValueError("Task asset sha256 must contain 64 lowercase hex characters.")
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> ProjectConfigTaskAsset:
+        path = PurePosixPath(self.relative_path)
+        required_prefix = ("stimuli", "task-assets", self.task_id)
+        if path.parts[:3] != required_prefix or len(path.parts) < 4:
+            raise ValueError(
+                f"Task asset must live beneath stimuli/task-assets/{self.task_id}/."
+            )
+        if path.suffix.lower() not in _TASK_ASSET_SUFFIXES:
+            raise ValueError(f"Unsupported task asset extension: {path.suffix}")
+        try:
+            decoded = base64.b64decode(self.data_base64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("Task asset data_base64 is not valid base64 data.") from exc
+        if hashlib.sha256(decoded).hexdigest() != self.sha256:
+            raise ValueError("Task asset data does not match its sha256 digest.")
+        return self
+
+
+class ProjectConfigFile(FPVSBaseModel):
+    """Top-level Studio `.fpvsconfig` interchange file."""
+
+    format: Literal["fpvs-handoff"]
+    format_version: Literal[2]
+    kind: Literal["setup", "completed_session"]
+    metadata: dict[str, JsonValue] = Field(default_factory=dict)
+    experiment_category: ExperimentCategory = Field(
+        default=ExperimentCategory.FPVS_ODDBALL, frozen=True
+    )
+    producer: ProjectConfigProducer
+    project: ProjectConfigProject
+    conditions: list[ProjectConfigCondition] = Field(default_factory=list)
+    condition_defaults: ConditionDefaults | None = None
+    stimulus_sets: list[ProjectConfigStimulusSet] = Field(default_factory=list)
+    task_modules: list[TaskModule] = Field(default_factory=list)
+    condition_modifiers: list[ConditionModifier] = Field(default_factory=list)
+    task_assets: list[ProjectConfigTaskAsset] = Field(default_factory=list)
+    display: ProjectConfigDisplay
+    presentation: ProjectPresentationSettings = Field(default_factory=ProjectPresentationSettings)
+    recording: ProjectRecordingSettings | None = None
+    protocol: ProjectConfigProtocol
+    session: ProjectConfigSession
+    triggers: ProjectConfigTriggers
+    toolbox: ProjectConfigToolbox
+    stimulus_provenance: ProjectConfigStimulusProvenance | None = None
+    completed_session: ProjectConfigCompletedSession | None = None
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def normalize_legacy(
+        cls, value: Any, handler: ModelWrapValidatorHandler[ProjectConfigFile],
+    ) -> ProjectConfigFile:
+        payload, legacy_version = normalize_legacy_config_payload(value)
+        config = handler(with_inferred_experiment_category(payload))
+        if legacy_version is not None:
+            validate_legacy_config_revision(config, legacy_version)
+        return config
+
+    @field_validator("format_version", mode="before")
+    @classmethod
+    def validate_format_revision(cls, value: object) -> object:
+        if type(value) is not int or value != HANDOFF_FORMAT_VERSION:
+            raise ValueError(
+                f"Unsupported FPVS handoff format revision: {value!r}. Expected integer 2."
+            )
+        return value
+
+    @model_validator(mode="after")
+    def validate_document_kind(self) -> ProjectConfigFile:
+        expected = "completed_session" if self.completed_session is not None else "setup"
+        if self.kind != expected:
+            raise ValueError(f"Handoff kind must be {expected!r} for its completion content.")
+        return self
+
+    def matches_recording(self, snapshot: RecordingSnapshot) -> bool:
+        """Compare the saved recorder declaration with the available launch evidence."""
+        selected = self.recording.recording_backend if self.recording else "serial"
+        montage = self.recording.electrode_montage if self.recording else None
+        wired_fields: tuple[tuple[int | None, int | None], ...] = ()
+        if self.recording and snapshot.effective_backend == "egi_din":
+            wired_fields = (
+                (self.recording.egi_parallel_address, snapshot.parallel_port_address),
+                (self.recording.egi_pulse_width_ms, snapshot.trigger_pulse_width_ms),
+            )
+        elif self.recording and snapshot.effective_backend == "ant_mylab_ttl":
+            wired_fields = (
+                (self.recording.ant_parallel_address, snapshot.parallel_port_address),
+                (self.recording.ant_pulse_width_ms, snapshot.trigger_pulse_width_ms),
+                (self.recording.ant_sampling_rate_hz, snapshot.ant_sampling_rate_hz),
+            )
+        return (
+            selected == snapshot.selected_backend
+            and montage == snapshot.electrode_montage
+            and self.toolbox.acquisition_profile == snapshot.acquisition_profile
+            and snapshot.acquisition_profile == acquisition_profile_for_recording(selected)
+            and all(saved is None or captured is None or saved == captured
+                    for saved, captured in wired_fields)
+        )
+
+    @model_validator(mode="after")
+    def validate_montage_declaration(self) -> ProjectConfigFile:
+        montage = self.recording.electrode_montage if self.recording else None
+        evidence = self.completed_session.acquisition_evidence if self.completed_session else None
+        if montage is not None and self.completed_session and evidence is None:
+            raise ValueError("A completed session montage requires captured recording evidence.")
+        if (self.recording and montage is not None
+                and self.toolbox.acquisition_profile != self.recording.acquisition_profile):
+            raise ValueError("The recording montage and Toolbox acquisition profile disagree.")
+        if evidence and (not self.matches_recording(evidence.recording)
+                         or evidence.acquisition_profile != self.toolbox.acquisition_profile):
+            raise ValueError("The recording montage or recorder differs from the captured session. "
+                             "Check the recording identity and wired trigger settings.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_completed_recording(self) -> ProjectConfigFile:
+        completed = self.completed_session
+        if completed is None or completed.acquisition_evidence is None:
+            return self
+        evidence = completed.acquisition_evidence
+        evidence.check_trigger_transport()
+        if evidence.project_id != self.project.project_id:
+            raise ValueError("The acquisition evidence belongs to a different project.")
+        if (not all(value.strip() for value in (
+                    completed.session_id, evidence.execution_id, evidence.participant_number))
+                or evidence.session_id != completed.session_id
+                or evidence.execution_id != completed.execution_id
+                or evidence.participant_number != completed.participant_number
+                or evidence.participant_session_number != completed.participant_session_number):
+            raise ValueError("The acquisition evidence session association does not match.")
+        if (evidence.state != "completed" or evidence.export_error
+                or evidence.recording.effective_backend == "null"
+                or any(run.state != "completed" for run in evidence.runs)):
+            raise ValueError("The recording handoff was not successfully completed.")
+        conditions = {item.condition_id: item.name for item in self.conditions}
+        planned = completed.ordered_runs
+        if (not planned or len(planned) != len(evidence.runs)
+                or len({run.run_id for run in planned}) != len(planned)
+                or any((run.run_id, run.condition_id, run.condition_name)
+                       != (actual.run_id, actual.condition_id, actual.condition_name)
+                       or not run.run_id.strip()
+                       or conditions.get(run.condition_id) != run.condition_name
+                       for run, actual in zip(planned, evidence.runs, strict=True))):
+            raise ValueError("Recorded runs must match the project conditions and compiled order.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_task_asset_inventory(self) -> ProjectConfigFile:
+        if any(task.simple_post_questions for task in self.task_modules):
+            for condition in self.conditions:
+                validate_post_question_bindings(
+                    pre_bindings=condition.pre_task_bindings,
+                    post_bindings=condition.post_task_bindings, modules=self.task_modules,
+                )
+        saved_order = self.session.saved_condition_order
+        completed_policy = (self.completed_session.ordering_policy
+                            if self.completed_session is not None else None)
+        if (self.session.condition_ordering is not None
+                or completed_policy in BLOCK_ORDERING_POLICIES):
+            if self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
+                raise ValueError(
+                    "Randomized condition blocks are unavailable for Attentional-Blink."
+                )
+        if saved_order is not None:
+            masking_tasks = {task_id for modifier in self.condition_modifiers
+                             if modifier.masking is not None for task_id in modifier.pre_task_ids}
+            if (self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
+                    or any(binding.task_id in masking_tasks for condition in self.conditions
+                           for binding in condition.pre_task_bindings)):
+                raise ValueError("Saved condition order is unavailable for native AB or masking.")
+            if (self.session.randomization_modes.condition_order
+                if self.session.randomization_modes is not None
+                else self.session.randomization_mode) == "fixed":
+                validate_saved_condition_order(saved_order, {
+                    condition.condition_id: (condition.presentation_count
+                                             if condition.presentation_count is not None
+                                             else self.session.block_count)
+                    for condition in self.conditions
+                }, randomized_blocks=self.session.condition_ordering == "randomized_blocks")
+        if (self.session.randomization_mode is not None or (
+            self.completed_session is not None
+            and self.completed_session.randomization_seeds is not None
+        )):
+            masking_tasks = {task_id for modifier in self.condition_modifiers
+                             if modifier.masking is not None for task_id in modifier.pre_task_ids}
+            if (self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
+                    or any(binding.task_id in masking_tasks for condition in self.conditions
+                           for binding in condition.pre_task_bindings)):
+                raise ValueError("Randomization controls are unavailable for native AB or masking.")
+        has_presentation_counts = any(
+            condition.presentation_count is not None for condition in self.conditions
+        ) or (
+            self.condition_defaults is not None
+            and self.condition_defaults.presentation_count is not None
+        )
+        if has_presentation_counts:
+            if self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
+                raise ValueError("Presentation counts are unavailable for Attentional-Blink.")
+            masking_pre_tasks = {
+                task_id for modifier in self.condition_modifiers if modifier.masking is not None
+                for task_id in modifier.pre_task_ids
+            }
+            if any(
+                (condition.presentation_count is not None or (
+                    self.condition_defaults is not None
+                    and self.condition_defaults.presentation_count is not None
+                )) and any(binding.task_id in masking_pre_tasks
+                           for binding in condition.pre_task_bindings)
+                for condition in self.conditions
+            ):
+                raise ValueError("Presentation counts are unavailable for masking groups.")
+        if self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK and any(
+            condition.stream_duration_seconds is not None for condition in self.conditions
+        ) or (
+            self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
+            and self.condition_defaults is not None
+            and self.condition_defaults.stream_duration_seconds is not None
+        ):
+            raise ValueError("Stream duration overrides are unavailable for Attentional-Blink.")
+        if self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK and any(
+            condition.base_hz is not None for condition in self.conditions
+        ):
+            raise ValueError("Condition frequency overrides are unavailable for Attentional-Blink.")
+        referenced = set(owned_image_references(self.task_modules, self.condition_modifiers))
+        embedded = [(asset.task_id, asset.relative_path) for asset in self.task_assets]
+        if len(embedded) != len(set(embedded)):
+            raise ValueError("Portable task asset ownership/path pairs must be unique.")
+        if referenced != set(embedded):
+            missing = sorted(referenced - set(embedded))
+            extra = sorted(set(embedded) - referenced)
+            details = []
+            if missing:
+                details.append(
+                    "missing embedded assets: "
+                    + ", ".join(f"{task_id}:{path}" for task_id, path in missing[:5])
+                )
+            if extra:
+                details.append(
+                    "unreferenced embedded assets: "
+                    + ", ".join(f"{task_id}:{path}" for task_id, path in extra[:5])
+                )
+            raise ValueError("Task asset inventory mismatch (" + "; ".join(details) + ").")
+        return self
+
+
+def require_config_category(project: ProjectFile | ProjectConfigFile) -> None:
+    try:
+        require_valid_experiment_category(project)
+    except ValueError as exc:
+        raise ProjectConfigError(str(exc)) from exc

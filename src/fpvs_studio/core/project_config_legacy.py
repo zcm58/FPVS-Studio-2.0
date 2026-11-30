@@ -18,7 +18,7 @@ from fpvs_studio.core.task_models import (
 )
 
 if TYPE_CHECKING:
-    from fpvs_studio.core.project_config import ProjectConfigFile
+    from fpvs_studio.core.project_config_models import ProjectConfigFile
 
 
 LEGACY_CONFIG_VERSIONS = tuple(f"1.{minor}.0" for minor in range(16))

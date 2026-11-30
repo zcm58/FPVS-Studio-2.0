@@ -1,10 +1,11 @@
 # Studio–Toolbox config format
 
-`core/project_config.py` owns the `.fpvsconfig` exchange contract;
-`core/project_config_legacy.py` isolates historical normalization and validation.
-Setup and
-completed-session exports use one format; application release numbers identify
-the producer and do not select a different schema for each authoring feature.
+`core/project_config_models.py` defines the `.fpvsconfig` schema and its validation.
+`core/project_config_legacy.py` handles historical normalization and validation.
+`core/project_config_storage.py` reads, writes and locates retained files.
+`core/project_config.py` converts between the exchange models and editable projects
+and provides the public API. Setup and completed-session exports use the same
+format. The application release number identifies the producer.
 
 ## Current envelope
 

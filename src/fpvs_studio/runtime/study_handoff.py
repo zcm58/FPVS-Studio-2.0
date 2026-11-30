@@ -13,7 +13,8 @@ from uuid import UUID
 from fpvs_studio import __version__
 from fpvs_studio.core.execution import AcquisitionEvidence
 from fpvs_studio.core.paths import project_json_path, resolve_project_relative_path
-from fpvs_studio.core.project_config import ProjectConfigFile, read_retained_session_config
+from fpvs_studio.core.project_config_models import ProjectConfigFile
+from fpvs_studio.core.project_config_storage import read_retained_session_config
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.serialization import atomic_text_write, load_project_file, read_json_file
 from fpvs_studio.runtime.participant_history import _iter_session_history_summaries
