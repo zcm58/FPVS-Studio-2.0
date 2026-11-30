@@ -10,8 +10,9 @@ import hashlib
 import io
 import json
 import os
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
+from operator import attrgetter
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -22,12 +23,8 @@ from openpyxl.styles import Alignment, Font, PatternFill  # type: ignore[import-
 from openpyxl.utils import get_column_letter  # type: ignore[import-untyped]
 
 from fpvs_studio.core.execution import (
-    FixationResponseRecord,
-    FrameIntervalRecord,
-    ResponseRecord,
     RunExecutionSummary,
     SessionExecutionSummary,
-    TriggerRecord,
 )
 from fpvs_studio.core.models import DisplayValidationReport, validate_project_relative_path
 from fpvs_studio.core.paths import (
@@ -654,63 +651,48 @@ def _event_row(event: StimulusEvent) -> tuple[object, ...]:
     )
 
 
-def _fixation_response_row(
-    event: FixationResponseRecord, summary: RunExecutionSummary,
-) -> tuple[object, ...]:
-    return (
-        event.event_index,
-        event.start_frame,
-        event.duration_frames,
-        event.responded,
-        event.first_response_key,
-        event.response_frame,
-        event.response_time_s,
-        event.rt_frames,
-        event.outcome,
-        event.target_onset_time_s,
-        event.rt_s,
-        (
-            summary.runtime_metadata.fixation_rt_scoring_source
-            if summary.runtime_metadata is not None
-            else ""
-        ),
+_fixation_fields = attrgetter(*_FIXATION_EVENTS_HEADER[:-1])
+_response_fields = attrgetter(*_RESPONSES_HEADER[:-1])
+_frame_interval_row = attrgetter(*_FRAME_INTERVALS_HEADER)
+_trigger_row = attrgetter(*_TRIGGER_LOG_HEADER)
+
+
+def _write_result_tables(
+    output_dir: Path, summary: RunExecutionSummary | SessionExecutionSummary,
+) -> None:
+    """Use the same row layout at both export levels, prefixing session rows with run ID."""
+
+    def write_table(
+        name: str, header: list[str],
+        run_rows: Callable[[RunExecutionSummary], Iterable[tuple[object, ...]]],
+        *, id_column: str = "run_id",
+    ) -> None:
+        if isinstance(summary, SessionExecutionSummary):
+            rows = ((run.run_id, *row) for run in summary.run_results for row in run_rows(run))
+            _write_csv(output_dir / name, [id_column, *header], rows)
+        else:
+            _write_csv(output_dir / name, header, run_rows(summary))
+
+    def scored_rows(
+        run: RunExecutionSummary, records: Iterable[object], fields: attrgetter,
+    ) -> Iterable[tuple[object, ...]]:
+        source = run.runtime_metadata.fixation_rt_scoring_source if run.runtime_metadata else ""
+        return ((*fields(record), source) for record in records)
+
+    write_table(
+        "fixation_events.csv", _FIXATION_EVENTS_HEADER,
+        lambda run: scored_rows(run, run.fixation_responses, _fixation_fields),
     )
-
-
-def _response_row(response: ResponseRecord, summary: RunExecutionSummary) -> tuple[object, ...]:
-    return (
-        response.response_index,
-        response.key,
-        response.frame_index,
-        response.time_s,
-        response.matched_event_index,
-        response.rt_frames,
-        response.correct,
-        response.outcome,
-        response.rt_s,
-        (
-            summary.runtime_metadata.fixation_rt_scoring_source
-            if summary.runtime_metadata is not None
-            else ""
-        ),
+    write_table(
+        "responses.csv", _RESPONSES_HEADER,
+        lambda run: scored_rows(run, run.response_log, _response_fields),
     )
-
-
-def _frame_interval_row(interval: FrameIntervalRecord) -> tuple[object, ...]:
-    return (interval.frame_index, interval.interval_s)
-
-
-def _trigger_row(trigger: TriggerRecord) -> tuple[object, ...]:
-    return (
-        trigger.trigger_index,
-        trigger.frame_index,
-        trigger.time_s,
-        trigger.code,
-        trigger.label,
-        trigger.backend_name,
-        trigger.status,
-        trigger.message,
-    )
+    write_table("frame_intervals.csv", _FRAME_INTERVALS_HEADER,
+                lambda run: map(_frame_interval_row, run.frame_intervals))
+    write_table("trigger_log.csv", _TRIGGER_LOG_HEADER,
+                lambda run: map(_trigger_row, run.trigger_log))
+    write_table(TASK_RESPONSES_FILENAME, TASK_RESPONSES_HEADER,
+                lambda run: map(_task_response_row, run.task_responses), id_column="session_run_id")
 
 
 def write_run_artifacts(output_dir: Path, run_spec: RunSpec, summary: RunExecutionSummary) -> None:
@@ -743,31 +725,7 @@ def write_run_artifacts(output_dir: Path, run_spec: RunSpec, summary: RunExecuti
         _EVENTS_HEADER,
         [_event_row(event) for event in run_spec.stimulus_sequence],
     )
-    _write_csv(
-        output_dir / "fixation_events.csv",
-        _FIXATION_EVENTS_HEADER,
-        [_fixation_response_row(event, summary) for event in summary.fixation_responses],
-    )
-    _write_csv(
-        output_dir / "responses.csv",
-        _RESPONSES_HEADER,
-        [_response_row(response, summary) for response in summary.response_log],
-    )
-    _write_csv(
-        output_dir / "frame_intervals.csv",
-        _FRAME_INTERVALS_HEADER,
-        [_frame_interval_row(interval) for interval in summary.frame_intervals],
-    )
-    _write_csv(
-        output_dir / "trigger_log.csv",
-        _TRIGGER_LOG_HEADER,
-        [_trigger_row(trigger) for trigger in summary.trigger_log],
-    )
-    _write_csv(
-        output_dir / "task_responses.csv",
-        TASK_RESPONSES_HEADER,
-        [_task_response_row(response) for response in summary.task_responses],
-    )
+    _write_result_tables(output_dir, summary)
     _write_warnings(output_dir / "warnings.log", summary.warnings)
 
 
@@ -900,51 +858,7 @@ def write_session_artifacts(
             for event in entry.run_spec.stimulus_sequence
         ],
     )
-    _write_csv(
-        output_dir / "fixation_events.csv",
-        ["run_id", *_FIXATION_EVENTS_HEADER],
-        [
-            (run_result.run_id, *_fixation_response_row(event, run_result))
-            for run_result in summary.run_results
-            for event in run_result.fixation_responses
-        ],
-    )
-    _write_csv(
-        output_dir / "responses.csv",
-        ["run_id", *_RESPONSES_HEADER],
-        [
-            (run_result.run_id, *_response_row(response, run_result))
-            for run_result in summary.run_results
-            for response in run_result.response_log
-        ],
-    )
-    _write_csv(
-        output_dir / "frame_intervals.csv",
-        ["run_id", *_FRAME_INTERVALS_HEADER],
-        [
-            (run_result.run_id, *_frame_interval_row(interval))
-            for run_result in summary.run_results
-            for interval in run_result.frame_intervals
-        ],
-    )
-    _write_csv(
-        output_dir / "trigger_log.csv",
-        ["run_id", *_TRIGGER_LOG_HEADER],
-        [
-            (run_result.run_id, *_trigger_row(trigger))
-            for run_result in summary.run_results
-            for trigger in run_result.trigger_log
-        ],
-    )
-    _write_csv(
-        output_dir / "task_responses.csv",
-        ["session_run_id", *TASK_RESPONSES_HEADER],
-        [
-            (run_result.run_id, *_task_response_row(response))
-            for run_result in summary.run_results
-            for response in run_result.task_responses
-        ],
-    )
+    _write_result_tables(output_dir, summary)
     _write_warnings(output_dir / "warnings.log", summary.warnings)
     if project_root is not None:
         append_session_condition_history(project_root, session_plan, summary)
