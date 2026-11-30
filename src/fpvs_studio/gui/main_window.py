@@ -60,6 +60,11 @@ from fpvs_studio.gui.monitor_selection_dialog import (
     choose_experiment_display,
     selected_display_options,
 )
+from fpvs_studio.gui.participant_launch import (
+    LaunchTaskResult,
+    ParticipantLaunchDetails,
+    prepare_participant_launch,
+)
 from fpvs_studio.gui.processing_page import (
     BundleExportProcessingPage,
     BundleExportResultPage,
@@ -71,8 +76,6 @@ from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
 from fpvs_studio.gui.run_page import (
     TEST_MODE_PARTICIPANT_NUMBER,
     BioSemiRecordingConfirmationDialog,
-    LaunchTaskResult,
-    ParticipantLaunchDetails,
     ParticipantNumberDialog,
     ParticipantSessionCheckTask,
     TestModeLaunchConfirmationDialog,
@@ -1237,23 +1240,10 @@ class StudioMainWindow(QMainWindow):
         *, local_display: DisplaySettings | None = None,
         display_device_name: str | None = None,
     ) -> None:
-        participant_number = participant_details.participant_number
         try:
-            backend = self.document.validate_recording_launch()
-            if not self.document.experiment_test_mode_enabled:
-                self.document.update_manual_removed_electrodes(
-                    participant_number, participant_details.manual_removed_electrodes,
-                )
-                self.document.save()
-            resolved_seeds = self.document.prepare_participant_randomization(
-                participant_number, participant_session_number,
-            )
-            session_plan = (
-                self.document.compile_session(
-                    refresh_hz=refresh_hz,
-                    condition_ids=participant_details.selected_condition_ids,
-                    resolved_seeds=resolved_seeds,
-                ) if local_display is None else None
+            prepared = prepare_participant_launch(
+                self.document, participant_details, refresh_hz, participant_session_number,
+                local_display=local_display, display_device_name=display_device_name,
             )
         except Exception as error:
             _show_error_dialog(self, "Launch Blocked", error)
@@ -1263,38 +1253,14 @@ class StudioMainWindow(QMainWindow):
             and not self._confirm_biosemi_recording_started()
         ):
             return
-        if not confirm_brainvision_recording(self, backend):
+        if not confirm_brainvision_recording(self, prepared.recording_backend):
             return
 
-        def _launch() -> LaunchTaskResult:
-            compiled_plan = session_plan
-            if local_display is not None:
-                from fpvs_studio.gui.local_test_display_dialog import save_local_test_resolution
-
-                save_local_test_resolution(self.document, local_display)
-                compiled_plan = self.document.compile_session(
-                    refresh_hz=refresh_hz,
-                    condition_ids=participant_details.selected_condition_ids,
-                    resolved_seeds=resolved_seeds,
-                    local_display=local_display,
-                )
-            assert compiled_plan is not None
-            summary = self.document.launch_compiled_session(
-                compiled_plan,
-                participant_number=participant_number,
-                participant_metadata=participant_details.participant_metadata,
-                participant_session_number=participant_session_number,
-                display_index=None,
-                fullscreen=True,
-                **selected_display_options(display_device_name),
-            )
-            return LaunchTaskResult(session_plan=compiled_plan, summary=summary)
-
-        self._active_launch_participant_number = participant_number
+        self._active_launch_participant_number = participant_details.participant_number
         task = ProgressTask(
             parent_widget=self,
             label="Launching experiment: Please wait",
-            callback=_launch,
+            callback=prepared.launch,
             window_title="FPVS Studio",
             persistent_thread=True,
         )
