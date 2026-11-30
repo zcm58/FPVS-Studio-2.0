@@ -6,8 +6,8 @@ Baseline reviewed: Studio 3.1.0 (2026-11-19)
 
 ## Current baseline
 
-- **View > Open Participant Results** regenerates and opens
-  `logs/participant_summary.xlsx` through the existing summary workflow. The
+- **View > Open Participant Results Workbook** opens `logs/participant_summary.xlsx`
+  and rebuilds it only when it is missing or out of date. The
   workbook includes demographics, visit and fixation information and a **Task
   Answers** sheet with original question and option text where available.
   See [participant output consolidation](../completed/output-consolidation.md)

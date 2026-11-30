@@ -910,7 +910,7 @@ class ProjectDocument(
         except PermissionError as exc:
             raise DocumentError(
                 "Participant results are out of date. Close participant_summary.xlsx "
-                "in Excel, then choose View > Open Participant Results."
+                "in Excel, then choose View > Open Participant Results Workbook."
             ) from exc
         except OSError as exc:
             raise DocumentError(

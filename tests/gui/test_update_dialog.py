@@ -114,8 +114,8 @@ def test_main_window_menu_groups_fit(
             "About",
         ]),
         (window.view_menu, [
-            "Experiment Library...", "Open Participant Results", "Fixation Task Accuracy...",
-            "Data Sharing & Comparison...", "Interrupted Sessions…",
+            "Experiment Library...", "Open Participant Results Workbook",
+            "Fixation Task Accuracy...", "Data Sharing & Comparison...", "Interrupted Sessions…",
         ]),
         (window.tools_menu, [
             "Image Resizer", "Image Equalizer", "Trigger Tester", "Condition Figure",

@@ -48,7 +48,7 @@ option shuffles do not change their meaning.
 
 ## Readable CSV
 
-The main results entry point is `View > Open Participant Results`. Its Task Answers
+The main results entry point is `View > Open Participant Results Workbook`. Its Task Answers
 sheet includes both before- and after-condition answers with original wording when
 retained. See [runtime exports](RUNTIME_EXECUTION.md#exports) for the consolidated
 workbook, historical unavailable-label rules and private research records.

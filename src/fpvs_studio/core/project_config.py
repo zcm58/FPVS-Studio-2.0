@@ -96,6 +96,7 @@ from fpvs_studio.core.project_service import ProjectScaffold
 from fpvs_studio.core.recording_hardware import (
     AcquisitionProfile,
     acquisition_profile_for_recording,
+    inactive_ttl_fields,
 )
 from fpvs_studio.core.run_spec import RunRandomizationSpec
 from fpvs_studio.core.serialization import (
@@ -400,7 +401,7 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
     ordering_policy: Literal[
         "pooled_no_adjacent", "saved_no_adjacent", "randomized_blocks", "saved_randomized_blocks",
     ] | None = None
-    refresh_hz: float = Field(gt=0)
+    refresh_hz: float = Field(gt=0, allow_inf_nan=False)
     block_orders: list[list[str]] = Field(default_factory=list)
     source_run_dir: str
     ordered_runs: list[ProjectConfigCompletedRun] = Field(default_factory=list)
@@ -433,11 +434,18 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
                  else self.randomization_mode) != "fixed" or self.randomization_seeds is None
         ):
             raise ValueError("Saved ordering policy requires fixed randomization.")
-        if self.ordering_policy is not None and (
-            [identity for block in self.block_orders for identity in block]
-            != [run.condition_id for run in self.ordered_runs]
-        ):
-            raise ValueError("Completed block order must match the ordered runs.")
+        if self.block_orders or self.ordering_policy is not None:
+            expected = [
+                (block_index, within_block, condition_id)
+                for block_index, block in enumerate(self.block_orders)
+                for within_block, condition_id in enumerate(block)
+            ]
+            if len(self.ordered_runs) != len(expected) or any(
+                run.global_order_index != index or
+                (run.block_index, run.index_within_block, run.condition_id) != expected[index]
+                for index, run in enumerate(self.ordered_runs)
+            ):
+                raise ValueError("Completed block order and positions must match the ordered runs.")
         if self.randomization_modes is not None and (
             self.randomization_mode != self.randomization_modes.aggregate
         ):
@@ -577,14 +585,28 @@ class ProjectConfigFile(FPVSBaseModel):
         return self
 
     def matches_recording(self, snapshot: RecordingSnapshot) -> bool:
-        """Compare the authored device, cap and profile with the launch declaration."""
+        """Compare the saved recorder declaration with the available launch evidence."""
         selected = self.recording.recording_backend if self.recording else "serial"
         montage = self.recording.electrode_montage if self.recording else None
+        wired_fields: tuple[tuple[int | None, int | None], ...] = ()
+        if self.recording and snapshot.effective_backend == "egi_din":
+            wired_fields = (
+                (self.recording.egi_parallel_address, snapshot.parallel_port_address),
+                (self.recording.egi_pulse_width_ms, snapshot.trigger_pulse_width_ms),
+            )
+        elif self.recording and snapshot.effective_backend == "ant_mylab_ttl":
+            wired_fields = (
+                (self.recording.ant_parallel_address, snapshot.parallel_port_address),
+                (self.recording.ant_pulse_width_ms, snapshot.trigger_pulse_width_ms),
+                (self.recording.ant_sampling_rate_hz, snapshot.ant_sampling_rate_hz),
+            )
         return (
             selected == snapshot.selected_backend
             and montage == snapshot.electrode_montage
             and self.toolbox.acquisition_profile == snapshot.acquisition_profile
             and snapshot.acquisition_profile == acquisition_profile_for_recording(selected)
+            and all(saved is None or captured is None or saved == captured
+                    for saved, captured in wired_fields)
         )
 
     @model_validator(mode="after")
@@ -596,12 +618,42 @@ class ProjectConfigFile(FPVSBaseModel):
         if (self.recording and montage is not None
                 and self.toolbox.acquisition_profile != self.recording.acquisition_profile):
             raise ValueError("The recording montage and Toolbox acquisition profile disagree.")
-        if evidence and (montage is not None or evidence.recording.electrode_montage is not None):
-            if (not self.matches_recording(evidence.recording)
-                    or evidence.acquisition_profile != self.toolbox.acquisition_profile):
-                raise ValueError(
-                    "The recording montage or recorder differs from the captured session."
-                )
+        if evidence and (not self.matches_recording(evidence.recording)
+                         or evidence.acquisition_profile != self.toolbox.acquisition_profile):
+            raise ValueError("The recording montage or recorder differs from the captured session. "
+                             "Check the recording identity and wired trigger settings.")
+        return self
+
+    @model_validator(mode="after")
+    def validate_completed_recording(self) -> ProjectConfigFile:
+        completed = self.completed_session
+        if completed is None or completed.acquisition_evidence is None:
+            return self
+        evidence = completed.acquisition_evidence
+        evidence.check_trigger_transport()
+        if evidence.project_id != self.project.project_id:
+            raise ValueError("The acquisition evidence belongs to a different project.")
+        if (not all(value.strip() for value in (
+                    completed.session_id, evidence.execution_id, evidence.participant_number))
+                or evidence.session_id != completed.session_id
+                or evidence.execution_id != completed.execution_id
+                or evidence.participant_number != completed.participant_number
+                or evidence.participant_session_number != completed.participant_session_number):
+            raise ValueError("The acquisition evidence session association does not match.")
+        if (evidence.state != "completed" or evidence.export_error
+                or evidence.recording.effective_backend == "null"
+                or any(run.state != "completed" for run in evidence.runs)):
+            raise ValueError("The recording handoff was not successfully completed.")
+        conditions = {item.condition_id: item.name for item in self.conditions}
+        planned = completed.ordered_runs
+        if (not planned or len(planned) != len(evidence.runs)
+                or len({run.run_id for run in planned}) != len(planned)
+                or any((run.run_id, run.condition_id, run.condition_name)
+                       != (actual.run_id, actual.condition_id, actual.condition_name)
+                       or not run.run_id.strip()
+                       or conditions.get(run.condition_id) != run.condition_name
+                       for run, actual in zip(planned, evidence.runs, strict=True))):
+            raise ValueError("Recorded runs must match the project conditions and compiled order.")
         return self
 
     @model_validator(mode="after")
@@ -720,6 +772,10 @@ def export_project_config(
     recording = (
         project.settings.recording.model_copy(deep=True) if project.settings.recording else None
     )
+    if recording is not None:
+        # Earlier Toolbox readers reject unknown recording fields, even for an inactive output.
+        for field in inactive_ttl_fields(recording.recording_backend):
+            setattr(recording, field, None)
     if recording is not None and session_plan is not None:
         # Historical plan-only exports have no launch snapshot for the operator's cap.
         recording.electrode_montage = None
@@ -862,11 +918,14 @@ def completed_toolbox_config(
             list(manual_removed_electrodes) if manual_removed_electrodes is not None else None
         ),
     })
-    return ProjectConfigFile.model_validate({
-        **config.model_dump(mode="python"),
-        "kind": "completed_session",
-        "completed_session": completed.model_dump(mode="python"),
-    })
+    try:
+        return ProjectConfigFile.model_validate({
+            **config.model_dump(mode="python"),
+            "kind": "completed_session",
+            "completed_session": completed.model_dump(mode="python"),
+        })
+    except ValidationError as exc:
+        raise ProjectConfigError(f"Cannot create the completed recording handoff: {exc}") from exc
 
 
 def write_project_config(path: Path, config: ProjectConfigFile) -> None:
@@ -887,14 +946,25 @@ def write_project_config(path: Path, config: ProjectConfigFile) -> None:
     )
 
 
+def _unique_handoff_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    for name, value in pairs:
+        if name in fields:
+            raise ProjectConfigError(f"Duplicate JSON field in the Studio handoff: {name!r}.")
+        fields[name] = value
+    return fields
+
+
 def read_project_config(path: Path) -> ProjectConfigFile:
     """Read a UTF-8 JSON `.fpvsconfig` file."""
 
     try:
-        raw_payload = json.loads(path.read_text(encoding="utf-8"))
+        raw_payload = json.loads(
+            path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique_handoff_fields,
+        )
     except OSError as exc:
         raise ProjectConfigError(f"Unable to read project config: {path}") from exc
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ProjectConfigError(f"Project config is not valid JSON: {path}") from exc
     if not isinstance(raw_payload, dict):
         raise ProjectConfigError("Project config must contain a JSON object.")
@@ -1114,28 +1184,8 @@ def read_retained_session_config(path: Path, project_id: str) -> ProjectConfigFi
     evidence = completed.acquisition_evidence if completed is not None else None
     if completed is None or evidence is None:
         raise ProjectConfigError("Retained completed handoff is missing captured session evidence.")
-    if config.project.project_id != project_id or (
-        evidence.project_id != project_id
-    ):
+    if config.project.project_id != project_id:
         raise ProjectConfigError("Retained completed handoff belongs to a different project.")
-    if (
-        evidence.session_id != completed.session_id
-        or evidence.execution_id != completed.execution_id
-        or evidence.participant_number != completed.participant_number
-        or evidence.participant_session_number != completed.participant_session_number
-        or [run.run_id for run in evidence.runs] != [run.run_id for run in completed.ordered_runs]
-    ):
-        raise ProjectConfigError("Retained completed handoff session association does not match.")
-    if evidence.state != "completed" or evidence.export_error or any(
-        run.state != "completed" for run in evidence.runs
-    ):
-        raise ProjectConfigError("Retained recording handoff was not successfully completed.")
-    if (
-        evidence.recording.effective_backend == "null"
-        or not config.matches_recording(evidence.recording)
-        or evidence.acquisition_profile != config.toolbox.acquisition_profile
-    ):
-        raise ProjectConfigError("Retained completed handoff recording identity does not match.")
     return config
 
 
@@ -1168,7 +1218,7 @@ def retain_session_snapshot(root: Path, config: ProjectConfigFile) -> Path:
 def _read_session_snapshot(path: Path) -> ProjectConfigFile:
     root = path.parent.parent.parent
     try:
-        row = json.loads(path.read_text(encoding="utf-8"))
+        row = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_handoff_fields)
         key = path.name.removesuffix(".study-session-v1.json")
         digest = row["setup_sha256"]
         if (row["format_version"] != 1 or not re.fullmatch(r"[0-9a-f]{64}", digest)
@@ -1178,14 +1228,16 @@ def _read_session_snapshot(path: Path) -> ProjectConfigFile:
         blob = setup.read_bytes()
         if hashlib.sha256(blob).hexdigest() != digest:
             raise ValueError("Stored as-run setup fingerprint does not match.")
-        data = json.loads(blob)
+        data = json.loads(blob, object_pairs_hook=_unique_handoff_fields)
         data["producer"]["exported_at"] = row["exported_at"]
         data["kind"] = "completed_session"
         data["completed_session"] = row["completed"]
         evidence_path = resolve_project_relative_path(
             root, f"logs/acquisition/{key}.acquisition-v1.json",
         )
-        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+        evidence = json.loads(
+            evidence_path.read_text(encoding="utf-8"), object_pairs_hook=_unique_handoff_fields,
+        )
         data["completed_session"]["acquisition_evidence"] = evidence
         return ProjectConfigFile.model_validate(data)
     except (KeyError, TypeError, ValueError, OSError) as exc:
@@ -1310,14 +1362,24 @@ def _toolbox_config(
 
     validate_masking_catch_trials(project, project.conditions)
     oddball_trigger_code = _validated_project_oddball_trigger_code(project.settings.triggers)
-    event_map = {condition.name: condition.trigger_code for condition in project.conditions}
+    names: set[str] = set()
+    event_map: dict[str, int] = {}
+    for condition in project.conditions:
+        name = condition.name.strip()
+        if name in names:
+            raise ProjectConfigError(
+                f"Two conditions use the name {name!r}. Give each condition a distinct name "
+                "before exporting its trigger map."
+            )
+        names.add(name)
+        event_map[condition.name] = condition.trigger_code
     seen_variants: set[str] = set()
     for condition in project.conditions:
         masking = condition_masking(project, condition)
         if masking is None or masking.catch_trial is None or masking.variant in seen_variants:
             continue
         label = f"{masking.variant.capitalize()} catch"
-        if label in event_map:
+        if label in names:
             raise ProjectConfigError(
                 f"The catch marker label '{label}' is already a condition name."
             )

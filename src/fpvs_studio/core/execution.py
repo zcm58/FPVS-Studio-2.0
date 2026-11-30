@@ -38,7 +38,12 @@ from fpvs_studio.core.models import (
     normalize_manual_removed_electrodes,
     validate_project_relative_path,
 )
-from fpvs_studio.core.recording_hardware import AcquisitionProfile, validate_electrode_montage
+from fpvs_studio.core.recording_hardware import (
+    AcquisitionProfile,
+    RecordingBackend,
+    recording_trigger_transport,
+    validate_electrode_montage,
+)
 from fpvs_studio.core.run_spec import RunRandomizationSpec
 from fpvs_studio.core.task_models import TaskResponseRecord
 
@@ -163,12 +168,10 @@ class RecordingSnapshot(FPVSBaseModel):
     """Versioned local configuration and human confirmation, never EEG telemetry."""
 
     schema_version: Literal[1] = 1
-    selected_backend: Literal[
-        "serial", "biosemi_active_three", "brainproducts_triggerbox", "brainproducts_parallel",
-        "unicorn_udp"
-    ]
+    selected_backend: RecordingBackend
     effective_backend: Literal[
-        "serial", "brainproducts_triggerbox", "brainproducts_parallel", "unicorn_udp", "null"
+        "serial", "brainproducts_triggerbox", "brainproducts_parallel", "unicorn_udp",
+        "egi_din", "ant_mylab_ttl", "null"
     ]
     selection_source: Literal["legacy_project", "local_settings", "project_settings"]
     udp_host: Literal["127.0.0.1"] | None = None
@@ -177,6 +180,7 @@ class RecordingSnapshot(FPVSBaseModel):
     serial_baudrate: StrictInt | None = Field(default=None, gt=0)
     parallel_port_address: StrictInt | None = Field(default=None, ge=1, le=65535)
     trigger_pulse_width_ms: StrictInt | None = Field(default=None, ge=1, le=1000)
+    ant_sampling_rate_hz: StrictInt | None = Field(default=None, ge=1, le=16384)
     brainproducts_amplifier: BrainProductsAmplifier | None = None
     brainproducts_sampling_rate_hz: StrictInt | None = Field(default=None, ge=1)
     operator_confirmed_raw_bdf_recording: bool = False
@@ -192,6 +196,9 @@ class RecordingSnapshot(FPVSBaseModel):
     @model_validator(mode="after")
     def validate_montage(self) -> RecordingSnapshot:
         validate_electrode_montage(self.selected_backend, self.electrode_montage)
+        expected = recording_trigger_transport(self.selected_backend)
+        if self.effective_backend not in ("null", expected):
+            raise ValueError("The effective trigger output conflicts with the selected recorder.")
         return self
 
     @model_serializer(mode="wrap")
@@ -199,6 +206,8 @@ class RecordingSnapshot(FPVSBaseModel):
         payload: dict[str, Any] = handler(self)
         if self.electrode_montage is None:
             payload.pop("electrode_montage", None)
+        if self.selected_backend != "ant_mylab_ttl":
+            payload.pop("ant_sampling_rate_hz", None)
         return payload
 
 
@@ -376,7 +385,7 @@ class TriggerRecord(FPVSBaseModel):
 
     trigger_index: int = Field(ge=0)
     frame_index: int = Field(ge=-1)
-    time_s: float | None = Field(default=None, ge=0)
+    time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     code: StrictInt = Field(ge=1, le=255)
     label: str
     backend_name: str
@@ -457,6 +466,14 @@ class AcquisitionEvidence(FPVSBaseModel):
     abort_reason: str | None = None
     export_error: str | None = None
     runs: list[AcquisitionRunEvidence] = Field(default_factory=list)
+
+    def check_trigger_transport(self) -> None:
+        """Check recorded transport attempts before exporting their research attribution."""
+        expected = self.recording.effective_backend
+        for run in self.runs:
+            if any(event.backend_name != expected for event in run.attempted_events
+                   if event.status in ("sent", "error")):
+                raise ValueError(f"Trigger log output conflicts with the recorder in {run.run_id}.")
 
 
 class AttentionalBlinkBurstRecord(FPVSBaseModel):

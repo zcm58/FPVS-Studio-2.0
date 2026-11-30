@@ -145,7 +145,7 @@ def test_view_menu_order_and_action_load_active_project(
     ]
     assert [action.text() for action in window.view_menu.actions() if not action.isSeparator()] == [
         "Experiment Library...",
-        "Open Participant Results",
+        "Open Participant Results Workbook",
         "Fixation Task Accuracy...",
         "Data Sharing & Comparison...",
         "Interrupted Sessions…",

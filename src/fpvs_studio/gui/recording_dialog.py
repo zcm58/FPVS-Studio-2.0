@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QLineEdit,
     QPushButton,
     QVBoxLayout,
@@ -67,7 +68,36 @@ RECORDING_HARDWARE_CHOICES = (
     ("Brain Products / BrainVision (TriggerBox/Plus)", "brainproducts_triggerbox"),
     ("Brain Products / BrainVision (Parallel port)", "brainproducts_parallel"),
     ("Unicorn Hybrid Black", "unicorn_udp"),
+    ("EGI Net Amps 400 (wired DIN)", "egi_din"),
+    ("ANT Neuro eego mylab (8-bit wired TTL)", "ant_mylab_ttl"),
 )
+
+
+def _add_trigger_support(form: QFormLayout, device: QComboBox) -> QLabel:
+    status = QLabel(device.parentWidget())
+    status.setWordWrap(True)
+    mark_text_role(status, "supporting")
+    status.setToolTip("Check marker receipt and timing on your recording setup.")
+    form.addRow("Trigger support", status)
+
+    def update_status() -> None:
+        backend = device.currentData()
+        if backend in (
+            "serial", "biosemi_active_three", "brainproducts_triggerbox",
+            "brainproducts_parallel", "unicorn_udp",
+        ):
+            text = "Verified Trigger Support"
+        elif backend in ("egi_din", "ant_mylab_ttl"):
+            text = "Software Verified; Hardware Verification Pending"
+        else:
+            text = ""
+        status.setText(text)
+        device.setAccessibleDescription(f"Trigger support: {text}" if text else "")
+        form.setRowVisible(status, bool(text))
+
+    device.currentIndexChanged.connect(update_status)
+    update_status()
+    return status
 
 
 class _ElectrodeMontageCombo(QComboBox):
@@ -120,6 +150,7 @@ class DefaultRecordingHardwareDialog(QDialog):
         self.montage_combo.setAccessibleName("Default electrode montage")
         self.montage_combo.set_recording(None)
         form = QFormLayout()
+        self.trigger_support_label = _add_trigger_support(form, self.hardware_combo)
         form.addRow("Electrode montage", self.montage_combo)
         layout.addLayout(form)
         self.error_label = QLabel(error_message, self)
@@ -177,6 +208,67 @@ def recording_preference_summary(configuration: dict[str, object]) -> str:
     if configuration.get("recording_backend") is None:
         return f"{label} (legacy project serial settings)"
     return label
+
+
+class _WiredMarkerFields:
+    """Keep separate port and pulse drafts for each parallel marker interface."""
+
+    def __init__(
+        self, form: QFormLayout, parent: QWidget, configuration: dict[str, object],
+        *, prefix: str, pulse_name: str,
+    ) -> None:
+        self.form = form
+        self.prefix = prefix
+        self.address = ParallelPortSelector(
+            configuration.get(f"{prefix}_parallel_address"), parent, name_prefix=prefix,
+        )
+        form.addRow("Parallel I/O address (hex)", self.address)
+        self.rate: QLineEdit | None = None
+        if prefix == "ant":
+            self.rate = self._number_field(parent, configuration, "sampling_rate_hz", 16384)
+            self.rate.setAccessibleName("eego Recorder sampling rate in Hz")
+            self.rate.setToolTip("Enter the EEG sampling rate selected in eego Recorder.")
+            form.addRow("Recorder sampling rate (Hz)", self.rate)
+        self.pulse = self._number_field(parent, configuration, "pulse_width_ms", 1000)
+        if prefix == "egi":
+            self.pulse.setObjectName("egi_din_pulse_width_edit")
+        self.pulse.setAccessibleName(f"{pulse_name} pulse width in milliseconds")
+        self.pulse.setToolTip("Set the high pulse and minimum idle interval for this setup.")
+        form.addRow(f"{pulse_name} pulse width (ms)", self.pulse)
+        self.saved: dict[str, object] = {
+            key: configuration[key] for key in self.draft() if configuration.get(key) is not None
+        }
+
+    def _number_field(
+        self, parent: QWidget, configuration: dict[str, object], suffix: str, maximum: int,
+    ) -> QLineEdit:
+        key = f"{self.prefix}_{suffix}"
+        value = configuration.get(key)
+        field = QLineEdit(str(value) if value is not None else "", parent)
+        field.setObjectName(f"{key}_edit")
+        field.setValidator(QIntValidator(1, maximum, field))
+        return field
+
+    def set_visible(self, visible: bool) -> None:
+        self.form.setRowVisible(self.address, visible)
+        self.form.setRowVisible(self.pulse, visible)
+        if self.rate is not None:
+            self.form.setRowVisible(self.rate, visible)
+
+    def draft(self) -> dict[str, object]:
+        def number(field: QLineEdit) -> int | str:
+            value = field.text()
+            if len(value) <= 5 and value.isascii() and value.isdecimal():
+                return int(value)
+            return value
+
+        values: dict[str, object] = {
+            f"{self.prefix}_parallel_address": self.address.address,
+            f"{self.prefix}_pulse_width_ms": number(self.pulse),
+        }
+        if self.rate is not None:
+            values[f"{self.prefix}_sampling_rate_hz"] = number(self.rate)
+        return values
 
 
 class RecordingSetupEditor(QWidget):
@@ -241,7 +333,11 @@ class RecordingSetupEditor(QWidget):
             "Brain Products / BrainVision (Parallel port)", "brainproducts_parallel",
         )
         self.backend_combo.addItem("Unicorn Recorder UDP", "unicorn_udp")
-        backend = configuration.get("recording_backend") or "serial"
+        self.backend_combo.addItem("EGI Net Amps 400 (wired DIN)", "egi_din")
+        self.backend_combo.addItem("ANT Neuro eego mylab (8-bit wired TTL)", "ant_mylab_ttl")
+        backend = configuration.get("recording_backend")
+        if backend is None:
+            backend = "serial"
         index = self.backend_combo.findData(backend)
         if index < 0:
             self.backend_combo.addItem("Invalid saved choice — select a recording device", backend)
@@ -286,6 +382,7 @@ class RecordingSetupEditor(QWidget):
         )
         self.brainproducts_port_row = QWidget(self)
         port_layout = QHBoxLayout(self.brainproducts_port_row)
+        port_layout.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         port_layout.setContentsMargins(0, 0, 0, 0)
         port_layout.addWidget(self.brainproducts_port_combo, 1)
         self.detect_ports_button = QPushButton("Detect", self.brainproducts_port_row)
@@ -341,6 +438,7 @@ class RecordingSetupEditor(QWidget):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setSpacing(10)
         form.addRow("Recording device", self.backend_combo)
+        self.trigger_support_label = _add_trigger_support(form, self.backend_combo)
         form.addRow("Electrode montage", self.montage_combo)
         self.unicorn_port_label = QLabel("Unicorn UDP port", self)
         form.addRow(self.unicorn_port_label, self.port_edit)
@@ -355,6 +453,14 @@ class RecordingSetupEditor(QWidget):
         self.brainproducts_sampling_rate_label = QLabel("EEG sampling rate (Hz)", self)
         form.addRow(self.brainproducts_port_label, self.brainproducts_port_row)
         form.addRow(self.brainproducts_parallel_label, self.parallel_port_selector)
+        self.wired_fields = {
+            "egi_din": _WiredMarkerFields(
+                form, self, configuration, prefix="egi", pulse_name="DIN",
+            ),
+            "ant_mylab_ttl": _WiredMarkerFields(
+                form, self, configuration, prefix="ant", pulse_name="TTL",
+            ),
+        }
         form.addRow(self.brainproducts_amplifier_label, self.brainproducts_amplifier_combo)
         form.addRow(self.brainproducts_sampling_rate_label, self.brainproducts_sampling_rate_combo)
         form.addRow(self.brainproducts_pulse_label, self.brainproducts_pulse_edit)
@@ -380,6 +486,11 @@ class RecordingSetupEditor(QWidget):
         self.port_edit.textChanged.connect(self._refresh)
         self.biosemi_port_selector.port_changed.connect(self._refresh)
         self.parallel_port_selector.address_changed.connect(self._refresh)
+        for fields in self.wired_fields.values():
+            fields.address.address_changed.connect(self._refresh)
+            fields.pulse.textChanged.connect(self._refresh)
+            if fields.rate is not None:
+                fields.rate.textChanged.connect(self._refresh)
         self.brainproducts_port_edit.textChanged.connect(self._refresh)
         self.brainproducts_port_edit.textChanged.connect(self._refresh_port_detection_status)
         self.brainproducts_pulse_edit.textChanged.connect(self._refresh)
@@ -663,6 +774,8 @@ class RecordingSetupEditor(QWidget):
             self.detect_ports_button.setEnabled(True)
         self.biosemi_port_selector.cancel()
         self.parallel_port_selector.cancel()
+        for fields in self.wired_fields.values():
+            fields.address.cancel()
 
     @property
     def biosemi_serial_port(self) -> str:
@@ -683,7 +796,11 @@ class RecordingSetupEditor(QWidget):
             if len(pulse_text) <= 4 and pulse_text.isascii() and pulse_text.isdecimal()
             else pulse_text
         )
+        wired: dict[str, object] = {}
+        for backend, fields in self.wired_fields.items():
+            wired.update(fields.draft() if selected == backend else fields.saved)
         return {
+            **wired,
             "recording_backend": selected,
             **({"electrode_montage": montage} if montage is not None else {}),
             "unicorn_udp_port": port if selected == "unicorn_udp" else self._valid_udp_port,
@@ -730,6 +847,8 @@ class RecordingSetupEditor(QWidget):
         )
         self.brainproducts_parallel_label.setVisible(parallel)
         self.parallel_port_selector.setVisible(parallel)
+        for backend, fields in self.wired_fields.items():
+            fields.set_visible(selected == backend)
         for widget in (
             self.brainproducts_sampling_rate_label, self.brainproducts_sampling_rate_combo,
             self.brainproducts_pulse_label, self.brainproducts_pulse_edit,
@@ -747,6 +866,26 @@ class RecordingSetupEditor(QWidget):
                 "Test and Pilot modes never send markers."
             )
             detail = UNICORN_VALIDATION_NOTE
+        elif selected == "egi_din":
+            guidance = (
+                "Use a verified parallel-to-DIN cable and pulse width. Start recording in "
+                "Net Station and check the received codes before collecting data."
+            )
+            detail = (
+                "The Windows LPT output sends an eight-bit value and returns to zero. "
+                "Confirm the cable pinout, DIN input mode, polarity and timing for this amplifier. "
+                "Test and Pilot playback do not send markers."
+            )
+        elif selected == "ant_mylab_ttl":
+            guidance = (
+                "Use the eego trigger-to-DB25 adapter with the 8-bit mylab input. "
+                "Start recording in eego Recorder and check the received codes."
+            )
+            detail = (
+                "Studio uses a Windows parallel port. Set each pulse and idle interval "
+                "to at least three samples at the rate selected in eego Recorder. "
+                "Confirm timing on your equipment before collecting study data."
+            )
         elif brainproducts:
             amplifier = self._selected_amplifier()
             liveamp = triggerbox and amplifier == "liveamp"
@@ -805,7 +944,7 @@ class RecordingSetupEditor(QWidget):
                 "TriggerBox Plus USB specification: delay/jitter <1 ms. Studio applies no fixed "
                 "timing correction; verify physical timing on your equipment."
             )
-        else:
+        elif biosemi:
             guidance = ""
             if self._computer_default:
                 guidance = (
@@ -828,6 +967,9 @@ class RecordingSetupEditor(QWidget):
                 "test tools releases their connections; stopping output may leave a port open. "
                 "Studio sends triggers; BioSemi software owns EEG recording."
             )
+        else:
+            guidance = "Select a recording device to replace the unrecognized saved choice."
+            detail = ""
         self.guidance_label.setText(guidance)
         self.guidance_label.setToolTip(detail)
         self.guidance_label.setAccessibleDescription(detail)
@@ -846,6 +988,9 @@ class RecordingSetupEditor(QWidget):
         except ValueError:
             pass  # Report validation only when the operator clicks Apply.
         else:
+            if selected in self.wired_fields:
+                fields = self.wired_fields[selected]
+                fields.saved = fields.draft()
             self._valid_udp_port = validated.unicorn_udp_port
             self._valid_triggerbox_port = validated.brainproducts_serial_port
             self._valid_parallel_address = validated.brainproducts_parallel_address

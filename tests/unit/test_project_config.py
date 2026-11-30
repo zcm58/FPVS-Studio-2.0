@@ -135,6 +135,8 @@ def test_new_hardware_declares_selection_without_inventing_toolbox_profile(backe
 
 
 @pytest.mark.parametrize("backend,montage", [
+    ("egi_din", None),
+    ("ant_mylab_ttl", None),
     ("biosemi_active_three", None),
     ("brainproducts_triggerbox", None),
     ("brainproducts_parallel", None),
@@ -147,15 +149,25 @@ def test_unprofiled_completed_handoff_requires_exact_selected_hardware(
 ):
     sample_project.settings.recording = ProjectRecordingSettings(
         recording_backend=backend, electrode_montage=montage,
+        egi_parallel_address=0xD010 if backend == "egi_din" else None,
+        egi_pulse_width_ms=7 if backend == "egi_din" else None,
+        ant_parallel_address=0xD010 if backend == "ant_mylab_ttl" else None,
+        ant_pulse_width_ms=7 if backend == "ant_mylab_ttl" else None,
+        ant_sampling_rate_hz=512 if backend == "ant_mylab_ttl" else None,
     )
     config = export_project_config(sample_project, sample_project_root)
     plan = compile_session_plan(
         sample_project, project_root=sample_project_root, refresh_hz=60.0, random_seed=12,
     )
+    wired = backend in ("egi_din", "ant_mylab_ttl")
     snapshot = RecordingSnapshot(
         selected_backend=backend, electrode_montage=montage,
         effective_backend="serial" if backend == "biosemi_active_three" else backend,
-        selection_source="project_settings", receiver_validation="not_applicable",
+        selection_source="project_settings",
+        receiver_validation="pending" if wired else "not_applicable",
+        parallel_port_address=0xD010 if wired else None,
+        trigger_pulse_width_ms=7 if wired else None,
+        ant_sampling_rate_hz=512 if backend == "ant_mylab_ttl" else None,
     )
     evidence = AcquisitionEvidence(
         studio_version="test", execution_id="synthetic-execution",
@@ -177,6 +189,8 @@ def test_unprofiled_completed_handoff_requires_exact_selected_hardware(
     assert loaded.toolbox.acquisition_profile is None
     assert loaded.completed_session.acquisition_evidence.recording.selected_backend == backend
     assert loaded.completed_session.acquisition_evidence.recording.electrode_montage == montage
+    if wired:
+        assert loaded.completed_session.acquisition_evidence.recording == snapshot
     assert loaded.recording.electrode_montage == montage
     imported = create_project_from_config(tmp_path / "imported", loaded)
     reopened = load_project_file(imported.project_root / "project.json")
@@ -221,6 +235,8 @@ def captured_completed_config(sample_project, sample_project_root):
     recording_project = sample_project.model_copy(deep=True)
     recording_project.settings.recording = ProjectRecordingSettings(
         recording_backend="unicorn_udp", unicorn_udp_port=4567,
+        egi_parallel_address=0xD010, egi_pulse_width_ms=7,
+        ant_parallel_address=0xD020, ant_pulse_width_ms=9, ant_sampling_rate_hz=512,
     )
     config = export_project_config(recording_project, sample_project_root)
     plan = compile_session_plan(
@@ -249,12 +265,65 @@ def captured_completed_config(sample_project, sample_project_root):
     return completed_toolbox_config(config, sample_project_root, plan, evidence)
 
 
+@pytest.mark.parametrize("failure", [
+    "run condition", "wrong output", "pilot", "other recorder", "wrong logged backend",
+    "empty execution", "nonfinite rate",
+])
+def test_completed_file_checks_recording_and_run_identity_without_a_cap(
+    captured_completed_config, tmp_path, failure,
+):
+    payload = captured_completed_config.model_dump(mode="json", exclude_none=True)
+    completed = payload["completed_session"]
+    evidence = completed["acquisition_evidence"]
+    if failure == "run condition":
+        evidence["runs"][0]["condition_name"] = "Different condition"
+    elif failure == "wrong output":
+        evidence["recording"]["effective_backend"] = "serial"
+    elif failure == "pilot":
+        evidence["recording"]["effective_backend"] = "null"
+    elif failure == "empty execution":
+        evidence["execution_id"] = completed["execution_id"] = " "
+    elif failure == "nonfinite rate":
+        completed["refresh_hz"] = "Infinity"
+    elif failure == "wrong logged backend":
+        evidence["runs"][0]["attempted_events"] = [{
+            "trigger_index": 0, "frame_index": 0, "code": 1,
+            "label": "condition_start", "backend_name": "serial", "status": "sent",
+        }]
+    else:
+        payload["recording"]["recording_backend"] = "brainproducts_triggerbox"
+        payload["recording"].pop("acquisition_profile", None)
+    path = tmp_path / "copied.fpvsconfig"
+    before = json.dumps(payload).encode()
+    path.write_bytes(before)
+    with pytest.raises(ProjectConfigError):
+        read_project_config(path)
+    assert path.read_bytes() == before
+
+
+def test_windows_text_encoding_preserves_handoff_and_reports_invalid_bytes(
+    captured_completed_config, tmp_path,
+):
+    path = tmp_path / "shared.fpvsconfig"
+    original = captured_completed_config.model_dump_json(exclude_none=True).encode("utf-8-sig")
+    path.write_bytes(original)
+    assert read_project_config(path).project == captured_completed_config.project
+    assert path.read_bytes() == original
+    path.write_bytes(b"\xff\xfe")
+    with pytest.raises(ProjectConfigError, match="not valid JSON"):
+        read_project_config(path)
+
+
 def test_latest_completed_toolbox_config_keeps_captured_hardware_and_source_files(
     captured_completed_config, sample_project, sample_project_root,
 ):
     path = sample_project_root / "logs/acquisition/captured-execution-completed.fpvsconfig"
     write_project_config(path, captured_completed_config)
     before = path.read_bytes()
+    assert not {"egi_parallel_address", "egi_pulse_width_ms", "ant_parallel_address",
+                "ant_pulse_width_ms", "ant_sampling_rate_hz"}.intersection(
+        json.loads(before)["recording"],
+    )
     project_before = (sample_project_root / "project.json").read_bytes()
 
     config = find_latest_completed_toolbox_config(sample_project_root)
@@ -695,7 +764,31 @@ def test_project_config_without_protocol_loads_current_defaults(tmp_path, sample
     assert loaded.protocol.oddball_every_n == 5
 
 
+def test_inactive_wired_preferences_stay_in_studio_project_only(tmp_path, sample_project):
+    selected = ProjectRecordingSettings(recording_backend="serial")
+    remembered = selected.model_copy(update={
+        "egi_parallel_address": 0xD010, "egi_pulse_width_ms": 7,
+        "ant_parallel_address": 0xD020, "ant_pulse_width_ms": 8, "ant_sampling_rate_hz": 512,
+    })
+    sample_project.settings.recording = remembered
+    config = export_project_config(sample_project, project_root=None)
+    path = tmp_path / "setup.fpvsconfig"
+    write_project_config(path, config)
+    assert json.loads(path.read_text(encoding="utf-8"))["recording"] == selected.model_dump(
+        mode="json", exclude_none=True,
+    )
+    native = tmp_path / "project.json"
+    save_project_file(sample_project, native)
+    assert load_project_file(native).settings.recording == remembered
+    assert remembered.egi_parallel_address == 0xD010
+    assert remembered.egi_pulse_width_ms == 7
+    assert remembered.ant_sampling_rate_hz == 512
+
+
 @pytest.mark.parametrize("configuration", [
+    {"recording_backend": "egi_din", "egi_parallel_address": 0xD010, "egi_pulse_width_ms": 7},
+    {"recording_backend": "ant_mylab_ttl", "ant_parallel_address": 0xD020,
+     "ant_pulse_width_ms": 8, "ant_sampling_rate_hz": 512},
     {"recording_backend": "unicorn_udp", "unicorn_udp_port": 2345},
     {"recording_backend": "biosemi_active_three"},
     {
@@ -721,3 +814,39 @@ def test_recording_device_and_port_survive_config_interchange(
     loaded = read_project_config(path)
     result = create_project_from_config(tmp_path / "imported", loaded)
     assert result.project.settings.recording == setting
+
+
+@pytest.mark.parametrize("backend,field,changed", [
+    ("egi_din", "parallel_port_address", 0xD010),
+    ("egi_din", "trigger_pulse_width_ms", 9),
+    ("ant_mylab_ttl", "parallel_port_address", 0xD010),
+    ("ant_mylab_ttl", "trigger_pulse_width_ms", 9),
+    ("ant_mylab_ttl", "ant_sampling_rate_hz", 2048),
+])
+def test_completed_wired_handoff_compares_available_transport_fields(
+    tmp_path, captured_completed_config, backend, field, changed,
+):
+    from fpvs_studio.runtime.recording import recording_snapshot
+
+    prefix = "egi" if backend == "egi_din" else "ant"
+    options = {"recording_backend": backend, f"{prefix}_parallel_address": 0x378,
+               f"{prefix}_pulse_width_ms": 7}
+    if backend == "ant_mylab_ttl":
+        options["ant_sampling_rate_hz"] = 512
+    payload = captured_completed_config.model_dump(mode="json", exclude_none=True)
+    payload["recording"] = options
+    payload["toolbox"].pop("acquisition_profile")
+    evidence = payload["completed_session"]["acquisition_evidence"]
+    evidence.pop("acquisition_profile")
+    capture = recording_snapshot(options).model_dump(mode="json", exclude_none=True)
+    evidence["recording"] = capture
+    path = tmp_path / "visit.fpvsconfig"
+    capture[field] = changed
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ProjectConfigError, match="wired trigger settings"):
+        read_project_config(path)
+
+    del capture[field]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    loaded = read_project_config(path)
+    assert getattr(loaded.completed_session.acquisition_evidence.recording, field) is None

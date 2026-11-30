@@ -166,6 +166,34 @@ def test_native_recovery_contains_only_source_locations(crash_store, pycharm_hos
     assert crash_store.recover()[0].receipt_token == event.receipt_token
 
 
+@pytest.mark.parametrize("fatal", [
+    "", "Windows fatal exception: access violation", "Qt fatal: abort",
+    "Fatal Python error: Aborted", "Windows fatal exception: code 0x8001010e",
+])
+@pytest.mark.parametrize("fatal_first", [True, False])
+def test_windows_com_diagnostic_is_not_native_fault_evidence(crash_store, fatal, fatal_first):
+    affected = session(crash_store, enabled(crash_store))
+    diagnostic = (
+        "Windows fatal exception: code 0x8001010d\n\n"
+        "Thread 0x00000001 (most recent call first):\n"
+        '  File "fpvs_studio/support/crash_inventory.py", line 99 in _system_output\n'
+        "\nCurrent thread 0x00000002 (most recent call first):\n"
+        '  File "fpvs_studio/gui/application.py", line 79 in run_gui_app\n'
+    )
+    # Repeated diagnostics can put a real earlier fault beyond the old 64 KiB tail.
+    diagnostic *= 300
+    fault = fatal + '\n  File "fpvs_studio/gui/workers.py", line 42 in run\n' if fatal else ""
+    logs = crash_store.root / "logs"
+    logs.mkdir()
+    (logs / f"session-{affected.session_id.hex}-native.log").write_text(
+        fault + diagnostic if fatal_first else diagnostic + fault, encoding="utf-8",
+    )
+    event, = crash_store.recover()
+    assert event.report.crash_type == ("native_fault" if fatal else "unclean_shutdown")
+    expected_stack = [safe_frame("fpvs_studio/gui/workers.py", "run", 42)] if fatal else []
+    assert event.report.stack == expected_stack
+
+
 @pytest.mark.parametrize("operation", ["stat", "open", "read"])
 @pytest.mark.parametrize("failure", [PermissionError, FileNotFoundError])
 def test_unreadable_native_trace_defers_only_its_session_until_retry(

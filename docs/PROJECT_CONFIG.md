@@ -107,6 +107,15 @@ listed below.
 | BioSemi ActiveThree (`biosemi_active_three`) | `biosemi128` for the radial A–D layout, or `recorded` |
 | Brain Products (`brainproducts_triggerbox` or `brainproducts_parallel`) | `brainproducts_acticap_gacs_64`, `brainproducts_acticap_gacs_128`, or `recorded` |
 | Unicorn Hybrid Black (`unicorn_udp`) | `unicorn8` for the factory layout |
+| EGI Net Amps 400 wired DIN (`egi_din`) | Marker output only. Leave the montage and acquisition profile unset. |
+| ANT Neuro eego mylab, 8-bit TTL (`ant_mylab_ttl`) | Marker output only. Leave the montage and acquisition profile unset. |
+
+ANT handoffs carry the configured parallel-port address, pulse width and eego
+Recorder sample rate. Other recorder handoffs omit these ANT fields.
+
+EGI handoffs include the configured parallel-port address and pulse width. When
+another device is selected, Studio retains those preferences in its project and
+omits them from the exported recording declaration for older Toolbox readers.
 
 `recorded` instructs Toolbox to use available recording coordinates. Earlier
 configs may omit the montage. ActiveTwo and Unicorn may still identify their
@@ -122,8 +131,29 @@ session declarations. Historical completed exports with only a session plan
 leave the electrode montage unspecified. A named declaration requires a
 consumer that recognizes the montage field. Toolbox validates the selected
 cap against the EEG file.
+
+When a completed config contains acquisition evidence, Studio checks the
+selected recorder and effective output, even when the cap was left unspecified.
+The project, visit, execution, and ordered run and condition identities must
+agree. During whole-study export, the prelaunch marker schedule must also
+agree with the completed plan. A rehearsal can reuse the participant and
+session identifiers of a research visit. Separate execution IDs keep the real
+recording in the roster, while conflicting mode flags on the same recording
+require review before export.
 The [runtime contract](RUNTIME_EXECUTION.md#completed-toolbox-handoff) describes
 acquisition profiles and the evidence captured at launch.
+
+The portable condition map uses display names as keys. Give each condition a
+distinct name, including after trimming surrounding spaces. New conditions and
+duplicates receive an unused event code and skip the project's oddball marker.
+Export preserves the saved codes. Repeated JSON fields in a handoff are ambiguous
+and Studio reports the repeated key.
+
+Where a block order is present, each completed run's global, block and
+within-block indices must identify that same occurrence. For EGI DIN and ANT
+TTL, any parallel address and pulse width declared in both the setup and the
+active recording snapshot must agree. The same check applies to the ANT eego
+Recorder sampling rate. Historical missing fields remain unknown.
 
 ### Display cadence in the handoff
 

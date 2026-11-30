@@ -30,7 +30,12 @@ from fpvs_studio.core.execution import (
     TriggerRecord,
 )
 from fpvs_studio.core.models import DisplayValidationReport, validate_project_relative_path
-from fpvs_studio.core.paths import from_project_relative_posix, logs_dir
+from fpvs_studio.core.paths import (
+    LOGS_DIRNAME,
+    ProjectPathResolver,
+    from_project_relative_posix,
+    logs_dir,
+)
 from fpvs_studio.core.run_spec import (
     AttentionalBlinkRunSpec,
     AttentionalBlinkStreamRunSpec,
@@ -1139,26 +1144,46 @@ def write_participant_summary(project_root: Path, *, require_data: bool = False)
 def _write_participant_summary_unlocked(
     project_root: Path, *, require_data: bool = False,
 ) -> Path:
-    from fpvs_studio.runtime.participant_results import has_captured_participant_results
-
-    xlsx_path = logs_dir(project_root) / PARTICIPANT_SUMMARY_XLSX_FILENAME
-    history_path = logs_dir(project_root) / SESSION_CONDITION_HISTORY_FILENAME
-    if history_path.is_file() and history_path.stat().st_size > 0:
-        history_rows = _read_csv_dict_rows(history_path)
-    else:
-        history_rows = []
-    if require_data and not history_rows and not has_captured_participant_results(project_root):
-        task_path = logs_dir(project_root) / TASK_RESPONSES_FILENAME
-        if not task_path.is_file() or not _read_csv_dict_rows(task_path):
-            raise ValueError(
-                "No participant results are available. Run a participant session first.",
-            )
+    log_root = logs_dir(project_root)
+    xlsx_path = log_root / PARTICIPANT_SUMMARY_XLSX_FILENAME
+    history_path = log_root / SESSION_CONDITION_HISTORY_FILENAME
+    history_rows = _read_csv_dict_rows(history_path) if history_path.is_file() else []
+    if require_data:
+        _require_participant_summary_data(project_root, history_rows)
     participant_summary_rows = _participant_summary_rows(project_root, history_rows)
     _write_participant_summary_xlsx(
         xlsx_path, participant_summary_rows, project_root=project_root,
         history_rows=history_rows,
     )
     return xlsx_path
+
+
+def _require_participant_summary_data(
+    project_root: Path, history_rows: list[dict[str, str]] | None = None,
+) -> None:
+    from fpvs_studio.runtime.participant_results import has_captured_participant_results
+
+    if history_rows or has_captured_participant_results(project_root):
+        return
+    log_root = logs_dir(project_root)
+    history = log_root / SESSION_CONDITION_HISTORY_FILENAME
+    if history_rows is None and history.is_file() and _read_csv_dict_rows(history):
+        return
+    tasks = log_root / TASK_RESPONSES_FILENAME
+    if tasks.is_file() and _read_csv_dict_rows(tasks):
+        return
+    raise ValueError("No participant results are available. Run a participant session first.")
+
+
+def ensure_participant_summary(project_root: Path) -> Path:
+    """Return the current results workbook, rebuilding it only when necessary."""
+    log_root = logs_dir(project_root)
+    path = log_root / PARTICIPANT_SUMMARY_XLSX_FILENAME
+    with project_reporting_lock(project_root):
+        if _participant_summary_is_stale(project_root, path):
+            return _write_participant_summary_unlocked(project_root, require_data=True)
+        _require_participant_summary_data(project_root)
+        return path
 
 
 def refresh_participant_summary_if_stale(project_root: Path) -> Path | None:
@@ -1174,33 +1199,40 @@ def refresh_participant_summary_if_stale(project_root: Path) -> Path | None:
         return None
 
     with project_reporting_lock(project_root):
-        return _refresh_participant_summary_if_stale_unlocked(project_root, history_path)
+        path = log_root / PARTICIPANT_SUMMARY_XLSX_FILENAME
+        if _participant_summary_is_stale(project_root, path):
+            return _write_participant_summary_unlocked(project_root)
+        return None
 
 
-def _refresh_participant_summary_if_stale_unlocked(
-    project_root: Path, history_path: Path,
-) -> Path | None:
+def _participant_summary_is_stale(project_root: Path, path: Path) -> bool:
     from fpvs_studio.runtime.participant_results import participant_results_source_paths
 
-    log_root = logs_dir(project_root)
+    paths = ProjectPathResolver(project_root)
+    workbook = paths.resolve(path.relative_to(project_root).as_posix())
+    history, tasks = (
+        paths.resolve(f"{LOGS_DIRNAME}/{name}")
+        for name in (SESSION_CONDITION_HISTORY_FILENAME, TASK_RESPONSES_FILENAME)
+    )
+    if not workbook.is_file():
+        return True
+    workbook_mtime = workbook.stat().st_mtime_ns
+    if any(
+        source.is_file() and source.stat().st_mtime_ns > workbook_mtime
+        for source in (history, tasks)
+    ):
+        return True
+    if any(
+        source.stat().st_mtime_ns > workbook_mtime
+        for source in participant_results_source_paths(project_root)
+    ):
+        return True
+    return _summary_output_schema_is_stale(workbook)
 
-    sources = participant_results_source_paths(project_root)
-    if history_path.is_file():
-        sources.append(history_path)
-    source_mtime_ns = max((path.stat().st_mtime_ns for path in sources), default=0)
-    path = log_root / PARTICIPANT_SUMMARY_XLSX_FILENAME
-    if not _summary_output_is_stale(path, source_mtime_ns):
-        return None
-    return _write_participant_summary_unlocked(project_root)
 
-
-def _summary_output_is_stale(path: Path, history_mtime_ns: int) -> bool:
+def _summary_output_schema_is_stale(path: Path) -> bool:
     from fpvs_studio.runtime.participant_results import DEMOGRAPHIC_ANSWERS_SHEET_NAME
 
-    if not path.is_file():
-        return True
-    if path.stat().st_mtime_ns < history_mtime_ns:
-        return True
     try:
         workbook = load_workbook(path, read_only=True)
         try:
@@ -1212,6 +1244,8 @@ def _summary_output_is_stale(path: Path, history_mtime_ns: int) -> bool:
             }.issubset(workbook.sheetnames)
         finally:
             workbook.close()
+    except PermissionError:
+        raise
     except (OSError, ValueError, KeyError, BadZipFile):
         return True
 

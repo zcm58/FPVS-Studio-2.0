@@ -34,6 +34,8 @@ watchdog and matched every retained report payload, receipt and capture.
 
 | Plan | Current scope or remaining gate |
 | --- | --- |
+| [ANT eego mylab TTL](exec-plans/active/ant-mylab-ttl.md) | Eight-bit wired marker output and native CNT verification. The lab has no physical setup for receipt or optical timing checks. |
+| [Net Amps 400 DIN markers](exec-plans/active/egi-din-markers.md) | Sender and MFF verification tested in software. Physical receipt and optical timing are unqualified because the lab has no hardware access. |
 | [Slate & Signal Teal](exec-plans/active/slate-and-signal-teal-appearance.md) | Theme switching, contrast, experiment isolation and full-window 125% checks passed. Repeat the full-window matrix at 150% on a taller display. |
 | [Trigger Tester serial discovery](exec-plans/active/trigger-tester-serial-discovery.md) | Recorder 2 digit sends verified. Qualify physical automatic discovery and BioSemi reconnect in ActiView. |
 | [Windows refresh recommendation](exec-plans/active/windows-refresh-recommendation.md) | Native 60.02 Hz advisory and keyboard actions passed. Qualify the fixed 60/120 Hz display switch. |
@@ -62,8 +64,12 @@ Proposals are not implemented behavior. Start in `planned/` and move a plan to
   Optional question styling remains a separate slice.
 - [Named local recording profiles](exec-plans/planned/lab-independent-recording-setup.md)
   builds reusable per-computer profiles on the current Recording settings and selected-display preflight.
+- [Sequence contrast fades](exec-plans/planned/sequence-contrast-fades.md)
+  adds per-condition fade-in and fade-out controls to Timing for sinusoidal image streams.
+- [Side-by-side frequency tagging](exec-plans/planned/side-by-side-frequency-tagging.md)
+  adds two independently timed image streams on one display with explicit counterbalancing.
 
-These future changes came out of the November 22 optimization review.
+The November 22 optimization review identified the first three proposals.
 
 
 ## Plan Rules and History
@@ -72,6 +78,9 @@ These future changes came out of the November 22 optimization review.
 - [Plan review workflow](exec-plans/plan-review-workflow.md)
 - [Measured technical debt](exec-plans/tech-debt-tracker.md)
 - [Completed implementation/release records](exec-plans/completed/)
+- [Studio and Toolbox handoff edge cases](exec-plans/completed/handoff-edge-cases.md) covers condition editing, multi-block exports and native recording discontinuities.
+- [Recorder support and handoff checks](exec-plans/completed/hardware-handoff-stress.md)
+  covers all seven recorder selections, cohort association and saved marker verification.
 - [Studio startup and worker stability](exec-plans/completed/studio-stability-pass.md)
   keeps optional diagnostics failures from blocking startup, releases failed graphics
   constructors on the presentation thread, and drains the standalone updater on exit.

@@ -98,7 +98,7 @@ from fpvs_studio.runtime.condition_recovery import (
 )
 from fpvs_studio.runtime.session_export import (
     GROUP_SUMMARY_XLSX_FILENAME,
-    write_participant_summary,
+    ensure_participant_summary,
 )
 from fpvs_studio.support.error_explanations import describe_error
 
@@ -772,7 +772,7 @@ class StudioMainWindow(QMainWindow):
         self.fixation_cross_data_action = QAction(accuracy_label, self)
         self.fixation_cross_data_action.setObjectName("fixation_cross_data_action")
         self.fixation_cross_data_action.triggered.connect(self.show_task_accuracy)
-        self.participant_results_action = QAction("Open Participant Results", self)
+        self.participant_results_action = QAction("Open Participant Results Workbook", self)
         self.participant_results_action.setObjectName("participant_results_action")
         self.participant_results_action.setToolTip(
             "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
@@ -828,7 +828,10 @@ class StudioMainWindow(QMainWindow):
             ActionEntry(self.project_update_action, "File / Project", "library project version"),
             ActionEntry(self.image_resizer_action, "Tools", "resize images stimuli png"),
             ActionEntry(self.image_equalizer_action, "Tools", "grayscale brightness rms contrast"),
-            ActionEntry(self.trigger_tester_action, "Tools", "recording eeg brainvision biosemi"),
+            ActionEntry(
+                self.trigger_tester_action, "Tools",
+                "recording eeg brainvision biosemi egi din ant eego mylab ttl",
+            ),
             ActionEntry(self.condition_figure_action, "Tools", "fpvs sequence image 600 dpi png"),
             ActionEntry(self.check_updates_action, "Help", "software version update"),
             ActionEntry(self.tutorials_action, "Help", "help tutorials getting started"),
@@ -954,14 +957,14 @@ class StudioMainWindow(QMainWindow):
             self.show_fixation_cross_data()
 
     def open_participant_results(self) -> None:
-        """Refresh the project workbook away from the GUI thread, then open it."""
+        """Check the project workbook away from the GUI thread, then open it."""
 
         if self._participant_results_task is not None:
             return
         root = self.document.project_root
         task = BackgroundTask(
             parent_widget=self,
-            callback=lambda: write_participant_summary(root, require_data=True),
+            callback=lambda: ensure_participant_summary(root),
         )
         self._participant_results_task = task
         self.participant_results_action.setEnabled(False)
@@ -981,7 +984,7 @@ class StudioMainWindow(QMainWindow):
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(result))):
             self._show_participant_results_notice(
-                "Open Participant Results",
+                "Open Participant Results Workbook",
                 "Choose an application for Excel workbooks, or open this file manually:\n\n"
                 f"{result}",
                 warning=True,
@@ -992,11 +995,11 @@ class StudioMainWindow(QMainWindow):
         if not self.isVisible() or update_lifecycle().is_shutting_down:
             return
         LOGGER.warning("Participant results could not be opened: %s", error)
-        message = describe_error("Open Participant Results", error)
+        message = describe_error("Open Participant Results Workbook", error)
         if isinstance(error, PermissionError):
             message = (
                 "Close participant_summary.xlsx in Excel, then choose "
-                "View > Open Participant Results again."
+                "View > Open Participant Results Workbook again."
             )
         self._show_participant_results_notice(
             "Participant Results", message, warning=True, details=str(error),
@@ -1583,7 +1586,7 @@ class StudioMainWindow(QMainWindow):
                 "Completed Conditions: "
                 f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
                 f"{output_line}\n\n"
-                + "Review saved results with View > Open Participant Results.",
+                + "Review saved results with View > Open Participant Results Workbook.",
             )
             self.statusBar().showMessage(
                 (
@@ -1598,8 +1601,8 @@ class StudioMainWindow(QMainWindow):
             self,
             "Launch Complete",
             session_line + "The experiment finished. "
-            "Choose View > Open Participant Results for demographics, fixation accuracy, "
-            "reaction times and task answers.",
+            "Choose View > Open Participant Results Workbook for demographics, "
+            "fixation accuracy, reaction times and task answers.",
         )
         self.statusBar().showMessage(
             (

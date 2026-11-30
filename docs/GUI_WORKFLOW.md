@@ -284,7 +284,7 @@ with an optional blank and a missing required answer. Save and reopen, then chec
 that Participant Information from Home and Run shows the same order and controls.
 Check the empty and restored questionnaires. Complete a compact session with a
 paragraph and checkbox selections, then inspect **Demographic Answers** in
-**View > Open Participant Results**.
+**View > Open Participant Results Workbook**.
 
 ## Launch
 
@@ -534,6 +534,9 @@ pull changes from the remote repository and rerun the source setup helper.
 Settings uses a left navigation column with General, Recording, Appearance, Workspace,
 Advanced, Diagnostics and Account selections. A native `QListWidget` supports mouse and keyboard
 selection, and the current category heading appears above its controls on the right.
+If Studio cannot save a recording default, appearance preference or root folder,
+it keeps the previous value. After write access returns, retry the change in
+the same session. The active root switches only after the new location is saved.
 The sidebar's Settings heading and the selected category title establish the hierarchy.
 Page titles, section headings and subsection headings use the shared text hierarchy.
 The sidebar marker moves to the newly selected row in up to 150 ms. The selected
@@ -550,8 +553,13 @@ contains the hardware editor with project and computer-default save actions on o
 Saved project and computer settings are grouped above the editable controls. Port
 and save actions share a width with Close. TriggerBox **Detect** is 32 logical pixels
 high. The save actions and **Close** are 36 pixels high on Recording.
+The first-run hardware picker and Recording settings show the selected device's
+trigger support. BioSemi, Unicorn and BrainVision show **Verified Trigger Support**.
+EGI and ANT show **Software Verified; Hardware Verification Pending**. Each
+recording still needs its own marker-receipt and timing checks.
 For a visible smoke check at both Settings sizes, open Recording with a project and
-without one, switch devices, and check that the saved summaries and port feedback wrap.
+without one, switch devices, and check that the trigger support changes and the
+saved summaries and port feedback wrap.
 Account is available from Welcome and an open project. In **OpenFPVS account**,
 **Manage Account** opens `https://openfpvs.com/account` in the default browser.
 If the browser fails to open, the page shows a selectable address. The separate
@@ -737,13 +745,23 @@ backward-counting tasks are documented in
 
 Open a project, then choose **Tools > Trigger Tester**. The tester preselects the
 effective project recording device and uses its configured parameters. Press a
-digit on the top row or numeric keypad, or click its button.
+digit on the top row or numeric keypad, or click its button. A successful serial
+check opens a confirmation identifying the device or the accessible COM port.
+A failed check or test opens a hardware-specific error with recovery guidance.
+Successful sends stay inline so you can test several codes in sequence.
+
+After a BioSemi or BrainVision TriggerBox connection error, dismiss the dialog
+and press or click a digit to try again. Each attempt checks the selected
+connection again. If the interface is still unavailable, Studio shows the error
+for that attempt. Once the connection recovers, Studio sends only the digit
+you just chose. **Check Connection** or **Check Port** tests access without
+sending a marker.
 
 For **BrainVision (TriggerBox / Plus)**, Studio automatically looks for a single
 TriggerBox listed by the driver, opens and closes the connection without sending a
-trigger, and confirms success before enabling the digits. If Studio finds no
-TriggerBox, finds several, or cannot open the connection, the dialog shows recovery
-guidance. Choose **Check Connection** to try detection again or **Choose Port…**
+trigger, and confirms success. If Studio finds no TriggerBox, finds several,
+or cannot open the connection, the dialog shows recovery guidance.
+Choose **Check Connection** to try detection again or **Choose Port…**
 to enter a COM port manually. Press Enter or choose **Check Port** after editing.
 If the manual selection differs from the TriggerBox ports Windows lists, Studio
 shows the mismatch before opening the selected port. If Windows lists no named
@@ -758,8 +776,41 @@ the single port added during the reconnect. If other ports changed or no port
 appeared, Studio shows how to retry. For a known device, a manual port mismatch
 points to the listed port before opening anything.
 
+When Windows identifies either interface by name, Studio checks that it is
+still listed on the checked COM port before sending. If it disappears or
+moves, check the connection again. A manually checked generic port remains
+usable when the driver does not report a device name. After editing the port
+or starting **Find Port…**, finish the port check before sending.
+
 Detected ports and COM edits in the tester apply to this dialog only. Recording
 uses the port saved in **Settings > Recording**. Set the parallel I/O address there.
+
+For **EGI Net Amps 400 (wired DIN)**, enter the Windows parallel-port I/O address
+and the pulse width verified for the amplifier, output device and cable in
+**Settings > Recording**. Studio uses this width for the high pulse and as the
+minimum idle interval between pulses. Leave Test and Pilot modes off for a bench
+playback. Start acquisition in Net Station and save the MFF there.
+The tester displays the configured address and enables the digits once both
+settings are present. Digits `1`–`9` send a code and `0` writes idle. For any
+decimal code from 1 to 255, type it in **DIN code** and choose **Send code** or
+press Enter. Typing in that field does not send markers. A successful local
+write still requires checking the event track in Net Station.
+
+For **ANT Neuro eego mylab (8-bit wired TTL)**, first confirm the amplifier has
+the eight-bit input and that the ANT trigger-to-DB25 adapter matches its
+connector. In **Settings > Recording**, enter the Windows parallel output's
+I/O address, the EEG sampling rate selected in eego Recorder, and the pulse
+width in milliseconds. Studio uses that width for both the high pulse and the
+minimum time at zero between markers. Allow at least three EEG sample periods
+for each phase, for example 6 ms high and 6 ms low at 500 Hz.
+
+In **Trigger Tester**, type a decimal value from 1 to 255 in **TTL code** and
+choose **Send code** or press Enter. The quick `0` button writes idle.
+Start recording in eego Recorder to check the received words. For a playback
+check, enable detailed run folders, leave Test and Pilot off, and save the native
+`.cnt` and its companion files in Recorder. Compare its events with the same
+Studio run's `runspec.json` and `trigger_log.csv` using Toolbox.
+[ANT setup and timing checks](RUNTIME_EXECUTION.md#ant-neuro-eego-mylab-wired-ttl-output)
 
 For **Unicorn Recorder UDP**, the tester displays the loopback endpoint using the
 port from **Settings > Recording**. Enable **Trigger UDP Input** in Unicorn Recorder
@@ -768,7 +819,7 @@ to check saved markers. Each digit `1`–`9` submits one UDP datagram. Digit `0`
 disabled. The tester reports local submission. Verify receipt in Recorder and
 check the saved `Status` channel in the raw BDF.
 
-Each keypress opens the selected output, sends the digit and releases the connection.
+Each send opens the selected output, writes the code and releases the connection.
 Wait for the result before sending the next digit. Studio reports the outcome of
 the local write. Use digits `1`–`9` to verify receipt in BrainVision Recorder or
 BioSemi ActiView. For these hardware outputs, digit `0` writes the idle value,
@@ -784,17 +835,22 @@ which may be omitted from the marker display.
 2. With Brain Products hardware connected, check `1`, `9`, and a repeated `5` in
    BrainVision Recorder. Repeat with the BioSemi USB Trigger Interface and ActiView.
    Check that `0` reports an idle write in Studio.
-3. Repeat the TriggerBox check with the device disconnected, the connection occupied,
-   and multiple devices listed. Confirm recovery guidance appears and sending stays
-   disabled. Choose **Choose Port…** and enter a different port with a named
+3. Disconnect the TriggerBox and choose **Check Connection**. Dismiss the warning,
+   click `5`, dismiss the error, then press `5` on the keyboard.
+   Check that both attempts show a TriggerBox error. Reconnect on the same port,
+   press `5` once and verify one marker in BrainVision Recorder. Repeat the failure check with an occupied port and
+   with multiple devices listed during automatic detection.
+   Choose **Choose Port…** and enter a different port with a named
    TriggerBox connected. Confirm Studio points to the listed port. Check the
-   listed port manually and verify that a successful check enables sending.
+   listed port manually and verify that the next digit sends the chosen code.
    Switch away and back to confirm automatic detection runs again.
 4. For a generic BioSemi USB serial device, verify that the configured port still
    checks on open and that missing or occupied configured ports show the recovery
-   dialog. Use **Find Port…** and reconnect the trigger interface. Confirm Studio
-   enables the digits after checking the single new port, and verify receipt in
-   ActiView. Repeat with another USB serial device added during the scan and verify
+   dialog. After dismissing it, click a digit and then use the keypad, dismissing
+   the BioSemi error each time. Restore access, send one digit and check for one
+   marker in ActiView. Use **Find Port…** and reconnect the trigger interface.
+   Verify the single new port is selected and a test digit appears in ActiView.
+   Repeat with another USB serial device added during the scan and verify
    that neither port is opened. Check the dialog at `560x340` during both scans.
 5. Select **Unicorn Recorder UDP**. At `560x340`, check the complete endpoint and
    status text with the default port `1000` and a saved custom port. Confirm that
@@ -802,6 +858,22 @@ which may be omitted from the marker display.
    With Recorder logging a bench recording, send `1`, `9`, `5`, `5` and compare
    the order in the saved raw BDF. Switch back to a hardware output and check
    that `0` is available after any required connection check.
+6. In **Settings > Recording**, select **EGI Net Amps 400 (wired DIN)**. Check that
+   missing address or pulse width gives actionable guidance. Apply the verified
+   bench values and reopen Recording to check both. In **Tools > Trigger Tester**,
+   confirm the selected EGI address and the absence of COM controls at `560x340`.
+   On an approved, recording bench, use **DIN code** to send `55`, `55`, `128`,
+   and `255`, waiting for each send to finish. Check the event track and saved
+   MFF for four ordered events, including both copies of 55. Check that typing
+   the digits alone sends nothing and that the quick `0` button restores idle.
+7. Select **ANT Neuro eego mylab (8-bit wired TTL)** in Recording settings.
+   At 500 Hz, check that 5 ms is rejected and 6 ms can be saved with a valid
+   parallel address. Reopen settings and check the three values. Open Trigger
+   Tester at `560x340` and confirm the ANT address appears and the COM controls
+   are hidden. With a simulated output, enter `55` twice, then `128` and `255`,
+   submitting each separately. Check that `0` writes idle and that a failed
+   send displays the error and allows a retry. On a bench, compare these words
+   with the event track in eego Recorder and the saved CNT.
 
 Registered GUI coverage lives in `tests/gui/test_trigger_tester.py`.
 
@@ -855,12 +927,12 @@ expanded `1448x1086` layout for clipping. Local Qt execution remains opt-in.
 
 ### Participant results workbook
 
-**View > Open Participant Results** refreshes the active project's
+**View > Open Participant Results Workbook** checks the active project's
 `logs/participant_summary.xlsx` in a background worker and opens it with the system's
-spreadsheet application. The same command is discoverable through Find Action. It is
-the main entry point for demographics, fixation accuracy/response times and before/after
-task answers. No-data and refresh/open failures leave the project usable; an Excel lock
-asks the operator to close the workbook and retry.
+spreadsheet application. The worker rebuilds the workbook only when it is missing or
+out of date. Find Action offers the same command. The workbook is the main entry
+point for demographics, fixation results and before/after task answers. If a rebuild
+is needed and Excel has locked the file, close it and try again.
 
 The workbook includes Participant Summary, Demographics, Demographic Answers,
 Fixation by Condition, Fixation Responses and Task Answers. Demographic Answers shows
@@ -888,10 +960,13 @@ question answers; explicit Rebuild responses remains available for the legacy
 post-condition CSV.
 
 Visible smoke path in an approved environment: run a compact session with before/after
-questions, choose Open Participant Results, inspect demographics and both time units,
-then repeat with a second visit. Verify no-data, background refresh, Excel-lock retry
-and open failure states; confirm Settings still enables detailed run folders. Registered
-GUI coverage uses fake refresh/open services and does not launch presentation hardware.
+questions and choose Open Participant Results Workbook from View at the 760×520
+minimum and 1120×720 default Home sizes. Check that the menu shows the full label.
+Inspect demographics and both time units. Reopen the current workbook and check
+that its modification time is unchanged. With Excel closed, move a synthetic
+test project's workbook out of its logs folder and confirm the command recreates it.
+Verify the no-data, stale workbook, Excel-lock retry and open failure states.
+Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
 ### Attentional Blink accuracy
 
@@ -1245,8 +1320,8 @@ The authoring window is organized around two user-facing modes:
   - `Export Excel...` opens the native save dialog and writes the currently displayed
     summary to the selected `.xlsx` path in the background; cancelling makes no changes,
     and export errors leave the loaded results available
-- `View > Open Participant Results`
-  - refreshes the single participant workbook in a worker, then opens it; see
+- `View > Open Participant Results Workbook`
+  - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
 - `Tools > Image Resizer`
   - in-window utility for optimizing an arbitrary folder of source images
@@ -1284,9 +1359,9 @@ session details pane shows the preview, validation issues, or launch feedback.
 Run exposes `Open Folder` and `Copy Folder Path` after a launch
 completion or abort when the runtime summary includes an output directory. In compact
 summary export mode, the runtime summary has no run-folder output path, so those buttons
-stay hidden and completion text points users to `View > Open Participant Results`.
-The participant workbook is refreshed after launch and on explicit open, not as a
-blocking project-open prerequisite. Manual group-summary export calculates its rows
+stay hidden and completion text points users to `View > Open Participant Results Workbook`.
+Studio refreshes the participant workbook after launch and checks its freshness on
+explicit open. Project opening can proceed independently. Manual group-summary export calculates its rows
 directly from recorded condition history, without creating a duplicate participant CSV
 or refreshing the complete results workbook. A results-workbook lock or malformed raw
 task-answer file therefore does not block the separate fixation-only group export.
@@ -1420,10 +1495,14 @@ at collection time. Invalid newest snapshots or acquisition-era evidence without
 handoff surface an error. Only sessions without acquisition artifacts retain the
 legacy full-run plan-only export path. Authoring-only exports remain unchanged.
 The typed `recording_backend` values are `serial`, `biosemi_active_three`,
-`brainproducts_triggerbox`, `brainproducts_parallel`, and `unicorn_udp`.
+`brainproducts_triggerbox`, `brainproducts_parallel`, `unicorn_udp`, `egi_din`,
+and `ant_mylab_ttl`.
 `core/models.py::ProjectRecordingSettings` owns defaults and ranges, including
 `brainproducts_parallel_address` and the transport-specific port fields. Select the
-amplifier and sampling rate before normal TriggerBox launch. Parallel selects actiCHamp.
+amplifier and sampling rate before normal TriggerBox launch. Brain Products parallel
+output selects actiCHamp. EGI DIN uses its own parallel address and pulse width.
+ANT TTL stores its own `ant_parallel_address`, `ant_sampling_rate_hz` and
+`ant_pulse_width_ms` for the selected mylab setup.
 Malformed saved configurations are rejected on load. Choosing another recording device
 preserves BioSemi's serial settings. Editing its port preserves the project baudrate
 and all other trigger fields; no recording choice changes compiled experiment timing.
@@ -1979,7 +2058,7 @@ The current GUI supports:
   `View > Fixation Task Accuracy...` without modifying logs or scoring, with an optional
   Excel export written only to the user-selected destination
 - opening demographics, condition fixation measures and original before/after task
-  answers together through `View > Open Participant Results`
+  answers together through `View > Open Participant Results Workbook`
 - adding, duplicating and editing ordinary conditions
 - importing base and oddball image folders
 - authoring base and oddball word lists for word-based conditions
