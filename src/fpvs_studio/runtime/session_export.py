@@ -48,6 +48,7 @@ from fpvs_studio.core.serialization import (
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskResponseRecord
 from fpvs_studio.core.validation import validate_display_refresh
+from fpvs_studio.runtime.fixation import weighted_mean_rt_ms
 from fpvs_studio.runtime.masking_report import (
     MASKING_SCENE_EVENTS_FILENAME,
     MASKING_SCENE_EVENTS_HEADER,
@@ -1687,16 +1688,9 @@ def _weighted_mean_rt_ms(
     hit_count_column: str = "hit_count",
     mean_rt_column: str = "mean_rt_ms",
 ) -> float | None:
-    weighted_rt_sum = 0.0
-    hit_count_for_rt = 0
-    for row in rows:
-        hit_count = _csv_int(row.get(hit_count_column))
-        mean_rt_ms = _csv_float(row.get(mean_rt_column))
-        if hit_count is None or hit_count <= 0 or mean_rt_ms is None:
-            continue
-        weighted_rt_sum += mean_rt_ms * hit_count
-        hit_count_for_rt += hit_count
-    return weighted_rt_sum / hit_count_for_rt if hit_count_for_rt > 0 else None
+    return weighted_mean_rt_ms(
+        (_csv_int(row.get(hit_count_column)), _csv_float(row.get(mean_rt_column))) for row in rows
+    )
 
 
 def _run_randomization_values(run_spec: RunSpec) -> tuple[object, ...]:

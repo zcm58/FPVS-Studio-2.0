@@ -12,19 +12,19 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, TypedDict
 
 from openpyxl import Workbook  # type: ignore[import-untyped]
 from openpyxl.styles import Alignment  # type: ignore[import-untyped]
 from openpyxl.utils import get_column_letter  # type: ignore[import-untyped]
 
 from fpvs_studio.core.paths import logs_dir
+from fpvs_studio.runtime.fixation import weighted_mean_rt_ms
 from fpvs_studio.runtime.session_export import (
     SESSION_CONDITION_HISTORY_FILENAME,
     _participant_session_history_groups,
     _participant_session_history_identity,
     _session_history_rows_aborted,
-    _weighted_mean_rt_ms,
 )
 
 __all__ = [
@@ -230,78 +230,61 @@ def load_fixation_cross_data(project_root: Path) -> FixationCrossDataSummary | N
     if not history_rows:
         return None
 
-    _validate_history_rows(history_rows)
-    session_groups = _participant_session_history_groups(history_rows)
-
-    included_rows: list[dict[str, str]] = []
-    contributing_sessions: set[tuple[str, str, str, str]] = set()
-    condition_rows: dict[str, list[dict[str, str]]] = {}
-    condition_sessions: dict[str, set[tuple[str, str, str, str]]] = {}
-    latest_condition_names: dict[str, str] = {}
-
-    included_session_identities = {
-        session_identity
-        for session_identity, session_rows in session_groups.items()
-        if not _session_history_rows_aborted(session_rows)
+    included_sessions = {
+        session for session, rows in _participant_session_history_groups(history_rows).items()
+        if not _session_history_rows_aborted(rows)
     }
-    for row in history_rows:
-        session_identity = _participant_session_history_identity(row)
-        if session_identity not in included_session_identities:
+    included_rows: list[_HistoryObservation] = []
+    condition_rows: dict[str, list[_HistoryObservation]] = {}
+    latest_names: dict[str, str] = {}
+    for row_number, row in enumerate(history_rows, start=2):
+        observation = _validated_observation(row, row_number)
+        if observation.session not in included_sessions:
             continue
         condition_id = row["condition_id"].strip()
-        total_targets = _history_count(row, "total_targets")
-        condition_name = row["condition_name"].strip()
-        if condition_id and condition_name:
-            latest_condition_names[condition_id] = condition_name
-        if total_targets <= 0:
-            continue
-
-        contributing_sessions.add(session_identity)
-        included_rows.append(row)
-        condition_rows.setdefault(condition_id, []).append(row)
-        condition_sessions.setdefault(condition_id, set()).add(session_identity)
-
-    total_targets = sum(_history_count(row, "total_targets") for row in included_rows)
-    if total_targets <= 0:
+        name = row["condition_name"].strip()
+        if condition_id and name:
+            latest_names[condition_id] = name
+        if observation.targets:
+            included_rows.append(observation)
+            condition_rows.setdefault(condition_id, []).append(observation)
+    if not included_rows:
         return None
 
-    hit_count = sum(_history_count(row, "hit_count") for row in included_rows)
     conditions = tuple(
-        _condition_summary(
-            condition_id,
-            rows,
-            session_count=len(condition_sessions[condition_id]),
-            condition_name=latest_condition_names.get(condition_id, condition_id),
+        FixationConditionSummary(
+            condition_id=condition_id, condition_name=latest_names.get(condition_id, condition_id),
+            **_pooled_metrics(rows),
         )
         for condition_id, rows in condition_rows.items()
     )
-    return FixationCrossDataSummary(
-        included_session_count=len(contributing_sessions),
+    return FixationCrossDataSummary(conditions=conditions, **_pooled_metrics(included_rows))
+
+
+class _HistoryObservation(NamedTuple):
+    session: tuple[str, str, str, str]
+    targets: int
+    hits: int
+    mean_rt_ms: float | None
+
+
+class _PooledMetrics(TypedDict):
+    included_session_count: int
+    total_targets: int
+    hit_count: int
+    accuracy_percent: float
+    mean_rt_ms: float | None
+
+
+def _pooled_metrics(rows: list[_HistoryObservation]) -> _PooledMetrics:
+    total_targets = sum(row.targets for row in rows)
+    hit_count = sum(row.hits for row in rows)
+    return _PooledMetrics(
+        included_session_count=len({row.session for row in rows}),
         total_targets=total_targets,
         hit_count=hit_count,
         accuracy_percent=(hit_count / total_targets) * 100.0,
-        mean_rt_ms=_weighted_mean_rt_ms(included_rows),
-        conditions=conditions,
-    )
-
-
-def _condition_summary(
-    condition_id: str,
-    rows: list[dict[str, str]],
-    *,
-    session_count: int,
-    condition_name: str,
-) -> FixationConditionSummary:
-    total_targets = sum(_history_count(row, "total_targets") for row in rows)
-    hit_count = sum(_history_count(row, "hit_count") for row in rows)
-    return FixationConditionSummary(
-        condition_id=condition_id,
-        condition_name=condition_name,
-        included_session_count=session_count,
-        total_targets=total_targets,
-        hit_count=hit_count,
-        accuracy_percent=(hit_count / total_targets) * 100.0,
-        mean_rt_ms=_weighted_mean_rt_ms(rows),
+        mean_rt_ms=weighted_mean_rt_ms((row.hits, row.mean_rt_ms) for row in rows),
     )
 
 
@@ -320,21 +303,16 @@ def _read_history_rows(path: Path) -> list[dict[str, str]]:
                     raise FixationDataError(
                         f"Fixation history row {row_number} has unexpected extra fields."
                     )
-                missing_values = sorted(
-                    column for column in _REQUIRED_HISTORY_COLUMNS if row.get(column) is None
-                )
-                if missing_values:
-                    columns = ", ".join(missing_values)
-                    raise FixationDataError(
-                        f"Fixation history row {row_number} is missing values for: {columns}."
-                    )
-                rows.append(
-                    {
-                        str(key): "" if value is None else value
-                        for key, value in row.items()
-                        if key is not None
-                    }
-                )
+                if None in row.values():
+                    missing_values = sorted(key for key in _REQUIRED_HISTORY_COLUMNS
+                                            if row.get(key) is None)
+                    if missing_values:
+                        columns = ", ".join(missing_values)
+                        raise FixationDataError(
+                            f"Fixation history row {row_number} is missing values for: {columns}."
+                        )
+                    row = {key: value or "" for key, value in row.items()}
+                rows.append(row)
             return rows
     except FileNotFoundError:
         return []
@@ -357,25 +335,27 @@ def _validate_history_header(fieldnames: Sequence[str]) -> None:
         )
 
 
-def _validate_history_rows(rows: list[dict[str, str]]) -> None:
-    for row_number, row in enumerate(rows, start=2):
-        _history_bool(row, "session_aborted", row_number=row_number)
-        _history_bool(row, "run_aborted", row_number=row_number)
-        total_targets = _history_count(row, "total_targets", row_number=row_number)
-        hit_count = _history_count(row, "hit_count", row_number=row_number)
-        if hit_count > total_targets:
-            raise FixationDataError(
-                f"Fixation history row {row_number} has more hits than targets."
-            )
-        if total_targets > 0 and not row["condition_id"].strip():
-            raise FixationDataError(
-                f"Fixation history row {row_number} has targets but no condition id."
-            )
-        mean_rt_ms = _history_float(row, "mean_rt_ms", row_number=row_number)
-        if hit_count > 0 and mean_rt_ms is None:
-            raise FixationDataError(
-                f"Fixation history row {row_number} has hits but no mean reaction time."
-            )
+def _validated_observation(row: dict[str, str], row_number: int) -> _HistoryObservation:
+    _history_bool(row, "session_aborted", row_number=row_number)
+    _history_bool(row, "run_aborted", row_number=row_number)
+    total_targets = _history_count(row, "total_targets", row_number=row_number)
+    hit_count = _history_count(row, "hit_count", row_number=row_number)
+    if hit_count > total_targets:
+        raise FixationDataError(
+            f"Fixation history row {row_number} has more hits than targets."
+        )
+    if total_targets > 0 and not row["condition_id"].strip():
+        raise FixationDataError(
+            f"Fixation history row {row_number} has targets but no condition id."
+        )
+    mean_rt_ms = _history_float(row, "mean_rt_ms", row_number=row_number)
+    if hit_count > 0 and mean_rt_ms is None:
+        raise FixationDataError(
+            f"Fixation history row {row_number} has hits but no mean reaction time."
+        )
+    return _HistoryObservation(
+        _participant_session_history_identity(row), total_targets, hit_count, mean_rt_ms,
+    )
 
 
 def _history_bool(
@@ -398,7 +378,7 @@ def _history_count(
     row: dict[str, str],
     column: str,
     *,
-    row_number: int | None = None,
+    row_number: int,
 ) -> int:
     value = row[column].strip()
     if not value:
@@ -406,14 +386,12 @@ def _history_count(
     try:
         count = int(value)
     except ValueError as exc:
-        location = f" row {row_number}" if row_number is not None else ""
         raise FixationDataError(
-            f"Fixation history{location} has an invalid {column} value."
+            f"Fixation history row {row_number} has an invalid {column} value."
         ) from exc
     if count < 0:
-        location = f" row {row_number}" if row_number is not None else ""
         raise FixationDataError(
-            f"Fixation history{location} has a negative {column} value."
+            f"Fixation history row {row_number} has a negative {column} value."
         )
     return count
 
