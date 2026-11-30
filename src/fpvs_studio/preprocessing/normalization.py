@@ -16,13 +16,13 @@ import sys
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from hashlib import sha256
 from pathlib import Path
 from tempfile import mkdtemp
 
 from PIL import Image, ImageOps
 
 from fpvs_studio.core.enums import StimulusModality
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.models import ImageResolution, StimulusSet, validate_slug
 from fpvs_studio.core.paths import (
     ProjectPathResolver,
@@ -250,7 +250,7 @@ def _normalize_locked(
             for image_path in image_paths:
                 _check_normalization_cancel(cancel)
                 destination = temp_dir / generated_png_name(
-                    image_path, _compute_file_sha256(image_path), used_names
+                    image_path, file_sha256(image_path), used_names
                 )
                 _resize_center_crop_png(
                     image_path,
@@ -428,7 +428,7 @@ def optimize_image_folder_for_fpvs(
             )
             continue
         destination_path = destination_dir / generated_png_name(
-            path, _compute_file_sha256(path), used_names
+            path, file_sha256(path), used_names
         )
         if destination_path.exists():
             skipped_files.append(
@@ -544,14 +544,6 @@ def _resize_center_crop_png(
         top = (resized_size[1] - target_height) // 2
         final = resized.crop((left, top, left + target_width, top + target_height))
         final.save(destination_path, format="PNG")
-
-
-def _compute_file_sha256(path: Path) -> str:
-    digest = sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _unique_stimulus_sets(stimulus_sets: Iterable[StimulusSet]) -> tuple[StimulusSet, ...]:

@@ -152,6 +152,22 @@ def _rating(step_id: str, prompt: str, labels: list[str]) -> TaskStep:
     )
 
 
+def _circle(visual_id: str, rgb: tuple[float, float, float]) -> SceneVisual:
+    return SceneVisual(
+        visual_id=visual_id, kind="circle", units="deg", size=(5, 5), rgb=rgb, line_rgb=rgb,
+    )
+
+
+def _text_visuals(prefix: str, labels: tuple[str, ...]) -> list[SceneVisual]:
+    return [
+        SceneVisual(
+            visual_id=f"{prefix}-{label.lower()}", kind="text", text=label,
+            units="deg", text_height=5, font="Arial Black", rgb=(0.57, 0.57, 0.57),
+        )
+        for label in labels
+    ]
+
+
 def create_masking_modifier(
     *,
     variant: Literal["color", "faces", "number"] = "color",
@@ -171,33 +187,10 @@ def create_masking_modifier(
         rgb=(1, -1, -1),
     )
     if variant == "color":
-        settings.base_visuals = [
-            SceneVisual(
-                visual_id="gray-base",
-                kind="circle",
-                units="deg",
-                size=(5, 5),
-                rgb=(0.57, 0.57, 0.57),
-                line_rgb=(0.57, 0.57, 0.57),
-            )
-        ]
-        settings.mask_visuals = [
-            settings.base_visuals[0].model_copy(
-                update={"visual_id": "gray-mask"},
-                deep=True,
-            )
-        ]
-        settings.target_visuals = [
-            SceneVisual(
-                visual_id=color,
-                kind="circle",
-                units="deg",
-                size=(5, 5),
-                rgb=rgb,
-                line_rgb=rgb,
-            )
-            for color, rgb in MASKING_COLORS.items()
-        ]
+        gray = (0.57, 0.57, 0.57)
+        settings.base_visuals = [_circle("gray-base", gray)]
+        settings.mask_visuals = [_circle("gray-mask", gray)]
+        settings.target_visuals = [_circle(color, rgb) for color, rgb in MASKING_COLORS.items()]
         choices = [
             TaskDisplayItem(
                 item_id=color,
@@ -224,30 +217,8 @@ def create_masking_modifier(
         )
     else:
         if variant == "number":
-            settings.base_visuals = [
-                SceneVisual(
-                    visual_id=f"letter-{letter.lower()}",
-                    kind="text",
-                    text=letter,
-                    units="deg",
-                    text_height=5,
-                    font="Arial Black",
-                    rgb=(0.57, 0.57, 0.57),
-                )
-                for letter in MASKING_LETTERS
-            ]
-            settings.target_visuals = [
-                SceneVisual(
-                    visual_id=f"number-{number}",
-                    kind="text",
-                    text=number,
-                    units="deg",
-                    text_height=5,
-                    font="Arial Black",
-                    rgb=(0.57, 0.57, 0.57),
-                )
-                for number in MASKING_NUMBERS
-            ]
+            settings.base_visuals = _text_visuals("letter", MASKING_LETTERS)
+            settings.target_visuals = _text_visuals("number", MASKING_NUMBERS)
             settings.base_overlays = [
                 SceneVisual(
                     visual_id="letter-backdrop",

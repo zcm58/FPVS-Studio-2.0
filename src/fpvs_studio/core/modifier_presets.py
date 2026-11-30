@@ -6,7 +6,6 @@ definitions and media, and never need their source library during execution.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import shutil
 import tempfile
@@ -23,6 +22,7 @@ from fpvs_studio.core.condition_modifiers import (
     modifier_task_ids,
     validate_image_memory_definition,
 )
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.paths import filesystem_path, resolve_project_relative_path, templates_dir
 from fpvs_studio.core.task_assets import (
@@ -124,11 +124,7 @@ def list_modifier_presets(fpvs_root: Path) -> list[ModifierPreset]:
 
 
 def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with filesystem_path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65_536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return file_sha256(filesystem_path(path))
 
 
 def _validate_definition(definition: ModifierDefinition) -> None:

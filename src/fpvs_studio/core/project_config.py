@@ -15,7 +15,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import (
     Field,
@@ -804,38 +804,7 @@ def export_project_config(
             ),
         ),
         conditions=[
-            ProjectConfigCondition(
-                condition_id=condition.condition_id,
-                masking_catch=condition.masking_catch,
-                name=condition.name,
-                trigger_code=condition.trigger_code,
-                base_stimulus_set_id=condition.base_stimulus_set_id,
-                oddball_stimulus_set_id=condition.oddball_stimulus_set_id,
-                t2_stimulus_set_id=condition.t2_stimulus_set_id,
-                isi_stimulus_set_id=condition.isi_stimulus_set_id,
-                attentional_blink=(
-                    condition.attentional_blink.model_copy(deep=True)
-                    if condition.attentional_blink is not None else None
-                ),
-                stimulus_variant=condition.stimulus_variant,
-                sequence_count=condition.sequence_count,
-                oddball_cycle_repeats_per_sequence=(condition.oddball_cycle_repeats_per_sequence),
-                base_hz=condition.base_hz,
-                stream_duration_seconds=condition.stream_duration_seconds,
-                presentation_count=condition.presentation_count,
-                duty_cycle_mode=condition.duty_cycle_mode,
-                order_index=condition.order_index,
-                instructions=condition.instructions,
-                presentation=condition.presentation.model_copy(deep=True),
-                pre_task_bindings=[
-                    binding.model_copy(deep=True)
-                    for binding in condition.pre_task_bindings
-                ],
-                post_task_bindings=[
-                    binding.model_copy(deep=True)
-                    for binding in condition.post_task_bindings
-                ],
-            )
+            _copy_condition(ProjectConfigCondition, condition, order_index=condition.order_index)
             for condition in sorted(project.conditions, key=lambda item: item.order_index)
         ],
         stimulus_sets=[
@@ -858,7 +827,7 @@ def export_project_config(
             base_hz=project.settings.protocol.base_hz,
             oddball_every_n=project.settings.protocol.oddball_every_n,
         ),
-        session=_session_config(project.settings.session),
+        session=_copy_session(ProjectConfigSession, project.settings.session),
         triggers=_trigger_config(project.settings.triggers),
         toolbox=_toolbox_config(project, project_root),
         stimulus_provenance=_stimulus_provenance(resolved_manifest),
@@ -1037,42 +1006,11 @@ def create_project_from_config(parent_dir: Path, config: ProjectConfigFile) -> P
                 if config.condition_defaults is not None else ConditionDefaults()
             ),
             triggers=_trigger_settings(config.triggers),
-            session=_session_settings(config.session),
+            session=_copy_session(SessionSettings, config.session),
         ),
         stimulus_sets=stimulus_sets,
         conditions=[
-            Condition(
-                condition_id=condition.condition_id,
-                masking_catch=condition.masking_catch,
-                name=condition.name,
-                instructions=condition.instructions,
-                base_stimulus_set_id=condition.base_stimulus_set_id,
-                oddball_stimulus_set_id=condition.oddball_stimulus_set_id,
-                t2_stimulus_set_id=condition.t2_stimulus_set_id,
-                isi_stimulus_set_id=condition.isi_stimulus_set_id,
-                attentional_blink=(
-                    condition.attentional_blink.model_copy(deep=True)
-                    if condition.attentional_blink is not None else None
-                ),
-                stimulus_variant=condition.stimulus_variant,
-                sequence_count=condition.sequence_count,
-                oddball_cycle_repeats_per_sequence=(condition.oddball_cycle_repeats_per_sequence),
-                base_hz=condition.base_hz,
-                stream_duration_seconds=condition.stream_duration_seconds,
-                presentation_count=condition.presentation_count,
-                trigger_code=condition.trigger_code,
-                duty_cycle_mode=condition.duty_cycle_mode,
-                order_index=index,
-                presentation=condition.presentation.model_copy(deep=True),
-                pre_task_bindings=[
-                    binding.model_copy(deep=True)
-                    for binding in condition.pre_task_bindings
-                ],
-                post_task_bindings=[
-                    binding.model_copy(deep=True)
-                    for binding in condition.post_task_bindings
-                ],
-            )
+            _copy_condition(Condition, condition, order_index=index)
             for index, condition in enumerate(config.conditions)
         ],
         task_modules=[task.model_copy(deep=True) for task in config.task_modules],
@@ -1321,8 +1259,55 @@ def _display_config(display: DisplaySettings) -> ProjectConfigDisplay:
     )
 
 
-def _session_config(session: SessionSettings) -> ProjectConfigSession:
-    return ProjectConfigSession(
+_ConditionModel = TypeVar("_ConditionModel", Condition, ProjectConfigCondition)
+_SessionModel = TypeVar("_SessionModel", SessionSettings, ProjectConfigSession)
+
+
+def _copy_condition(
+    model: type[_ConditionModel],
+    condition: Condition | ProjectConfigCondition,
+    *,
+    order_index: int,
+) -> _ConditionModel:
+    """Copy portable condition settings without sharing editable nested objects."""
+    return model(
+        condition_id=condition.condition_id,
+        masking_catch=condition.masking_catch,
+        name=condition.name,
+        trigger_code=condition.trigger_code,
+        base_stimulus_set_id=condition.base_stimulus_set_id,
+        oddball_stimulus_set_id=condition.oddball_stimulus_set_id,
+        t2_stimulus_set_id=condition.t2_stimulus_set_id,
+        isi_stimulus_set_id=condition.isi_stimulus_set_id,
+        attentional_blink=(
+            condition.attentional_blink.model_copy(deep=True)
+            if condition.attentional_blink is not None else None
+        ),
+        stimulus_variant=condition.stimulus_variant,
+        sequence_count=condition.sequence_count,
+        oddball_cycle_repeats_per_sequence=(condition.oddball_cycle_repeats_per_sequence),
+        base_hz=condition.base_hz,
+        stream_duration_seconds=condition.stream_duration_seconds,
+        presentation_count=condition.presentation_count,
+        duty_cycle_mode=condition.duty_cycle_mode,
+        order_index=order_index,
+        instructions=condition.instructions,
+        presentation=condition.presentation.model_copy(deep=True),
+        pre_task_bindings=[
+            binding.model_copy(deep=True)
+            for binding in condition.pre_task_bindings
+        ],
+        post_task_bindings=[
+            binding.model_copy(deep=True)
+            for binding in condition.post_task_bindings
+        ],
+    )
+
+
+def _copy_session(
+    model: type[_SessionModel], session: SessionSettings | ProjectConfigSession,
+) -> _SessionModel:
+    return model(
         block_count=session.block_count,
         session_seed=session.session_seed,
         randomization_mode=session.randomization_mode,
@@ -1516,21 +1501,13 @@ def _placeholder_stimulus_sets(config: ProjectConfigFile) -> list[StimulusSet]:
     return [
         StimulusSet(
             set_id=set_id,
-            name=_stimulus_set_name(config, set_id),
+            name=set_id.replace("-", " ").title(),
             source_dir=f"stimuli/original-images/{set_id}",
             resolution=None,
             image_count=0,
         )
         for set_id in set_ids
     ]
-
-
-def _stimulus_set_name(config: ProjectConfigFile, set_id: str) -> str:
-    if config.stimulus_provenance is not None:
-        for manifest_set in config.stimulus_provenance.sets:
-            if manifest_set.set_id == set_id:
-                return set_id.replace("-", " ").title()
-    return set_id.replace("-", " ").title()
 
 
 def _display_settings(config: ProjectConfigDisplay) -> DisplaySettings:
@@ -1566,23 +1543,4 @@ def _trigger_settings(config: ProjectConfigTriggers) -> TriggerSettings:
         pulse_width_ms=config.pulse_width_ms,
         reset_code=config.reset_code,
         reset_delay_ms=config.reset_delay_ms,
-    )
-
-
-def _session_settings(config: ProjectConfigSession) -> SessionSettings:
-    return SessionSettings(
-        block_count=config.block_count,
-        session_seed=config.session_seed,
-        randomization_mode=config.randomization_mode,
-        randomization_modes=config.randomization_modes,
-        stimulus_seed=config.stimulus_seed,
-        fixation_seed=config.fixation_seed,
-        saved_condition_order=config.saved_condition_order,
-        condition_ordering=config.condition_ordering,
-        randomize_conditions_per_block=config.randomize_conditions_per_block,
-        randomize_across_blocks=config.randomize_across_blocks,
-        inter_condition_mode=config.inter_condition_mode,
-        inter_condition_break_seconds=config.inter_condition_break_seconds,
-        continue_key=config.continue_key,
-        show_condition_title_on_screen=config.show_condition_title_on_screen,
     )

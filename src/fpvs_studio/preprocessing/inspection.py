@@ -8,11 +8,11 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from hashlib import sha256
 from pathlib import Path
 
 from PIL import Image, ImageFile
 
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.models import ImageResolution, StimulusSet
 from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.core.portable_paths import validate_portable_path_inventory
@@ -121,11 +121,7 @@ def validate_image_files(
 def compute_file_sha256(path: Path) -> str:
     """Compute a hex SHA-256 digest for a file."""
 
-    digest = sha256()
-    with filesystem_path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return file_sha256(filesystem_path(path))
 
 
 def inspect_source_directory(
