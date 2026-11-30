@@ -28,6 +28,8 @@ _HANDLED_GRACE_SECONDS = 15
 _SESSION_NAME = re.compile(r"session-([0-9a-f]{32})\.json\Z")
 _EVENT_NAME = re.compile(r"crash-[a-f0-9-]{36}\.json\Z")
 _NATIVE_FRAME = re.compile(r'File "([^"\r\n]+)", line (\d+) in ([^\r\n]+)')
+_COM_DIAGNOSTIC = "windows fatal exception: code 0x8001010d"
+_DUMP_THREAD = re.compile(r"(?:Current thread|Thread) 0x[\da-fA-F]+ \(most recent call first\):")
 _LOGGER = logging.getLogger(__name__)
 _LOCK = RLock()
 Operation = Literal[
@@ -499,16 +501,37 @@ class CrashStore:
                 or before.st_mtime_ns != opened.st_mtime_ns
             ):
                 raise OSError("The native crash trace changed during recovery.")
-            stream.seek(max(0, opened.st_size - 64 * 1024))
-            data = stream.read(64 * 1024).decode("utf-8", errors="replace")
+            # Inspect complete dumps up to the native capture budget. Keep the
+            # historical bounded tail for oversized or externally modified files.
+            limit = 1024 * 1024 if opened.st_size <= 1024 * 1024 else 64 * 1024
+            stream.seek(max(0, opened.st_size - limit))
+            data = stream.read(limit).decode("utf-8", errors="replace")
             final = os.fstat(stream.fileno())
             if opened.st_size != final.st_size or opened.st_mtime_ns != final.st_mtime_ns:
                 raise OSError("The native crash trace changed during recovery.")
         if not opened.st_size:
             return None
+        if session.os_family == "Windows" and _COM_DIAGNOSTIC in data.lower():
+            remaining = []
+            diagnostic = False
+            for line_text in data.splitlines():
+                if line_text.lower() == _COM_DIAGNOSTIC:
+                    diagnostic = True
+                    continue
+                if diagnostic and (
+                    not line_text or _DUMP_THREAD.fullmatch(line_text)
+                    or line_text in {"  ...", "  <no Python frame>"}
+                    or (line_text.startswith("  File ") and _NATIVE_FRAME.fullmatch(line_text[2:]))
+                ):
+                    continue
+                diagnostic = False
+                remaining.append(line_text)
+            data = "\n".join(remaining)
+            if not data.strip() and opened.st_size <= limit:
+                return None
         return [
             safe_frame(name, function, int(line))
-            for name, line, function in _NATIVE_FRAME.findall(data)
+            for name, line, function in _NATIVE_FRAME.findall(data[-64 * 1024:])
         ][-40:]
 
     def accepted(self, event: CrashEvent) -> None:

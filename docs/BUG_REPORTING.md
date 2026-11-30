@@ -204,7 +204,10 @@ Sessions started while off and pre-v2 historical sessions stay local.
 Python failures and native trace evidence
 have separate categories; without native evidence the report says **unclean shutdown**,
 which can also mean forced termination or power loss. Healthy active processes and
-clean exits are excluded. This is best-effort recovery, not a guaranteed minidump.
+clean exits are excluded. Windows can emit a traceback for the recoverable COM
+diagnostic `0x8001010d`. Recovery excludes that diagnostic and its thread frames
+when assessing a complete trace. Other fault records in the same file remain eligible.
+This is best-effort recovery, not a guaranteed minidump.
 Studio keeps exits from PyCharm source runs local when no Python failure or native
 trace was recorded. PyCharm's Stop button can end the process before it saves a
 clean shutdown. Captured Python, native and handled internal failures in those
