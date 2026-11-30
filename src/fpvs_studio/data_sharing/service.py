@@ -25,13 +25,13 @@ from fpvs_studio.data_sharing.library_scope import validate_library_scope
 from fpvs_studio.data_sharing.storage import (
     MAX_RECORDS,
     CaptureArchiveReview,
-    OutboxRecord,
     SharingStorageError,
     archive_reviewed_captures,
     archive_uploaded,
     iter_validated_reports,
     list_pending,
     load_settings,
+    outbox_scope,
     read_payload,
     review_terminal_captures,
     save_enrollment_settings,
@@ -87,15 +87,6 @@ class SharingView:
 
 def configured() -> bool:
     return DataSharingClient.configured().enabled
-
-
-def _same_scope(record: OutboxRecord, profile: SharingProfile) -> bool:
-    return (
-        record.experiment_id == profile.experiment_id
-        and record.experiment_version == profile.experiment_version
-        and record.protocol_sha256 == profile.protocol_sha256
-        and record.project_id == profile.project_id
-    )
 
 
 def _local_rows(report: SessionReport) -> tuple[ConditionAggregate, ...]:
@@ -163,10 +154,11 @@ def load_view(
     """Read only; opening the dialog never enrolls, uploads, or edits research files."""
     check_cancel(cancel)
     settings = load_settings(root)
+    scope = outbox_scope(settings.profile) if settings.profile is not None else None
     scoped = []
     latest = None
     for record, report in iter_validated_reports(root):
-        if settings.profile is not None and _same_scope(record, settings.profile):
+        if scope is not None and outbox_scope(record) == scope:
             scoped.append(record)
             if latest is None or report.completed_at > latest.completed_at:
                 latest = report
@@ -380,9 +372,10 @@ def sync_project(
         release_held_records(root)
     now = datetime.now(timezone.utc)
     failure = ""
+    scope = outbox_scope(profile)
     for record in list_pending(root):
         check_cancel(cancel)
-        if not _same_scope(record, profile) or not _may_send(
+        if outbox_scope(record) != scope or not _may_send(
             root, profile, protocol_sha256, cancel
         ):
             continue

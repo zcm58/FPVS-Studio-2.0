@@ -162,6 +162,13 @@ class OutboxRecord(SharingModel):
         return self
 
 
+def outbox_scope(record: OutboxRecord | SharingProfile) -> tuple[str, str, str, str | None]:
+    """Identify the enrollment that owns a queued or acknowledged record."""
+    return (
+        record.experiment_id, record.experiment_version, record.protocol_sha256, record.project_id,
+    )
+
+
 def _private_path(root: Path, relative: str) -> Path:
     try:
         parts = Path(validate_project_relative_path(relative)).parts
@@ -263,12 +270,8 @@ def _iter_records(root: Path, capture: _ReportCapture | None = None) -> Iterator
         yield record
 
 
-def _records(root: Path) -> tuple[OutboxRecord, ...]:
-    return tuple(_iter_records(root))
-
-
 def list_records(root: Path) -> tuple[OutboxRecord, ...]:
-    return _records(root)
+    return tuple(_iter_records(root))
 
 
 def iter_validated_reports(root: Path) -> Iterator[tuple[OutboxRecord, SessionReport]]:
@@ -283,7 +286,7 @@ def iter_validated_reports(root: Path) -> Iterator[tuple[OutboxRecord, SessionRe
 
 def list_pending(root: Path, *, include_held: bool = False) -> tuple[OutboxRecord, ...]:
     states = {"pending", "held"} if include_held else {"pending"}
-    return tuple(record for record in _records(root) if record.state in states)
+    return tuple(record for record in _iter_records(root) if record.state in states)
 
 
 def _save_record(root: Path, record: OutboxRecord) -> None:
@@ -316,7 +319,7 @@ def _save_settings_locked(
     # Opt-out closes the send gate even if an outbox record needs repair.
     if not settings.enabled:
         _write(root, ".fpvs-data-sharing/settings.json", settings, MAX_SETTINGS_BYTES)
-    records = _records(root)
+    records = list_records(root)
     if not settings.enabled or not previous.enabled or settings.profile != previous.profile:
         for record in records:
             if record.state == "pending":
@@ -333,7 +336,7 @@ def queue_report(
     digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
     _record_path(root, report.report_id)
     with _storage_lock(root):
-        existing = {record.report_id: record for record in _records(root)}
+        existing = {record.report_id: record for record in _iter_records(root)}
         if report.report_id in existing:
             record = existing[report.report_id]
             if (
@@ -406,16 +409,9 @@ def release_held(root: Path) -> None:
         settings = load_settings(root)
         if not settings.enabled or settings.profile is None:
             raise SharingStorageError("Enable sharing before explicitly retrying held reports.")
-        for record in _records(root):
-            if record.state in {"held", "failed"} and all(
-                getattr(record, field) == getattr(settings.profile, field)
-                for field in (
-                    "experiment_id",
-                    "experiment_version",
-                    "protocol_sha256",
-                    "project_id",
-                )
-            ):
+        scope = outbox_scope(settings.profile)
+        for record in list_records(root):
+            if record.state in {"held", "failed"} and outbox_scope(record) == scope:
                 _save_record(
                     root,
                     record.model_copy(
@@ -459,7 +455,7 @@ def review_terminal_captures(root: Path, *, cancel: Event) -> CaptureArchiveRevi
     if cancel.is_set():
         raise DataSharingCancelled()
     with _storage_lock(root):
-        records = {record.report_id for record in _records(root)}
+        records = {record.report_id for record in _iter_records(root)}
         reviewed = []
         for intent in read_capture_intents(root):
             if cancel.is_set():
@@ -489,7 +485,7 @@ def archive_reviewed_captures(root: Path, review: CaptureArchiveReview, *, cance
     if len({item.report_id for item in review.captures}) != len(review.captures):
         raise SharingStorageError("The capture review contains duplicate identities.")
     with _storage_lock(root):
-        records = {record.report_id for record in _records(root)}
+        records = {record.report_id for record in _iter_records(root)}
         intents = {intent.report_id: intent for intent in read_capture_intents(root)}
         selected = []
         for item in review.captures:
@@ -541,38 +537,21 @@ def archive_uploaded(root: Path, *, cancel: Event | None = None) -> int:
     from fpvs_studio.runtime.data_sharing import MAX_INTENT_BYTES, CaptureIntent
 
     with _storage_lock(root):
-        records = _records(root)
-        uploaded = [record for record in records if record.state == "uploaded"]
-        latest: dict[tuple[str, str, str, str | None], str] = {}
-        reports = {
-            record.report_id: SessionReport.model_validate_json(record.payload_json)
-            for record in uploaded
-        }
-        for record in sorted(
-            uploaded,
-            key=lambda item: (
-                reports[item.report_id].completed_at,
-                item.report_id,
-            ),
-        ):
-            scope = (
-                record.experiment_id,
-                record.experiment_version,
-                record.protocol_sha256,
-                record.project_id,
-            )
-            latest[scope] = record.report_id
+        uploaded = []
+        latest: dict[tuple[str, str, str, str | None], tuple[datetime, str]] = {}
+        for record, report in iter_validated_reports(root):
+            if record.state == "uploaded":
+                uploaded.append(record)
+                scope = outbox_scope(record)
+                order = (report.completed_at, record.report_id)
+                if scope not in latest or order > latest[scope]:
+                    latest[scope] = order
+        retained = {report_id for _, report_id in latest.values()}
         selected: list[tuple[Path, Path, Path | None, Path]] = []
         for record in uploaded:
             if cancel is not None and cancel.is_set():
                 raise DataSharingCancelled()
-            scope = (
-                record.experiment_id,
-                record.experiment_version,
-                record.protocol_sha256,
-                record.project_id,
-            )
-            if latest[scope] == record.report_id:
+            if record.report_id in retained:
                 continue
             record_path = _record_path(root, record.report_id)
             intent_path: Path | None = _private_path(
