@@ -26,13 +26,13 @@ Core owns randomized block membership and occurrence identity; see the
 | --- | --- |
 | `src/fpvs_studio/app/` | Thin startup entry points and wiring |
 | `src/fpvs_studio/assets/` | Packaged branding and licensed task fonts |
-| `src/fpvs_studio/core/` | Editable models, validation, compilation, portable contracts and project services |
+| `src/fpvs_studio/core/` | Editable models, validation ([service origins](src/fpvs_studio/core/library_origin.py)), compilation, portable contracts and project services |
 | `src/fpvs_studio/data_sharing/` | Consent, protected credentials, durable outbox, delivery and comparisons |
 | `src/fpvs_studio/developer/` | Gated maintainer publishing and catalog services |
 | `src/fpvs_studio/engines/` | PsychoPy presentation, response pointers and graphics lifetime |
 | `src/fpvs_studio/gui/` | PySide6 views, document/controller bindings, components and worker lifecycle |
 | `src/fpvs_studio/library/` | Public and lab catalog transport, enrollment, verified downloads, submissions and update discovery |
-| `src/fpvs_studio/preprocessing/` | Image inspection/intake, normalization, [equalization](docs/product-specs/image-equalizer.md), derivatives and manifests |
+| `src/fpvs_studio/preprocessing/` | Image inspection/intake, [asset hashing](src/fpvs_studio/core/file_hash.py), normalization, [equalization](docs/product-specs/image-equalizer.md), derivatives and manifests |
 | `src/fpvs_studio/runtime/` | Launch, preflight, participant/task/session flow, scoring, recovery and exports |
 | `src/fpvs_studio/support/` | Plain-language errors, diagnostics, reviewed reports and automatic crash outbox |
 | `src/fpvs_studio/tools/` | Condition figures, project inputs, Unicorn timing |
