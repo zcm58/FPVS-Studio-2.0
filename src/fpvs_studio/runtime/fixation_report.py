@@ -20,11 +20,11 @@ from openpyxl.utils import get_column_letter  # type: ignore[import-untyped]
 
 from fpvs_studio.core.paths import logs_dir
 from fpvs_studio.runtime.fixation import weighted_mean_rt_ms
-from fpvs_studio.runtime.session_export import (
+from fpvs_studio.runtime.participant_history import (
     SESSION_CONDITION_HISTORY_FILENAME,
-    _participant_session_history_groups,
-    _participant_session_history_identity,
-    _session_history_rows_aborted,
+    group_participant_history,
+    participant_session_history_identity,
+    session_history_rows_aborted,
 )
 
 __all__ = [
@@ -231,8 +231,8 @@ def load_fixation_cross_data(project_root: Path) -> FixationCrossDataSummary | N
         return None
 
     included_sessions = {
-        session for session, rows in _participant_session_history_groups(history_rows).items()
-        if not _session_history_rows_aborted(rows)
+        session for session, rows in group_participant_history(history_rows).items()
+        if not session_history_rows_aborted(rows)
     }
     included_rows: list[_HistoryObservation] = []
     condition_rows: dict[str, list[_HistoryObservation]] = {}
@@ -354,7 +354,7 @@ def _validated_observation(row: dict[str, str], row_number: int) -> _HistoryObse
             f"Fixation history row {row_number} has hits but no mean reaction time."
         )
     return _HistoryObservation(
-        _participant_session_history_identity(row), total_targets, hit_count, mean_rt_ms,
+        participant_session_history_identity(row), total_targets, hit_count, mean_rt_ms,
     )
 
 

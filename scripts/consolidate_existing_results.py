@@ -26,8 +26,9 @@ from openpyxl import load_workbook
 
 from fpvs_studio.core.paths import resolve_project_relative_path, to_project_relative_posix
 from fpvs_studio.core.serialization import replace_file_atomically
-from fpvs_studio.runtime import session_export
+from fpvs_studio.runtime import participant_workbooks
 from fpvs_studio.runtime.participant_results import DEMOGRAPHIC_ANSWERS_SHEET_NAME
+from fpvs_studio.runtime.reporting_csv import read_csv_rows
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 
 _WORKBOOK = "logs/participant_summary.xlsx"
@@ -135,9 +136,9 @@ def _covered_backup(root: Path, path: Path) -> bool:
 
 def _summary_values_covered(root: Path, values: list[list[Any]]) -> bool:
     history = _local(root, "logs/session_condition_history.csv")
-    rows = session_export._read_csv_dict_rows(history) if history.is_file() else []
-    expected = session_export._participant_summary_rows(root, rows)
-    header = session_export.PARTICIPANT_SUMMARY_HEADER
+    rows = read_csv_rows(history) if history.is_file() else []
+    expected = participant_workbooks._participant_summary_rows(root, rows)
+    header = participant_workbooks.PARTICIPANT_SUMMARY_HEADER
     if not values or not values[0] or set(values[0]) - set(header):
         return False
     old_header = values[0]
@@ -265,9 +266,9 @@ def _workbook_parity(path: Path) -> dict[str, dict[str, Any]]:
 
 def _build_workbook(root: Path, destination: Path) -> None:
     history = _local(root, "logs/session_condition_history.csv")
-    rows = session_export._read_csv_dict_rows(history) if history.is_file() else []
-    participant_rows = session_export._participant_summary_rows(root, rows)
-    session_export._write_participant_summary_xlsx(
+    rows = read_csv_rows(history) if history.is_file() else []
+    participant_rows = participant_workbooks._participant_summary_rows(root, rows)
+    participant_workbooks._write_participant_summary_xlsx(
         destination, participant_rows, project_root=root, history_rows=rows,
     )
 

@@ -42,7 +42,7 @@ from fpvs_studio.core.project_bundle import (
 from fpvs_studio.core.project_bundle import (
     export_project_bundle as write_project_bundle,
 )
-from fpvs_studio.core.project_config import PROJECT_CONFIG_SUFFIX, project_config_filename
+from fpvs_studio.core.project_config_storage import PROJECT_CONFIG_SUFFIX, project_config_filename
 from fpvs_studio.gui import folder_actions
 from fpvs_studio.gui.action_palette import ActionEntry, ActionPaletteDialog
 from fpvs_studio.gui.attentional_blink_data_dialog import AttentionalBlinkDataDialog
@@ -98,7 +98,7 @@ from fpvs_studio.runtime.condition_recovery import (
     build_recovery_session_plan,
     build_replacement_session_plan,
 )
-from fpvs_studio.runtime.session_export import (
+from fpvs_studio.runtime.participant_workbooks import (
     GROUP_SUMMARY_XLSX_FILENAME,
     ensure_participant_summary,
 )

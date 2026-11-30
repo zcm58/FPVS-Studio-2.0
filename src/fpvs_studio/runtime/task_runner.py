@@ -37,7 +37,7 @@ from fpvs_studio.engines.base import (
     TaskEngineInput,
 )
 from fpvs_studio.runtime.backward_counting import BackwardCountingSession
-from fpvs_studio.runtime.session_export import append_task_response_checkpoint
+from fpvs_studio.runtime.task_response_export import append_task_response_checkpoint
 
 _QUESTION_CONTROL_KINDS: dict[TaskQuestionKind, ResolvedTaskResponseKind] = {
     kind: kind.value for kind in TaskQuestionKind

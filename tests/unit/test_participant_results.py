@@ -42,9 +42,9 @@ from fpvs_studio.runtime.participant_results import (
     has_captured_participant_results,
     participant_results_source_paths,
 )
+from fpvs_studio.runtime.reporting_csv import write_csv
 from fpvs_studio.runtime.session_export import (
     SESSION_CONDITION_HISTORY_HEADER,
-    _write_csv,
     append_compact_task_responses,
     append_session_condition_history,
     append_task_response_checkpoint,
@@ -720,7 +720,7 @@ def test_legacy_csv_only_answers_survive_archival_and_freezing_retry(tmp_path, r
     write_session_artifacts(output, plan, summary)
     history = _history(plan, summary, output_dir="runs/original",
                        participant_session_number="" if visit is None else str(visit))
-    _write_csv(tmp_path / "logs/session_condition_history.csv",
+    write_csv(tmp_path / "logs/session_condition_history.csv",
                SESSION_CONDITION_HISTORY_HEADER,
                [[history.get(column, "") for column in SESSION_CONDITION_HISTORY_HEADER]])
 

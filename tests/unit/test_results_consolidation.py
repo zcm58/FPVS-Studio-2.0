@@ -14,7 +14,12 @@ import pytest
 from openpyxl import load_workbook
 
 from fpvs_studio.core.task_models import TaskResponseRecord
-from fpvs_studio.runtime import session_export
+from fpvs_studio.runtime import (
+    participant_workbooks,
+    reporting_csv,
+    session_export,
+    task_response_export,
+)
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/consolidate_existing_results.py"
 SPEC = importlib.util.spec_from_file_location("studio_results_consolidation", SCRIPT)
@@ -52,9 +57,11 @@ def project(tmp_path):
         repetition_index=0, question_id="q1", response_kind="option_selection",
         selected_option_ids=["yes"], reaction_time_s=0.35,
     )
-    session_export._write_csv(output / "task_responses.csv",
-                              ["session_run_id", *session_export.TASK_RESPONSES_HEADER],
-                              [("run", *session_export._task_response_row(response))])
+    reporting_csv.write_csv(
+        output / "task_responses.csv",
+        ["session_run_id", *session_export.TASK_RESPONSES_HEADER],
+        [("run", *task_response_export.task_response_row(response))],
+    )
     definition = {"run_id": "run", "condition_id": "condition", "condition_name": "Condition",
                   "pre_tasks": [{"task_id": "survey", "name": "Original survey", "steps": [{
                       "step_id": "questions", "questions": [{"question_id": "q1",
@@ -77,9 +84,10 @@ def project(tmp_path):
     )
     (root / "custom.xlsx").write_bytes(b"unrecognized user workbook")
     consolidation._build_workbook(root, root / "logs/participant_summary.xlsx")
-    rows = session_export._participant_summary_rows(root, [history])
-    session_export._write_csv(root / "logs/participant_summary.csv",
-                              session_export.PARTICIPANT_SUMMARY_HEADER, rows)
+    rows = participant_workbooks._participant_summary_rows(root, [history])
+    reporting_csv.write_csv(
+        root / "logs/participant_summary.csv", session_export.PARTICIPANT_SUMMARY_HEADER, rows,
+    )
     return root
 
 

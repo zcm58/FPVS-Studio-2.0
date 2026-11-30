@@ -17,6 +17,8 @@ from fpvs_studio.core.task_models import TaskPhase, TaskResponseRecord
 from fpvs_studio.runtime import (
     participant_history,
     participant_results,
+    participant_workbooks,
+    reporting_csv,
     run_worker,
     session_export,
     triggers,
@@ -87,7 +89,7 @@ def test_session_preserves_bom_history_across_launch_and_retry(execution, export
     original = path.read_bytes()
 
     # Reading summaries and visit identity must not rewrite the canonical history.
-    for reader in (session_export._read_csv_dict_rows, participant_results._csv):
+    for reader in (reporting_csv.read_csv_rows, participant_results._csv):
         assert reader(path) == [{column: row[column] for column in header} for row in old_rows]
     summaries = participant_history._iter_session_condition_history_summaries(root)
     assert len(summaries) == 1
@@ -138,7 +140,7 @@ def test_incompatible_history_is_never_discarded(tmp_path, bom, invalid):
     path.write_bytes(buffer.getvalue().encode("utf-8-sig" if bom else "utf-8"))
     original = path.read_bytes()
     with pytest.raises(ValueError):
-        session_export._commit_numbered_rows(
+        reporting_csv.commit_numbered_rows(
             path, header, [[2, "new", "new value"]],
             identity=("participant_session_number", "run_id"),
         )
@@ -151,10 +153,10 @@ def test_bom_history_migration_keeps_original_on_replace_failure(tmp_path, monke
     path.write_text("run_id\r\nexisting\r\n", encoding="utf-8-sig", newline="")
     original = path.read_bytes()
     monkeypatch.setattr(
-        session_export, "replace_file_atomically", Mock(side_effect=PermissionError("file open")),
+        reporting_csv, "replace_file_atomically", Mock(side_effect=PermissionError("file open")),
     )
     with pytest.raises(PermissionError, match="file open"):
-        session_export._commit_numbered_rows(
+        reporting_csv.commit_numbered_rows(
             path, ["participant_session_number", "run_id"], [[2, "new"]],
             identity=("participant_session_number", "run_id"),
         )
@@ -355,9 +357,9 @@ def test_compact_completed_results_survive_later_failure(execution, monkeypatch,
 
 def test_report_failure_retains_checkpoint_and_retry_does_not_duplicate(execution, monkeypatch):
     root, plan = execution
-    original_writer = session_export._write_participant_summary_xlsx
+    original_writer = participant_workbooks._write_participant_summary_xlsx
     monkeypatch.setattr(
-        session_export, "_write_participant_summary_xlsx",
+        participant_workbooks, "_write_participant_summary_xlsx",
         Mock(side_effect=PermissionError("workbook open")),
     )
     with pytest.raises(PermissionError, match="workbook open"):
@@ -368,7 +370,7 @@ def test_report_failure_retains_checkpoint_and_retry_does_not_duplicate(executio
     summary = read_json_file(checkpoint_path, SessionExecutionSummary)
     assert not summary.aborted
     assert summary.completed_condition_count == plan.total_runs
-    monkeypatch.setattr(session_export, "_write_participant_summary_xlsx", original_writer)
+    monkeypatch.setattr(participant_workbooks, "_write_participant_summary_xlsx", original_writer)
     session_export.append_session_condition_history(root, plan, summary)
     session_export.append_session_condition_history(root, plan, summary)
     rows = _read_csv_rows(root / "logs" / session_export.SESSION_CONDITION_HISTORY_FILENAME)
@@ -413,8 +415,8 @@ def test_task_response_commit_is_retry_safe_and_preserves_visits(execution):
 
 def test_complete_history_does_not_load_legacy_plan(tmp_path, monkeypatch):
     lookup = Mock(side_effect=AssertionError("unnecessary historical plan read"))
-    monkeypatch.setattr(session_export, "_session_plan_run_seed_lookup", lookup)
-    assert session_export._image_display_order_seed_text(
+    monkeypatch.setattr(participant_workbooks, "_session_plan_run_seed_lookup", lookup)
+    assert participant_workbooks._image_display_order_seed_text(
         tmp_path, [{"run_id": "r1", "run_seed": "77", "output_dir": "runs/old"}],
     ) == "r1=77"
     lookup.assert_not_called()
@@ -422,8 +424,8 @@ def test_complete_history_does_not_load_legacy_plan(tmp_path, monkeypatch):
 
 def test_incomplete_history_loads_one_legacy_plan(tmp_path, monkeypatch):
     lookup = Mock(return_value={"r1": "11", "r2": "22", "r3": "33"})
-    monkeypatch.setattr(session_export, "_session_plan_run_seed_lookup", lookup)
-    assert session_export._image_display_order_seed_text(tmp_path, [
+    monkeypatch.setattr(participant_workbooks, "_session_plan_run_seed_lookup", lookup)
+    assert participant_workbooks._image_display_order_seed_text(tmp_path, [
         {"run_id": "r1", "run_seed": "77", "output_dir": "runs/old"},
         {"run_id": "r2", "run_seed": ""}, {"run_id": "r3"},
     ]) == "r1=77; r2=22; r3=33"
@@ -432,11 +434,13 @@ def test_incomplete_history_loads_one_legacy_plan(tmp_path, monkeypatch):
 
 def test_atomic_workbook_failure_preserves_previous_file(tmp_path, monkeypatch):
     path = tmp_path / "summary.xlsx"
-    session_export._write_participant_summary_xlsx(path, [])
+    participant_workbooks._write_participant_summary_xlsx(path, [])
     original = path.read_bytes()
-    monkeypatch.setattr(session_export.os, "replace", Mock(side_effect=PermissionError("locked")))
+    monkeypatch.setattr(
+        participant_workbooks.os, "replace", Mock(side_effect=PermissionError("locked")),
+    )
     with pytest.raises(PermissionError, match="locked"):
-        session_export._write_participant_summary_xlsx(path, [])
+        participant_workbooks._write_participant_summary_xlsx(path, [])
     assert path.read_bytes() == original
     assert list(tmp_path.iterdir()) == [path]
 
@@ -486,7 +490,7 @@ def test_original_presentation_error_survives_finalization_failure(execution, mo
     original = RuntimeError("feedback failed")
     monkeypatch.setattr(worker, "_show_condition_feedback", Mock(side_effect=original))
     monkeypatch.setattr(
-        session_export, "_write_participant_summary_xlsx",
+        participant_workbooks, "_write_participant_summary_xlsx",
         Mock(side_effect=PermissionError("workbook locked")),
     )
     with pytest.raises(RuntimeError) as caught:
@@ -518,7 +522,7 @@ def test_csv_generator_failure_preserves_previous_export(tmp_path):
         raise OSError("source failed mid-export")
 
     with pytest.raises(OSError, match="source failed mid-export"):
-        session_export._write_csv(path, ["event"], interrupted_rows())
+        reporting_csv.write_csv(path, ["event"], interrupted_rows())
     assert path.read_bytes() == b"previous complete export"
     assert list(tmp_path.iterdir()) == [path]
 
@@ -526,9 +530,9 @@ def test_csv_generator_failure_preserves_previous_export(tmp_path):
 def test_numbered_retry_preserves_legacy_rows_and_existing_order(tmp_path):
     path = tmp_path / "history.csv"
     header = ["participant_session_number", "run_id", "value"]
-    session_export._write_csv(path, header, [["", "legacy", "original"], ["1", "r1", "old"]])
+    reporting_csv.write_csv(path, header, [["", "legacy", "original"], ["1", "r1", "old"]])
     for rows in ([[2, "r1", "second"]], [[1, "r1", "corrected"]]):
-        session_export._commit_numbered_rows(
+        reporting_csv.commit_numbered_rows(
             path, header, rows, identity=("participant_session_number", "run_id"),
         )
     assert _read_csv_rows(path) == [
