@@ -35,10 +35,13 @@ from fpvs_studio.core.condition_modifiers import ConditionModifier
 from fpvs_studio.core.demographics import DemographicsQuestions, default_demographics_questions
 from fpvs_studio.core.display_geometry import visual_angle_width_cm, visual_angle_width_px
 from fpvs_studio.core.enums import (
+    BLOCK_ORDERING_POLICIES,
+    SAVED_ORDERING_POLICIES,
     DutyCycleMode,
     ExperimentCategory,
     InterConditionMode,
     ProjectSchemaVersion,
+    SessionOrderingPolicy,
     StimulusModality,
     StimulusVariant,
     TriggerBackendKind,
@@ -398,9 +401,7 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
     randomization_modes: RandomizationModes | None = None
     randomization_seeds: RandomizationSeeds | None = None
     randomization_algorithm_version: RandomizationAlgorithmVersion | None = None
-    ordering_policy: Literal[
-        "pooled_no_adjacent", "saved_no_adjacent", "randomized_blocks", "saved_randomized_blocks",
-    ] | None = None
+    ordering_policy: SessionOrderingPolicy | None = None
     refresh_hz: float = Field(gt=0, allow_inf_nan=False)
     block_orders: list[list[str]] = Field(default_factory=list)
     source_run_dir: str
@@ -429,7 +430,7 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
 
     @model_validator(mode="after")
     def validate_randomization_provenance(self) -> ProjectConfigCompletedSession:
-        if self.ordering_policy in {"saved_no_adjacent", "saved_randomized_blocks"} and (
+        if self.ordering_policy in SAVED_ORDERING_POLICIES and (
             (self.randomization_modes.condition_order if self.randomization_modes is not None
                  else self.randomization_mode) != "fixed" or self.randomization_seeds is None
         ):
@@ -668,7 +669,7 @@ class ProjectConfigFile(FPVSBaseModel):
         completed_policy = (self.completed_session.ordering_policy
                             if self.completed_session is not None else None)
         if (self.session.condition_ordering is not None
-                or completed_policy in {"randomized_blocks", "saved_randomized_blocks"}):
+                or completed_policy in BLOCK_ORDERING_POLICIES):
             if self.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
                 raise ValueError(
                     "Randomized condition blocks are unavailable for Attentional-Blink."

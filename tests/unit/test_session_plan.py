@@ -9,6 +9,7 @@ import pytest
 from fpvs_studio.core.compiler import CompileError, compile_session_plan
 from fpvs_studio.core.enums import DutyCycleMode, InterConditionMode, StimulusModality
 from fpvs_studio.core.models import Condition, StimulusSet
+from fpvs_studio.core.session_plan import SessionPlan
 
 
 def _block_orders(session_plan) -> list[list[str]]:
@@ -19,6 +20,19 @@ def _realized_fixation_counts(session_plan) -> list[int]:
     return [
         entry.run_spec.fixation.realized_target_count for entry in session_plan.ordered_entries()
     ]
+
+
+@pytest.mark.parametrize("version", ["1.999.0", "2.0.0", "1.03.0", "1.3"])
+def test_unrecognized_session_versions_do_not_enable_authored_flow(version):
+    payload = {
+        "schema_version": version, "session_id": "session", "project_id": "study",
+        "project_name": "Study", "random_seed": 1, "refresh_hz": 60, "block_count": 1,
+        "transition": {"mode": "fixed_break", "break_seconds": 0},
+        "blocks": [{"block_index": 0}], "total_runs": 0,
+    }
+    assert SessionPlan.model_validate(payload).schema_version == version
+    with pytest.raises(ValueError, match="Authored task session flow requires"):
+        SessionPlan.model_validate({**payload, "authored_task_flow": True})
 
 
 def test_session_plan_default_block_contains_all_conditions_once(
