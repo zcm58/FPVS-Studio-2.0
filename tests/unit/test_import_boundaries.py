@@ -133,6 +133,29 @@ def test_backend_imports_do_not_pull_in_optional_gui_or_engine_dependencies() ->
 import importlib
 import sys
 sys.path.insert(0, "src")
+
+# Editing drafts, validating a handoff and recording an answer must each work
+# without starting the dialog, launcher, or spreadsheet writer.
+for name in (
+    "fpvs_studio.gui.condition_task_drafts",
+    "fpvs_studio.core.project_config_models",
+    "fpvs_studio.runtime.task_runner",
+):
+    importlib.import_module(name)
+for name in (
+    "fpvs_studio.gui.condition_task_dialog", "fpvs_studio.core.project_config",
+    "fpvs_studio.core.project_config_storage", "fpvs_studio.runtime.session_export",
+    "fpvs_studio.runtime.launcher", "openpyxl",
+):
+    assert name not in sys.modules, name
+
+import fpvs_studio.runtime as runtime
+launcher_names = ("LaunchSettings", "LaunchSettingsError", "launch_run", "launch_session")
+assert all(name in dir(runtime) and name in runtime.__all__ for name in launcher_names)
+assert "fpvs_studio.runtime.launcher" not in sys.modules
+for name in launcher_names:
+    assert getattr(runtime, name) is getattr(runtime.launcher, name)
+
 for name in (
     "fpvs_studio.app.main", "fpvs_studio.core.run_spec", "fpvs_studio.core.session_plan",
     "fpvs_studio.core.compiler", "fpvs_studio.core.execution", "fpvs_studio.runtime.launcher",
