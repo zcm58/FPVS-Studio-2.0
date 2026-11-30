@@ -15,9 +15,13 @@ from fpvs_studio.core.models import TriggerSettings
 from fpvs_studio.gui import trigger_tester as tester_module
 from fpvs_studio.gui.trigger_tester import TriggerTesterDialog
 from fpvs_studio.triggers.biosemi_errors import biosemi_port_error_message
-from fpvs_studio.triggers.brainproducts_discovery import TriggerBoxPortCandidate
+from fpvs_studio.triggers.brainproducts_discovery import (
+    TriggerBoxDiscoveryError,
+    TriggerBoxPortCandidate,
+)
+from fpvs_studio.triggers.manual import send_test_trigger
 from fpvs_studio.triggers.serial_backend import SerialBackendError
-from fpvs_studio.triggers.serial_port_access import SerialPortAccessResult
+from fpvs_studio.triggers.serial_port_access import SerialPortAccessError, SerialPortAccessResult
 
 
 class _HeldTask(QObject):
@@ -241,21 +245,33 @@ def test_startup_access_failure_shows_vendor_modal_and_allows_correcting_port(
     assert dialog.port_edit.text() == port
     assert dialog.port_edit.isEnabled()
     assert dialog.check_port_button.isEnabled()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
-    qtbot.keyClick(dialog, Qt.Key.Key_6)
-    assert len(hardware.tasks) == 1
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
     hardware.send.assert_not_called()
     _assert_dialog_geometry(qtbot, dialog)
+
+    backend = Mock(backend_name="serial", emits_external_markers=True, emits_hardware_triggers=True)
+    backend.connect.side_effect = SerialBackendError(biosemi_port_error_message(port, raw_error))
+    hardware.serial.return_value = backend
+    hardware.send.side_effect = send_test_trigger
+    qtbot.mouseClick(dialog.digit_buttons[6], Qt.MouseButton.LeftButton)
+    hardware.tasks[-1].complete()
+    qtbot.keyClick(dialog.digit_buttons[1], Qt.Key.Key_6)
+    hardware.tasks[-1].complete()
+    assert hardware.popup.call_count == 3
+    for popup in hardware.popup.call_args_list[1:]:
+        assert "BioSemi" in popup.args[1] and "6" in popup.args[1]
+        assert recovery in popup.kwargs["message"]
+    backend.send_trigger.assert_not_called()
 
     hardware.check.side_effect = lambda port, **_: SerialPortAccessResult(port, True)
     dialog.port_edit.setText("COM42")
     qtbot.mouseClick(dialog.check_port_button, Qt.MouseButton.LeftButton)
-    assert len(hardware.tasks) == 2
+    assert len(hardware.tasks) == 4
     hardware.tasks[-1].complete()
     assert hardware.check.call_args.args == ("COM42",)
     assert all(button.isEnabled() for button in dialog.digit_buttons)
-    hardware.popup.assert_called_once()
-    hardware.send.assert_not_called()
+    assert hardware.popup.call_count == 3
+    backend.send_trigger.assert_not_called()
 
 
 def test_named_biosemi_port_uses_project_baudrate_and_reports_selection_errors(qtbot, hardware):
@@ -293,9 +309,50 @@ def test_named_biosemi_port_uses_project_baudrate_and_reports_selection_errors(q
     assert hardware.check.call_args.args[0].upper() == "COM12"
     assert "access was denied" in dialog.status_label.text()
     assert denied in dialog.status_label.toolTip()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
     assert hardware.popup.called
     _assert_dialog_geometry(qtbot, dialog)
+
+
+@pytest.mark.parametrize("output,device", [
+    ("biosemi_active_three", "BioSemi"),
+    ("brainproducts_triggerbox", "TriggerBox"),
+])
+def test_named_device_must_still_be_on_checked_port_for_each_send(qtbot, hardware, output, device):
+    def named_ports(*ports):
+        if output == "biosemi_active_three":
+            hardware.discover_biosemi.return_value = ports
+        else:
+            hardware.discover.return_value = tuple(
+                TriggerBoxPortCandidate(port, device) for port in ports
+            )
+
+    named_ports("COM42")
+    dialog = _open_tester(qtbot, output=output)
+    hardware.tasks[0].complete()
+    hardware.info.assert_called_once()
+
+    # Even if Windows could still open COM42, its named device has disappeared.
+    for attempt, available in enumerate([(), ("COM77",)], start=1):
+        named_ports(*available)
+        qtbot.mouseClick(dialog.digit_buttons[0], Qt.MouseButton.LeftButton)
+        hardware.tasks[-1].complete()
+        assert hardware.popup.call_count == attempt
+        assert device in hardware.popup.call_args.kwargs["message"]
+        assert "COM42" in hardware.popup.call_args.kwargs["message"]
+        hardware.serial.assert_not_called()
+        hardware.triggerbox.assert_not_called()
+        hardware.send.assert_not_called()
+        _assert_dialog_geometry(qtbot, dialog)
+
+    named_ports("COM42")
+    qtbot.keyClick(dialog.digit_buttons[1], Qt.Key.Key_5)
+    hardware.tasks[-1].complete()
+    adapter = hardware.serial if output == "biosemi_active_three" else hardware.triggerbox
+    assert adapter.call_args.kwargs["port"] == "COM42"
+    hardware.send.assert_called_once_with(adapter.return_value, 5)
+    hardware.info.assert_called_once()
+    assert hardware.popup.call_count == 2
 
 
 @pytest.mark.parametrize("new_ports", [{"COM17"}, {"COM17", "COM18"}])
@@ -335,6 +392,30 @@ def test_biosemi_find_port_requires_one_port_added_after_reconnecting(qtbot, har
         hardware.check.assert_called_with("COM17", baudrate=57600)
         assert not dialog.port_edit.isVisible()
         assert dialog.port_edit.text() == "COM193"
+
+        hardware.enumerate_ports.side_effect = None
+        hardware.enumerate_ports.return_value = frozenset({"COM3", "COM17", "COM193"})
+        qtbot.mouseClick(dialog.digit_buttons[5], Qt.MouseButton.LeftButton)
+        hardware.tasks[-1].complete()
+        hardware.serial.assert_called_once_with(port="COM17", baudrate=57600)
+        hardware.send.assert_called_once_with(hardware.serial.return_value, 5)
+        hardware.popup.assert_not_called()
+
+        hardware.discover_biosemi.return_value = ("COM77",)
+        qtbot.mouseClick(dialog.digit_buttons[0], Qt.MouseButton.LeftButton)
+        hardware.tasks[-1].complete()
+        hardware.popup.assert_called_once()
+        assert "BioSemi" in hardware.popup.call_args.args[1]
+        assert hardware.check.call_count == 2
+        hardware.serial.assert_called_once_with(port="COM17", baudrate=57600)
+        hardware.send.assert_called_once_with(hardware.serial.return_value, 5)
+
+        hardware.discover_biosemi.return_value = ()
+        qtbot.mouseClick(dialog.digit_buttons[0], Qt.MouseButton.LeftButton)
+        hardware.tasks[-1].complete()
+        assert hardware.popup.call_count == 2
+        assert "Find Port" in hardware.popup.call_args.kwargs["message"]
+        hardware.send.assert_called_once_with(hardware.serial.return_value, 5)
     else:
         hardware.check.assert_not_called()
         assert "Other serial ports changed" in dialog.status_label.text()
@@ -362,25 +443,32 @@ def test_triggerbox_requires_one_named_candidate_and_supports_manual_retry(
     assert hardware.popup.called
     assert not dialog.port_edit.isVisible()
     assert dialog.check_port_button.isEnabled()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
     message = dialog.status_label.text()
     assert "TriggerBox" in message
     for port in candidate_ports:
         assert port in dialog.status_label.toolTip()
     _assert_dialog_geometry(qtbot, dialog)
 
+    qtbot.mouseClick(dialog.digit_buttons[3], Qt.MouseButton.LeftButton)
+    hardware.tasks[-1].complete()
+    assert hardware.popup.call_count == 2
+    assert "TriggerBox" in hardware.popup.call_args.kwargs["message"]
+    hardware.triggerbox.assert_not_called()
+    hardware.send.assert_not_called()
+
     qtbot.mouseClick(dialog.manual_port_button, Qt.MouseButton.LeftButton)
     assert dialog.port_edit.isVisible()
     selected_port = candidate_ports[0] if candidate_ports else "COM1234567891"
     dialog.port_edit.setText(selected_port)
-    assert len(hardware.tasks) == 1
+    assert len(hardware.tasks) == 2
     hardware.check.assert_not_called()
     _assert_dialog_geometry(qtbot, dialog)
 
     qtbot.mouseClick(dialog.check_port_button, Qt.MouseButton.LeftButton)
-    assert len(hardware.tasks) == 2
+    assert len(hardware.tasks) == 3
     hardware.tasks[-1].complete()
-    assert hardware.discover.call_count == 2
+    assert hardware.discover.call_count == 3
     hardware.check.assert_called_once_with(selected_port, baudrate=2_000_000)
     hardware.send.assert_not_called()
     assert all(button.isEnabled() for button in dialog.digit_buttons)
@@ -391,14 +479,15 @@ def test_triggerbox_requires_one_named_candidate_and_supports_manual_retry(
     assert hardware.triggerbox.call_args.kwargs["port"] == selected_port
     hardware.send.assert_called_once_with(hardware.triggerbox.return_value, 3)
 
+    checks_before_switch = hardware.discover.call_count
     _select_output(dialog, "brainproducts_parallel")
     _select_output(dialog, "brainproducts_triggerbox")
     assert not dialog.port_edit.isVisible()
-    assert len(hardware.tasks) == 4
+    assert len(hardware.tasks) == 5
     hardware.tasks[-1].complete()
-    assert hardware.discover.call_count == 3
+    assert hardware.discover.call_count == checks_before_switch + 1
     assert hardware.check.call_count == 1
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
 
 
 def test_triggerbox_access_failure_is_inline_and_recheck_rediscovers(qtbot, hardware):
@@ -417,9 +506,7 @@ def test_triggerbox_access_failure_is_inline_and_recheck_rediscovers(qtbot, hard
     assert "access was denied" in message
     assert raw_error in dialog.status_label.toolTip()
     assert not dialog.port_edit.isVisible()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
-    qtbot.keyClick(dialog, Qt.Key.Key_6)
-    assert len(hardware.tasks) == 1
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
     hardware.send.assert_not_called()
     _assert_dialog_geometry(qtbot, dialog)
 
@@ -454,14 +541,35 @@ def test_manual_triggerbox_distinguishes_wrong_port_from_denied_access(qtbot, ha
     assert "COM4" in message
     assert "Automatic Detection" in message
     hardware.check.assert_not_called()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
     _assert_dialog_geometry(qtbot, dialog)
+
+    qtbot.mouseClick(dialog.digit_buttons[9], Qt.MouseButton.LeftButton)
+    hardware.tasks[-1].complete()
+    assert hardware.popup.call_count == 2
+    mismatch = hardware.popup.call_args.kwargs["message"]
+    assert "COM3" in mismatch and "COM4" in mismatch
+    hardware.check.assert_not_called()
+    hardware.triggerbox.assert_not_called()
+    hardware.send.assert_not_called()
+
+    # Losing access to the driver metadata cannot clear the earlier COM3 mismatch.
+    hardware.discover.side_effect = ((), TriggerBoxDiscoveryError("Cannot list serial ports"))
+    for expected_count in (3, 4):
+        qtbot.mouseClick(dialog.digit_buttons[9], Qt.MouseButton.LeftButton)
+        hardware.tasks[-1].complete()
+        assert hardware.popup.call_count == expected_count
+        assert "BrainVision" in hardware.popup.call_args.args[1]
+        hardware.check.assert_not_called()
+        hardware.triggerbox.assert_not_called()
+        hardware.send.assert_not_called()
+    hardware.discover.side_effect = None
 
     raw_error = "[WinError 5] Access is denied"
     hardware.check.side_effect = lambda port, **_: SerialPortAccessResult(port, False, raw_error)
     dialog.port_edit.setText("com4")
     qtbot.mouseClick(dialog.check_port_button, Qt.MouseButton.LeftButton)
-    assert len(hardware.tasks) == 3
+    assert len(hardware.tasks) == 6
     hardware.tasks[-1].complete()
 
     assert hardware.check.call_count == 1
@@ -471,17 +579,20 @@ def test_manual_triggerbox_distinguishes_wrong_port_from_denied_access(qtbot, ha
     assert message.startswith("Windows lists the BrainVision TriggerBox on COM4.")
     assert "access was denied" in message
     assert raw_error in dialog.status_label.toolTip()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
     _assert_dialog_geometry(qtbot, dialog)
 
     hardware.check.side_effect = lambda port, **_: SerialPortAccessResult(port, True)
     qtbot.mouseClick(dialog.check_port_button, Qt.MouseButton.LeftButton)
-    assert len(hardware.tasks) == 4
+    assert len(hardware.tasks) == 7
     hardware.tasks[-1].complete()
-    assert hardware.discover.call_count == 4
+    assert hardware.discover.call_count == 7
     assert all(button.isEnabled() for button in dialog.digit_buttons)
     hardware.send.assert_not_called()
-    assert hardware.popup.called
+    qtbot.mouseClick(dialog.digit_buttons[9], Qt.MouseButton.LeftButton)
+    hardware.tasks[-1].complete()
+    assert hardware.triggerbox.call_args.kwargs["port"].upper() == "COM4"
+    hardware.send.assert_called_once_with(hardware.triggerbox.return_value, 9)
 
 
 def test_manual_triggerbox_missing_port_reports_unidentified_selection(qtbot, hardware):
@@ -502,10 +613,31 @@ def test_manual_triggerbox_missing_port_reports_unidentified_selection(qtbot, ha
     assert message.startswith("Windows could not find the selected port COM3.")
     assert "Device Manager" in message
     assert raw_error in dialog.status_label.toolTip()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
     hardware.send.assert_not_called()
     assert hardware.popup.called
     _assert_dialog_geometry(qtbot, dialog)
+
+
+def test_generic_biosemi_send_waits_for_port_metadata_after_enumeration_error(qtbot, hardware):
+    dialog = _open_tester(qtbot)
+    hardware.tasks[0].complete()
+    assert dialog.port_edit.isVisible()
+
+    hardware.discover_biosemi.side_effect = SerialPortAccessError("Cannot list serial ports")
+    qtbot.mouseClick(dialog.digit_buttons[5], Qt.MouseButton.LeftButton)
+    hardware.tasks[-1].complete()
+    assert "BioSemi" in hardware.popup.call_args.args[1]
+    hardware.check.assert_called_once_with("COM193", baudrate=57600)
+    hardware.serial.assert_not_called()
+    hardware.send.assert_not_called()
+
+    hardware.discover_biosemi.side_effect = None
+    qtbot.mouseClick(dialog.digit_buttons[5], Qt.MouseButton.LeftButton)
+    hardware.tasks[-1].complete()
+    hardware.serial.assert_called_once_with(port="COM193", baudrate=57600)
+    hardware.send.assert_called_once_with(hardware.serial.return_value, 5)
+    hardware.popup.assert_called_once()
 
 
 def test_busy_send_blocks_close_and_reenables_controls_after_failure(qtbot, hardware):
@@ -535,14 +667,19 @@ def test_busy_send_blocks_close_and_reenables_controls_after_failure(qtbot, hard
     _assert_dialog_geometry(qtbot, dialog)
     assert dialog.close_button.isEnabled()
     assert dialog.check_port_button.isEnabled()
-    assert not any(button.isEnabled() for button in dialog.digit_buttons)
+    assert all(button.isEnabled() for button in dialog.digit_buttons)
 
-    hardware.send.side_effect = None
-    qtbot.mouseClick(dialog.check_port_button, Qt.MouseButton.LeftButton)
+    qtbot.keyClick(dialog.digit_buttons[1], Qt.Key.Key_3)
     assert len(hardware.tasks) == 3
     hardware.tasks[-1].complete()
+    assert hardware.popup.call_count == 2
+    assert "BioSemi" in hardware.popup.call_args.args[1]
+    assert "access was denied" in hardware.popup.call_args.kwargs["message"]
+
+    hardware.send.side_effect = None
     qtbot.mouseClick(dialog.digit_buttons[3], Qt.MouseButton.LeftButton)
     hardware.tasks[-1].complete()
+    assert hardware.popup.call_count == 2
     assert dialog.status_label.text() == "Studio sent trigger 3. Check ActiView."
     qtbot.mouseClick(dialog.close_button, Qt.MouseButton.LeftButton)
     assert not dialog.isVisible()
@@ -559,6 +696,7 @@ def test_editing_port_and_holding_a_key_do_not_send(qtbot, hardware):
     qtbot.waitUntil(dialog.port_edit.hasFocus)
     qtbot.keyClicks(dialog.port_edit, "COM42")
     assert dialog.port_edit.text() == "COM42"
+    assert not any(button.isEnabled() for button in dialog.digit_buttons)
     assert len(hardware.tasks) == 1
     qtbot.keyClick(dialog.port_edit, Qt.Key.Key_Return)
     assert len(hardware.tasks) == 2
@@ -836,7 +974,8 @@ def test_brainvision_missing_device_modal(qtbot, hardware, monkeypatch, delivery
 
     def inspect_modal(box):
         def dismiss():
-            observed.append((QApplication.activeModalWidget() is box, box.windowTitle()))
+            active = QApplication.activeModalWidget() is box
+            observed.append((active, box.windowTitle(), box.text()))
             box.accept()
 
         QTimer.singleShot(0, dismiss)
@@ -847,16 +986,49 @@ def test_brainvision_missing_device_modal(qtbot, hardware, monkeypatch, delivery
     if delivery == "worker":
         monkeypatch.setattr(tester_module, "BackgroundTask", BackgroundTask)
     dialog = _open_tester(qtbot, output="brainproducts_triggerbox")
-    if delivery == "worker":
-        qtbot.waitUntil(lambda: bool(observed))
-    elif delivery == "cleanup_first":
-        task = hardware.tasks[0]
-        task.finished.emit()
-        assert not dialog.check_port_button.isEnabled()
-        task.deliver_result()
-    else:
-        hardware.tasks[0].complete()
-    assert observed == [(True, "BrainVision (TriggerBox / Plus) connection check")]
+
+    def finish_attempt(expected_count):
+        if delivery == "worker":
+            qtbot.waitUntil(lambda: len(observed) == expected_count)
+        else:
+            task = hardware.tasks[-1]
+            if delivery == "cleanup_first":
+                task.finished.emit()
+                assert not dialog.check_port_button.isEnabled()
+                task.deliver_result()
+            else:
+                task.deliver_result()
+                assert len(observed) == expected_count - 1
+                task.finished.emit()
+        assert len(observed) == expected_count
+        assert dialog.check_port_button.isEnabled()
+        assert dialog.digit_buttons[1].isEnabled()
+
+    finish_attempt(1)
+    assert observed[0][:2] == (True, "BrainVision (TriggerBox / Plus) connection check")
     assert "could not find a BrainVision TriggerBox" in dialog.status_label.text()
-    assert dialog.check_port_button.isEnabled()
-    assert not dialog.digit_buttons[1].isEnabled()
+    qtbot.keyClick(dialog, Qt.Key.Key_5, Qt.KeyboardModifier.KeypadModifier)
+    finish_attempt(2)
+    qtbot.mouseClick(dialog.digit_buttons[5], Qt.MouseButton.LeftButton)
+    finish_attempt(3)
+    assert all(
+        modal and "BrainVision" in title and "5" in title
+        and "could not find a BrainVision TriggerBox" in message and "Connect it" in message
+        for modal, title, message in observed[1:]
+    )
+    assert hardware.discover.call_count == 3
+    hardware.check.assert_not_called()
+    hardware.triggerbox.assert_not_called()
+    hardware.send.assert_not_called()
+
+    hardware.discover.return_value = (TriggerBoxPortCandidate("COM77", "TriggerBox Plus"),)
+    qtbot.mouseClick(dialog.digit_buttons[5], Qt.MouseButton.LeftButton)
+    if delivery != "worker":
+        hardware.tasks[-1].complete()
+    qtbot.waitUntil(lambda: dialog.status_label.text() == (
+        "Studio sent trigger 5. Check BrainVision Recorder."
+    ))
+    assert len(observed) == 3
+    hardware.info.assert_not_called()
+    assert hardware.triggerbox.call_args.kwargs["port"] == "COM77"
+    hardware.send.assert_called_once_with(hardware.triggerbox.return_value, 5)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
 
 from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, Slot
 from PySide6.QtGui import QKeyEvent, QShowEvent
@@ -65,6 +67,105 @@ class _PortCheckError(RuntimeError):
     """A connection check with recovery guidance for the operator."""
 
 
+class _PortMismatchError(_PortCheckError):
+    """Driver evidence contradicts a previously selected generic port."""
+
+
+@dataclass(frozen=True)
+class _TestPort:
+    port: str
+    source: Literal["named", "reconnected", "selected"]
+
+
+class _PortOperationError(RuntimeError):
+    """The selected port was resolved, but opening or using it failed."""
+
+    def __init__(self, target: _TestPort, failure: Exception) -> None:
+        super().__init__(str(failure))
+        self.target = target
+        self.failure = failure
+
+
+def _resolve_test_port(
+    port: str, *, biosemi: bool, automatic: bool, disconnected: frozenset[str] | None,
+    reconnected: str | None, checked: _TestPort | None, sending: bool,
+) -> _TestPort:
+    """Resolve metadata on the worker before opening an output or writing a byte."""
+    if disconnected is not None:
+        try:
+            added = biosemi_reconnected_port(disconnected, enumerate_com_ports())
+        except SerialPortAccessError as error:
+            raise _PortCheckError(str(error)) from error
+        return _TestPort(added, "reconnected")
+    device = "BioSemi USB Trigger Interface" if biosemi else "BrainVision TriggerBox"
+    try:
+        ports = discover_biosemi_ports() if biosemi else tuple(
+            candidate.port for candidate in discover_triggerbox_ports()
+        )
+    except (SerialPortAccessError, TriggerBoxDiscoveryError) as error:
+        if sending or reconnected is not None:
+            guidance = (
+                f"Serial support for the {device} is unavailable. Repair or reinstall Studio."
+                if isinstance(error.__cause__, ImportError)
+                else f"Couldn’t list ports for the {device}. Check Device Manager and try again."
+            )
+            raise _PortCheckError(f"{guidance} Details: {error}") from error
+        if automatic and not biosemi:
+            raise
+        LOGGER.warning("Cannot list %s ports: %s", device, error)
+        ports = ()
+
+    if checked is not None and checked.source == "named":
+        if checked.port.upper() in ports:
+            return checked
+        raise _PortCheckError(
+            f"Windows no longer lists the {device} on {checked.port.upper()}. "
+            "Reconnect it and check the connection again."
+        )
+    if reconnected is not None:
+        if ports and reconnected.upper() not in ports:
+            raise _PortMismatchError(
+                f"Windows lists the {device} on {', '.join(ports)} instead of {reconnected}. "
+                "Use Find Port again or choose its current COM port."
+            )
+        if sending and not ports and checked is None:
+            raise _PortCheckError(
+                f"Use Find Port again to confirm the {device} is on {reconnected}."
+            )
+        return _TestPort(reconnected, "named" if ports else "reconnected")
+    if automatic:
+        if not ports and (not biosemi or sending):
+            raise _PortCheckError(
+                f"Studio could not find a {device}. Connect it and check again, "
+                "or choose its port manually."
+            )
+        if len(ports) > 1:
+            devices = "BioSemi interfaces" if biosemi else "BrainVision TriggerBoxes"
+            action = "Use Find Port or choose a port." if biosemi else "Choose a port."
+            raise _PortCheckError(
+                f"Studio found multiple {devices}. {action} "
+                f"Details: Detected ports: {', '.join(ports)}"
+            )
+        if ports:
+            return _TestPort(ports[0], "named")
+    elif ports and port.upper() not in ports:
+        if len(ports) == 1:
+            raise _PortMismatchError(
+                f"You selected {port.upper()}. Windows lists the {device} "
+                f"on {ports[0]}. Enter {ports[0]} or choose Use Automatic Detection."
+            )
+        raise _PortMismatchError(
+            f"You selected {port.upper()}. Choose a listed {device} port. "
+            f"Details: Detected ports: {', '.join(ports)}"
+        )
+    if sending and not ports and checked is None:
+        raise _PortCheckError(
+            f"Studio could not identify the {device} on {port}. "
+            "Choose Check Port to confirm your selection before sending."
+        )
+    return _TestPort(port, "named" if ports else "selected")
+
+
 class TriggerTesterDialog(QDialog):
     """Test a recording output with one operator-selected code at a time."""
 
@@ -104,7 +205,8 @@ class TriggerTesterDialog(QDialog):
         self._unicorn_udp_port = recording.unicorn_udp_port
         self._output = ""
         self._task: BackgroundTask | None = None
-        self._checked_port: tuple[str, str] | None = None
+        self._resolved_port: _TestPort | None = None
+        self._port_check_attempted = False
         self._disconnected_ports: frozenset[str] | None = None
         self._reconnected_port: str | None = None
         self._test_code = 0
@@ -317,18 +419,19 @@ class TriggerTesterDialog(QDialog):
         if self.find_port_button.isChecked():
             return "Finish finding the BioSemi interface before sending a trigger."
         if self._automatic_connection:
-            return "" if self._checked_port is not None else "Check the device connection."
+            return "" if self._resolved_port is not None else "Check the device connection."
         if self._output in self._ports:
             port = self.port_edit.text().strip()
             if not port:
                 return "Enter the COM port for this output."
-            if self._checked_port != (self._output, port):
+            if self._resolved_port is None or self._resolved_port.port != port:
                 return "Check the COM port before sending a trigger."
         return ""
 
     @Slot()
     def _port_changed(self) -> None:
-        self._checked_port = None
+        self._resolved_port = None
+        self._port_check_attempted = False
         status = (
             "Enable Trigger UDP Input in Unicorn Recorder and record to verify markers."
             if self._output == "unicorn_udp" else self._configuration_issue()
@@ -391,7 +494,10 @@ class TriggerTesterDialog(QDialog):
             idle and serial and (automatic or finding or bool(self.port_edit.text().strip())),
         )
         self.close_button.setEnabled(idle)
-        can_send = idle and not self._configuration_issue()
+        can_send = idle and (
+            (self._port_check_attempted and not finding)
+            if serial else not self._configuration_issue()
+        )
         self.word_code_edit.setReadOnly(not idle)
         self.word_code_button.setEnabled(
             self._output in _WIRED_MARKERS and can_send and self._entered_word_code() is not None,
@@ -401,6 +507,9 @@ class TriggerTesterDialog(QDialog):
 
     @Slot()
     def _check_port(self) -> None:
+        self._check_or_send_serial(None)
+
+    def _check_or_send_serial(self, code: int | None) -> None:
         output, port = self._output, self.port_edit.text().strip()
         automatic = self._automatic_connection
         finding = self.find_port_button.isChecked()
@@ -412,7 +521,11 @@ class TriggerTesterDialog(QDialog):
         biosemi = output == "serial"
         device = "BioSemi USB Trigger Interface" if biosemi else "BrainVision TriggerBox"
         baudrate = self._baudrate if biosemi else 2_000_000
-        self._checked_port = None
+        pulse_width_ms = self._pulse_width_ms
+        if code is None:
+            self._resolved_port = None
+        checked = self._resolved_port
+        self._port_check_attempted = True
         disconnected = self._disconnected_ports
         reconnected = self._reconnected_port if automatic and biosemi else None
         if finding and disconnected is None:
@@ -422,65 +535,31 @@ class TriggerTesterDialog(QDialog):
             )
             return
 
-        def check() -> tuple[str, str, bool]:
-            target = port
-            ports: tuple[str, ...]
-            if disconnected is not None:
-                try:
-                    target = biosemi_reconnected_port(disconnected, enumerate_com_ports())
-                except SerialPortAccessError as error:
-                    raise _PortCheckError(str(error)) from error
-                ports = (target,)
-            elif reconnected is not None:
-                ports = (reconnected,)
-            else:
-                try:
-                    ports = discover_biosemi_ports() if biosemi else tuple(
-                        candidate.port for candidate in discover_triggerbox_ports()
+        def use_port(target: _TestPort) -> None:
+            if code is not None:
+                backend: TriggerBackend
+                if biosemi:
+                    backend = SerialBackend(port=target.port, baudrate=baudrate)
+                else:
+                    backend = BrainProductsTriggerBoxBackend(
+                        port=target.port, pulse_width_ms=pulse_width_ms,
                     )
-                except (SerialPortAccessError, TriggerBoxDiscoveryError) as error:
-                    if automatic and not biosemi:
-                        raise
-                    LOGGER.warning("Cannot list %s ports: %s", device, error)
-                    ports = ()
+                send_test_trigger(backend, code)
+                return
 
-            if automatic and not finding:
-                if not ports and not biosemi:
-                    raise _PortCheckError(
-                        "Studio could not find a BrainVision TriggerBox. Connect it and check "
-                        "again, or choose its port manually.",
-                    )
-                if len(ports) > 1:
-                    devices = "BioSemi interfaces" if biosemi else "BrainVision TriggerBoxes"
-                    action = "Use Find Port or choose a port." if biosemi else "Choose a port."
-                    raise _PortCheckError(
-                        f"Studio found multiple {devices}. {action} "
-                        f"Details: Detected ports: {', '.join(ports)}",
-                    )
-                if ports:
-                    target = ports[0]
-            elif not finding and ports and port.upper() not in ports:
-                if len(ports) == 1:
-                    raise _PortCheckError(
-                        f"You selected {port.upper()}. Windows lists the {device} "
-                        f"on {ports[0]}. Enter {ports[0]} or choose Use Automatic Detection.",
-                    )
-                raise _PortCheckError(
-                    f"You selected {port.upper()}. Choose a listed {device} port. "
-                    f"Details: Detected ports: {', '.join(ports)}",
-                )
+            identified = target.source != "selected"
             try:
-                result = check_serial_port_access(target, baudrate=baudrate)
+                result = check_serial_port_access(target.port, baudrate=baudrate)
             except SerialPortAccessError as error:
-                if biosemi and ports:
-                    guidance = biosemi_port_error_message(target.upper(), error)
+                if biosemi and identified:
+                    guidance = biosemi_port_error_message(target.port.upper(), error)
                     raise _PortCheckError(f"{guidance} Details: {error}") from error
                 raise
             if result.accessible:
-                return output, target, bool(ports)
-            if biosemi and not ports:
+                return
+            if biosemi and not identified:
                 raise RuntimeError(result.access_error)
-            port_name = target.upper()
+            port_name = target.port.upper()
             LOGGER.warning(
                 "%s access check failed on %s: %s", device, port_name, result.access_error,
             )
@@ -490,7 +569,7 @@ class TriggerTesterDialog(QDialog):
                 guidance = f"Studio found the reconnected interface on {port_name}. {guidance}"
             elif reconnected is not None:
                 guidance = f"The reconnect identified the interface on {port_name}. {guidance}"
-            elif ports:
+            elif identified:
                 guidance = f"Windows lists the {device} on {port_name}. {guidance}"
             elif triggerbox_failure_reason(result.access_error) == "missing":
                 guidance = (
@@ -499,11 +578,28 @@ class TriggerTesterDialog(QDialog):
                 )
             raise _PortCheckError(f"{guidance} Details: {result.access_error}")
 
+        def check_or_send() -> tuple[str, _TestPort]:
+            target = _resolve_test_port(
+                port, biosemi=biosemi, automatic=automatic, disconnected=disconnected,
+                reconnected=reconnected, checked=checked, sending=code is not None,
+            )
+            try:
+                use_port(target)
+            except Exception as error:
+                raise _PortOperationError(target, error) from error
+            return output, target
+
         status = f"Connecting to the {device}…" if automatic or finding else f"Checking {port}…"
-        self._start_task(
-            check, status,
-            succeeded=self._show_port_access_success, failed=self._remember_port_access_error,
-        )
+        if code is None:
+            self._start_task(
+                check_or_send, status,
+                succeeded=self._show_port_access_success, failed=self._remember_port_access_error,
+            )
+        else:
+            self._start_task(
+                check_or_send, f"Sending trigger {code}…",
+                succeeded=self._show_serial_send_success, failed=self._remember_send_error,
+            )
 
     @Slot(object)
     def _remember_disconnected_ports(self, ports: frozenset[str]) -> None:
@@ -540,9 +636,10 @@ class TriggerTesterDialog(QDialog):
             return
         self._test_code = code
         output = self._output
-        port = self._checked_port[1] if self._checked_port is not None else ""
+        if output in self._ports:
+            self._check_or_send_serial(code)
+            return
         address = self._parallel_address
-        baudrate = self._baudrate
         pulse_width_ms = self._pulse_width_ms
         word_address, word_width = self._wired_ports.get(output, (None, None))
         ant_rate = self._ant_sampling_rate_hz
@@ -550,11 +647,7 @@ class TriggerTesterDialog(QDialog):
 
         def send() -> int:
             backend: TriggerBackend
-            if output == "serial":
-                backend = SerialBackend(port=port, baudrate=baudrate)
-            elif output == "brainproducts_triggerbox":
-                backend = BrainProductsTriggerBoxBackend(port=port, pulse_width_ms=pulse_width_ms)
-            elif output == "brainproducts_parallel" and address is not None:
+            if output == "brainproducts_parallel" and address is not None:
                 backend = ParallelPortBackend(address, pulse_width_ms=pulse_width_ms)
             elif output == "egi_din" and word_address is not None and word_width is not None:
                 backend = EgiDinParallelBackend(word_address, pulse_width_ms=word_width)
@@ -606,27 +699,26 @@ class TriggerTesterDialog(QDialog):
             self._finish_task()
 
     @Slot(object)
-    def _show_port_access_success(self, result: tuple[str, str, bool]) -> None:
-        output, port, identified = result
-        endpoint = (output, port)
+    def _show_port_access_success(self, endpoint: tuple[str, _TestPort]) -> None:
+        output, result = endpoint
+        if output != self._output:
+            return
+        port = result.port
+        identified = result.source != "selected"
         recorder = "ActiView" if output == "serial" else "BrainVision Recorder"
         device = self.output_combo.currentText()
         connection = (
             f"Connected to {device} on {port}." if identified
             else f"Studio opened {port}. Check that your {device} is on this port."
         )
-        if output == self._output:
-            self._connection_notice = f"{connection} Send a test marker and check {recorder}."
-        if (
-            output == self._output
-            and (self._automatic_connection or self.find_port_button.isChecked())
-        ):
+        self._connection_notice = f"{connection} Send a test marker and check {recorder}."
+        if self._automatic_connection or self.find_port_button.isChecked():
             if self.find_port_button.isChecked():
                 self._reconnected_port = port
             self._stop_finding_port()
             with QSignalBlocker(self.manual_port_button):
                 self.manual_port_button.setChecked(not identified)
-            self._checked_port = endpoint
+            self._resolved_port = result
             if identified:
                 device, recorder = (
                     ("BioSemi USB Trigger Interface", "ActiView") if output == "serial"
@@ -641,9 +733,8 @@ class TriggerTesterDialog(QDialog):
             else:
                 self.status_label.setText(self._configuration_issue())
             return
-        current = (self._output, self.port_edit.text().strip())
-        if endpoint == current:
-            self._checked_port = current
+        if port == self.port_edit.text().strip():
+            self._resolved_port = result
         self.status_label.setText(self._configuration_issue())
 
     def _queue_connection_error(self, failure: Exception) -> None:
@@ -652,9 +743,17 @@ class TriggerTesterDialog(QDialog):
             failure, self.status_label.text(),
         )
 
+    def _port_failure(self, error: object) -> Exception:
+        if isinstance(error, _PortOperationError):
+            self._resolved_port = error.target
+            return error.failure
+        if isinstance(error, _PortMismatchError):
+            self._resolved_port = None
+        return _coerce_exception(error)
+
     @Slot(object)
     def _remember_port_access_error(self, error: object) -> None:
-        failure = _coerce_exception(error)
+        failure = self._port_failure(error)
         if isinstance(failure, (_PortCheckError, TriggerBoxDiscoveryError)):
             message, _, details = str(failure).partition("Details:")
             self.status_label.setText(message.strip())
@@ -677,10 +776,18 @@ class TriggerTesterDialog(QDialog):
         with QSignalBlocker(self.manual_port_button):
             self.manual_port_button.setChecked(True)
         port = self.port_edit.text().strip()
-        self.status_label.setText(self._configuration_issue())
-        self._pending_error = (
-            "BioSemi Serial Port Error", failure, biosemi_port_error_message(port, failure),
-        )
+        guidance = biosemi_port_error_message(port, failure)
+        self.status_label.setText(guidance)
+        self.status_label.setToolTip(str(failure))
+        self._pending_error = ("BioSemi Serial Port Error", failure, guidance)
+
+    @Slot(object)
+    def _show_serial_send_success(self, endpoint: tuple[str, _TestPort]) -> None:
+        output, result = endpoint
+        if output != self._output:
+            return
+        self._resolved_port = result
+        self._show_send_success(self._test_code)
 
     @Slot(object)
     def _show_send_success(self, code: object) -> None:
@@ -704,17 +811,19 @@ class TriggerTesterDialog(QDialog):
 
     @Slot(object)
     def _remember_send_error(self, error: object) -> None:
-        failure = _coerce_exception(error)
+        failure = self._port_failure(error)
         output = self.output_combo.currentText()
+        if self._output in self._ports:
+            message, _, details = str(failure).partition("Details:")
+            self.status_label.setText(message.strip())
+            self.status_label.setToolTip(details.strip())
+            self._pending_error = (f"{output} trigger {self._test_code}", failure, message.strip())
+            return
         if self._output == "unicorn_udp":
             recovery = (
                 f"Enable Trigger UDP Input in Unicorn Recorder and check UDP port "
                 f"{self._unicorn_udp_port}."
             )
-        elif self._output in self._ports:
-            port = self._checked_port[1] if self._checked_port else self.port_edit.text().strip()
-            recovery = f"Reconnect the USB cable, then check {port} again."
-            self._checked_port = None
         else:
             address = (self._wired_ports[self._output][0] if self._output in self._wired_ports
                        else self._parallel_address)

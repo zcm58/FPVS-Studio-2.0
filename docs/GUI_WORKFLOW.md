@@ -750,11 +750,18 @@ check opens a confirmation identifying the device or the accessible COM port.
 A failed check or test opens a hardware-specific error with recovery guidance.
 Successful sends stay inline so you can test several codes in sequence.
 
+After a BioSemi or BrainVision TriggerBox connection error, dismiss the dialog
+and press or click a digit to try again. Each attempt checks the selected
+connection again. If the interface is still unavailable, Studio shows the error
+for that attempt. Once the connection recovers, Studio sends only the digit
+you just chose. **Check Connection** or **Check Port** tests access without
+sending a marker.
+
 For **BrainVision (TriggerBox / Plus)**, Studio automatically looks for a single
 TriggerBox listed by the driver, opens and closes the connection without sending a
-trigger, and confirms success before enabling the digits. If Studio finds no
-TriggerBox, finds several, or cannot open the connection, the dialog shows recovery
-guidance. Choose **Check Connection** to try detection again or **Choose Port…**
+trigger, and confirms success. If Studio finds no TriggerBox, finds several,
+or cannot open the connection, the dialog shows recovery guidance.
+Choose **Check Connection** to try detection again or **Choose Port…**
 to enter a COM port manually. Press Enter or choose **Check Port** after editing.
 If the manual selection differs from the TriggerBox ports Windows lists, Studio
 shows the mismatch before opening the selected port. If Windows lists no named
@@ -768,6 +775,12 @@ Unplugged**. Reconnect it and choose **Find Connected Port**. Studio checks only
 the single port added during the reconnect. If other ports changed or no port
 appeared, Studio shows how to retry. For a known device, a manual port mismatch
 points to the listed port before opening anything.
+
+When Windows identifies either interface by name, Studio checks that it is
+still listed on the checked COM port before sending. If it disappears or
+moves, check the connection again. A manually checked generic port remains
+usable when the driver does not report a device name. After editing the port
+or starting **Find Port…**, finish the port check before sending.
 
 Detected ports and COM edits in the tester apply to this dialog only. Recording
 uses the port saved in **Settings > Recording**. Set the parallel I/O address there.
@@ -822,17 +835,22 @@ which may be omitted from the marker display.
 2. With Brain Products hardware connected, check `1`, `9`, and a repeated `5` in
    BrainVision Recorder. Repeat with the BioSemi USB Trigger Interface and ActiView.
    Check that `0` reports an idle write in Studio.
-3. Repeat the TriggerBox check with the device disconnected, the connection occupied,
-   and multiple devices listed. Confirm recovery guidance appears and sending stays
-   disabled. Choose **Choose Port…** and enter a different port with a named
+3. Disconnect the TriggerBox and choose **Check Connection**. Dismiss the warning,
+   click `5`, dismiss the error, then press `5` on the keyboard.
+   Check that both attempts show a TriggerBox error. Reconnect on the same port,
+   press `5` once and verify one marker in BrainVision Recorder. Repeat the failure check with an occupied port and
+   with multiple devices listed during automatic detection.
+   Choose **Choose Port…** and enter a different port with a named
    TriggerBox connected. Confirm Studio points to the listed port. Check the
-   listed port manually and verify that a successful check enables sending.
+   listed port manually and verify that the next digit sends the chosen code.
    Switch away and back to confirm automatic detection runs again.
 4. For a generic BioSemi USB serial device, verify that the configured port still
    checks on open and that missing or occupied configured ports show the recovery
-   dialog. Use **Find Port…** and reconnect the trigger interface. Confirm Studio
-   enables the digits after checking the single new port, and verify receipt in
-   ActiView. Repeat with another USB serial device added during the scan and verify
+   dialog. After dismissing it, click a digit and then use the keypad, dismissing
+   the BioSemi error each time. Restore access, send one digit and check for one
+   marker in ActiView. Use **Find Port…** and reconnect the trigger interface.
+   Verify the single new port is selected and a test digit appears in ActiView.
+   Repeat with another USB serial device added during the scan and verify
    that neither port is opened. Check the dialog at `560x340` during both scans.
 5. Select **Unicorn Recorder UDP**. At `560x340`, check the complete endpoint and
    status text with the default port `1000` and a saved custom port. Confirm that
