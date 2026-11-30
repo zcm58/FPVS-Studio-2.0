@@ -329,6 +329,28 @@ def test_task_module_rejects_backward_branch_and_duplicate_question_ids() -> Non
         )
 
 
+@pytest.mark.parametrize(("second_step", "second_question", "target", "message"), [
+    ("first", "one", "missing", "Task module step ids must be unique"),
+    ("last", "one", "missing", "Question ids must be unique across one task module"),
+    ("last", "two", "missing", "references unknown step 'missing'"),
+    ("last", "two", "first", "references unknown question 'absent'"),
+])
+def test_task_module_reports_duplicate_ids_before_invalid_branch_references(
+    second_step, second_question, target, message,
+) -> None:
+    first = TaskStep(
+        step_id="first", kind="questionnaire",
+        questions=[TaskQuestion(question_id="one", kind="short_text", prompt="First?")],
+        branch_rules=[TaskBranchRule(rule_id="jump", question_id="absent", operator="answered",
+                                     next_step_id=target)],
+    )
+    last = TaskStep(step_id=second_step, kind="questionnaire", questions=[
+        TaskQuestion(question_id=second_question, kind="short_text", prompt="Last?")
+    ])
+    with pytest.raises(ValidationError, match=message):
+        TaskModule(task_id="task", name="Task", steps=[first, last])
+
+
 def test_task_module_validates_branch_operator_and_choice_option_ids() -> None:
     text_question = TaskQuestion(
         question_id="note",

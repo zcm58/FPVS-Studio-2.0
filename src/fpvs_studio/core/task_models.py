@@ -284,6 +284,14 @@ class TaskBranchOperator(str, Enum):
     ANSWERED = "answered"
 
 
+_CHOICE_QUESTIONS = frozenset((TaskQuestionKind.SINGLE_CHOICE, TaskQuestionKind.MULTIPLE_CHOICE))
+_NUMERIC_QUESTIONS = frozenset((TaskQuestionKind.NUMERIC, TaskQuestionKind.RATING))
+_NUMERIC_OPERATORS = frozenset((TaskBranchOperator.GREATER_THAN, TaskBranchOperator.LESS_THAN))
+_VALUE_OPERATORS = frozenset((
+    TaskBranchOperator.EQUALS, TaskBranchOperator.NOT_EQUALS, TaskBranchOperator.CONTAINS,
+))
+
+
 def _clean_task_text(value: str, *, field_name: str, allow_blank: bool = True) -> str:
     cleaned = value.translate(_BIDI_CONTROL_CODEPOINTS)
     if not allow_blank and not cleaned.strip():
@@ -481,27 +489,17 @@ class TaskQuestion(TaskBaseModel):
         option_ids = [option.option_id for option in self.options]
         if len(option_ids) != len(set(option_ids)):
             raise ValueError("Task question option ids must be unique.")
-        choice_kinds = {
-            TaskQuestionKind.SINGLE_CHOICE,
-            TaskQuestionKind.MULTIPLE_CHOICE,
-        }
-        if self.kind in choice_kinds:
+        if self.kind in _CHOICE_QUESTIONS:
             if not self.options:
                 raise ValueError("Choice questions require at least one option.")
-            selectable_count = sum(option.selectable for option in self.options)
-            minimum = self.min_selections if self.min_selections is not None else int(self.required)
-            maximum = self.max_selections
-            if self.kind == TaskQuestionKind.SINGLE_CHOICE:
-                maximum = 1 if maximum is None else maximum
-                if maximum != 1 or minimum > 1:
-                    raise ValueError("Single-choice questions allow at most one selection.")
-            elif maximum is None:
-                maximum = selectable_count
+            selectable_count, minimum, maximum = _choice_limits(self)
+            if self.kind == TaskQuestionKind.SINGLE_CHOICE and (maximum != 1 or minimum > 1):
+                raise ValueError("Single-choice questions allow at most one selection.")
             if minimum > maximum or maximum > selectable_count:
                 raise ValueError("Question selection limits exceed selectable options.")
         elif self.options:
             raise ValueError("Only choice questions may define options.")
-        if self.kind in {TaskQuestionKind.NUMERIC, TaskQuestionKind.RATING}:
+        if self.kind in _NUMERIC_QUESTIONS:
             if self.min_value is None or self.max_value is None:
                 raise ValueError("Numeric and rating questions require min_value and max_value.")
             if self.min_value >= self.max_value:
@@ -516,6 +514,16 @@ class TaskQuestion(TaskBaseModel):
         elif any(value is not None for value in (self.min_value, self.max_value, self.step)):
             raise ValueError("Only numeric and rating questions may define numeric bounds.")
         return self
+
+
+def _choice_limits(question: TaskQuestion) -> tuple[int, int, int]:
+    """Return selectable option count and effective minimum and maximum selections."""
+    available = sum(option.selectable for option in question.options)
+    minimum = int(question.required) if question.min_selections is None else question.min_selections
+    maximum = question.max_selections
+    if maximum is None:
+        maximum = 1 if question.kind == TaskQuestionKind.SINGLE_CHOICE else available
+    return available, minimum, maximum
 
 
 class TaskBranchRule(TaskBaseModel):
@@ -550,10 +558,7 @@ class TaskBranchRule(TaskBaseModel):
 
     @model_validator(mode="after")
     def validate_comparison(self) -> TaskBranchRule:
-        numeric = self.operator in {
-            TaskBranchOperator.GREATER_THAN,
-            TaskBranchOperator.LESS_THAN,
-        }
+        numeric = self.operator in _NUMERIC_OPERATORS
         if numeric and self.expected_numeric is None:
             raise ValueError("Numeric branch operators require expected_numeric.")
         if (
@@ -563,6 +568,29 @@ class TaskBranchRule(TaskBaseModel):
         ):
             raise ValueError("This branch operator requires expected_values.")
         return self
+
+    def validate_against_question(self, question: TaskQuestion) -> None:
+        """Check the comparison type and choice IDs once the module resolves the reference."""
+        if self.operator in _NUMERIC_OPERATORS and question.kind not in _NUMERIC_QUESTIONS:
+            raise ValueError(
+                f"Branch rule '{self.rule_id}' uses a numeric operator with "
+                f"non-numeric question '{question.question_id}'."
+            )
+        if self.operator not in _VALUE_OPERATORS:
+            return
+        if question.kind in _NUMERIC_QUESTIONS:
+            raise ValueError(
+                f"Branch rule '{self.rule_id}' uses a text/choice operator with "
+                f"numeric question '{question.question_id}'. Use greater-than, "
+                "less-than, or answered."
+            )
+        if question.kind in _CHOICE_QUESTIONS:
+            unknown = set(self.expected_values) - {option.option_id for option in question.options}
+            if unknown:
+                raise ValueError(
+                    f"Branch rule '{self.rule_id}' references unknown option ids "
+                    f"for question '{question.question_id}': " + ", ".join(sorted(unknown))
+                )
 
 
 class TaskStep(TaskBaseModel):
@@ -807,22 +835,8 @@ def _validate_no_duplicate_repeat_capacity(
         if step.kind != TaskStepKind.QUESTIONNAIRE:
             continue
         for question in step.questions:
-            if question.kind in {
-                TaskQuestionKind.SINGLE_CHOICE,
-                TaskQuestionKind.MULTIPLE_CHOICE,
-            }:
-                selectable_count = sum(option.selectable for option in question.options)
-                minimum = question.min_selections
-                if minimum is None:
-                    minimum = int(question.required)
-                maximum = question.max_selections
-                if maximum is None:
-                    maximum = (
-                        1
-                        if question.kind == TaskQuestionKind.SINGLE_CHOICE
-                        else selectable_count
-                    )
-                available = selectable_count
+            if question.kind in _CHOICE_QUESTIONS:
+                available, minimum, maximum = _choice_limits(question)
             elif question.kind == TaskQuestionKind.RATING:
                 assert question.min_value is not None
                 assert question.max_value is not None
@@ -921,37 +935,25 @@ class TaskModule(TaskBaseModel):
             if self.steps or self.repeat_count != 1:
                 raise ValueError("Backward-counting modules generate their own steps and run once.")
             return self
-        step_ids = [step.step_id for step in self.steps]
         if not self.steps:
             raise ValueError("Task modules require at least one step.")
-        if len(step_ids) != len(set(step_ids)):
-            raise ValueError("Task module step ids must be unique.")
-        known_steps = set(step_ids)
-        question_ids = [
-            question.question_id for step in self.steps for question in step.questions
-        ]
-        if len(question_ids) != len(set(question_ids)):
-            raise ValueError("Question ids must be unique across one task module.")
-        known_questions = set(question_ids)
-        question_step_index = {
-            question.question_id: step_index
-            for step_index, step in enumerate(self.steps)
-            for question in step.questions
-        }
-        questions_by_id = {
-            question.question_id: question
-            for step in self.steps
-            for question in step.questions
-        }
         step_index_by_id = {step.step_id: index for index, step in enumerate(self.steps)}
+        if len(step_index_by_id) != len(self.steps):
+            raise ValueError("Task module step ids must be unique.")
+        questions_by_id: dict[str, tuple[int, TaskQuestion]] = {}
+        for step_index, step in enumerate(self.steps):
+            for question in step.questions:
+                if question.question_id in questions_by_id:
+                    raise ValueError("Question ids must be unique across one task module.")
+                questions_by_id[question.question_id] = step_index, question
         for step_index, step in enumerate(self.steps):
             for rule in step.branch_rules:
-                if rule.next_step_id not in known_steps:
+                if rule.next_step_id not in step_index_by_id:
                     raise ValueError(
                         f"Branch rule '{rule.rule_id}' references unknown step "
                         f"'{rule.next_step_id}'."
                     )
-                if rule.question_id not in known_questions:
+                if rule.question_id not in questions_by_id:
                     raise ValueError(
                         f"Branch rule '{rule.rule_id}' references unknown question "
                         f"'{rule.question_id}'."
@@ -961,52 +963,12 @@ class TaskModule(TaskBaseModel):
                         f"Branch rule '{rule.rule_id}' must jump forward to keep task "
                         "flow terminating."
                     )
-                if question_step_index[rule.question_id] > step_index:
+                question_index, question = questions_by_id[rule.question_id]
+                if question_index > step_index:
                     raise ValueError(
                         f"Branch rule '{rule.rule_id}' cannot inspect a future question."
                     )
-                question = questions_by_id[rule.question_id]
-                numeric_operators = {
-                    TaskBranchOperator.GREATER_THAN,
-                    TaskBranchOperator.LESS_THAN,
-                }
-                if rule.operator in numeric_operators and question.kind not in {
-                    TaskQuestionKind.NUMERIC,
-                    TaskQuestionKind.RATING,
-                }:
-                    raise ValueError(
-                        f"Branch rule '{rule.rule_id}' uses a numeric operator with "
-                        f"non-numeric question '{question.question_id}'."
-                    )
-                if question.kind in {
-                    TaskQuestionKind.NUMERIC,
-                    TaskQuestionKind.RATING,
-                } and rule.operator in {
-                    TaskBranchOperator.EQUALS,
-                    TaskBranchOperator.NOT_EQUALS,
-                    TaskBranchOperator.CONTAINS,
-                }:
-                    raise ValueError(
-                        f"Branch rule '{rule.rule_id}' uses a text/choice operator with "
-                        f"numeric question '{question.question_id}'. Use greater-than, "
-                        "less-than, or answered."
-                    )
-                if question.kind in {
-                    TaskQuestionKind.SINGLE_CHOICE,
-                    TaskQuestionKind.MULTIPLE_CHOICE,
-                } and rule.operator in {
-                    TaskBranchOperator.EQUALS,
-                    TaskBranchOperator.NOT_EQUALS,
-                    TaskBranchOperator.CONTAINS,
-                }:
-                    known_option_ids = {option.option_id for option in question.options}
-                    unknown = set(rule.expected_values) - known_option_ids
-                    if unknown:
-                        raise ValueError(
-                            f"Branch rule '{rule.rule_id}' references unknown option ids "
-                            f"for question '{question.question_id}': "
-                            + ", ".join(sorted(unknown))
-                        )
+                rule.validate_against_question(question)
         _validate_no_duplicate_repeat_capacity(
             task_id=self.task_id,
             module_repeat_count=self.repeat_count,
