@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTabBar
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QTabBar
 from tests.gui.helpers import assert_visible_children_within_parent, write_image_directory
 from tests.gui.test_experiment_designer import _populate_sources
 
@@ -128,7 +128,9 @@ def test_masking_duplicate_keeps_modifier_assignment_without_creating_image_sets
     assert document.project.stimulus_sets == []
 
 
-def test_masking_wizard_uses_modifier_sources_and_preserves_display_calibration(qtbot, tmp_path):
+def test_masking_wizard_uses_modifier_sources_and_preserves_display_calibration(
+    qtbot, tmp_path, monkeypatch,
+):
     document = _masking_document(tmp_path)
     wizard = SetupWizardPage(document)
     qtbot.addWidget(wizard)
@@ -153,8 +155,15 @@ def test_masking_wizard_uses_modifier_sources_and_preserves_display_calibration(
     assert "Calibrate" in editor.preview_value_label.text()
     document.project.conditions[0].duty_cycle_mode = DutyCycleMode.BLANK_50
     wizard.open_wizard(step_key="conditions")
-    assert "continuous" in wizard._condition_setup_blocker()
-    assert not wizard.setup_wizard_next_button.isEnabled()
+    blocker = wizard._condition_setup_blocker()
+    assert "continuous" in blocker
+    messages = []
+    monkeypatch.setattr(QMessageBox, "information",
+                        lambda _parent, title, text: messages.append((title, text)))
+    assert wizard.setup_wizard_next_button.isEnabled()
+    wizard.setup_wizard_next_button.click()
+    assert messages == [("Complete this setup step", blocker)]
+    assert wizard.step_stack.currentWidget() is wizard.conditions_step_surface
 
 
 def test_empty_design_step_explains_where_to_add_a_condition(qtbot, tmp_path):

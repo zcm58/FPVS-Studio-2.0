@@ -391,19 +391,32 @@ def test_apply_stages_port_and_cancel_preserves_original(qtbot, serial_jobs, bac
     assert serial_jobs.jobs[-1].cancelled
 
 
-def test_blank_port_blocks_apply_and_check_but_not_other_devices(qtbot, serial_jobs):
+def test_blank_port_blocks_apply_and_check_but_not_other_devices(qtbot, serial_jobs, monkeypatch):
     dialog = _dialog(qtbot, port="COM42")
     selector = dialog.biosemi_port_selector
     _finish_list(serial_jobs, "COM193")
+    opening_configuration = dialog.configuration
+    popup = Mock()
+    monkeypatch.setattr(dialog_module, "_show_error_dialog", popup)
     selector.edit.setText("   ")
-    assert not dialog.apply_button.isEnabled()
     assert not selector.check_button.isEnabled()
-    assert "Enter the BioSemi" in dialog.error_label.text()
+    assert dialog.apply_button.isEnabled()
+    dialog.apply_button.click()
+    popup.assert_called_once()
+    parent, title, error = popup.call_args.args
+    assert (parent, title) == (dialog, "Recording Setup Error")
+    assert str(error) == "Enter the BioSemi trigger-interface serial port."
+    assert not selector.status_label.text()
+    assert dialog.isVisible()
+    assert dialog.configuration == opening_configuration
+    assert dialog.biosemi_serial_port == "COM42"
     dialog.backend_combo.setCurrentIndex(dialog.backend_combo.findData("unicorn_udp"))
     assert not selector.isVisible()
     assert dialog.apply_button.isEnabled()
     dialog.apply_button.click()
+    assert dialog.result() == QDialog.DialogCode.Accepted
     assert dialog.biosemi_serial_port == "COM42"
+    assert popup.call_count == 1
 
 
 @pytest.mark.parametrize("backend", ["serial", "biosemi_active_three", "unicorn_udp"])
