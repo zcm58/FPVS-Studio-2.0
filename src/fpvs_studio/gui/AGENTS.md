@@ -21,8 +21,10 @@ for OpenFPVS desktop decisions.
   imports use workers and block navigation/disposal during mutation; normalization runs
   on leaving Conditions. There is no guided Design step or image preview. Instructions
   use Save/Cancel; empty Save clears, Cancel preserves. Keep core's nonempty name rule.
-- Author tasks/modifiers through core models and staged drafts; copy task media only
-  after valid Apply. Widget code never compiles timing, scores responses or sequences
+- `condition_task_dialog.py` arranges modules and phases. `condition_task_drafts.py` stages
+  edits and media copies, `condition_task_step_editor.py` edits each step, and
+  `condition_task_fields.py` and `condition_task_preview.py` supply shared controls and previews.
+  Copy task media only after valid Apply. Widget code never compiles timing, scores responses or sequences
   participant flow. Opening GUI alone must not create a PsychoPy window.
 - `update_lifecycle.py` owns background/progress work and the presentation thread.
   macOS source playback/refresh use `runtime/macos_session_process.py` so native

@@ -52,11 +52,8 @@ from fpvs_studio.gui.components import (
     mark_primary_action,
     mark_secondary_action,
 )
-from fpvs_studio.gui.condition_task_dialog import (
-    QuestionnaireEditor,
-    _question_from_draft,
-    _step_to_draft,
-)
+from fpvs_studio.gui.condition_task_drafts import question_from_draft, step_to_draft
+from fpvs_studio.gui.condition_task_fields import QuestionnaireEditor
 from fpvs_studio.gui.modifier_library_dialog import ModifierScopeDialog
 from fpvs_studio.runtime.task_runner import question_response_is_valid
 from fpvs_studio.support.error_explanations import describe_error
@@ -315,7 +312,7 @@ class PostQuestionsDialog(QDialog):
         self.scope_label = _label("", self)
         layout.addWidget(self.scope_label)
         self.editor = QuestionnaireEditor(self, simple=True)
-        self.editor.set_questions(_step_to_draft(step).questions)
+        self.editor.set_questions(step_to_draft(step).questions)
         if not self._existing:
             self.editor.question_prompt_edit.setPlainText("")
         self._original_questions = {question.question_id: question for question in step.questions}
@@ -402,7 +399,7 @@ class PostQuestionsDialog(QDialog):
         questions = [
             self._original_questions[draft.question_id].model_copy(deep=True)
             if self._existing and draft == self._original_drafts.get(draft.question_id)
-            else _question_from_draft(draft)
+            else question_from_draft(draft)
             for draft in drafts
         ]
         step = self._module.steps[0].model_copy(update={"questions": questions}, deep=True)
