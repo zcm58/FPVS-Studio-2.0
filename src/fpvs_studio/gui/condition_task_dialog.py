@@ -285,6 +285,17 @@ class ConditionTaskFlowDraft:
     post_modules: list[TaskModuleDraft] = field(default_factory=list)
 
 
+def _field_row(*fields: tuple[str, QWidget]) -> QWidget:
+    row = QWidget()
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(6)
+    for label, widget in fields:
+        layout.addWidget(QLabel(label, row))
+        layout.addWidget(widget, 1)
+    return row
+
+
 def _slug_base(value: str, fallback: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.strip().lower()).strip("-")
     return slug or fallback
@@ -1312,26 +1323,22 @@ class QuestionnaireEditor(QWidget):
             "optional score | optional project image path"
         )
         answers_form.addRow(self.randomize_question_options_checkbox)
-        self.selection_range_row = self._two_field_row(
-            "Minimum", self.minimum_selections_spin, "Maximum", self.maximum_selections_spin
+        self.selection_range_row = _field_row(
+            ("Minimum", self.minimum_selections_spin),
+            ("Maximum", self.maximum_selections_spin),
         )
         self.selection_range_label = QLabel("Selections", self)
         answers_form.addRow(self.selection_range_label, self.selection_range_row)
-        self.value_range_row = self._three_field_row(
-            "Min",
-            self.minimum_value_spin,
-            "Max",
-            self.maximum_value_spin,
-            "Step",
-            self.step_value_spin,
+        self.value_range_row = _field_row(
+            ("Min", self.minimum_value_spin),
+            ("Max", self.maximum_value_spin),
+            ("Step", self.step_value_spin),
         )
         self.value_range_label = QLabel("Value range", self)
         answers_form.addRow(self.value_range_label, self.value_range_row)
-        self.scale_labels_row = self._two_field_row(
-            "Minimum",
-            self.minimum_label_edit,
-            "Maximum",
-            self.maximum_label_edit,
+        self.scale_labels_row = _field_row(
+            ("Minimum", self.minimum_label_edit),
+            ("Maximum", self.maximum_label_edit),
         )
         self.scale_labels_label = QLabel("Scale labels", self)
         answers_form.addRow(self.scale_labels_label, self.scale_labels_row)
@@ -1403,45 +1410,6 @@ class QuestionnaireEditor(QWidget):
         spin.setDecimals(6)
         spin.setSingleStep(1.0)
         return spin
-
-    @staticmethod
-    def _two_field_row(
-        first_label: str,
-        first: QWidget,
-        second_label: str,
-        second: QWidget,
-    ) -> QWidget:
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        layout.addWidget(QLabel(first_label, row))
-        layout.addWidget(first, 1)
-        layout.addWidget(QLabel(second_label, row))
-        layout.addWidget(second, 1)
-        return row
-
-    @staticmethod
-    def _three_field_row(
-        first_label: str,
-        first: QWidget,
-        second_label: str,
-        second: QWidget,
-        third_label: str,
-        third: QWidget,
-    ) -> QWidget:
-        row = QWidget()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(6)
-        for label, widget in (
-            (first_label, first),
-            (second_label, second),
-            (third_label, third),
-        ):
-            layout.addWidget(QLabel(label, row))
-            layout.addWidget(widget, 1)
-        return row
 
     def set_questions(self, questions: list[TaskQuestionDraft]) -> None:
         self._questions = copy.deepcopy(questions)
@@ -1696,13 +1664,10 @@ class TaskStepEditor(QWidget):
             minimum=0.0,
         )
         self.prompt_height_spin.setSpecialValueText("Automatic")
-        prompt_geometry_row = QuestionnaireEditor._three_field_row(
-            "X",
-            self.prompt_x_spin,
-            "Y",
-            self.prompt_y_spin,
-            "Height",
-            self.prompt_height_spin,
+        prompt_geometry_row = _field_row(
+            ("X", self.prompt_x_spin),
+            ("Y", self.prompt_y_spin),
+            ("Height", self.prompt_height_spin),
         )
         self.prompt_geometry_row = prompt_geometry_row
         self.prompt_geometry_checkbox.toggled.connect(self._refresh_prompt_geometry)
@@ -1859,11 +1824,9 @@ class TaskStepEditor(QWidget):
         choice_form.addRow(self.one_choice_checkbox)
         choice_form.addRow(
             "Selection limits",
-            QuestionnaireEditor._two_field_row(
-                "Minimum",
-                self.choice_minimum_spin,
-                "Maximum",
-                self.choice_maximum_spin,
+            _field_row(
+                ("Minimum", self.choice_minimum_spin),
+                ("Maximum", self.choice_maximum_spin),
             ),
         )
         choice_form.addRow(self.duplicate_choices_checkbox)

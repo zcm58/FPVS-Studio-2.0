@@ -659,63 +659,16 @@ class ConditionSetupStep(QWidget):
         all_conditions_layout.addLayout(repeats_row)
         list_layout.addWidget(self.all_conditions_section)
 
-        self.base_source_card = SetupSourceCard(
-            "Base Images",
-            "Choose Base Images...",
-            object_name="setup_conditions_base_source_card",
-            compact=True,
-            show_variants=False,
-            show_folder=False,
-            show_details=True,
-            center_title=False,
-            center_content=False,
-            parent=self,
+        self.base_source_card, self.base_count_value, self.base_resolution_value = (
+            self._make_source_card("base")
         )
-        self.base_source_card.status_badge.setVisible(False)
-        self.base_source_card.setMinimumSize(_SOURCE_CARD_MIN_WIDTH, _SOURCE_CARD_HEIGHT)
         self.base_source_value = self.base_source_card.folder_value
-        self.base_source_value.setObjectName("setup_wizard_base_source_value")
-        self.base_count_value = QLabel(self)
-        self.base_count_value.setObjectName("setup_wizard_base_count_value")
-        self.base_resolution_value = QLabel(self)
-        self.base_resolution_value.setObjectName("setup_wizard_base_resolution_value")
-        self.base_count_value.hide()
-        self.base_resolution_value.hide()
-        _configure_guided_source_card(self.base_source_card)
         self.base_import_button = self.base_source_card.choose_button
-        mark_compact_action(self.base_import_button)
-        self.base_import_button.setObjectName("setup_wizard_import_base_folder_button")
-        self.base_source_card.choose_requested.connect(lambda: self._import_stimulus_folder("base"))
-
-        self.oddball_source_card = SetupSourceCard(
-            "Oddball Images",
-            "Choose Oddball Images...",
-            object_name="setup_conditions_oddball_source_card",
-            compact=True,
-            show_variants=False,
-            show_folder=False,
-            show_details=True,
-            center_title=False,
-            center_content=False,
-            parent=self,
+        self.oddball_source_card, self.oddball_count_value, self.oddball_resolution_value = (
+            self._make_source_card("oddball")
         )
-        self.oddball_source_card.status_badge.setVisible(False)
-        self.oddball_source_card.setMinimumSize(_SOURCE_CARD_MIN_WIDTH, _SOURCE_CARD_HEIGHT)
         self.oddball_source_value = self.oddball_source_card.folder_value
-        self.oddball_source_value.setObjectName("setup_wizard_oddball_source_value")
-        self.oddball_count_value = QLabel(self)
-        self.oddball_count_value.setObjectName("setup_wizard_oddball_count_value")
-        self.oddball_resolution_value = QLabel(self)
-        self.oddball_resolution_value.setObjectName("setup_wizard_oddball_resolution_value")
-        self.oddball_count_value.hide()
-        self.oddball_resolution_value.hide()
-        _configure_guided_source_card(self.oddball_source_card)
         self.oddball_import_button = self.oddball_source_card.choose_button
-        mark_compact_action(self.oddball_import_button)
-        self.oddball_import_button.setObjectName("setup_wizard_import_oddball_folder_button")
-        self.oddball_source_card.choose_requested.connect(
-            lambda: self._import_stimulus_folder("oddball")
-        )
 
         sources_row = _ConditionSourcesRow(
             self.base_source_card,
@@ -811,6 +764,35 @@ class ConditionSetupStep(QWidget):
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         super().showEvent(event)
         self._sync_detail_field_widths()
+
+    def _make_source_card(self, role: str) -> tuple[SetupSourceCard, QLabel, QLabel]:
+        title = role.capitalize()
+        card = SetupSourceCard(
+            f"{title} Images",
+            f"Choose {title} Images...",
+            object_name=f"setup_conditions_{role}_source_card",
+            compact=True,
+            show_variants=False,
+            show_folder=False,
+            show_details=True,
+            center_title=False,
+            center_content=False,
+            parent=self,
+        )
+        card.status_badge.setVisible(False)
+        card.setMinimumSize(_SOURCE_CARD_MIN_WIDTH, _SOURCE_CARD_HEIGHT)
+        card.folder_value.setObjectName(f"setup_wizard_{role}_source_value")
+        count = QLabel(self)
+        count.setObjectName(f"setup_wizard_{role}_count_value")
+        resolution = QLabel(self)
+        resolution.setObjectName(f"setup_wizard_{role}_resolution_value")
+        count.hide()
+        resolution.hide()
+        _configure_guided_source_card(card)
+        mark_compact_action(card.choose_button)
+        card.choose_button.setObjectName(f"setup_wizard_import_{role}_folder_button")
+        card.choose_requested.connect(lambda: self._import_stimulus_folder(role))
+        return card, count, resolution
 
     def selected_condition_id(self) -> str | None:
         item = self.condition_list.currentItem()
@@ -1355,44 +1337,29 @@ class ConditionSetupStep(QWidget):
             else ""
         )
         if stimulus_set is None:
-            source_value.set_path_text("Not configured", max_length=86)
-            count_value.setText("0 images")
-            resolution_value.setText("Not imported")
-            source_card.set_source_state(
-                ready=False,
-                folder="Not configured",
-                image_count="0 images",
-                resolution="Not imported",
-                variants="original",
-            )
-            return
-        if stimulus_set.modality == StimulusModality.WORD:
-            source_value.set_path_text("Word list", max_length=86)
-            count_text = f"{stimulus_set.word_count} words"
-            resolution_text = "Text"
-            count_value.setText(count_text)
-            resolution_value.setText(resolution_text)
-            source_card.set_source_state(
-                ready=self._stimulus_ready(stimulus_set),
-                folder="Word list",
-                image_count=count_text,
-                resolution=resolution_text,
-                variants="word",
-            )
-            return
-        source_dir = stimulus_set.source_dir or "Not configured"
-        source_value.set_path_text(source_dir, max_length=86)
-        count_text = f"{stimulus_set.image_count} images"
-        resolution_text = _resolution_text(stimulus_set.resolution)
-        variants_text = ", ".join(item.value for item in stimulus_set.available_variants)
-        count_value.setText(count_text)
-        resolution_value.setText(resolution_text)
+            folder = "Not configured"
+            count = "0 images"
+            resolution = "Not imported"
+            variants = "original"
+        elif stimulus_set.modality == StimulusModality.WORD:
+            folder = "Word list"
+            count = f"{stimulus_set.word_count} words"
+            resolution = "Text"
+            variants = "word"
+        else:
+            folder = stimulus_set.source_dir or "Not configured"
+            count = f"{stimulus_set.image_count} images"
+            resolution = _resolution_text(stimulus_set.resolution)
+            variants = ", ".join(item.value for item in stimulus_set.available_variants)
+        source_value.set_path_text(folder, max_length=86)
+        count_value.setText(count)
+        resolution_value.setText(resolution)
         source_card.set_source_state(
-            ready=self._stimulus_ready(stimulus_set),
-            folder=source_dir,
-            image_count=count_text,
-            resolution=resolution_text,
-            variants=variants_text,
+            ready=stimulus_set is not None and self._stimulus_ready(stimulus_set),
+            folder=folder,
+            image_count=count,
+            resolution=resolution,
+            variants=variants,
         )
 
     def _add_condition(self) -> None:

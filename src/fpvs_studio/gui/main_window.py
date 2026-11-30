@@ -659,54 +659,50 @@ class StudioMainWindow(QMainWindow):
             self.launch_session()
 
     def _create_actions(self) -> None:
-        self.new_project_action = QAction("Create New Project", self)
-        self.new_project_action.triggered.connect(self._request_new_project)
-        self.open_project_action = QAction("Open Project...", self)
-        self.open_project_action.triggered.connect(self._request_open_project)
-        self.manage_projects_action = QAction("Manage Projects...", self)
-        self.manage_projects_action.setObjectName("manage_projects_action")
-        self.manage_projects_action.triggered.connect(self._request_manage_projects)
-        self.import_project_config_action = QAction("Project Config...", self)
-        self.import_project_config_action.setObjectName("import_project_config_action")
-        self.import_project_config_action.triggered.connect(self._request_import_project_config)
-        self.import_project_bundle_action = QAction("Project Bundle...", self)
-        self.import_project_bundle_action.setObjectName("import_project_bundle_action")
-        self.import_project_bundle_action.triggered.connect(self._request_import_project_bundle)
-        self.export_project_config_action = QAction("FPVS Toolbox Config...", self)
-        self.export_project_config_action.setObjectName("export_project_config_action")
-        self.export_project_config_action.triggered.connect(self.export_project_config)
-        self.export_project_bundle_action = QAction("Project Bundle...", self)
-        self.export_project_bundle_action.setObjectName("export_project_bundle_action")
-        self.export_project_bundle_action.triggered.connect(self.export_project_bundle)
-        self.export_completed_project_config_action = QAction(
-            "Completed Project Config...",
-            self,
+        def action(text: str, callback: Callable[[], object], name: str = "") -> QAction:
+            item = QAction(text, self)
+            if name:
+                item.setObjectName(name)
+            item.triggered.connect(callback)
+            return item
+
+        self.new_project_action = action("Create New Project", self._request_new_project)
+        self.open_project_action = action("Open Project...", self._request_open_project)
+        self.manage_projects_action = action(
+            "Manage Projects...", self._request_manage_projects, "manage_projects_action",
         )
-        self.export_completed_project_config_action.setObjectName(
-            "export_completed_project_config_action"
+        self.import_project_config_action = action(
+            "Project Config...", self._request_import_project_config,
+            "import_project_config_action",
         )
-        self.export_completed_project_config_action.triggered.connect(
-            self.export_completed_project_config
+        self.import_project_bundle_action = action(
+            "Project Bundle...", self._request_import_project_bundle,
+            "import_project_bundle_action",
         )
-        self.collection_action = QAction("Data Collection Complete", self)
-        self.collection_action.triggered.connect(self.change_study_collection)
-        self.linked_collection_action = QAction("Linked OpenFPVS Study…", self)
-        self.linked_collection_action.triggered.connect(self.show_linked_study)
-        self.export_study_action = QAction("Completed Study for Toolbox…", self)
-        self.export_study_action.triggered.connect(self.export_study)
+        self.export_project_config_action = action(
+            "FPVS Toolbox Config...", self.export_project_config, "export_project_config_action",
+        )
+        self.export_project_bundle_action = action(
+            "Project Bundle...", self.export_project_bundle, "export_project_bundle_action",
+        )
+        self.export_completed_project_config_action = action(
+            "Completed Project Config...", self.export_completed_project_config,
+            "export_completed_project_config_action",
+        )
+        self.collection_action = action("Data Collection Complete", self.change_study_collection)
+        self.linked_collection_action = action("Linked OpenFPVS Study…", self.show_linked_study)
+        self.export_study_action = action("Completed Study for Toolbox…", self.export_study)
         self._study_export_task: ProgressTask | None = None
-        self.export_group_summary_action = QAction("Group Summary...", self)
-        self.export_group_summary_action.setObjectName("export_group_summary_action")
-        self.export_group_summary_action.triggered.connect(self.export_group_summary)
+        self.export_group_summary_action = action(
+            "Group Summary...", self.export_group_summary, "export_group_summary_action",
+        )
         self.save_project_action = QAction("Save", self)
         self.save_project_action.setShortcut(QKeySequence.StandardKey.Save)
         self.save_project_action.triggered.connect(self.save_project)
-        self.settings_action = QAction("Settings...", self)
-        self.settings_action.setObjectName("settings_action")
-        self.settings_action.triggered.connect(self._request_settings)
-        self.library_action = QAction("Experiment Library...", self)
-        self.library_action.setObjectName("experiment_library_action")
-        self.library_action.triggered.connect(self._request_library)
+        self.settings_action = action("Settings...", self._request_settings, "settings_action")
+        self.library_action = action(
+            "Experiment Library...", self._request_library, "experiment_library_action",
+        )
         self.project_update_action = QAction("Update Project Version...", self)
         self.project_update_action.setObjectName("update_project_version_action")
         self.project_update_action.setEnabled(self._on_request_project_update is not None)
@@ -715,34 +711,31 @@ class StudioMainWindow(QMainWindow):
         self.data_sharing_action.setObjectName("data_sharing_action")
         self.data_sharing_action.setEnabled(self._on_request_data_sharing is not None)
         self.data_sharing_action.triggered.connect(self._request_data_sharing)
-        self.interrupted_sessions_action = QAction("Interrupted Sessions…", self)
-        self.interrupted_sessions_action.setObjectName("interrupted_sessions_action")
-        self.interrupted_sessions_action.triggered.connect(
-            lambda: self._condition_recovery.check(),
+        self.interrupted_sessions_action = action(
+            "Interrupted Sessions…", lambda: self._condition_recovery.check(),
+            "interrupted_sessions_action",
         )
         self.publish_library_action: QAction | None = None
-        self.submit_library_action = QAction("Upload Project for Review...", self)
-        self.submit_library_action.setObjectName("request_library_publication_action")
-        self.submit_library_action.triggered.connect(self._request_library_submission)
+        self.submit_library_action = action(
+            "Upload Project for Review...", self._request_library_submission,
+            "request_library_publication_action",
+        )
         if self._on_request_library_publish is not None:
-            self.publish_library_action = QAction("Publish to Experiment Library...", self)
-            self.publish_library_action.setObjectName("publish_experiment_library_action")
-            self.publish_library_action.triggered.connect(self._request_library_publish)
-        self.check_updates_action = QAction("Check for Updates", self)
-        self.check_updates_action.setObjectName("check_updates_action")
-        self.check_updates_action.triggered.connect(self.show_update_dialog)
-        self.report_bug_action = QAction("Report a Bug...", self)
-        self.report_bug_action.setObjectName("report_bug_action")
-        self.report_bug_action.triggered.connect(self.show_bug_report)
-        self.request_feature_action = QAction("Request a Feature...", self)
-        self.request_feature_action.setObjectName("request_feature_action")
-        self.request_feature_action.triggered.connect(self._show_feature_request)
-        self.tutorials_action = QAction("Tutorials", self)
-        self.tutorials_action.setObjectName("tutorials_action")
-        self.tutorials_action.triggered.connect(self.open_tutorials)
-        self.about_action = QAction("About", self)
-        self.about_action.setObjectName("about_action")
-        self.about_action.triggered.connect(self.show_about_dialog)
+            self.publish_library_action = action(
+                "Publish to Experiment Library...", self._request_library_publish,
+                "publish_experiment_library_action",
+            )
+        self.check_updates_action = action(
+            "Check for Updates", self.show_update_dialog, "check_updates_action",
+        )
+        self.report_bug_action = action(
+            "Report a Bug...", self.show_bug_report, "report_bug_action",
+        )
+        self.request_feature_action = action(
+            "Request a Feature...", self._show_feature_request, "request_feature_action",
+        )
+        self.tutorials_action = action("Tutorials", self.open_tutorials, "tutorials_action")
+        self.about_action = action("About", self.show_about_dialog, "about_action")
         self.launch_action = QAction("Launch Experiment", self)
         launch_help = (
             "Launch Experiment with fullscreen display verification and timing checks. "
@@ -751,36 +744,34 @@ class StudioMainWindow(QMainWindow):
         self.launch_action.setToolTip(launch_help)
         self.launch_action.setStatusTip(launch_help)
         self.launch_action.triggered.connect(self.launch_session)
-        self.image_resizer_action = QAction("Image Resizer", self)
-        self.image_resizer_action.setObjectName("image_resizer_action")
-        self.image_resizer_action.triggered.connect(self.show_image_resizer)
-        self.image_equalizer_action = QAction("Image Equalizer", self)
-        self.image_equalizer_action.setObjectName("image_equalizer_action")
-        self.image_equalizer_action.triggered.connect(self.show_image_equalizer)
-        self.trigger_tester_action = QAction("Trigger Tester", self)
-        self.trigger_tester_action.setObjectName("trigger_tester_action")
-        self.trigger_tester_action.triggered.connect(self.show_trigger_tester)
-        self.condition_figure_action = QAction("Condition Figure", self)
-        self.condition_figure_action.setObjectName("condition_figure_action")
-        self.condition_figure_action.triggered.connect(self.show_condition_figure)
+        self.image_resizer_action = action(
+            "Image Resizer", self.show_image_resizer, "image_resizer_action",
+        )
+        self.image_equalizer_action = action(
+            "Image Equalizer", self.show_image_equalizer, "image_equalizer_action",
+        )
+        self.trigger_tester_action = action(
+            "Trigger Tester", self.show_trigger_tester, "trigger_tester_action",
+        )
+        self.condition_figure_action = action(
+            "Condition Figure", self.show_condition_figure, "condition_figure_action",
+        )
         accuracy_label = (
             "T1 and T2 Accuracy..."
             if self.document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
             else "Fixation Task Accuracy..."
         )
-        self.fixation_cross_data_action = QAction(accuracy_label, self)
-        self.fixation_cross_data_action.setObjectName("fixation_cross_data_action")
-        self.fixation_cross_data_action.triggered.connect(self.show_task_accuracy)
+        self.fixation_cross_data_action = action(
+            accuracy_label, self.show_task_accuracy, "fixation_cross_data_action",
+        )
         self.participant_results_action = QAction("Open Participant Results Workbook", self)
         self.participant_results_action.setObjectName("participant_results_action")
         self.participant_results_action.setToolTip(
             "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
         )
         self.participant_results_action.triggered.connect(self.open_participant_results)
-        self.home_action = QAction("Home", self)
-        self.home_action.triggered.connect(self._return_home_from_palette)
-        self.setup_action = QAction("Complete Setup", self)
-        self.setup_action.triggered.connect(self._open_setup_from_palette)
+        self.home_action = action("Home", self._return_home_from_palette)
+        self.setup_action = action("Complete Setup", self._open_setup_from_palette)
         self.find_action_action = QAction("Find Action...", self)
         self.find_action_action.setObjectName("find_action_action")
         self.find_action_action.setShortcut(QKeySequence.StandardKey.Find)
@@ -2181,16 +2172,15 @@ class StudioMainWindow(QMainWindow):
         else:
             event.ignore()
 
+    def _prepare_project_change(self) -> bool:
+        return self._allow_project_handoff_during_fixation_load() and self.prepare_project_handoff()
+
     def _request_new_project(self) -> None:
-        if not self._allow_project_handoff_during_fixation_load():
-            return
-        if self.prepare_project_handoff():
+        if self._prepare_project_change():
             self._on_request_new_project()
 
     def _request_open_project(self) -> None:
-        if not self._allow_project_handoff_during_fixation_load():
-            return
-        if self.prepare_project_handoff():
+        if self._prepare_project_change():
             self._on_request_open_project()
 
     def _request_manage_projects(self) -> None:
@@ -2201,15 +2191,11 @@ class StudioMainWindow(QMainWindow):
         self._on_request_manage_projects()
 
     def _request_import_project_config(self) -> None:
-        if not self._allow_project_handoff_during_fixation_load():
-            return
-        if self.prepare_project_handoff():
+        if self._prepare_project_change():
             self._on_request_import_project_config()
 
     def _request_import_project_bundle(self) -> None:
-        if not self._allow_project_handoff_during_fixation_load():
-            return
-        if self.prepare_project_handoff():
+        if self._prepare_project_change():
             self._on_request_import_project_bundle()
 
     def _request_settings(self) -> None:
@@ -2235,34 +2221,24 @@ class StudioMainWindow(QMainWindow):
         """Display a passive library notice without changing the active page."""
         self.home_page.set_project_update_notice(message)
 
-    def _request_project_update(self) -> None:
-        if (
-            self._on_request_project_update is not None
-            and self._active_bundle_export_task is None
+    def _allow_library_change(self) -> bool:
+        return (
+            self._active_bundle_export_task is None
             and not self._bundle_import_processing_active
             and self._allow_project_handoff_during_launch()
             and self._allow_project_handoff_during_fixation_load()
-        ):
+        )
+
+    def _request_project_update(self) -> None:
+        if self._on_request_project_update is not None and self._allow_library_change():
             self._on_request_project_update()
 
     def _request_library_publish(self) -> None:
-        if (
-            self._on_request_library_publish is not None
-            and self._active_bundle_export_task is None
-            and not self._bundle_import_processing_active
-            and self._allow_project_handoff_during_launch()
-            and self._allow_project_handoff_during_fixation_load()
-        ):
+        if self._on_request_library_publish is not None and self._allow_library_change():
             self._on_request_library_publish()
 
     def _request_library_submission(self) -> None:
-        if (
-            self._on_request_library_submission is not None
-            and self._active_bundle_export_task is None
-            and not self._bundle_import_processing_active
-            and self._allow_project_handoff_during_launch()
-            and self._allow_project_handoff_during_fixation_load()
-        ):
+        if self._on_request_library_submission is not None and self._allow_library_change():
             self._on_request_library_submission()
 
     def _update_window_title(self, *_args: object) -> None:

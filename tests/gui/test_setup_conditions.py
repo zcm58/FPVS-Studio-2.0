@@ -113,10 +113,23 @@ def test_setup_wizard_conditions_step_duplicates_metadata_without_images(
     assert "Continuous Display" in step.condition_list.currentItem().text()
 
 
+def _assert_conditions_next_blocked(qtbot, guide, monkeypatch, expected: str) -> None:
+    prompts = []
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            QMessageBox, "information", lambda _, title, message: prompts.append((title, message)),
+        )
+        assert guide.setup_wizard_next_button.isEnabled()
+        qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
+    assert prompts == [("Complete this setup step", expected)]
+    assert guide.step_stack.currentWidget() is guide.conditions_step_surface
+
+
 def test_setup_wizard_conditions_step_authors_word_condition(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Word Condition")
     guide = window.setup_wizard_page
@@ -141,7 +154,9 @@ def test_setup_wizard_conditions_step_authors_word_condition(
     assert step.words_panel.isVisible()
     assert not step.sources_row.isVisible()
     assert step.base_check_status.text() == "Base Words Not Configured"
-    assert not next_button.isEnabled()
+    _assert_conditions_next_blocked(
+        qtbot, guide, monkeypatch, "Add base words to Animal Words",
+    )
 
     step.base_words_edit.setPlainText("cat\n dog\ncat\n")
     step.oddball_words_edit.setPlainText("tool\nchair")
@@ -156,6 +171,7 @@ def test_setup_wizard_conditions_step_authors_word_condition(
     assert step.oddball_words_count.text() == "2 words"
     assert step.base_check_status.text() == "Complete"
     assert step.oddball_check_status.text() == "Complete"
+    assert guide._current_step_valid()
     assert next_button.isEnabled()
 
 
@@ -466,11 +482,12 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     qtbot,
     controller: StudioController,
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Condition Gate")
     guide = window.setup_wizard_page
     step = guide.condition_setup_step
-    guide.open_wizard(step_key="conditions")
+    window.show_setup_wizard(step_key="conditions")
     next_button = guide.findChild(QPushButton, "setup_wizard_next_button")
     assert next_button is not None
 
@@ -486,13 +503,14 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     assert step.name_check_status.text() == "Complete"
     assert step.base_check_status.text() == "Base Images Not Selected"
     assert step.oddball_check_status.text() == "Oddball Images Not Selected"
-    assert not next_button.isEnabled()
+    _assert_conditions_next_blocked(
+        qtbot, guide, monkeypatch, "Choose the image sources for every condition",
+    )
 
     for valid_name in ("A", "AB", "Condition 3"):
         guide._document.update_condition(condition_id, name=valid_name)
         QApplication.processEvents()
         assert step.name_check_status.text() == "Complete"
-        assert not next_button.isEnabled()
 
     guide._document.update_condition(condition_id, name="Dog")
     QApplication.processEvents()
@@ -509,7 +527,6 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     assert step.trigger_check_status.text() == "Complete"
     assert step.base_check_status.text() == "Base Images Not Selected"
     assert step.oddball_check_status.text() == "Oddball Images Not Selected"
-    assert not next_button.isEnabled()
     assert step.sources_row.isVisible()
 
     base_dir = _write_image_directory(tmp_path / "gated-condition-base")
@@ -523,6 +540,7 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     QApplication.processEvents()
     assert step.base_check_status.text() == "Complete"
     assert step.oddball_check_status.text() == "Complete"
+    assert guide._current_step_valid()
     assert next_button.isEnabled()
 
 
@@ -1511,7 +1529,7 @@ def test_setup_wizard_condition_image_picker_starts_in_project_stimuli_folder(
     _, window = _open_created_project(controller, qtbot, tmp_path, "Wizard Image Picker")
     guide = window.setup_wizard_page
     step = guide.condition_setup_step
-    guide.open_wizard(step_key="conditions")
+    window.show_setup_wizard(step_key="conditions")
     qtbot.mouseClick(step.add_condition_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.conditions_step_surface
 
