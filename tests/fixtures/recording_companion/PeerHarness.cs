@@ -4,7 +4,19 @@ using FPVS.Recording;
 
 // Runs the shipping peer with an ephemeral port and operator file selections on stdin.
 class PeerHarness {
-    static void Main() {
+    static void Main(string[] args) {
+        // Synchronous observations let tests place a write or selection between two
+        // specific samples. The default mode below exercises UDP and real timers.
+        if (args.Length == 1) {
+            var monitor = new RecordingMonitor { BrainVision = args[0] == "brainvision" };
+            string command;
+            while ((command = Console.ReadLine()) != null) {
+                if (command != "sample") monitor.Select(command);
+                Console.WriteLine(monitor.Sample());
+            }
+            return;
+        }
+
         using (var peer = new Peer(new byte[16], 0)) {
             Console.WriteLine(peer.Port);
             var line = System.Threading.Tasks.Task.Run(() => Console.ReadLine());
@@ -13,7 +25,11 @@ class PeerHarness {
                 if (line.IsCompleted) {
                     string file = line.Result;
                     if (file == null) return;
-                    peer.FileMonitor.Select(file);
+                    if (file.Length == 0) {
+                        // Acknowledge a fresh observation after the writer flushes.
+                        peer.Tick();
+                        Console.WriteLine(peer.State);
+                    } else peer.FileMonitor.Select(file);
                     line = System.Threading.Tasks.Task.Run(() => Console.ReadLine());
                 }
                 Thread.Sleep(25);

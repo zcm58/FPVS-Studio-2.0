@@ -73,12 +73,13 @@ class CompanionGate(QObject):
         _, host, key = self.settings
         visit = self.visit
         family = self.family
+        selected = self.result
         if family is None:
             raise ValueError("Check the recording setup and launch again.")
         ready, message = probe(host, key, visit, family)
         if not ready:
             raise ValueError(message)
-        if self.visit != visit or self.result != (True, message):
+        if self.visit != visit or self.result != selected or selected != (True, message):
             raise ValueError("The recording selection changed. Check the file and launch again.")
 
     @contextmanager
@@ -112,9 +113,10 @@ class CompanionGate(QObject):
                 return
             result = self.pending.result()
             expires = self.request_started + 3
-            if result[0] and monotonic() >= expires:
+            now = monotonic()
+            if result[0] and now >= expires:
                 result = False, "Waiting for a fresh recording check."
-            changed = self.result != result
+            changed = self.result != result or (result[0] and now >= self.until)
             self.result = result
             self.until = expires
             if changed:

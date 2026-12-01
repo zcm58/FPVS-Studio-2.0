@@ -11,11 +11,20 @@ namespace FPVS.Recording {
     sealed class BrainVisionHeader {
         public readonly string SignalPath;
         public readonly int FrameBytes;
+        readonly int channels;
+        readonly string encoding;
 
-        BrainVisionHeader(string path, int channels, int width) {
+        BrainVisionHeader(string path, int channels, int width, string encoding) {
             if (channels < 1 || channels > 65536 || width == 0) throw new InvalidDataException();
             SignalPath = path;
             FrameBytes = channels * width;
+            this.channels = channels;
+            this.encoding = encoding;
+        }
+
+        public bool SameSignalLayout(BrainVisionHeader other) {
+            return channels == other.channels && encoding == other.encoding &&
+                String.Equals(SignalPath, other.SignalPath, StringComparison.OrdinalIgnoreCase);
         }
 
         public static BrainVisionHeader Read(string path, FileStream file) {
@@ -70,7 +79,7 @@ namespace FPVS.Recording {
             string format = fields["[Binary Infos]BinaryFormat"].ToUpperInvariant();
             int width = format == "INT_16" || format == "UINT_16" ? 2 :
                 format == "IEEE_FLOAT_32" || format == "INT_32" ? 4 : 0;
-            return new BrainVisionHeader(Path.Combine(Path.GetDirectoryName(path), name), channels, width);
+            return new BrainVisionHeader(Path.Combine(Path.GetDirectoryName(path), name), channels, width, format);
         }
 
         static IDictionary<string, object> Object(object value) {
@@ -93,7 +102,7 @@ namespace FPVS.Recording {
                 !channels.Length.Equals(declaredCount))) throw new InvalidDataException();
             string type = data["NumericDataType"] as string;
             int width = type == "Int16" ? 2 : type == "Int32" || type == "Single" ? 4 : type == "Double" ? 8 : 0;
-            return new BrainVisionHeader(Path.ChangeExtension(path, ".bvrd"), channels.Length, width);
+            return new BrainVisionHeader(Path.ChangeExtension(path, ".bvrd"), channels.Length, width, type);
         }
     }
 }

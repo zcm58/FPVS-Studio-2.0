@@ -27,3 +27,22 @@ The expected signal frame sizes were 64 and 12 bytes, respectively. Each unlocke
 the second observed complete frame. The new Studio client also verified a replayed BioSemi
 recording using the original companion 1.0 executable and blocked BrainVision with that version.
 The 1.1 branch precommit passed 6,774 tests with 42 skips. All 14 focused companion tests passed on Windows. Live two-PC acquisition and visible GUI checks remain pending.
+
+## Synthetic edge checks for 1.1.1
+
+On Windows, the compiled file monitor passed 300 seeded write, poll and reselect steps per
+format, using two visit folders with identical filenames. In-place truncation required a
+new selection. The UDP tests checked recovery after a recording pause and isolation from
+a competing visit. A launch-boundary smoke used the actual Studio client and a stub
+playback engine. Each format dispatched once in five attempts: no selection, one write,
+two observed writes, file loss and peer shutdown.
+
+Before the fixes, both BrainVision readers retained readiness if a header changed numeric
+encoding or channel count while preserving frame size. Studio could also accept a different
+displayed filename during its final network check or leave the button disabled after refreshing
+an expired status. Regression cases now cover all three outcomes. The wire protocol and pairing
+preferences are unchanged. Physical two-PC acceptance remains open.
+
+All three formats also passed a Windows sparse-file check beyond 4 GiB. An exclusive
+sharing lock cleared readiness, and releasing it required two new observed writes.
+The final focused run passed 99 tests. Repository precommit passed 6,784 with 42 skips.

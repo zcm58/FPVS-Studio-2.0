@@ -6,11 +6,13 @@ import hashlib
 import hmac
 import json
 import os
+import random
 import socket
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -70,6 +72,12 @@ def compiled_peer(tmp_path_factory):
     return exe
 
 
+def observed_after_write(peer):
+    peer.stdin.write("\n")
+    peer.stdin.flush()
+    return peer.stdout.readline().strip()
+
+
 def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch, compiled_peer):
     peer = subprocess.Popen([str(compiled_peer)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True)
@@ -111,16 +119,25 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
             stream.write(bytes(5))
             expect("not growing")
             stream.write(bytes(1))
-            time.sleep(0.1)
+            assert observed_after_write(peer) == "idle"
             expect("not growing")
             stream.write(bytes(6))
-        time.sleep(0.1)
+        assert observed_after_write(peer) == "ready"
+        assert check() == (True, path.name)
+        assert client.probe("127.0.0.1", "00" * 16, "44" * 16) == (False, client.OFFLINE)
         assert check() == (True, path.name)
         deadline = time.monotonic() + 7
         while check()[0]:
             assert time.monotonic() < deadline
             time.sleep(0.2)
         expect("not growing")
+        with path.open("ab", buffering=0) as stream:
+            stream.write(bytes(6))
+            assert observed_after_write(peer) == "idle"
+            expect("not growing")
+            stream.write(bytes(6))
+        assert observed_after_write(peer) == "ready"
+        assert check() == (True, path.name)
         path.rename(tmp_path / "previous.bdf")
         expect("Cannot read")
         # A different file at the same path needs a new operator selection.
@@ -135,6 +152,7 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
     finally:
         peer.kill()
         peer.communicate(timeout=5)
+
 
 @pytest.mark.parametrize(("backend", "expected"), [
     ("serial", "biosemi"), ("biosemi_active_three", "biosemi"),
@@ -207,14 +225,23 @@ def test_brainvision_checks_signal_growth_and_identity(tmp_path, monkeypatch, co
             writer.write(bytes(7))
             expect("No new EEG")
             writer.write(bytes(1))
+            assert observed_after_write(peer) == "idle"
             expect("No new EEG")
             writer.write(bytes(8))
+        assert observed_after_write(peer) == "ready"
         assert check() == (True, header.name)
         assert not client.probe("127.0.0.1", "00" * 16, visit, "biosemi")[0]
         for _ in range(4):
             time.sleep(1)
             check()
         expect("No new EEG")
+        with signal.open("ab", buffering=0) as writer:
+            writer.write(bytes(8))
+            assert observed_after_write(peer) == "idle"
+            expect("No new EEG")
+            writer.write(bytes(8))
+        assert observed_after_write(peer) == "ready"
+        assert check() == (True, header.name)
         header.write_text("incomplete header", encoding="utf-8")
         expect("Cannot read")
         header.write_text(content, encoding="utf-8")
@@ -226,3 +253,114 @@ def test_brainvision_checks_signal_growth_and_identity(tmp_path, monkeypatch, co
     finally:
         peer.kill()
         peer.communicate(timeout=5)
+
+@contextmanager
+def monitor_process(compiled_peer, family):
+    process = subprocess.Popen([str(compiled_peer), family], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, text=True)
+
+    def observe(command="sample"):
+        process.stdin.write(f"{command}\n")
+        process.stdin.flush()
+        state = process.stdout.readline().strip()
+        assert state in {"idle", "ready", "waiting", "invalid"}, state
+        return state
+
+    try:
+        yield observe
+    finally:
+        process.kill()
+        process.communicate(timeout=3)
+
+
+def synthetic_recording(root, extension):
+    root.mkdir(exist_ok=True)
+    header = root / ("visit" + extension)
+    if extension == ".bdf":
+        contents = bytearray(b" " * 512)
+        for offset, field in [(0, b"\xffBIOSEMI"), (184, b"512"), (252, b"1"), (472, b"2")]:
+            contents[offset:offset + len(field)] = field
+        header.write_bytes(contents)
+        return header, header, 6
+    if extension == ".bvrh":
+        header.write_text(json.dumps({"EEGModality": {
+            "Channels": [{"Name": "A"}, {"Name": "B"}],
+            "BVRFFiles": {"DataFile": {"NumericDataType": "Single"}},
+        }}))
+        signal = header.with_suffix(".bvrd")
+    else:
+        header.write_text(
+            "BrainVision Data Exchange Header File Version 1.0\n[Common Infos]\n"
+            "NumberOfChannels=2\nDataFile=visit.eeg\nDataFormat=BINARY\n"
+            "DataOrientation=MULTIPLEXED\n[Binary Infos]\nBinaryFormat=IEEE_FLOAT_32\n"
+        )
+        signal = header.with_suffix(".eeg")
+    signal.touch()
+    return header, signal, 8
+
+
+@pytest.mark.parametrize("extension", [".bdf", ".vhdr", ".bvrh"])
+def test_seeded_recording_observations(compiled_peer, tmp_path, extension):
+    rng = random.Random(7001)
+    family = "biosemi" if extension == ".bdf" else "brainvision"
+    recordings = [synthetic_recording(tmp_path / side, extension) for side in ("left", "right")]
+    active = 0
+    header, signal, frame = recordings[active]
+    with monitor_process(compiled_peer, family) as observe:
+        assert observe() == "waiting"
+        assert observe(header) == "idle"
+        credited = 0
+        for _ in range(300):
+            if rng.randrange(8) == 0:
+                active = 1 - active
+                header, signal, frame = recordings[active]
+                assert observe(header) == "idle"
+                credited = 0
+                continue
+            # Grow either the selected signal or the other visit with the same basename.
+            path = rng.choice((signal, recordings[1 - active][1]))
+            size = rng.choice((0, 1, frame - 1, frame, 10 * frame))
+            offset = 512 if extension == ".bdf" else 0
+            before = (signal.stat().st_size - offset) // frame
+            with path.open("ab") as stream:
+                stream.write(bytes(size))
+            after = (signal.stat().st_size - offset) // frame
+            credited += int(after > before)
+            assert observe() == ("ready" if credited >= 2 else "idle")
+        # Truncate the selected signal in place. It must be explicitly selected again.
+        with signal.open("r+b") as writer:
+            writer.truncate(512 if extension == ".bdf" else 0)
+        assert observe() == "waiting"
+        assert observe(header) == "idle"
+
+
+@pytest.mark.parametrize("extension", [".vhdr", ".bvrh"])
+@pytest.mark.parametrize("change", ["channels and width", "numeric encoding"])
+def test_changed_layout_with_equal_frame_size_requires_reselection(
+    compiled_peer, tmp_path, extension, change,
+):
+    header, signal, frame = synthetic_recording(tmp_path, extension)
+    with monitor_process(compiled_peer, "brainvision") as observe:
+        assert observe(header) == "idle"
+        for state in ("idle", "ready"):
+            with signal.open("ab") as writer:
+                writer.write(bytes(frame))
+            assert observe() == state
+        content = header.read_text()
+        if extension == ".vhdr":
+            if change == "channels and width":
+                content = content.replace("Channels=2", "Channels=4")
+            fmt = "INT_16" if change == "channels and width" else "INT_32"
+            content = content.replace("IEEE_FLOAT_32", fmt)
+        else:
+            obj = json.loads(content)
+            eeg = obj["EEGModality"]
+            if change == "channels and width":
+                eeg["Channels"] += [{"Name": "C"}, {"Name": "D"}]
+            eeg["BVRFFiles"]["DataFile"]["NumericDataType"] = (
+                "Int16" if change == "channels and width" else "Int32"
+            )
+            content = json.dumps(obj)
+        header.write_text(content + "\n")
+        assert observe() == "waiting"
+        assert observe(header) == "idle"

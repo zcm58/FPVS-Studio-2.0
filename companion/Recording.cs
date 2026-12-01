@@ -109,9 +109,7 @@ namespace FPVS.Recording {
                 if (layout == null || id.SizeLow != headerId.SizeLow || id.SizeHigh != headerId.SizeHigh
                     || !id.Written.Equals(headerId.Written) || recordBytes == 0) {
                     var next = BrainVisionHeader.Read(path, header);
-                    if (layout != null && (layout.FrameBytes != next.FrameBytes ||
-                        !String.Equals(layout.SignalPath, next.SignalPath, StringComparison.OrdinalIgnoreCase)))
-                        return null;
+                    if (layout != null && !layout.SameSignalLayout(next)) return null;
                     layout = next;
                     headerId = id;
                 }
