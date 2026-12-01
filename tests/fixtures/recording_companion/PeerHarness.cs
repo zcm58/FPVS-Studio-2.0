@@ -26,7 +26,9 @@ class PeerHarness {
                 if (line.IsCompleted) {
                     string file = line.Result;
                     if (file == null) return;
-                    if (file.Length == 0) {
+                    if (file == ":link") {
+                        Console.WriteLine(peer.ConfirmingLink ? "checking" : peer.ConfirmationAge >= 0 ? "confirmed" : "idle");
+                    } else if (file.Length == 0) {
                         // Acknowledge a fresh observation after the writer flushes.
                         peer.Tick();
                         Console.WriteLine(peer.State);

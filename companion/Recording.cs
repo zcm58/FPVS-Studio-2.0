@@ -183,6 +183,11 @@ namespace FPVS.Recording {
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastRequest;
         long? lastConnectionCheck;
+        string receipt;
+        long receiptTime;
+        long? confirmedTime;
+        public bool ConfirmingLink { get { return receipt != null && clock.ElapsedMilliseconds - receiptTime < 6000; } }
+        public long ConfirmationAge { get { return confirmedTime.HasValue ? clock.ElapsedMilliseconds - confirmedTime.Value : -1; } }
         public bool RecentlyChecked {
             get { return lastConnectionCheck.HasValue && clock.ElapsedMilliseconds - lastConnectionCheck.Value < 10000; }
         }
@@ -237,7 +242,8 @@ namespace FPVS.Recording {
         string Respond(byte[] bytes) {
             if (bytes.Length != 136) return null;
             string[] fields = Encoding.ASCII.GetString(bytes).Split(' ');
-            if (fields.Length != 4 || (fields[0] != "FPVS1" && fields[0] != "FPBV1" && fields[0] != "FPLK1") || !IsToken(fields[1])
+            bool linkV2 = fields.Length == 4 && folder != null && (fields[0] == "FPLK2" || fields[0] == "FPAK2");
+            if (fields.Length != 4 || (!linkV2 && fields[0] != "FPVS1" && fields[0] != "FPBV1" && fields[0] != "FPLK1") || !IsToken(fields[1])
                 || !IsToken(fields[2])) return null;
             string challenge = String.Join(" ", fields, 0, 3);
             if (!Matches(fields[3], Sign(challenge))) {
@@ -245,6 +251,20 @@ namespace FPVS.Recording {
                 return null;
             }
             FolderKeyMismatch = false;
+            if (linkV2) {
+                if (fields[0] == "FPLK2") {
+                    byte[] random = new byte[16];
+                    using (var generator = RandomNumberGenerator.Create()) generator.GetBytes(random);
+                    receipt = Hex(random);
+                    confirmedTime = null;
+                    receiptTime = clock.ElapsedMilliseconds;
+                    return challenge + " receipt " + receipt;
+                }
+                if (!ConfirmingLink || !Matches(fields[1], receipt)) return null;
+                receipt = null;
+                confirmedTime = clock.ElapsedMilliseconds;
+                return challenge + " confirmed -";
+            }
             if (fields[0] == "FPLK1") {
                 lastConnectionCheck = clock.ElapsedMilliseconds;
                 return challenge + " connected -";

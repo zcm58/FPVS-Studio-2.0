@@ -88,7 +88,19 @@ def test_shared_folder_requires_live_peer_and_fresh_writes(tmp_path, compiled_pe
     family = "biosemi" if extension == ".bdf" else "brainvision"
     try:
         assert peer.stdout.readline().strip() == "0"
-        assert "Connected" in client.check_connection(host, key)
+        def link_state():
+            peer.stdin.write(":link\n")
+            peer.stdin.flush()
+            return peer.stdout.readline().strip()
+
+        assert link_state() == "idle"
+        receipt = client._exchange(host, key, b"FPLK2 " + b"1" * 32 + b" " + b"2" * 32)
+        assert receipt.startswith(b"receipt ") and link_state() == "checking"
+        with pytest.raises(TimeoutError):
+            client._exchange(host, key, b"FPAK2 " + b"0" * 32 + b" " + b"3" * 32)
+        assert link_state() == "checking"
+        assert client.check_connection(host, key) == client.LINK_SUCCESS
+        assert link_state() == "confirmed"
         assert not client.probe(host, key, visit, family)[0]
         header, signal, frame = synthetic_recording(tmp_path / "eeg", extension)
         peer.stdin.write(str(header) + "\n")

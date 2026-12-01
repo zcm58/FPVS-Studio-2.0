@@ -15,7 +15,12 @@ folder field shows the expected path and the status says it is monitoring the sa
 Open the participant visit and select the active recording on the recording PC.
 
 Both applications run locally. Shared-folder mode opens no UDP listener. The
-folder holds two small data files containing authenticated challenges and replies.
+1.3.2 setup check shows **Connection Successful** on both PCs after Studio reads
+the recorder’s authenticated reply and returns its fresh receipt. The recorder
+validates the receipt and replies to Studio. Older folder companions use the
+original connection check. Pairing success alone does not enable acquisition.
+
+The folder holds two small data files containing authenticated challenges and replies.
 A ready reply includes the recording basename, so restrict folder access to the lab.
 Each check requires a new challenge, including the final check before launch.
 A cached reply, an unavailable drive or a reply arriving after the deadline

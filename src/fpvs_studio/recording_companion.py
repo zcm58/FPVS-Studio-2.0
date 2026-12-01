@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from threading import Lock
 
 PORT = 45873
+LINK_SUCCESS = "Connection Successful"
 _folder_lock = Lock()
 FOLDER_ERROR = ("No fresh reply from the recording PC. Check that both PCs can write to "
                 "the same folder and that the companion is open in shared-folder mode.")
@@ -99,6 +100,22 @@ def check_connection(host: str, key: str) -> str:
     """Check pairing independently of recorder hardware and visit ownership."""
     challenge = f"FPLK1 {secrets.token_hex(16)} {secrets.token_hex(16)}".encode("ascii")
     try:
+        if Path(host).is_absolute():
+            try:
+                receipt = _exchange(host, key, challenge.replace(b"FPLK1", b"FPLK2", 1))
+            except TimeoutError:
+                # Older folder companions only understand the original one-round check.
+                receipt = None
+            if receipt is not None:
+                prefix, _, token = receipt.partition(b" ")
+                if prefix != b"receipt" or len(token) != 32 or not all(
+                    digit in b"0123456789abcdef" for digit in token
+                ):
+                    raise ConnectionError("Unexpected link receipt. Check the companion version.")
+                ack = b"FPAK2 " + token + b" " + secrets.token_hex(16).encode("ascii")
+                if _exchange(host, key, ack) != b"confirmed -":
+                    raise ConnectionError("The recording PC did not confirm the link.")
+                return LINK_SUCCESS
         if _exchange(host, key, challenge) == b"connected -":
             return "Connected to the recording PC. You can check recording when you start a visit."
     except OSError as error:

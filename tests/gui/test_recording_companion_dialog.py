@@ -63,5 +63,13 @@ def test_tools_pairing_and_installer(qtbot, controller, tmp_path, monkeypatch):
     next(b for b in dialog.findChildren(QPushButton) if b.text() == "Browse…").click()
     next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save settings").click()
     assert window.document.companion.settings == (True, str(tmp_path), "00" * 16)
+    monkeypatch.setattr(ui, "check_connection", lambda *_: ui.LINK_SUCCESS)
+    dialog.check.click()
+    qtbot.waitUntil(dialog.check.isEnabled)
+    qtbot.waitUntil(lambda: dialog.link_progress.value() == 100)
+    assert dialog.connection_status.text() == "Connection Successful"
+    assert dialog.link_progress.isVisible()
+    dialog.address.clear()
+    assert not dialog.link_progress.isVisible()
     assert_visible_children_within_parent(dialog)
     dialog.close()

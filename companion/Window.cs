@@ -7,13 +7,15 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.3.1.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.3.1")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.3.2")]
 
 namespace FPVS.Recording {
     sealed class CompanionWindow : Form {
         Peer peer;
         readonly Label status = new Label();
+        readonly Label linkStatus = new Label { AutoSize = true, Visible = false };
+        readonly ProgressBar linkProgress = new ProgressBar { Height = 6, Width = 220, Visible = false };
         readonly Button select = new Button();
         bool paired;
         readonly Timer timer = new Timer();
@@ -71,6 +73,8 @@ namespace FPVS.Recording {
             actions.Controls.Add(direct);
             panel.Controls.Add(actions);
             panel.Controls.Add(savedStatus);
+            panel.Controls.Add(linkStatus);
+            panel.Controls.Add(linkProgress);
             try {
                 if (File.Exists(savedFile)) {
                     string folder = File.ReadAllText(savedFile);
@@ -166,19 +170,37 @@ namespace FPVS.Recording {
                     peer.FileMonitor.Select(dialog.FileName);
             }
         }
+        void HideLink() {
+            linkStatus.Visible = false;
+            linkProgress.Visible = false;
+        }
         void RefreshStatus(object sender, EventArgs args) {
-            if (peer == null) { select.Enabled = false; return; }
+            if (peer == null) { HideLink(); select.Enabled = false; return; }
             try { peer.Tick(); }
-            catch (IOException) { select.Enabled = false; status.Text = "Shared folder unavailable. Reconnect the drive and check folder access."; return; }
-            catch (UnauthorizedAccessException) { select.Enabled = false; status.Text = "Check write permission on the shared folder."; return; }
+            catch (IOException) { HideLink(); select.Enabled = false; status.Text = "Shared folder unavailable. Reconnect the drive and check folder access."; return; }
+            catch (UnauthorizedAccessException) { HideLink(); select.Enabled = false; status.Text = "Check write permission on the shared folder."; return; }
             catch (SocketException) {
+                HideLink();
                 select.Enabled = false;
                 status.Text = "Network unavailable. Check Ethernet and reopen Recording Companion.";
                 return;
             }
             select.Enabled = peer.Visit != null;
+            bool checking = peer.ConfirmingLink;
+            long age = peer.ConfirmationAge;
+            if (!peer.FolderKeyMismatch && (checking || (age >= 0 && age < 5000))) {
+                bool motion = SystemInformation.IsMenuAnimationEnabled;
+                linkStatus.Text = checking ? "Confirming the shared-folder link…" : "Connection Successful";
+                linkStatus.Visible = true;
+                linkProgress.Style = checking && motion ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
+                if (linkProgress.MarqueeAnimationSpeed != (checking && motion ? 35 : 0))
+                    linkProgress.MarqueeAnimationSpeed = checking && motion ? 35 : 0;
+                linkProgress.Value = checking ? 0 : motion ? (int)Math.Min(100, 25 + age / 6) : 100;
+                linkProgress.Visible = !checking || motion;
+            } else HideLink();
             paired |= select.Enabled;
             if (peer.FolderKeyMismatch) status.Text = "Studio reached this folder, but the pairing key differs. Copy the key above into Studio and check again.";
+            else if (!select.Enabled && linkStatus.Visible) status.Text = "";
             else if (!select.Enabled && peer.RecentlyChecked)
                 status.Text = "Connection checked from Studio. Open the visit on the stimulus PC when you're ready.";
             else if (!select.Enabled) status.Text = paired

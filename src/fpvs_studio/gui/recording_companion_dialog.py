@@ -4,8 +4,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, Qt, Slot
+from PySide6.QtCore import QPropertyAnimation, QStandardPaths, Qt, Slot
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QTabWidget,
     QVBoxLayout,
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
 from fpvs_studio.companion_installer import INSTALLER_NAME, save_installer
 from fpvs_studio.gui.components import mark_compact_action, mark_primary_action
 from fpvs_studio.gui.update_lifecycle import UpdateLifecycle, UpdateTaskResult
-from fpvs_studio.recording_companion import check_connection, pairing_credentials
+from fpvs_studio.recording_companion import LINK_SUCCESS, check_connection, pairing_credentials
 
 
 def _message(text: str = "") -> QLabel:
@@ -73,6 +75,7 @@ class RecordingCompanionDialog(QDialog):
         location = QHBoxLayout()
         location.addWidget(self.address, 1)
         browse = QPushButton("Browse…")
+        self.browse = browse
         browse.setAccessibleName("Choose shared folder")
         location.addWidget(browse)
 
@@ -99,9 +102,19 @@ class RecordingCompanionDialog(QDialog):
         pairing.addLayout(row)
         self.connection_status = _message()
         pairing.addWidget(self.connection_status)
+        self.link_progress = QProgressBar()
+        self.link_progress.setAccessibleName("Shared-folder connection check")
+        self.link_progress.setTextVisible(False)
+        self.link_progress.setFixedHeight(5)
+        self.link_progress.hide()
+        pairing.addWidget(self.link_progress)
+        self.finish_motion = QPropertyAnimation(self.link_progress, b"value", self)
+        self.finish_motion.setDuration(300)
+        self.finish_motion.setStartValue(0)
+        self.finish_motion.setEndValue(100)
         for field in (self.address, self.key):
-            field.textChanged.connect(self.connection_status.clear)
-        self.required.toggled.connect(self.connection_status.clear)
+            field.textChanged.connect(self._clear_status)
+        self.required.toggled.connect(self._clear_status)
         pairing.addStretch()
         self.tabs.addTab(stimulus, "Stimulus PC")
         self.tabs.setCurrentIndex(1 if settings[1] else 0)
@@ -119,7 +132,13 @@ class RecordingCompanionDialog(QDialog):
         layout.addWidget(self.tabs)
         layout.addWidget(close)
 
+    def _clear_status(self) -> None:
+        self.finish_motion.stop()
+        self.link_progress.hide()
+        self.connection_status.clear()
+
     def _apply(self) -> None:
+        self._clear_status()
         host, key = self.address.text().strip(), self.key.text().strip()
         if self.required.isChecked():
             try:
@@ -133,19 +152,39 @@ class RecordingCompanionDialog(QDialog):
     def _check(self) -> None:
         host, key = self.address.text().strip(), self.key.text().strip()
         self.check.setEnabled(False)
+        self.browse.setEnabled(False)
         self.address.setReadOnly(True)
         self.key.setReadOnly(True)
+        self._clear_status()
         self.connection_status.setText("Checking the recording PC…")
+        if Path(host).is_absolute() and not self._reduced_motion():
+            self.link_progress.setRange(0, 0)
+            self.link_progress.show()
         job = self._lifecycle.start_task(lambda _progress, _cancel: check_connection(host, key))
         job.finished.connect(self._checked)
 
     @Slot(object)
     def _checked(self, result: UpdateTaskResult) -> None:
         self.check.setEnabled(True)
+        self.browse.setEnabled(True)
         self.address.setReadOnly(False)
         self.key.setReadOnly(False)
         message = "" if result.cancelled else str(result.error or result.value)
         self.connection_status.setText(message)
+        if message == LINK_SUCCESS and not result.error:
+            self.link_progress.setRange(0, 100)
+            self.link_progress.show()
+            if self._reduced_motion():
+                self.link_progress.setValue(100)
+            else:
+                self.finish_motion.start()
+        else:
+            self.link_progress.hide()
+
+    @staticmethod
+    def _reduced_motion() -> bool:
+        app = QApplication.instance()
+        return bool(app and app.property("studioReduceMotion"))
 
     def _export(self) -> None:
         desktop = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
