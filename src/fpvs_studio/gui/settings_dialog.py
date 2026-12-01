@@ -42,12 +42,14 @@ from fpvs_studio.gui.components import (
     widget_animation_duration,
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
+from fpvs_studio.gui.recording_companion_dialog import ExperimentalRecordingCheckbox
 from fpvs_studio.gui.recording_dialog import (
     RECORDING_HARDWARE_CHOICES,
     RecordingSetupEditor,
     recording_preference_summary,
 )
 from fpvs_studio.gui.window_helpers import _show_error_dialog
+from fpvs_studio.recording_companion import recorder_family
 
 _LOGGER = logging.getLogger(__name__)
 _RECORDING_ACTION_HEIGHT = 36
@@ -231,7 +233,7 @@ class AppSettingsDialog(QDialog):
         on_show_library: Callable[[], None] | None = None,
         detailed_run_exports_enabled: bool = False,
         on_detailed_run_exports_changed: Callable[[bool], None] | None = None,
-        companion_settings: tuple[bool, str, str] = (False, "", ""),
+        companion_settings: tuple[bool, str, str] = (True, "", ""),
         on_companion_changed: Callable[[bool, str, str], None] | None = None,
         biosemi_recording_confirmation_required: bool = True,
         on_biosemi_recording_confirmation_required_changed: Callable[[bool], None]
@@ -604,22 +606,25 @@ class AppSettingsDialog(QDialog):
             save_recording_row.addWidget(button)
         save_recording_row.addStretch(1)
         recording_layout.addLayout(save_recording_row)
-        self._refresh_recording_summaries()
         self.finished.connect(lambda _result: self.recording_editor.cancel())
-        companion_layout = QVBoxLayout()
-        companion_layout.addWidget(_section_title("EEG Recording Companion", recording))
-        companion_enabled = QCheckBox("Verify recording before launch", recording)
+        experimental = QWidget(self)
+        experimental.setObjectName("settings_experimental_page")
+        companion_layout = QVBoxLayout(experimental)
+        companion_layout.addWidget(
+            _section_title("BioSemi ActiveTwo Recording Companion", experimental)
+        )
+        companion_enabled = ExperimentalRecordingCheckbox(experimental)
         companion_enabled.setObjectName("recording_companion_enabled")
         companion_enabled.setChecked(companion_settings[0])
         companion_layout.addWidget(companion_enabled)
-        address = QLineEdit(companion_settings[1], recording)
-        key = QLineEdit(companion_settings[2], recording)
+        address = QLineEdit(companion_settings[1], experimental)
+        key = QLineEdit(companion_settings[2], experimental)
         address.setObjectName("recording_companion_address")
         key.setObjectName("recording_companion_key")
         key.setEchoMode(QLineEdit.EchoMode.Password)
         for label, field in (("Shared folder or recording PC IPv4 address", address),
                              ("Pairing key", key)):
-            caption = QLabel(label, recording)
+            caption = QLabel(label, experimental)
             caption.setBuddy(field)
             companion_layout.addWidget(caption)
             companion_layout.addWidget(field)
@@ -628,16 +633,30 @@ class AppSettingsDialog(QDialog):
 
         def save_companion() -> None:
             nonlocal companion_settings
+            if not experimental.isEnabled():
+                return
             values = companion_enabled.isChecked(), address.text().strip(), key.text().strip()
             if values != companion_settings and on_companion_changed is not None:
                 on_companion_changed(*values)
                 companion_settings = values
 
+        def refresh_companion() -> None:
+            backend = self._recording_configuration.get("recording_backend")
+            supported = recorder_family(backend) is not None
+            experimental.setEnabled(supported)
+            experimental.setToolTip("" if supported else "Available only for BioSemi ActiveTwo.")
+            with QSignalBlocker(companion_enabled):
+                companion_enabled.setChecked(supported and companion_settings[0])
+            for field in (address, key):
+                field.setEnabled(companion_enabled.isChecked())
+
+        self._refresh_companion = refresh_companion
         self.finished.connect(save_companion)
         companion_enabled.toggled.connect(save_companion)
         address.editingFinished.connect(save_companion)
         key.editingFinished.connect(save_companion)
-        recording_layout.addLayout(companion_layout)
+        self._refresh_recording_summaries()
+        companion_layout.addStretch(1)
         recording_layout.addStretch(1)
         advanced = QWidget(self)
         advanced.setObjectName("settings_advanced_page")
@@ -755,6 +774,7 @@ class AppSettingsDialog(QDialog):
             self.root_folder_setup_button,
             self.developer_mode_checkbox,
             self.crash_reports_checkbox,
+            companion_enabled,
             self.manage_account_button,
         ]
         for name, page in (
@@ -764,6 +784,7 @@ class AppSettingsDialog(QDialog):
             ("Workspace", workspace),
             ("Advanced", advanced),
             ("Diagnostics", diagnostics),
+            ("Experimental", experimental),
             ("Account", account),
         ):
             # A page keeps its controls and scroll position when categories change.
@@ -983,6 +1004,7 @@ class AppSettingsDialog(QDialog):
         self._refresh_recording_summaries()
 
     def _refresh_recording_summaries(self) -> None:
+        self._refresh_companion()
         self.recording_summary.setToolTip("")
         self.default_recording_summary.setToolTip("")
         backend = self._default_recording_configuration.get("recording_backend")

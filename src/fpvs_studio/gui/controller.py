@@ -659,7 +659,7 @@ class StudioController(QObject):
 
     def recording_companion_settings(self) -> tuple[bool, str, str]:
         return (
-            bool(self._settings.value("companion/enabled", False, type=bool)),
+            bool(self._settings.value("companion/enabled", True, type=bool)),
             str(self._settings.value("companion/address", "")),
             str(self._settings.value("companion/key", "")),
         )

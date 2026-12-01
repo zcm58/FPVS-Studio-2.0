@@ -4,13 +4,18 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 import socket
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from ipaddress import IPv4Address
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Lock
+
+from fpvs_studio.companion_installer import COMPANION_VERSION
 
 PORT = 45873
 LINK_SUCCESS = "Connection Successful"
@@ -21,11 +26,15 @@ OFFLINE = ("Cannot reach Recording Companion. Open it on the recording PC and ch
            "the address, pairing key and Ethernet connection.")
 
 
+BIOSEMI_OFFLINE = ("Studio couldn’t reach the recording PC. Open FPVS Recording Companion there, "
+                   "then check the connection in Studio under Tools → Recording Companion.")
+BIOSEMI_FOLDER_OFFLINE = ("No fresh reply from the recording PC. Open FPVS Recording Companion "
+                          "there and check that both PCs have the same shared folder selected.")
+
+
 def recorder_family(backend: object) -> str | None:
-    if backend in ("serial", "biosemi_active_three"):
+    if backend == "serial":
         return "biosemi"
-    if backend in ("brainproducts_triggerbox", "brainproducts_parallel"):
-        return "brainvision"
     return None
 
 
@@ -96,9 +105,45 @@ def _exchange(host: str, key: str, challenge: bytes) -> bytes:
     return body[len(prefix):]
 
 
+def _version_nonce() -> str:
+    return "f00dcafe" + secrets.token_hex(12)
+
+
+def _versioned_reply(reply: bytes) -> tuple[bytes, str, bool]:
+    body, separator, version = reply.rpartition(b" v")
+    if not separator:
+        reason = "This companion predates version reporting."
+    elif re.fullmatch(rb"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", version):
+        installed = version.decode("ascii")
+        if tuple(map(int, installed.split("."))) >= tuple(map(int, COMPANION_VERSION.split("."))):
+            return body, "", False
+        reason = f"The recording PC is running Recording Companion {installed}."
+    else:
+        return body, "Studio could not read the recording PC’s companion version.", False
+    return (body if separator else reply), (
+        f"{reason} Update the recording PC to {COMPANION_VERSION}. "
+        "Save the installer from Tools → Recording Companion → Recording PC."
+    ), True
+
+
+@dataclass(frozen=True)
+class ConnectionCheck:
+    message: str
+    update_available: bool = False
+
+
+def _connected(advice: str, update_available: bool) -> ConnectionCheck:
+    message = f"{LINK_SUCCESS}. {advice}" if advice else LINK_SUCCESS
+    return ConnectionCheck(message, update_available)
+
+
 def check_connection(host: str, key: str) -> str:
+    return check_connection_details(host, key).message
+
+
+def check_connection_details(host: str, key: str) -> ConnectionCheck:
     """Check pairing independently of recorder hardware and visit ownership."""
-    challenge = f"FPLK1 {secrets.token_hex(16)} {secrets.token_hex(16)}".encode("ascii")
+    challenge = f"FPLK1 {secrets.token_hex(16)} {_version_nonce()}".encode("ascii")
     try:
         if Path(host).is_absolute():
             try:
@@ -107,6 +152,7 @@ def check_connection(host: str, key: str) -> str:
                 # Older folder companions only understand the original one-round check.
                 receipt = None
             if receipt is not None:
+                receipt, advice, update_available = _versioned_reply(receipt)
                 prefix, _, token = receipt.partition(b" ")
                 if prefix != b"receipt" or len(token) != 32 or not all(
                     digit in b"0123456789abcdef" for digit in token
@@ -115,9 +161,13 @@ def check_connection(host: str, key: str) -> str:
                 ack = b"FPAK2 " + token + b" " + secrets.token_hex(16).encode("ascii")
                 if _exchange(host, key, ack) != b"confirmed -":
                     raise ConnectionError("The recording PC did not confirm the link.")
-                return LINK_SUCCESS
-        if _exchange(host, key, challenge) == b"connected -":
-            return "Connected to the recording PC. You can check recording when you start a visit."
+                return _connected(advice, update_available)
+        reply, advice, update_available = _versioned_reply(_exchange(host, key, challenge))
+        if reply == b"connected -":
+            if advice:
+                return _connected(advice, update_available)
+            return ConnectionCheck("Connected to the recording PC. You can check recording "
+                                   "when you start a visit.")
     except OSError as error:
         if Path(host).is_absolute():
             if isinstance(error, TimeoutError):
@@ -133,23 +183,32 @@ def check_connection(host: str, key: str) -> str:
                           "Recording Companion 1.2 or later on the recording PC.")
 
 
-def probe(host: str, key: str, visit: str, family: str = "biosemi") -> tuple[bool, str]:
+def probe(
+    host: str, key: str, visit: str, family: str = "biosemi",
+    on_version: Callable[[str], None] | None = None,
+) -> tuple[bool, str]:
     if family not in ("biosemi", "brainvision"):
         return False, "Recording Companion does not support this recording system."
     brainvision = family == "brainvision"
     protocol = "FPBV1" if brainvision else "FPVS1"
-    challenge = f"{protocol} {visit} {secrets.token_hex(16)}".encode("ascii")
+    challenge = f"{protocol} {visit} {_version_nonce()}".encode("ascii")
 
     try:
         reply = _exchange(host, key, challenge)
     except ValueError:
+        if not brainvision:
+            return False, ("Open FPVS Recording Companion on the recording PC. In Studio, open "
+                           "Tools → Recording Companion to pair the two PCs.")
         return False, "Enter the recording PC's IPv4 address and pairing key in Settings."
     except OSError:
         if Path(host).is_absolute():
-            return False, FOLDER_ERROR
+            return False, FOLDER_ERROR if brainvision else BIOSEMI_FOLDER_OFFLINE
         reply = b""
     try:
+        reply, advice, _ = _versioned_reply(reply)
         state, name = reply.split(b" ", 1)
+        if on_version and state in (b"ready", b"waiting", b"idle", b"invalid"):
+            on_version(advice)
         if state == b"ready":
             filename = base64.b64decode(name, validate=True).decode("utf-8")
             extensions = (".vhdr", ".bvrh") if brainvision else (".bdf",)
@@ -164,15 +223,16 @@ def probe(host: str, key: str, visit: str, family: str = "biosemi") -> tuple[boo
             if state == b"idle":
                 return False, "No new EEG samples yet. Check that BrainVision Recorder is saving."
         if state == b"waiting":
-            return False, ("Start saving in ActiView, then select this visit's BDF "
-                           "on the recording PC.")
+            return False, ("Recording PC connected. First create this visit's .BDF file "
+                           "in ActiView. Then select it in FPVS Recording Companion.")
         if state == b"invalid":
             return False, ("Cannot read the selected BDF. Select the active ActiView file "
                            "on the recording PC.")
         if state == b"idle":
-            return False, "The BDF is not growing yet. Check Start File and Pause Save in ActiView."
+            return False, ("The selected BDF is not growing yet. "
+                           "Check that you unpaused recording in ActiView.")
     except (OSError, ValueError):
         pass
     if brainvision:
         return False, (OFFLINE + " BrainVision requires Recording Companion 1.1 or later.")
-    return False, OFFLINE
+    return False, BIOSEMI_OFFLINE

@@ -7,8 +7,8 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.3.2.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.3.2")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.3.3")]
 
 namespace FPVS.Recording {
     sealed class CompanionWindow : Form {

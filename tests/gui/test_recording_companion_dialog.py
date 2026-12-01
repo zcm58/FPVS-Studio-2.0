@@ -11,7 +11,6 @@ def test_tools_pairing_and_installer(qtbot, controller, tmp_path, monkeypatch):
     window.recording_companion_action.trigger()
     dialog = window.findChild(ui.RecordingCompanionDialog)
     assert dialog is not None and dialog.isVisible()
-    qtbot.addWidget(dialog)
     dialog.tabs.setCurrentIndex(0)
     dialog.resize(dialog.minimumSizeHint())
     QApplication.processEvents()
@@ -36,16 +35,16 @@ def test_tools_pairing_and_installer(qtbot, controller, tmp_path, monkeypatch):
 
     def check(host, key):
         assert (host, key) == ("192.0.2.1", "00" * 16)
-        return "Connected to the recording PC."
+        return ui.ConnectionCheck("Connected to the recording PC.")
 
-    monkeypatch.setattr(ui, "check_connection", check)
+    monkeypatch.setattr(ui, "check_connection_details", check)
     dialog.check.click()
     qtbot.waitUntil(dialog.check.isEnabled)
     assert dialog.connection_status.text() == "Connected to the recording PC."
     def offline(host, key):
         raise ConnectionError("No verified reply. Check the address, key and lab network.")
 
-    monkeypatch.setattr(ui, "check_connection", offline)
+    monkeypatch.setattr(ui, "check_connection_details", offline)
     dialog.check.click()
     qtbot.waitUntil(dialog.check.isEnabled)
     assert "No verified reply" in dialog.connection_status.text()
@@ -63,12 +62,24 @@ def test_tools_pairing_and_installer(qtbot, controller, tmp_path, monkeypatch):
     next(b for b in dialog.findChildren(QPushButton) if b.text() == "Browse…").click()
     next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save settings").click()
     assert window.document.companion.settings == (True, str(tmp_path), "00" * 16)
-    monkeypatch.setattr(ui, "check_connection", lambda *_: ui.LINK_SUCCESS)
+    current = ui.ConnectionCheck(ui.LINK_SUCCESS)
+    monkeypatch.setattr(ui, "check_connection_details", lambda *_: current)
     dialog.check.click()
     qtbot.waitUntil(dialog.check.isEnabled)
     qtbot.waitUntil(lambda: dialog.link_progress.value() == 100)
     assert dialog.connection_status.text() == "Connection Successful"
     assert dialog.link_progress.isVisible()
+    legacy = (f"{ui.LINK_SUCCESS}. This companion predates version reporting. "
+              "Update the recording PC to 1.3.3. Save the installer from Tools.")
+    monkeypatch.setattr(ui, "check_connection_details", lambda *_: ui.ConnectionCheck(legacy, True))
+    exports = []
+    monkeypatch.setattr(dialog, "_export", lambda: exports.append(True))
+    for answer in (ui.QMessageBox.StandardButton.No, ui.QMessageBox.StandardButton.Yes):
+        monkeypatch.setattr(ui.QMessageBox, "question", lambda *_, value=answer: value)
+        dialog.check.click()
+        qtbot.waitUntil(dialog.check.isEnabled)
+        assert bool(exports) == (answer == ui.QMessageBox.StandardButton.Yes)
+    assert dialog.tabs.currentIndex() == 0
     dialog.address.clear()
     assert not dialog.link_progress.isVisible()
     assert_visible_children_within_parent(dialog)

@@ -438,7 +438,8 @@ def test_launch_control_refresh_after_cached_recording_check_expires(request_tim
     now = 10.0
     gate = SimpleNamespace(result=(True, "visit.bdf"), until=8.0, request_started=request_time,
                            settings=(True, "127.0.0.1", "00" * 16), family="biosemi",
-                           visit="visit", pending=Mock(), changed=Mock())
+                           visit="visit", pending=Mock(), changed=Mock(),
+                           playing=False, timer=Mock())
     gate.pending.done.return_value = True
     gate.pending.result.return_value = gate.result
     _bind_methods(gate, "companion_gate.py", "CompanionGate", ["poll", "blocker"],

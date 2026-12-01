@@ -33,7 +33,7 @@ On December 1, 2026 the release executable and Python client recognized both 17-
 
 The Windows precommit run passed 6,766 tests with 42 skips, Windows and Darwin type checks, and the repository audits. The focused non-Qt GUI suite passed 208 tests. Visible UI and two-workstation acceptance remain pending.
 
-For the visible smoke, open a disposable BioSemi project, enable the companion in Settings > Recording and compare Home and Run at the minimum and default window sizes. Check that the recovery text fits, both buttons track recording state and Test Mode restores the usual launch path.
+For the visible smoke, open a disposable BioSemi project, check the companion preference in Settings > Experimental and compare Home and Run at the minimum and default window sizes. Check that the recovery text fits, both buttons track recording state and Test Mode restores the usual launch path.
 
 ## Lab acceptance
 
@@ -67,3 +67,18 @@ preferences are unchanged. Physical two-PC acceptance remains open.
 All three formats also passed a Windows sparse-file check beyond 4 GiB. An exclusive
 sharing lock cleared readiness, and releasing it required two new observed writes.
 The final focused run passed 99 tests. Repository precommit passed 6,784 with 42 skips.
+
+## Studio availability
+
+Only BioSemi ActiveTwo projects expose the experimental launch check. Other hardware
+choices keep the saved preference inactive. A manual enable requires Yes in Settings
+or Tools. Test Mode bypasses the gate. During playback Studio suspends polling,
+discards pending results, and hides recording status until the next launch check.
+
+## Companion version guidance
+
+Compare the version returned by the paired recorder with the installer Studio
+can export. Carry the version in the authenticated status or link response so
+it adds no polling round trip. Keep updates advisory and make transfer to the
+recording PC an explicit user action. Check old peers, future versions, both
+transports, installer export and uninterrupted launch verification.

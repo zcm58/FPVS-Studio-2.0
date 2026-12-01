@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QTabWidget,
@@ -21,10 +22,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from fpvs_studio.companion_installer import INSTALLER_NAME, save_installer
+from fpvs_studio.companion_installer import COMPANION_VERSION, INSTALLER_NAME, save_installer
 from fpvs_studio.gui.components import mark_compact_action, mark_primary_action
 from fpvs_studio.gui.update_lifecycle import UpdateLifecycle, UpdateTaskResult
-from fpvs_studio.recording_companion import LINK_SUCCESS, check_connection, pairing_credentials
+from fpvs_studio.recording_companion import (
+    LINK_SUCCESS,
+    ConnectionCheck,
+    check_connection_details,
+    pairing_credentials,
+)
 
 
 def _message(text: str = "") -> QLabel:
@@ -32,6 +38,24 @@ def _message(text: str = "") -> QLabel:
     label.setTextFormat(Qt.TextFormat.PlainText)
     label.setWordWrap(True)
     return label
+
+
+class ExperimentalRecordingCheckbox(QCheckBox):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__("Verify recording before launch (experimental)", parent)
+
+    def nextCheckState(self) -> None:
+        if not self.isChecked():
+            answer = QMessageBox.question(
+                self, "Enable experimental recording verification?",
+                "Experimental features have not been extensively tested and may not function "
+                "as intended. Please confirm that you want to enable this feature.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        super().nextCheckState()
 
 
 class RecordingCompanionDialog(QDialog):
@@ -89,7 +113,7 @@ class RecordingCompanionDialog(QDialog):
         key_label.setBuddy(self.key)
         pairing.addWidget(key_label)
         pairing.addWidget(self.key)
-        self.required = QCheckBox("Verify recording before launch")
+        self.required = ExperimentalRecordingCheckbox()
         self.required.setChecked(settings[0])
         pairing.addWidget(self.required)
         row = QHBoxLayout()
@@ -160,7 +184,9 @@ class RecordingCompanionDialog(QDialog):
         if Path(host).is_absolute() and not self._reduced_motion():
             self.link_progress.setRange(0, 0)
             self.link_progress.show()
-        job = self._lifecycle.start_task(lambda _progress, _cancel: check_connection(host, key))
+        job = self._lifecycle.start_task(
+            lambda _progress, _cancel: check_connection_details(host, key)
+        )
         job.finished.connect(self._checked)
 
     @Slot(object)
@@ -169,15 +195,27 @@ class RecordingCompanionDialog(QDialog):
         self.browse.setEnabled(True)
         self.address.setReadOnly(False)
         self.key.setReadOnly(False)
-        message = "" if result.cancelled else str(result.error or result.value)
+        check = result.value if isinstance(result.value, ConnectionCheck) else None
+        message = "" if result.cancelled else str(result.error or (check.message if check else ""))
         self.connection_status.setText(message)
-        if message == LINK_SUCCESS and not result.error:
+        if message.startswith(LINK_SUCCESS) and not result.error:
             self.link_progress.setRange(0, 100)
             self.link_progress.show()
             if self._reduced_motion():
                 self.link_progress.setValue(100)
             else:
                 self.finish_motion.start()
+            if check and check.update_available:
+                answer = QMessageBox.question(
+                    self, "Update Recording Companion?",
+                    f"Save the Recording Companion {COMPANION_VERSION} installer to take to "
+                    "the recording PC?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer == QMessageBox.StandardButton.Yes:
+                    self.tabs.setCurrentIndex(0)
+                    self._export()
         else:
             self.link_progress.hide()
 

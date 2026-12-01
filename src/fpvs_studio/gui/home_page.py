@@ -390,9 +390,9 @@ class HomePage(QWidget):
         self.companion_status.setWordWrap(True)
         self.companion_status.setTextFormat(Qt.TextFormat.PlainText)
         self.companion_status.hide()
-        launch_panel_layout.addWidget(self.companion_status)
         self._document.companion.changed.connect(self._refresh_companion)
         launch_panel_layout.addWidget(self.launch_button, 0, Qt.AlignmentFlag.AlignCenter)
+        launch_panel_layout.addWidget(self.companion_status)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -700,16 +700,19 @@ class HomePage(QWidget):
 
     def _refresh_companion(self) -> None:
         required = self._document.companion_required and not self._collection_complete
+        show_status = required and not self._document.companion.playing
         blocker = self._document.companion_blocker() if required else ""
         if not self._collection_complete and hasattr(self, "_base_launch_badge"):
             state, label = self._base_launch_badge
-            if blocker and self._launch_available:
+            if show_status and blocker and self._launch_available:
                 state, label = "warning", "Waiting for recording"
             self.launch_status_label.set_state(state, label)
-        self.companion_status.setVisible(required)
-        if required:
-            filename = self._document.companion.result[1]
-            self.companion_status.setText(blocker or f"Recording: {filename}")
+        self.companion_status.setVisible(show_status)
+        if show_status:
+            emphasized = self._document.companion_family == "biosemi" and bool(blocker)
+            mark_text_role(self.companion_status, "sectionTitle" if emphasized else "body",
+                           refresh=True)
+            self.companion_status.setText(self._document.companion_launch_notice(blocker))
         self.launch_button.setEnabled(getattr(self, "_launch_available", False) and not blocker)
 
     def _set_status_indicator(self, report: LauncherReadinessReport) -> None:

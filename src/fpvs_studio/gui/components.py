@@ -1315,9 +1315,12 @@ TextRole = Literal[
 ]
 
 
-def mark_text_role(label: QLabel, role: TextRole) -> None:
+def mark_text_role(label: QLabel, role: TextRole, *, refresh: bool = False) -> None:
     """Assign type during construction and inherit the surface's active theme."""
-    label.setProperty("studioTextRole", role)
+    if label.property("studioTextRole") != role:
+        label.setProperty("studioTextRole", role)
+        if refresh:
+            refresh_widget_style(label)
 
 
 def _text_role_stylesheet(theme: StudioTheme) -> str:

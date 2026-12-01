@@ -239,6 +239,7 @@ namespace FPVS.Recording {
         byte[] Signed(string body) {
             return Encoding.ASCII.GetBytes(body + " " + Sign(body));
         }
+        static readonly string CompanionVersion = FileVersionInfo.GetVersionInfo(typeof(Peer).Assembly.Location).ProductVersion;
         string Respond(byte[] bytes) {
             if (bytes.Length != 136) return null;
             string[] fields = Encoding.ASCII.GetString(bytes).Split(' ');
@@ -251,6 +252,9 @@ namespace FPVS.Recording {
                 return null;
             }
             FolderKeyMismatch = false;
+            // Only Studio clients requesting version metadata receive the extended reply.
+            string version = fields[2].StartsWith("f00dcafe", StringComparison.Ordinal)
+                ? " v" + CompanionVersion : "";
             if (linkV2) {
                 if (fields[0] == "FPLK2") {
                     byte[] random = new byte[16];
@@ -258,7 +262,7 @@ namespace FPVS.Recording {
                     receipt = Hex(random);
                     confirmedTime = null;
                     receiptTime = clock.ElapsedMilliseconds;
-                    return challenge + " receipt " + receipt;
+                    return challenge + " receipt " + receipt + version;
                 }
                 if (!ConfirmingLink || !Matches(fields[1], receipt)) return null;
                 receipt = null;
@@ -267,7 +271,7 @@ namespace FPVS.Recording {
             }
             if (fields[0] == "FPLK1") {
                 lastConnectionCheck = clock.ElapsedMilliseconds;
-                return challenge + " connected -";
+                return challenge + " connected -" + version;
             }
             bool brainVision = fields[0] == "FPBV1";
             if (Visit != null && (Visit != fields[1] || FileMonitor.BrainVision != brainVision)) return null;
@@ -276,7 +280,7 @@ namespace FPVS.Recording {
             lastRequest = clock.ElapsedMilliseconds;
             string name = State == "ready" ?
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(FileMonitor.Name)) : "-";
-            return challenge + " " + State + " " + name;
+            return challenge + " " + State + " " + name + version;
         }
         void TickFolder() {
             byte[] reply = null;

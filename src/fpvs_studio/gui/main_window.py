@@ -765,7 +765,9 @@ class StudioMainWindow(QMainWindow):
         self.trigger_tester_action = QAction("Trigger Tester", self)
         self.trigger_tester_action.setObjectName("trigger_tester_action")
         self.trigger_tester_action.triggered.connect(self.show_trigger_tester)
-        self.recording_companion_action = QAction("Recording Companion", self)
+        self.recording_companion_action = QAction("Recording Companion (experimental)", self)
+        self._refresh_companion_action()
+        self.document.project_changed.connect(self._refresh_companion_action)
         if self._on_request_recording_companion is not None:
             self.recording_companion_action.triggered.connect(self._on_request_recording_companion)
         self.condition_figure_action = QAction("Condition Figure", self)
@@ -1161,6 +1163,13 @@ class StudioMainWindow(QMainWindow):
             _show_error_dialog(self, "Save Error", error)
             return False
         return True
+
+    def _refresh_companion_action(self) -> None:
+        self.recording_companion_action.setEnabled(
+            self.document.companion_family is not None and not self.is_launch_busy()
+            and not self._bundle_import_processing_active and not self._project_update_reload_failed
+            and self._on_request_recording_companion is not None
+        )
 
     def _refresh_launch_action(self) -> None:
         self.launch_action.setEnabled(
@@ -1813,9 +1822,7 @@ class StudioMainWindow(QMainWindow):
         )
         for action in actions:
             action.setEnabled(not busy)
-        self.recording_companion_action.setEnabled(
-            not busy and self._on_request_recording_companion is not None
-        )
+        self._refresh_companion_action()
         if not busy:
             self._refresh_launch_action()
             self.refresh_study_state()

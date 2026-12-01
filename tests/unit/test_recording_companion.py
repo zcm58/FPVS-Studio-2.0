@@ -23,7 +23,7 @@ from fpvs_studio import recording_companion as client
 def test_missing_pairing_settings_block_launch() -> None:
     for host, key in (("", ""), ("127.0.0.1", "00")):
         ok, message = client.probe(host, key, "11" * 16)
-        assert not ok and "Settings" in message
+        assert not ok and "pair the two PCs" in message
 
 
 @pytest.mark.parametrize("case", ["fresh", "old challenge", "bad signature", "unknown state"])
@@ -47,7 +47,7 @@ def test_client_validates_reply_before_enabling_launch(case, monkeypatch):
         signature = hmac.new(secret, body, hashlib.sha256).hexdigest().encode()
         peer.sendto(body + b" " + (b"0" * 64 if case == "bad signature" else signature), sender)
         assert result.result(timeout=2) == (
-            (True, "session.bdf") if case == "fresh" else (False, client.OFFLINE)
+            (True, "session.bdf") if case == "fresh" else (False, client.BIOSEMI_OFFLINE)
         )
 
 
@@ -114,12 +114,13 @@ def test_shared_folder_requires_live_peer_and_fresh_writes(tmp_path, compiled_pe
     finally:
         peer.kill()
         peer.communicate(timeout=5)
+    offline = client.BIOSEMI_FOLDER_OFFLINE if family == "biosemi" else client.FOLDER_ERROR
     # Leave the authentic ready reply on disk. A new challenge must still fail.
-    assert client.probe(host, key, visit, family) == (False, client.FOLDER_ERROR)
+    assert client.probe(host, key, visit, family) == (False, offline)
     with pytest.raises(ConnectionError, match="older reply"):
         client.check_connection(host, key)
     folder.rename(tmp_path / "drive disconnected")
-    assert client.probe(host, key, visit, family) == (False, client.FOLDER_ERROR)
+    assert client.probe(host, key, visit, family) == (False, offline)
     with pytest.raises(ConnectionError, match="Folder unavailable"):
         client.check_connection(host, key)
 
@@ -147,11 +148,11 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
         monkeypatch.setattr(client, "PORT", port)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.sendto(b"", ("127.0.0.1", port))
-        assert client.probe("127.0.0.1", "ff" * 16, visit) == (False, client.OFFLINE)
+        assert client.probe("127.0.0.1", "ff" * 16, visit) == (False, client.BIOSEMI_OFFLINE)
         with pytest.raises(ConnectionError):
             client.check_connection("127.0.0.1", "ff" * 16)
         assert "Connected" in client.check_connection("127.0.0.1", "00" * 16)
-        expect("select this visit")
+        expect("create this visit")
         path = tmp_path / "visit.bdf"
         path.write_bytes(b"invalid")
         peer.stdin.write(str(path) + "\n")
@@ -174,7 +175,7 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
         assert observed_after_write(peer) == "ready"
         assert "Connected" in client.check_connection("127.0.0.1", "00" * 16)
         assert check() == (True, path.name)
-        assert client.probe("127.0.0.1", "00" * 16, "44" * 16) == (False, client.OFFLINE)
+        assert client.probe("127.0.0.1", "00" * 16, "44" * 16) == (False, client.BIOSEMI_OFFLINE)
         assert check() == (True, path.name)
         deadline = time.monotonic() + 7
         while check()[0]:
@@ -194,22 +195,22 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
         moved = tmp_path / "replacement.bdf"
         moved.write_bytes(header + bytes(600))
         moved.replace(path)
-        expect("select this visit")
+        expect("create this visit")
         visit = "22" * 16
-        assert check() == (False, client.OFFLINE)
+        assert check() == (False, client.BIOSEMI_OFFLINE)
         # A different operator can test connectivity without extending the first visit.
         for _ in range(5):
             time.sleep(1.02)
             assert "Connected" in client.check_connection("127.0.0.1", "00" * 16)
-        expect("select this visit")
+        expect("create this visit")
     finally:
         peer.kill()
         peer.communicate(timeout=5)
 
 
 @pytest.mark.parametrize(("backend", "expected"), [
-    ("serial", "biosemi"), ("biosemi_active_three", "biosemi"),
-    ("brainproducts_triggerbox", "brainvision"), ("brainproducts_parallel", "brainvision"),
+    ("serial", "biosemi"), ("biosemi_active_three", None),
+    ("brainproducts_triggerbox", None), ("brainproducts_parallel", None),
     ("unicorn_udp", None), (None, None),
 ])
 def test_recorder_selected_by_studio_backend(backend, expected):
@@ -417,3 +418,21 @@ def test_changed_layout_with_equal_frame_size_requires_reselection(
         header.write_text(content + "\n")
         assert observe() == "waiting"
         assert observe(header) == "idle"
+
+
+@pytest.mark.parametrize(("suffix", "expected"), [
+    (b"", "predates version reporting"), (b" v1.2.9", "running Recording Companion 1.2.9"),
+    (b" v1.3.3", ""), (b" v1.10.0", ""), (b" vwrong", "could not read"),
+])
+def test_version_advisory_preserves_recording_readiness(monkeypatch, suffix, expected):
+    reply = b"ready " + base64.b64encode(b"visit.bdf") + suffix
+    monkeypatch.setattr(client, "_exchange", lambda *_: reply)
+    notices = []
+    assert client.probe("127.0.0.1", "00" * 16, "11" * 16, on_version=notices.append) == (
+        True, "visit.bdf",
+    )
+    assert len(notices) == 1
+    if expected:
+        assert expected in notices[0]
+    else:
+        assert notices == [""]

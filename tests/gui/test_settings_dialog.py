@@ -196,7 +196,8 @@ def test_settings_categories_fit_minimum_and_default_sizes(
     QApplication.processEvents()
 
     assert [dialog.navigation.item(index).text() for index in range(dialog.navigation.count())] == [
-        "General", "Recording", "Appearance", "Workspace", "Advanced", "Diagnostics", "Account",
+        "General", "Recording", "Appearance", "Workspace", "Advanced", "Diagnostics",
+        "Experimental", "Account",
     ]
     assert dialog.navigation.currentRow() == dialog.pages.currentIndex() == 0
     assert dialog.page_title.text() == "General"
@@ -625,3 +626,19 @@ def test_password_enter_enables_once_without_closing_settings(qtbot, tmp_path):
     assert calls == [(True, "developer")]
     assert dialog.isVisible()
     assert "Restart required" in dialog.developer_status.text()
+
+
+@pytest.mark.parametrize("backend", ["biosemi_active_three", "brainproducts_triggerbox", None])
+def test_companion_unavailable_preserves_saved_preference(qtbot, tmp_path, backend):
+    saves = []
+    dialog = AppSettingsDialog(
+        fpvs_root_dir=tmp_path, initial_category="Experimental",
+        recording_configuration={"recording_backend": backend},
+        companion_settings=(True, "", ""),
+        on_companion_changed=lambda *values: saves.append(values),
+    )
+    qtbot.addWidget(dialog)
+    checkbox = dialog.findChild(QCheckBox, "recording_companion_enabled")
+    assert not checkbox.isEnabled() and not checkbox.isChecked()
+    dialog.accept()
+    assert not saves

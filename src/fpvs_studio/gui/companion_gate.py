@@ -21,12 +21,15 @@ _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="recording-check")
 
 class CompanionGate(QObject):
     changed = Signal()
+    version_received = Signal(str, str)
     playback_changed = Signal(str, bool)
 
     def __init__(self, parent: ProjectDocument) -> None:
         super().__init__(parent)
         self.document = parent
         self.family: str | None = None
+        self.version_notice = ""
+        self.version_received.connect(self._version_received)
         self.playing = False
         self.playback_changed.connect(self._set_playing)
         self.settings = (False, "", "")
@@ -54,8 +57,16 @@ class CompanionGate(QObject):
             self.reset()
             if required:
                 self.timer.start()
+                self.poll()
+
+    @Slot(str, str)
+    def _version_received(self, visit: str, notice: str) -> None:
+        if visit == self.visit and not self.playing and notice != self.version_notice:
+            self.version_notice = notice
+            self.changed.emit()
 
     def reset(self) -> None:
+        self.version_notice = ""
         self.visit = secrets.token_hex(16)
         self.pending = None
         self.result = False, "Checking the recording PC…"
@@ -105,6 +116,8 @@ class CompanionGate(QObject):
             self.sync(force=True)
 
     def poll(self) -> None:
+        if self.playing or not self.timer.isActive():
+            return
         if self.pending is not None:
             if not self.pending.done():
                 if self.result[0] and monotonic() >= self.until:
@@ -124,4 +137,8 @@ class CompanionGate(QObject):
         _, host, key = self.settings
         self.request_started = monotonic()
         if self.family is not None:
-            self.pending = _pool.submit(probe, host, key, self.visit, self.family)
+            visit = self.visit
+            self.pending = _pool.submit(
+                probe, host, key, visit, self.family,
+                lambda notice: self.version_received.emit(visit, notice),
+            )

@@ -1,5 +1,7 @@
 # FPVS Recording Companion
 
+Studio currently enables this experimental launch check only for BioSemi ActiveTwo projects. Test Mode skips verification. Studio does not monitor or interrupt playback if the BDF stops growing.
+
 ## Pair the PCs once
 
 ### Shared folder (Companion 1.3 or later)
@@ -30,7 +32,7 @@ cannot confirm a recording. Test mode and local pilot behavior are unchanged.
 
 1. Open a project in Studio on the stimulus PC. In **Tools → Recording Companion → Recording PC**, choose **Save Windows installer…**. Save it to a USB drive, or save it to your Desktop and copy it later.
 2. Run the installer on the Windows PC running ActiView or BrainVision Recorder. Open **FPVS Recording Companion** from Start, choose the lab network connected to Studio, and click **Use Ethernet**.
-3. Back in Studio, choose the **Stimulus PC** tab. Enter the IPv4 address and pairing key displayed on the recording PC and click **Check connection**. This checks pairing before recording starts. Select **Verify recording before launch** if desired, then click **Save settings**. These are the same machine preferences available under **Settings → Recording**.
+3. Back in Studio, choose the **Stimulus PC** tab. Enter the IPv4 address and pairing key displayed on the recording PC and click **Check connection**. This checks pairing before recording starts. Click **Save settings**. Recording verification is enabled by default for supported participant acquisitions across projects. You can turn it off under **Settings → Experimental**; Studio remembers an explicit choice.
 4. If Windows Firewall asks, allow the companion on the private lab network. On a managed network, ask IT to allow inbound UDP 45873 from the stimulus PC to the companion. The two PCs can use Ethernet without a shared drive or an internet connection.
 
 ## Run a participant
@@ -43,7 +45,7 @@ Open the project on the stimulus PC. Start saving in the recording software, the
 | BrainVision Recorder 1 | `.vhdr` header | The same-folder `.eeg` named in the header |
 | BrainVision Recorder 2 | `.bvrh` header | The matching `.bvrd` alongside the header |
 
-Both Studio Brain Products outputs (TriggerBox/Plus and parallel) use the BrainVision check. The observer reads channel count and sample width from the header and waits for two separate increases in complete multiplexed sample frames. Marker writes alone do not qualify. A change to the signal path, channel count or numeric encoding requires a fresh selection. Check the selected filename in Studio before clicking **Launch Experiment**. [BrainVision Core Data Format](https://www.brainproducts.com/support-resources/brainvision-core-data-format-1-0/) and [BrainVision Recording Format](https://www.brainproducts.com/support-resources/brainvision-recording-format/)
+The standalone companion includes a BrainVision reader. The observer reads channel count and sample width from the header and waits for two separate increases in complete multiplexed sample frames. Marker writes alone do not qualify. A change to the signal path, channel count or numeric encoding requires a fresh selection. Check the selected filename in Studio before clicking **Launch Experiment**. [BrainVision Core Data Format](https://www.brainproducts.com/support-resources/brainvision-core-data-format-1-0/) and [BrainVision Recording Format](https://www.brainproducts.com/support-resources/brainvision-recording-format/)
 
 The companion opens the file read-only with sharing enabled. For BioSemi it checks the BDF identification, channel count, header size and per-channel samples per record, then watches complete 24-bit data records accumulate. It requires growth at two separate observations after selection. Readiness expires after five seconds without another complete record. Slow or buffered storage can delay verification. An existing static file or a partial record cannot enable launch. A launch check confirms recent writes to the file chosen by the operator. It cannot determine which person is wearing the cap or guarantee recording continues through playback. [BioSemi BDF file format](https://www.biosemi.com/faq/file_format.htm)
 
@@ -69,3 +71,9 @@ BioSemi uses the original v1 exchange and works with companion 1.0 or later. Bra
 BrainVision uses the same authenticated exchange with the distinct identifier `FPBV1`. A recorder change starts a fresh visit and clears previous readiness. BioSemi retains `FPVS1`.
 
 Both requests and replies are ASCII datagrams. A request is `FPVS1 <visit> <nonce> <mac>`. The visit and per-request nonce are each 16 random bytes encoded as lowercase hex. The MAC is the lowercase hex HMAC-SHA256 over the preceding space-separated fields using the 16-byte pairing key. The reply adds `<state> <name>` after the nonce and signs all preceding fields in the same way. States are `waiting`, `idle`, `invalid` and `ready`. Name is a dash or, when ready, the UTF-8 basename encoded in Base64. The status and basename are authenticated and readable on the lab network. EEG samples, header contents, full paths and the pairing key stay off the wire. A companion serves one Studio visit at a time.
+
+Studio compares the paired recorder with its bundled installer during the normal
+authenticated exchange. Companion 1.3.3 and later report their version. Earlier
+releases receive an update suggestion without an invented version number. On
+the stimulus PC, **Check connection** offers to save the installer for transfer.
+A version advisory does not change recording readiness or interrupt playback.

@@ -1419,13 +1419,14 @@ This wording/token update retains backend eligibility, Test/Pilot bypasses and t
 persisted `launch/require_biosemi_recording_confirmation` and
 `launch/show_sophia_mode_ticker` preference keys.
 
-Settings > Recording offers an optional machine-local **Verify recording before launch**
-check for BioSemi and Brain Products acquisition. Home and Run display the recording status and disable launch
+Settings > Experimental offers **Verify recording before launch** for BioSemi ActiveTwo only.
+Turning it back on requires confirmation. Studio stops checking during playback. Home and Run display the recording status and disable launch
 until the paired recording PC observes new records in the selected recording’s signal file. Studio requests a fresh
 status again immediately before dispatching playback. Experiment Test Mode and local pilot
   runs skip this check. **Tools > Recording Companion** saves the Windows installer
   to Desktop or USB and tests pairing before a visit. Its **Stimulus PC** tab shares
-  the verification preference and credentials with Settings > Recording.
+  the verification preference and credentials with Settings > Experimental. Verification defaults
+  to enabled across projects on the workstation and respects a saved opt-out.
   See [Recording Companion setup](../companion/README.md).
 
 Studio validates recording configuration before participant collection. **Settings > Recording**

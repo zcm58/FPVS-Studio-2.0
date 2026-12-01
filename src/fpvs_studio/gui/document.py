@@ -289,6 +289,15 @@ class ProjectDocument(
             and self.companion_family is not None
         )
 
+    def companion_launch_notice(self, blocker: str) -> str:
+        if blocker and self.companion_family == "biosemi" and not self.companion.playing:
+            status = (
+                f"Studio needs to verify recording on the recording PC before launch.\n{blocker}"
+            )
+        else:
+            status = blocker or f"Recording: {self.companion.result[1]}"
+        return "\n".join(filter(None, (status, self.companion.version_notice)))
+
     def companion_blocker(self) -> str:
         return self.companion.blocker() if self.companion_required else ""
 
