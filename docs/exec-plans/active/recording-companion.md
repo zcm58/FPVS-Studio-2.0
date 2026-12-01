@@ -2,6 +2,21 @@
 
 Status: Active
 
+The Tools setup flow exports the standalone Windows installer to Desktop or USB.
+Companion 1.2 accepts authenticated setup checks independently of a visit. On
+Windows, the compiled peer accepted the check during an active visit without
+changing the selected recording or extending visit ownership. All 24 focused
+protocol and export tests passed. The visible setup and affected menu tests
+passed all 19 cases, including both PC tabs, save/cancel, connection feedback
+and machine settings. The independently built Studio preview contained the
+same installer bytes as the copy on the transfer drive.
+
+For a visible smoke, open Tools > Recording Companion in a project. On the
+Recording PC tab, cancel once and then save to a USB drive. On the Stimulus
+PC tab, try an incomplete address, then check valid credentials, save the
+verification preference and reopen the tool. Confirm both tabs fit at minimum
+size and test connectivity before starting a live recording.
+
 Build an independently installable Windows observer, pair it with Studio over the private lab network and gate BioSemi and Brain Products acquisition on fresh signal records. Machine preferences belong in Settings. Preserve project files, compiled plans, serial triggers and Test Mode. See the [operator and protocol contract](../../../companion/README.md).
 
 ## Verification

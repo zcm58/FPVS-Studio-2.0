@@ -2,9 +2,10 @@
 
 ## Pair the PCs once
 
-1. Install FPVS Recording Companion on the Windows PC running ActiView or BrainVision Recorder. Open it from Start.
-2. On the stimulus PC, open a Studio build with companion support. In **Settings → Recording**, turn on **Verify recording before launch**. Enter the IPv4 address for the lab Ethernet adapter and the pairing key shown by the companion.
-3. If Windows Firewall asks, allow the companion on the private lab network. On a managed network, ask IT to allow inbound UDP 45873 from the stimulus PC to the companion. The two PCs can use Ethernet without a shared drive or an internet connection.
+1. Open a project in Studio on the stimulus PC. In **Tools → Recording Companion → Recording PC**, choose **Save Windows installer…**. Save it to a USB drive, or save it to your Desktop and copy it later.
+2. Run the installer on the Windows PC running ActiView or BrainVision Recorder. Open **FPVS Recording Companion** from Start and choose the lab network connected to Studio.
+3. Back in Studio, choose the **Stimulus PC** tab. Enter the IPv4 address and pairing key displayed on the recording PC and click **Check connection**. This checks pairing before recording starts. Select **Verify recording before launch** if desired, then click **Save settings**. These are the same machine preferences available under **Settings → Recording**.
+4. If Windows Firewall asks, allow the companion on the private lab network. On a managed network, ask IT to allow inbound UDP 45873 from the stimulus PC to the companion. The two PCs can use Ethernet without a shared drive or an internet connection.
 
 ## Run a participant
 
@@ -25,6 +26,17 @@ Studio pauses companion polling during playback and starts a new check after pla
 ## Build and compatibility
 
 Run `./companion/build.ps1` on Windows with .NET Framework 4.x and Inno Setup. Use `-InnoCompiler` for a different compiler location and `-OutputDirectory` to choose the output folder. The installer and app are independent of the Studio and Python installations.
+
+Studio ships a copy of the companion installer for offline transfer. When updating the
+bundled companion, update the version in `companion/installer.iss` and the filename in
+`src/fpvs_studio/companion_installer.py`. From the repository root, package the standalone
+build with `python -m zipfile -c src/fpvs_studio/assets/recording-companion.zip <path-to-setup.exe>`.
+Studio-only updates can reuse this archive.
+
+**Check connection** requires companion 1.2 or later. Its authenticated `FPLK1` challenge
+returns `connected -` without creating or refreshing a visit, choosing a recorder family
+or returning a recording filename. Existing companions retain their prior acquisition
+compatibility. Install the bundled version to add the independent connection check.
 
 BioSemi uses the original v1 exchange and works with companion 1.0 or later. BrainVision needs companion 1.1 or later. An upgrade retains the existing pairing key. The cross-language regression in `tests/unit/test_recording_companion.py` runs the production peer and client together. A future incompatible protocol must have its own identifier and retain v1 support for installed companions.
 

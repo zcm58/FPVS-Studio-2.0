@@ -174,6 +174,10 @@ namespace FPVS.Recording {
         readonly byte[] key;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastRequest;
+        long? lastConnectionCheck;
+        public bool RecentlyChecked {
+            get { return lastConnectionCheck.HasValue && clock.ElapsedMilliseconds - lastConnectionCheck.Value < 10000; }
+        }
         public string Visit { get; private set; }
         public readonly RecordingMonitor FileMonitor = new RecordingMonitor();
         public string State { get; private set; }
@@ -214,10 +218,15 @@ namespace FPVS.Recording {
                 byte[] bytes = socket.Receive(ref sender);
                 if (bytes.Length != 136) continue;
                 string[] fields = Encoding.ASCII.GetString(bytes).Split(' ');
-                if (fields.Length != 4 || (fields[0] != "FPVS1" && fields[0] != "FPBV1") || !IsToken(fields[1])
+                if (fields.Length != 4 || (fields[0] != "FPVS1" && fields[0] != "FPBV1" && fields[0] != "FPLK1") || !IsToken(fields[1])
                     || !IsToken(fields[2])) continue;
                 string challenge = String.Join(" ", fields, 0, 3);
                 if (!Matches(fields[3], Sign(challenge))) continue;
+                if (fields[0] == "FPLK1") {
+                    lastConnectionCheck = clock.ElapsedMilliseconds;
+                    Reply(sender, challenge + " connected -");
+                    continue;
+                }
                 bool brainVision = fields[0] == "FPBV1";
                 if (Visit != null && (Visit != fields[1] || FileMonitor.BrainVision != brainVision)) continue;
                 FileMonitor.BrainVision = brainVision;
@@ -225,10 +234,12 @@ namespace FPVS.Recording {
                 lastRequest = clock.ElapsedMilliseconds;
                 string name = State == "ready" ?
                     Convert.ToBase64String(Encoding.UTF8.GetBytes(FileMonitor.Name)) : "-";
-                string body = challenge + " " + State + " " + name;
-                byte[] reply = Encoding.ASCII.GetBytes(body + " " + Sign(body));
-                socket.Send(reply, reply.Length, sender);
+                Reply(sender, challenge + " " + State + " " + name);
             }
+        }
+        void Reply(IPEndPoint sender, string body) {
+            byte[] reply = Encoding.ASCII.GetBytes(body + " " + Sign(body));
+            socket.Send(reply, reply.Length, sender);
         }
         public int Port { get { return ((IPEndPoint)socket.Client.LocalEndPoint).Port; } }
         public void Dispose() { socket.Close(); }

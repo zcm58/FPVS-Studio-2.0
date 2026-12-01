@@ -161,6 +161,7 @@ class StudioMainWindow(QMainWindow):
         on_request_import_project_bundle: Callable[[], None],
         on_request_settings: Callable[[], None],
         on_request_recording_settings: Callable[[], None] | None = None,
+        on_request_recording_companion: Callable[[], None] | None = None,
         on_load_fpvs_root_dir: Callable[[], Path | None] | None = None,
         on_request_library: Callable[[], None] | None = None,
         on_request_library_publish: Callable[[], None] | None = None,
@@ -184,6 +185,7 @@ class StudioMainWindow(QMainWindow):
         self._on_request_import_project_bundle = on_request_import_project_bundle
         self._on_request_settings = on_request_settings
         self._on_request_recording_settings = on_request_recording_settings or on_request_settings
+        self._on_request_recording_companion = on_request_recording_companion
         self._on_request_library = on_request_library
         self._on_request_library_publish = on_request_library_publish
         self._on_request_library_submission = on_request_library_submission
@@ -763,6 +765,9 @@ class StudioMainWindow(QMainWindow):
         self.trigger_tester_action = QAction("Trigger Tester", self)
         self.trigger_tester_action.setObjectName("trigger_tester_action")
         self.trigger_tester_action.triggered.connect(self.show_trigger_tester)
+        self.recording_companion_action = QAction("Recording Companion", self)
+        if self._on_request_recording_companion is not None:
+            self.recording_companion_action.triggered.connect(self._on_request_recording_companion)
         self.condition_figure_action = QAction("Condition Figure", self)
         self.condition_figure_action.setObjectName("condition_figure_action")
         self.condition_figure_action.triggered.connect(self.show_condition_figure)
@@ -830,6 +835,7 @@ class StudioMainWindow(QMainWindow):
             ActionEntry(self.project_update_action, "File / Project", "library project version"),
             ActionEntry(self.image_resizer_action, "Tools", "resize images stimuli png"),
             ActionEntry(self.image_equalizer_action, "Tools", "grayscale brightness rms contrast"),
+            ActionEntry(self.recording_companion_action, "Tools", "pair EEG PC USB installer"),
             ActionEntry(
                 self.trigger_tester_action, "Tools",
                 "recording eeg brainvision biosemi egi din ant eego mylab ttl",
@@ -943,6 +949,7 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.image_resizer_action)
         self.tools_menu.addAction(self.image_equalizer_action)
         self.tools_menu.addAction(self.trigger_tester_action)
+        self.tools_menu.addAction(self.recording_companion_action)
         self.tools_menu.addAction(self.condition_figure_action)
 
         # Native menus collapse neighboring separators around hidden actions.
@@ -1806,6 +1813,9 @@ class StudioMainWindow(QMainWindow):
         )
         for action in actions:
             action.setEnabled(not busy)
+        self.recording_companion_action.setEnabled(
+            not busy and self._on_request_recording_companion is not None
+        )
         if not busy:
             self._refresh_launch_action()
             self.refresh_study_state()

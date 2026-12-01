@@ -102,6 +102,9 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.sendto(b"", ("127.0.0.1", port))
         assert client.probe("127.0.0.1", "ff" * 16, visit) == (False, client.OFFLINE)
+        with pytest.raises(ConnectionError):
+            client.check_connection("127.0.0.1", "ff" * 16)
+        assert "Connected" in client.check_connection("127.0.0.1", "00" * 16)
         expect("select this visit")
         path = tmp_path / "visit.bdf"
         path.write_bytes(b"invalid")
@@ -123,6 +126,7 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
             expect("not growing")
             stream.write(bytes(6))
         assert observed_after_write(peer) == "ready"
+        assert "Connected" in client.check_connection("127.0.0.1", "00" * 16)
         assert check() == (True, path.name)
         assert client.probe("127.0.0.1", "00" * 16, "44" * 16) == (False, client.OFFLINE)
         assert check() == (True, path.name)
@@ -147,7 +151,10 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
         expect("select this visit")
         visit = "22" * 16
         assert check() == (False, client.OFFLINE)
-        time.sleep(5.1)
+        # A different operator can test connectivity without extending the first visit.
+        for _ in range(5):
+            time.sleep(1.02)
+            assert "Connected" in client.check_connection("127.0.0.1", "00" * 16)
         expect("select this visit")
     finally:
         peer.kill()

@@ -664,6 +664,16 @@ class StudioController(QObject):
             str(self._settings.value("companion/key", "")),
         )
 
+    def show_recording_companion(self) -> None:
+        from fpvs_studio.gui.recording_companion_dialog import RecordingCompanionDialog
+
+        dialog = RecordingCompanionDialog(
+            self.recording_companion_settings(), self.save_recording_companion,
+            self._update_lifecycle, self.main_window,
+        )
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
+
     def save_recording_companion(self, enabled: bool, address: str, key: str) -> None:
         for name, value in (("enabled", enabled), ("address", address), ("key", key)):
             self._settings.setValue(f"companion/{name}", value)
@@ -1295,6 +1305,7 @@ class StudioController(QObject):
                 initial_category="Recording",
             ),
             on_request_library=self.show_library,
+            on_request_recording_companion=self.show_recording_companion,
             on_request_library_submission=self.show_library_submission,
             on_request_project_update=self.show_project_versions,
             on_open_study_path=self.request_open_project,

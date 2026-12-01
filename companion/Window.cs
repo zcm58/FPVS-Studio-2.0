@@ -100,9 +100,11 @@ namespace FPVS.Recording {
             }
             select.Enabled = peer.Visit != null;
             paired |= select.Enabled;
-            if (!select.Enabled) status.Text = paired
+            if (!select.Enabled && peer.RecentlyChecked)
+                status.Text = "Connection checked from Studio. Open the visit on the stimulus PC when you're ready.";
+            else if (!select.Enabled) status.Text = paired
                 ? "Waiting for Studio's next check. Keep recording while the experiment runs."
-                : "Enter the address and pairing key in Studio Settings → Recording.";
+                : "On the stimulus PC, enter this address and key in Studio under Tools → Recording Companion.";
             else if (peer.State == "waiting" && peer.FileMonitor.BrainVision)
                 status.Text = "Start saving in BrainVision Recorder, then select this visit's .vhdr or .bvrh header.";
             else if (peer.State == "waiting") status.Text = "Studio is connected. Start saving in ActiView and select this visit's BDF.";
