@@ -174,6 +174,7 @@ namespace FPVS.Recording {
         readonly string folder;
         System.Threading.Tasks.Task<byte[]> folderIO;
         string lastFolderRequest;
+        public bool FolderKeyMismatch { get; private set; }
         public Peer(byte[] secret, string directory) {
             key = secret;
             folder = directory;
@@ -239,7 +240,11 @@ namespace FPVS.Recording {
             if (fields.Length != 4 || (fields[0] != "FPVS1" && fields[0] != "FPBV1" && fields[0] != "FPLK1") || !IsToken(fields[1])
                 || !IsToken(fields[2])) return null;
             string challenge = String.Join(" ", fields, 0, 3);
-            if (!Matches(fields[3], Sign(challenge))) return null;
+            if (!Matches(fields[3], Sign(challenge))) {
+                if (folder != null) FolderKeyMismatch = true;
+                return null;
+            }
+            FolderKeyMismatch = false;
             if (fields[0] == "FPLK1") {
                 lastConnectionCheck = clock.ElapsedMilliseconds;
                 return challenge + " connected -";

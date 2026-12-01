@@ -7,8 +7,8 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.3.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.1.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.3.1")]
 
 namespace FPVS.Recording {
     sealed class CompanionWindow : Form {
@@ -17,9 +17,12 @@ namespace FPVS.Recording {
         readonly Button select = new Button();
         bool paired;
         readonly Timer timer = new Timer();
-        static byte[] PairingKey() {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "FPVS Recording Companion");
+        readonly string savedFile;
+        readonly byte[] key;
+        readonly TextBox folderField;
+        readonly Label savedStatus = new Label { AutoSize = true, MaximumSize = new Size(440, 0) };
+
+        static byte[] PairingKey(string dir) {
             Directory.CreateDirectory(dir);
             string file = Path.Combine(dir, "pairing.key");
             if (!File.Exists(file)) {
@@ -33,73 +36,120 @@ namespace FPVS.Recording {
             return key;
         }
 
-        public CompanionWindow() {
+        public CompanionWindow() : this(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "FPVS Recording Companion")) { }
+
+        internal CompanionWindow(string preferencesDirectory) {
+            savedFile = Path.Combine(preferencesDirectory, "shared-folder.txt");
             Text = "FPVS Recording Companion " + Application.ProductVersion;
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(530, 400);
+            ClientSize = new Size(550, 330);
             MinimumSize = new Size(460, 300);
             var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14),
                 ColumnCount = 1, AutoScroll = true };
             panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            Controls.Add(panel);
-            byte[] key = PairingKey();
-            var adapters = NetworkInterface.GetAllNetworkInterfaces()
-                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
-                .OrderByDescending(n => n.NetworkInterfaceType == NetworkInterfaceType.Ethernet)
-                .SelectMany(n => n.GetIPProperties().UnicastAddresses
-                    .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
-                    .Select(a => new { Name = n.Name, Address = a.Address.ToString() }))
-                .ToArray();
-            ComboBox networks = null;
-            if (adapters.Length > 1) {
-                panel.Controls.Add(new Label { Text = "Network connected to Studio", AutoSize = true });
-                networks = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
-                foreach (var adapter in adapters) networks.Items.Add(adapter.Name + " (" + adapter.Address + ")");
-                networks.SelectedIndex = 0;
-                panel.Controls.Add(networks);
-            }
-            var address = AddField(panel, "Recording PC IPv4 address", adapters.Length == 0
-                ? "Connect Ethernet and reopen the companion." : adapters[0].Address);
-            if (networks != null) networks.SelectedIndexChanged += delegate {
-                address.Text = adapters[networks.SelectedIndex].Address;
-            };
-            AddField(panel, "Pairing key for Studio Settings", Peer.Hex(key));
-            select.Text = "Select recording…";
-            select.AutoSize = true;
-            select.Enabled = false;
-            select.Click += Choose;
-            panel.Controls.Add(select);
-            status.AutoSize = true;
-            status.MaximumSize = new Size(430, 0);
-            panel.Controls.Add(status);
-            var shared = new Button { Text = "Use shared folder…", AutoSize = true };
-            var direct = new Button { Text = "Use Ethernet", AutoSize = true };
-            panel.Controls.Add(shared);
-            panel.Controls.Add(direct);
-            select.Enabled = false;
-            status.Text = "Choose the shared lab folder or start a direct Ethernet connection.";
+            key = PairingKey(preferencesDirectory);
+            var tabs = new TabControl { Dock = DockStyle.Fill };
+            var page = new TabPage("Recording PC") { BackColor = SystemColors.Window };
+            page.Controls.Add(panel);
+            tabs.TabPages.Add(page);
+            Controls.Add(tabs);
+            folderField = AddField(panel, "Shared folder", "");
+            var shared = ActionButton("Browse…");
+            var direct = ActionButton("Use Ethernet");
+            panel.Controls.Remove(folderField);
+            var actions = new TableLayoutPanel { AutoSize = true, ColumnCount = 3, Dock = DockStyle.Fill };
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            folderField.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            actions.Controls.Add(folderField);
+            actions.Controls.Add(shared);
+            actions.Controls.Add(direct);
+            panel.Controls.Add(actions);
+            panel.Controls.Add(savedStatus);
+            try {
+                if (File.Exists(savedFile)) {
+                    string folder = File.ReadAllText(savedFile);
+                    if (Path.IsPathRooted(folder)) {
+                        MonitorFolder(folder);
+                        savedStatus.Text = "Monitoring your saved shared folder.";
+                    }
+                }
+            } catch (IOException) { savedStatus.Text = "Could not load the saved folder. Choose it again."; }
+              catch (UnauthorizedAccessException) { savedStatus.Text = "Cannot read the saved folder preference."; }
             shared.Click += delegate {
-                using (var dialog = new FolderBrowserDialog { Description = "Select the lab folder used by Studio" }) {
+                using (var dialog = new FolderBrowserDialog { Description = "Select the lab folder used by Studio", SelectedPath = folderField.Text }) {
                     if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                    if (peer != null) peer.Dispose();
-                    peer = new Peer(key, dialog.SelectedPath);
-                    Text = "FPVS Recording Companion " + Application.ProductVersion + " — " + dialog.SelectedPath;
-                    select.Enabled = false;
+                    SaveFolder(dialog.SelectedPath);
                 }
             };
+            var addresses = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .OrderByDescending(n => n.NetworkInterfaceType == NetworkInterfaceType.Ethernet)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses)
+                .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+                .Select(a => a.Address.ToString()).ToArray();
             direct.Click += delegate {
                 try {
                     if (peer != null) peer.Dispose();
                     peer = null;
+                    select.Enabled = false;
                     peer = new Peer(key, 45873);
+                    folderField.Clear();
+                    savedStatus.Text = "Ethernet active. Recording PC addresses: " + String.Join(", ", addresses);
                     Text = "FPVS Recording Companion " + Application.ProductVersion + " — Ethernet";
+                    File.Delete(savedFile);
                 } catch (SocketException) { status.Text = "Cannot open Ethernet. Check the network and try again."; }
+                  catch (IOException) { savedStatus.Text += " Could not clear the saved folder."; }
+                  catch (UnauthorizedAccessException) { savedStatus.Text += " Cannot clear the saved folder."; }
             };
+            AddField(panel, "Pairing key for Studio", Peer.Hex(key));
+            select.Text = "Select recording…";
+            StyleButton(select);
+            select.Enabled = false;
+            select.Click += Choose;
+            panel.Controls.Add(select);
+            status.AutoSize = true;
+            status.MaximumSize = new Size(440, 0);
+            panel.Controls.Add(status);
+            status.Text = peer == null ? "Choose the shared lab folder or start a direct Ethernet connection."
+                : "Waiting for Studio to check the connection.";
             timer.Interval = 250;
             timer.Tick += RefreshStatus;
             timer.Start();
+        }
+        void MonitorFolder(string folder) {
+            if (peer != null) peer.Dispose();
+            peer = new Peer(key, folder);
+            paired = false;
+            select.Enabled = false;
+            folderField.Text = folder;
+            folderField.SelectionStart = folder.Length;
+            folderField.ScrollToCaret();
+            Text = "FPVS Recording Companion " + Application.ProductVersion + " — " + folder;
+        }
+        internal void SaveFolder(string folder) {
+            MonitorFolder(folder);
+            try {
+                File.WriteAllText(savedFile, folder);
+                savedStatus.Text = "Folder saved. Companion will monitor it again when reopened.";
+            } catch (IOException) { savedStatus.Text = "Monitoring for this session. Could not save the folder preference."; }
+              catch (UnauthorizedAccessException) { savedStatus.Text = "Monitoring for this session. Cannot save the folder preference."; }
+        }
+        static Button ActionButton(string text) {
+            var button = new Button { Text = text };
+            StyleButton(button);
+            return button;
+        }
+        static void StyleButton(Button button) {
+            button.AutoSize = true;
+            button.MinimumSize = new Size(86, 32);
+            button.Padding = new Padding(8, 0, 8, 0);
+            button.FlatStyle = FlatStyle.System;
         }
         static TextBox AddField(TableLayoutPanel panel, string label, string value) {
             panel.Controls.Add(new Label { Text = label, AutoSize = true });
@@ -128,11 +178,12 @@ namespace FPVS.Recording {
             }
             select.Enabled = peer.Visit != null;
             paired |= select.Enabled;
-            if (!select.Enabled && peer.RecentlyChecked)
+            if (peer.FolderKeyMismatch) status.Text = "Studio reached this folder, but the pairing key differs. Copy the key above into Studio and check again.";
+            else if (!select.Enabled && peer.RecentlyChecked)
                 status.Text = "Connection checked from Studio. Open the visit on the stimulus PC when you're ready.";
             else if (!select.Enabled) status.Text = paired
                 ? "Waiting for Studio's next check. Keep recording while the experiment runs."
-                : "In Studio, open Tools → Recording Companion. Choose the same shared folder or Ethernet address and enter the pairing key.";
+                : "Waiting for Studio. On the stimulus PC, click Check connection.";
             else if (peer.State == "waiting" && peer.FileMonitor.BrainVision)
                 status.Text = "Start saving in BrainVision Recorder, then select this visit's .vhdr or .bvrh header.";
             else if (peer.State == "waiting") status.Text = "Studio is connected. Start saving in ActiView and select this visit's BDF.";

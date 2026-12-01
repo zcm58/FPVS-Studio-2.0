@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
-    QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -21,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.companion_installer import INSTALLER_NAME, save_installer
+from fpvs_studio.gui.components import mark_compact_action, mark_primary_action
 from fpvs_studio.gui.update_lifecycle import UpdateLifecycle, UpdateTaskResult
 from fpvs_studio.recording_companion import check_connection, pairing_credentials
 
@@ -40,6 +40,7 @@ class RecordingCompanionDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Recording Companion")
         self.setMinimumWidth(500)
+        self.resize(560, 360)
         self._save = save
         self._lifecycle = lifecycle
         self.tabs = QTabWidget()
@@ -60,24 +61,31 @@ class RecordingCompanionDialog(QDialog):
 
         stimulus = QWidget()
         pairing = QVBoxLayout(stimulus)
-        pairing.addWidget(_message(
-            "Choose the same lab folder on both PCs, or enter the recording PC’s Ethernet "
-            "address. Enter the pairing key shown by the companion."
-        ))
+        for page in (install, pairing):
+            page.setContentsMargins(16, 14, 16, 14)
+            page.setSpacing(8)
         self.address = QLineEdit(settings[1])
         self.key = QLineEdit(settings[2])
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
-        form = QFormLayout()
-        form.addRow("Shared folder or IPv4 address", self.address)
-        browse = QPushButton("Choose shared folder…")
+        address_label = QLabel("Shared folder or recording PC address")
+        address_label.setBuddy(self.address)
+        pairing.addWidget(address_label)
+        location = QHBoxLayout()
+        location.addWidget(self.address, 1)
+        browse = QPushButton("Browse…")
+        browse.setAccessibleName("Choose shared folder")
+        location.addWidget(browse)
+
         def choose_folder() -> None:
             folder = QFileDialog.getExistingDirectory(self, "Select the shared lab folder")
             if folder:
                 self.address.setText(folder)
         browse.clicked.connect(choose_folder)
-        form.addRow("", browse)
-        form.addRow("Pairing key", self.key)
-        pairing.addLayout(form)
+        pairing.addLayout(location)
+        key_label = QLabel("Pairing key from the recording PC")
+        key_label.setBuddy(self.key)
+        pairing.addWidget(key_label)
+        pairing.addWidget(self.key)
         self.required = QCheckBox("Verify recording before launch")
         self.required.setChecked(settings[0])
         pairing.addWidget(self.required)
@@ -87,7 +95,6 @@ class RecordingCompanionDialog(QDialog):
         row.addWidget(self.check)
         apply = QPushButton("Save settings")
         apply.clicked.connect(self._apply)
-        row.addWidget(apply)
         row.addStretch()
         pairing.addLayout(row)
         self.connection_status = _message()
@@ -100,6 +107,13 @@ class RecordingCompanionDialog(QDialog):
         self.tabs.setCurrentIndex(1 if settings[1] else 0)
 
         close = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        close.addButton(apply, QDialogButtonBox.ButtonRole.ApplyRole)
+        apply.setVisible(self.tabs.currentIndex() == 1)
+        self.tabs.currentChanged.connect(lambda index: apply.setVisible(index == 1))
+        for button in (self.export, browse, self.check, apply,
+                       close.button(QDialogButtonBox.StandardButton.Close)):
+            mark_compact_action(button)
+        mark_primary_action(self.check)
         close.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
         layout.addWidget(self.tabs)

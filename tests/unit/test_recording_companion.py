@@ -104,8 +104,12 @@ def test_shared_folder_requires_live_peer_and_fresh_writes(tmp_path, compiled_pe
         peer.communicate(timeout=5)
     # Leave the authentic ready reply on disk. A new challenge must still fail.
     assert client.probe(host, key, visit, family) == (False, client.FOLDER_ERROR)
+    with pytest.raises(ConnectionError, match="older reply"):
+        client.check_connection(host, key)
     folder.rename(tmp_path / "drive disconnected")
     assert client.probe(host, key, visit, family) == (False, client.FOLDER_ERROR)
+    with pytest.raises(ConnectionError, match="Folder unavailable"):
+        client.check_connection(host, key)
 
 
 def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch, compiled_peer):

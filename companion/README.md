@@ -9,7 +9,9 @@ Use a dedicated, lab-accessible folder per pair of computers, for example
 and select it. In Studio open **Tools → Recording Companion → Stimulus PC**, click
 **Choose shared folder…**, and select the same directory. Drive letters can differ.
 Enter the companion’s pairing key, check the connection, enable **Verify recording
-before launch**, then save. Select the folder again when reopening the companion.
+before launch**, then save. Companion 1.3.1 displays the selected path and saves
+it in the current Windows user's local profile. On reopening, confirm that the
+folder field shows the expected path and the status says it is monitoring the saved folder.
 Open the participant visit and select the active recording on the recording PC.
 
 Both applications run locally. Shared-folder mode opens no UDP listener. The

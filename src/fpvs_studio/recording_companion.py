@@ -43,6 +43,7 @@ def pairing_credentials(host: str, key: str) -> tuple[str, bytes]:
 
 def _folder_exchange(folder: Path, request: bytes, challenge: bytes) -> bytes:
     deadline = time.monotonic() + 2.5
+    saw_reply = False
     temporary = None
     try:
         with NamedTemporaryFile(dir=folder, prefix=".fpvs-", delete=False) as output:
@@ -56,12 +57,17 @@ def _folder_exchange(folder: Path, request: bytes, challenge: bytes) -> bytes:
         try:
             with (folder / "fpvs-reply.dat").open("rb") as source:
                 packet = source.read(2049)
+            saw_reply = True
             if packet.startswith(challenge + b" ") and time.monotonic() < deadline:
                 return packet
-        except (FileNotFoundError, PermissionError):
+        except FileNotFoundError:
             pass
         time.sleep(0.08)
-    raise TimeoutError(FOLDER_ERROR)
+    if saw_reply:
+        raise TimeoutError("Studio found an older reply. Check that Companion is still "
+                           "monitoring this folder, then check the connection again.")
+    raise TimeoutError("Studio wrote the request. No reply arrived. On the recording PC, "
+                       "check the saved folder and compare the pairing key.")
 
 
 def _exchange(host: str, key: str, challenge: bytes) -> bytes:
@@ -95,8 +101,15 @@ def check_connection(host: str, key: str) -> str:
     try:
         if _exchange(host, key, challenge) == b"connected -":
             return "Connected to the recording PC. You can check recording when you start a visit."
-    except OSError:
-        pass
+    except OSError as error:
+        if Path(host).is_absolute():
+            if isinstance(error, TimeoutError):
+                raise ConnectionError(str(error)) from error
+            if isinstance(error, FileNotFoundError):
+                raise ConnectionError("Folder unavailable. Browse to it again.") from error
+            if isinstance(error, PermissionError):
+                raise ConnectionError("Studio needs read and write access here.") from error
+            raise ConnectionError(f"Shared-folder check failed: {error}") from error
     if Path(host).is_absolute():
         raise ConnectionError(FOLDER_ERROR)
     raise ConnectionError("No verified reply. Check the address, key and lab network, and open "

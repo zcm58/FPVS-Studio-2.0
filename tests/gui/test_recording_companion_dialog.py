@@ -60,7 +60,7 @@ def test_tools_pairing_and_installer(qtbot, controller, tmp_path, monkeypatch):
     assert controller.recording_companion_settings() == (True, "192.0.2.1", "00" * 16)
     assert window.document.companion.settings == controller.recording_companion_settings()
     monkeypatch.setattr(QFileDialog, "getExistingDirectory", lambda *args: str(tmp_path))
-    next(b for b in dialog.findChildren(QPushButton) if "Choose shared folder" in b.text()).click()
+    next(b for b in dialog.findChildren(QPushButton) if b.text() == "Browse…").click()
     next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save settings").click()
     assert window.document.companion.settings == (True, str(tmp_path), "00" * 16)
     assert_visible_children_within_parent(dialog)
