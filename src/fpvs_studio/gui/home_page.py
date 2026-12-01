@@ -385,6 +385,13 @@ class HomePage(QWidget):
         self.recording_summary.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.recording_summary.setStatusTip("Open recording settings")
         launch_panel_layout.addWidget(self.recording_summary)
+        self.companion_status = QLabel(self)
+        self.companion_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.companion_status.setWordWrap(True)
+        self.companion_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.companion_status.hide()
+        launch_panel_layout.addWidget(self.companion_status)
+        self._document.companion.changed.connect(self._refresh_companion)
         launch_panel_layout.addWidget(self.launch_button, 0, Qt.AlignmentFlag.AlignCenter)
 
         layout = QVBoxLayout(self)
@@ -691,12 +698,27 @@ class HomePage(QWidget):
         preferred_refresh = self._document.project.settings.display.preferred_refresh_hz
         return float(preferred_refresh if preferred_refresh is not None else 60.0)
 
+    def _refresh_companion(self) -> None:
+        required = self._document.companion_required and not self._collection_complete
+        blocker = self._document.companion_blocker() if required else ""
+        if not self._collection_complete and hasattr(self, "_base_launch_badge"):
+            state, label = self._base_launch_badge
+            if blocker and self._launch_available:
+                state, label = "warning", "Waiting for recording"
+            self.launch_status_label.set_state(state, label)
+        self.companion_status.setVisible(required)
+        if required:
+            filename = self._document.companion.result[1]
+            self.companion_status.setText(blocker or f"Recording: {filename}")
+        self.launch_button.setEnabled(getattr(self, "_launch_available", False) and not blocker)
+
     def _set_status_indicator(self, report: LauncherReadinessReport) -> None:
         if self._collection_complete:
             self.launch_button.setText("Review results")
             self.launch_button.setToolTip("Review task accuracy and response times")
             self.launch_button.setStatusTip(self.launch_button.toolTip())
-            self.launch_button.setEnabled(True)
+            self._launch_available = True
+            self._refresh_companion()
             self.launch_status_label.set_state("ready", "Data Collection Complete")
             self.launch_status_summary.hide()
             self._set_setup_action_state(is_ready=True)
@@ -704,10 +726,11 @@ class HomePage(QWidget):
             self._sync_launch_button_geometry()
             return
         self.launch_button.setText("Launch Experiment")
-        self.launch_status_label.set_state(report.badge_state, report.status_label)
+        self._base_launch_badge = report.badge_state, report.status_label
         is_ready = report.badge_state == "ready"
         local_display_check = report.status_label == "Check Local Display"
-        self.launch_button.setEnabled(is_ready or local_display_check)
+        self._launch_available = is_ready or local_display_check
+        self._refresh_companion()
         self._set_setup_action_state(is_ready=is_ready or local_display_check)
         self.launch_status_summary.setText("")
         self.launch_status_summary.setToolTip("")

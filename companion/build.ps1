@@ -1,0 +1,11 @@
+param(
+    [string]$OutputDirectory = "$env:LOCALAPPDATA/FPVS-QA/recording-companion",
+    [string]$InnoCompiler = "$env:LOCALAPPDATA/Programs/Inno/ISCC.exe"
+)
+$ErrorActionPreference = "Stop"
+$build = (New-Item -ItemType Directory -Force $OutputDirectory).FullName
+$compiler = "$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+& $compiler /nologo /target:winexe /optimize+ "/out:$build\RecordingCompanion.exe" "$PSScriptRoot\Recording.cs" "$PSScriptRoot\Window.cs"
+if ($LASTEXITCODE -ne 0) { throw "Companion compilation failed." }
+& $InnoCompiler /Qp "/DBuildDir=$build" "/O$build" "$PSScriptRoot\installer.iss"
+if ($LASTEXITCODE -ne 0) { throw "Companion installer compilation failed." }

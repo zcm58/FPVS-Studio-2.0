@@ -20,6 +20,7 @@ class Document(DocumentRuntimeMixin):
         self.experiment_test_mode_enabled = test
         self.attentional_blink_pilot_mode_enabled = False
         self.local_testing_enabled = test
+        self.companion_required = False
         self.recording_configuration = {
             "recording_backend": "unicorn_udp", "unicorn_udp_port": 1234,
         }
@@ -172,3 +173,20 @@ def test_local_readiness_still_requires_confirmed_refresh_to_compile(
     assert plan == compile_session_plan(
         sample_project, refresh_hz=120, project_root=sample_project_root,
     )
+
+
+def test_recording_companion_loss_blocks_final_runtime_dispatch(
+    monkeypatch, sample_project, sample_project_root,
+):
+    document = Document(sample_project, sample_project_root, test=False)
+    document.recording_configuration = {"recording_backend": "serial"}
+    plan = compile_session_plan(sample_project, refresh_hz=60, project_root=sample_project_root)
+    document.companion_required = True
+    document.companion = Mock()
+    document.companion.acquisition.side_effect = ValueError("Recording PC disconnected.")
+    runtime = Mock()
+    set_module_platform(monkeypatch, document_runtime, "win32")
+    monkeypatch.setattr(document_runtime, "_document_dependency", lambda _: runtime)
+    with pytest.raises(DocumentError, match="Recording PC disconnected"):
+        document.launch_compiled_session(plan, participant_number="1", display_index=0)
+    runtime.assert_not_called()

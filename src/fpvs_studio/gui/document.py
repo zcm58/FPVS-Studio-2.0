@@ -61,6 +61,7 @@ from fpvs_studio.core.study_versions import (
 )
 from fpvs_studio.core.validation import validate_condition_repeat_cycle_consistency
 from fpvs_studio.engines.registry import create_engine
+from fpvs_studio.gui.companion_gate import CompanionGate
 from fpvs_studio.gui.document_conditions import DocumentConditionMixin
 from fpvs_studio.gui.document_runtime import DocumentRuntimeMixin
 from fpvs_studio.gui.document_stimuli import DocumentStimulusMixin
@@ -157,10 +158,12 @@ class ProjectDocument(
         manifest: StimulusManifest | None = None,
     ) -> None:
         super().__init__()
+        self.companion = CompanionGate(self)
         self._project_root = Path(project_root)
         self._automatic_session_seed: int | None = None
         self.setup_save_handler: Callable[[ProjectFile, bool], None] | None = None
         self._project = project
+        self.project_changed.connect(self.companion.sync)
         self._manifest = manifest
         self._dirty = False
         self._session_export_mode = EXPORT_MODE_FULL
@@ -273,6 +276,18 @@ class ProjectDocument(
         """Return the runtime export mode used for launches from this document."""
 
         return self._session_export_mode
+
+    @property
+    def companion_required(self) -> bool:
+        return (
+            self.companion.settings[0] and not self.local_testing_enabled
+            and self.recording_configuration.get("recording_backend") in (
+                "serial", "biosemi_active_three",
+            )
+        )
+
+    def companion_blocker(self) -> str:
+        return self.companion.blocker() if self.companion_required else ""
 
     @property
     def require_biosemi_recording_confirmation(self) -> bool:

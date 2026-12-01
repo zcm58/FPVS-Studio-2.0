@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Sequence
+from contextlib import nullcontext
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
@@ -121,7 +122,11 @@ class DocumentRuntimeMixin:
 
     if TYPE_CHECKING:
         from fpvs_studio.core.study_versions import ProtocolDraft
+        from fpvs_studio.gui.companion_gate import CompanionGate
 
+        companion: CompanionGate
+        @property
+        def companion_required(self) -> bool: ...
         _project: ProjectFile
         _project_root: Path
         _session_export_mode: str
@@ -521,11 +526,13 @@ class DocumentRuntimeMixin:
                 from fpvs_studio.runtime.macos_session_process import launch_macos_test_session
 
                 launch = launch_macos_test_session
-            summary: LaunchSummary = launch(
-                self._project_root,
-                session_plan,
-                **launch_kwargs,
-            )
+            gate = self.companion.acquisition() if self.companion_required else nullcontext()
+            with gate:
+                summary: LaunchSummary = launch(
+                    self._project_root,
+                    session_plan,
+                    **launch_kwargs,
+                )
             self.refresh_participant_summary_if_stale()
         except Exception as exc:
             raise DocumentError(str(exc)) from exc

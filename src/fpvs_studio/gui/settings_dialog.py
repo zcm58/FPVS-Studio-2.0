@@ -231,6 +231,8 @@ class AppSettingsDialog(QDialog):
         on_show_library: Callable[[], None] | None = None,
         detailed_run_exports_enabled: bool = False,
         on_detailed_run_exports_changed: Callable[[bool], None] | None = None,
+        companion_settings: tuple[bool, str, str] = (False, "", ""),
+        on_companion_changed: Callable[[bool, str, str], None] | None = None,
         biosemi_recording_confirmation_required: bool = True,
         on_biosemi_recording_confirmation_required_changed: Callable[[bool], None]
         | None = None,
@@ -604,6 +606,37 @@ class AppSettingsDialog(QDialog):
         recording_layout.addLayout(save_recording_row)
         self._refresh_recording_summaries()
         self.finished.connect(lambda _result: self.recording_editor.cancel())
+        companion_layout = QVBoxLayout()
+        companion_layout.addWidget(_section_title("BioSemi Recording Companion", recording))
+        companion_enabled = QCheckBox("Require an active BDF before launching", recording)
+        companion_enabled.setObjectName("recording_companion_enabled")
+        companion_enabled.setChecked(companion_settings[0])
+        companion_layout.addWidget(companion_enabled)
+        address = QLineEdit(companion_settings[1], recording)
+        key = QLineEdit(companion_settings[2], recording)
+        address.setObjectName("recording_companion_address")
+        key.setObjectName("recording_companion_key")
+        key.setEchoMode(QLineEdit.EchoMode.Password)
+        for label, field in (("Recording PC IPv4 address", address), ("Pairing key", key)):
+            caption = QLabel(label, recording)
+            caption.setBuddy(field)
+            companion_layout.addWidget(caption)
+            companion_layout.addWidget(field)
+            field.setEnabled(companion_enabled.isChecked())
+            companion_enabled.toggled.connect(field.setEnabled)
+
+        def save_companion() -> None:
+            nonlocal companion_settings
+            values = companion_enabled.isChecked(), address.text().strip(), key.text().strip()
+            if values != companion_settings and on_companion_changed is not None:
+                on_companion_changed(*values)
+                companion_settings = values
+
+        self.finished.connect(save_companion)
+        companion_enabled.toggled.connect(save_companion)
+        address.editingFinished.connect(save_companion)
+        key.editingFinished.connect(save_companion)
+        recording_layout.addLayout(companion_layout)
         recording_layout.addStretch(1)
         advanced = QWidget(self)
         advanced.setObjectName("settings_advanced_page")

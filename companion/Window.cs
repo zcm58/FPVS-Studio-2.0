@@ -1,0 +1,121 @@
+﻿using System;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Windows.Forms;
+
+namespace FPVS.Recording {
+    sealed class CompanionWindow : Form {
+        readonly Peer peer;
+        readonly Label status = new Label();
+        readonly Button select = new Button();
+        bool paired;
+        readonly Timer timer = new Timer();
+        static byte[] PairingKey() {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "FPVS Recording Companion");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, "pairing.key");
+            if (!File.Exists(file)) {
+                byte[] random = new byte[16];
+                using (var generator = RandomNumberGenerator.Create()) generator.GetBytes(random);
+                using (var stream = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    stream.Write(random, 0, random.Length);
+            }
+            byte[] key = File.ReadAllBytes(file);
+            if (key.Length != 16) throw new InvalidDataException("The saved pairing key is damaged.");
+            return key;
+        }
+
+        public CompanionWindow() {
+            Text = "FPVS Recording Companion";
+            Font = SystemFonts.MessageBoxFont;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(480, 285);
+            MinimumSize = new Size(460, 300);
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14),
+                ColumnCount = 1, AutoScroll = true };
+            panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            Controls.Add(panel);
+            byte[] key = PairingKey();
+            var adapters = NetworkInterface.GetAllNetworkInterfaces()
+                .Where(n => n.OperationalStatus == OperationalStatus.Up && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .OrderByDescending(n => n.NetworkInterfaceType == NetworkInterfaceType.Ethernet)
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses
+                    .Where(a => a.Address.AddressFamily == AddressFamily.InterNetwork)
+                    .Select(a => new { Name = n.Name, Address = a.Address.ToString() }))
+                .ToArray();
+            ComboBox networks = null;
+            if (adapters.Length > 1) {
+                panel.Controls.Add(new Label { Text = "Network connected to Studio", AutoSize = true });
+                networks = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+                foreach (var adapter in adapters) networks.Items.Add(adapter.Name + " (" + adapter.Address + ")");
+                networks.SelectedIndex = 0;
+                panel.Controls.Add(networks);
+            }
+            var address = AddField(panel, "Recording PC IPv4 address", adapters.Length == 0
+                ? "Connect Ethernet and reopen the companion." : adapters[0].Address);
+            if (networks != null) networks.SelectedIndexChanged += delegate {
+                address.Text = adapters[networks.SelectedIndex].Address;
+            };
+            AddField(panel, "Pairing key for Studio Settings", Peer.Hex(key));
+            select.Text = "Select this visit's BDF…";
+            select.AutoSize = true;
+            select.Enabled = false;
+            select.Click += Choose;
+            panel.Controls.Add(select);
+            status.AutoSize = true;
+            status.MaximumSize = new Size(430, 0);
+            panel.Controls.Add(status);
+            peer = new Peer(key, 45873);
+            timer.Interval = 250;
+            timer.Tick += RefreshStatus;
+            timer.Start();
+        }
+        static TextBox AddField(TableLayoutPanel panel, string label, string value) {
+            panel.Controls.Add(new Label { Text = label, AutoSize = true });
+            var field = new TextBox { Text = value, ReadOnly = true, Dock = DockStyle.Fill };
+            panel.Controls.Add(field);
+            return field;
+        }
+        void Choose(object sender, EventArgs args) {
+            string visit = peer.Visit;
+            using (var dialog = new OpenFileDialog { Title = "Select the BDF being saved by ActiView",
+                Filter = "BioSemi recording (*.bdf)|*.bdf", CheckFileExists = true }) {
+                if (dialog.ShowDialog(this) == DialogResult.OK && visit != null && visit == peer.Visit)
+                    peer.FileMonitor.Select(dialog.FileName);
+            }
+        }
+        void RefreshStatus(object sender, EventArgs args) {
+            try { peer.Tick(); }
+            catch (SocketException) {
+                select.Enabled = false;
+                status.Text = "Network unavailable. Check Ethernet and reopen Recording Companion.";
+                return;
+            }
+            select.Enabled = peer.Visit != null;
+            paired |= select.Enabled;
+            if (!select.Enabled) status.Text = paired
+                ? "Waiting for Studio's next check. Keep ActiView saving while the experiment runs."
+                : "Enter the address and pairing key in Studio Settings → Recording.";
+            else if (peer.State == "waiting") status.Text = "Studio is connected. Start saving in ActiView and select this visit's BDF.";
+            else if (peer.State == "idle") status.Text = peer.FileMonitor.Name + " — Waiting for new records. Check Start File and Pause Save in ActiView.";
+            else if (peer.State == "ready") status.Text = peer.FileMonitor.Name + " — Recording verified. You can launch from Studio.";
+            else status.Text = "Cannot read the BDF. Check the file and select it again.";
+        }
+        protected override void Dispose(bool disposing) {
+            if (disposing) { timer.Dispose(); if (peer != null) peer.Dispose(); }
+            base.Dispose(disposing);
+        }
+        [STAThread] static void Main() {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            try { using (var window = new CompanionWindow()) Application.Run(window); }
+            catch (Exception ex) { MessageBox.Show("Recording Companion could not open. " + ex.Message,
+                "FPVS Recording Companion", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        }
+    }
+}

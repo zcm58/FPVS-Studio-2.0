@@ -313,6 +313,7 @@ class StudioMainWindow(QMainWindow):
             self._setup_wizard_page = page
             page.run_page.session_completed.connect(self._notify_session_completed)
             page.run_page.launch_finished.connect(self._check_condition_recovery)
+            page.run_page.launch_finished.connect(self._refresh_launch_action)
             page.run_page.set_launch_gate(self._notify_session_started)
             page.pending_edits_changed.connect(self._update_save_state)
             page.pending_edits_changed.connect(self._invalidate_handoff_approval)
@@ -751,6 +752,8 @@ class StudioMainWindow(QMainWindow):
         self.launch_action.setToolTip(launch_help)
         self.launch_action.setStatusTip(launch_help)
         self.launch_action.triggered.connect(self.launch_session)
+        self.document.companion.changed.connect(self._refresh_launch_action)
+        self._refresh_launch_action()
         self.image_resizer_action = QAction("Image Resizer", self)
         self.image_resizer_action.setObjectName("image_resizer_action")
         self.image_resizer_action.triggered.connect(self.show_image_resizer)
@@ -1152,10 +1155,20 @@ class StudioMainWindow(QMainWindow):
             return False
         return True
 
+    def _refresh_launch_action(self) -> None:
+        self.launch_action.setEnabled(
+            not self._bundle_import_processing_active and not self._project_update_reload_failed
+            and not self.is_launch_busy() and not self.document.companion_blocker()
+        )
+
     def launch_session(self) -> None:
         if self._project_update_reload_failed or self._bundle_import_processing_active:
             return
         if self.is_launch_busy() or self._trigger_tester is not None:
+            return
+        blocker = self.document.companion_blocker()
+        if blocker:
+            QMessageBox.warning(self, "Recording not verified", blocker)
             return
         try:
             self.document.check_collection_open()
@@ -1238,7 +1251,7 @@ class StudioMainWindow(QMainWindow):
 
     def _on_participant_session_check_finished(self) -> None:
         self._active_participant_session_check = None
-        self.launch_action.setEnabled(True)
+        self._refresh_launch_action()
 
     def _launch_participant_session(
         self, participant_details: ParticipantLaunchDetails, refresh_hz: float,
@@ -1550,7 +1563,7 @@ class StudioMainWindow(QMainWindow):
     def _on_home_launch_finished(self) -> None:
         self._active_launch_task = None
         self._active_launch_participant_number = None
-        self.launch_action.setEnabled(True)
+        self._refresh_launch_action()
         self.home_page.refresh()
 
         self._check_condition_recovery()
@@ -1794,6 +1807,7 @@ class StudioMainWindow(QMainWindow):
         for action in actions:
             action.setEnabled(not busy)
         if not busy:
+            self._refresh_launch_action()
             self.refresh_study_state()
         if self.publish_library_action is not None:
             self.publish_library_action.setEnabled(not busy)
@@ -2138,6 +2152,7 @@ class StudioMainWindow(QMainWindow):
             event.ignore()
             return
         if self._project_update_reload_failed:
+            self.document.companion.timer.stop()
             self._condition_recovery.deactivate()
             event.accept()
             return
@@ -2176,6 +2191,7 @@ class StudioMainWindow(QMainWindow):
             event.ignore()
             return
         if self.maybe_save_changes():
+            self.document.companion.timer.stop()
             self._condition_recovery.deactivate()
             event.accept()
         else:
