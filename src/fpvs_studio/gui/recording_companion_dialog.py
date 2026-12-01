@@ -61,14 +61,21 @@ class RecordingCompanionDialog(QDialog):
         stimulus = QWidget()
         pairing = QVBoxLayout(stimulus)
         pairing.addWidget(_message(
-            "On the recording PC, choose the network connected to Studio. "
-            "Enter the address and key shown there."
+            "Choose the same lab folder on both PCs, or enter the recording PC’s Ethernet "
+            "address. Enter the pairing key shown by the companion."
         ))
         self.address = QLineEdit(settings[1])
         self.key = QLineEdit(settings[2])
         self.key.setEchoMode(QLineEdit.EchoMode.Password)
         form = QFormLayout()
-        form.addRow("Recording PC IPv4 address", self.address)
+        form.addRow("Shared folder or IPv4 address", self.address)
+        browse = QPushButton("Choose shared folder…")
+        def choose_folder() -> None:
+            folder = QFileDialog.getExistingDirectory(self, "Select the shared lab folder")
+            if folder:
+                self.address.setText(folder)
+        browse.clicked.connect(choose_folder)
+        form.addRow("", browse)
         form.addRow("Pairing key", self.key)
         pairing.addLayout(form)
         self.required = QCheckBox("Verify recording before launch")

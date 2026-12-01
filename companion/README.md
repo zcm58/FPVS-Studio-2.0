@@ -2,8 +2,27 @@
 
 ## Pair the PCs once
 
+### Shared folder (Companion 1.3 or later)
+
+Use a dedicated, lab-accessible folder per pair of computers, for example
+`X:\NERD\FPVS Recording Companion`. On the recording PC click **Use shared folder…**
+and select it. In Studio open **Tools → Recording Companion → Stimulus PC**, click
+**Choose shared folder…**, and select the same directory. Drive letters can differ.
+Enter the companion’s pairing key, check the connection, enable **Verify recording
+before launch**, then save. Select the folder again when reopening the companion.
+Open the participant visit and select the active recording on the recording PC.
+
+Both applications run locally. Shared-folder mode opens no UDP listener. The
+folder holds two small data files containing authenticated challenges and replies.
+A ready reply includes the recording basename, so restrict folder access to the lab.
+Each check requires a new challenge, including the final check before launch.
+A cached reply, an unavailable drive or a reply arriving after the deadline
+cannot confirm a recording. Test mode and local pilot behavior are unchanged.
+
+### Direct Ethernet
+
 1. Open a project in Studio on the stimulus PC. In **Tools → Recording Companion → Recording PC**, choose **Save Windows installer…**. Save it to a USB drive, or save it to your Desktop and copy it later.
-2. Run the installer on the Windows PC running ActiView or BrainVision Recorder. Open **FPVS Recording Companion** from Start and choose the lab network connected to Studio.
+2. Run the installer on the Windows PC running ActiView or BrainVision Recorder. Open **FPVS Recording Companion** from Start, choose the lab network connected to Studio, and click **Use Ethernet**.
 3. Back in Studio, choose the **Stimulus PC** tab. Enter the IPv4 address and pairing key displayed on the recording PC and click **Check connection**. This checks pairing before recording starts. Select **Verify recording before launch** if desired, then click **Save settings**. These are the same machine preferences available under **Settings → Recording**.
 4. If Windows Firewall asks, allow the companion on the private lab network. On a managed network, ask IT to allow inbound UDP 45873 from the stimulus PC to the companion. The two PCs can use Ethernet without a shared drive or an internet connection.
 
@@ -28,7 +47,7 @@ Studio pauses companion polling during playback and starts a new check after pla
 Run `./companion/build.ps1` on Windows with .NET Framework 4.x and Inno Setup. Use `-InnoCompiler` for a different compiler location and `-OutputDirectory` to choose the output folder. The installer and app are independent of the Studio and Python installations.
 
 Studio ships a copy of the companion installer for offline transfer. When updating the
-bundled companion, update the version in `companion/installer.iss` and the filename in
+bundled companion, update the assembly versions in `companion/Window.cs` and the filename in
 `src/fpvs_studio/companion_installer.py`. From the repository root, package the standalone
 build with `python -m zipfile -c src/fpvs_studio/assets/recording-companion.zip <path-to-setup.exe>`.
 Studio-only updates can reuse this archive.

@@ -7,12 +7,12 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.2.3.0")]
-[assembly: System.Reflection.AssemblyInformationalVersion("1.2.3")]
+[assembly: System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.3.0")]
 
 namespace FPVS.Recording {
     sealed class CompanionWindow : Form {
-        readonly Peer peer;
+        Peer peer;
         readonly Label status = new Label();
         readonly Button select = new Button();
         bool paired;
@@ -38,7 +38,7 @@ namespace FPVS.Recording {
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(480, 285);
+            ClientSize = new Size(530, 400);
             MinimumSize = new Size(460, 300);
             var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14),
                 ColumnCount = 1, AutoScroll = true };
@@ -74,7 +74,29 @@ namespace FPVS.Recording {
             status.AutoSize = true;
             status.MaximumSize = new Size(430, 0);
             panel.Controls.Add(status);
-            peer = new Peer(key, 45873);
+            var shared = new Button { Text = "Use shared folder…", AutoSize = true };
+            var direct = new Button { Text = "Use Ethernet", AutoSize = true };
+            panel.Controls.Add(shared);
+            panel.Controls.Add(direct);
+            select.Enabled = false;
+            status.Text = "Choose the shared lab folder or start a direct Ethernet connection.";
+            shared.Click += delegate {
+                using (var dialog = new FolderBrowserDialog { Description = "Select the lab folder used by Studio" }) {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    if (peer != null) peer.Dispose();
+                    peer = new Peer(key, dialog.SelectedPath);
+                    Text = "FPVS Recording Companion " + Application.ProductVersion + " — " + dialog.SelectedPath;
+                    select.Enabled = false;
+                }
+            };
+            direct.Click += delegate {
+                try {
+                    if (peer != null) peer.Dispose();
+                    peer = null;
+                    peer = new Peer(key, 45873);
+                    Text = "FPVS Recording Companion " + Application.ProductVersion + " — Ethernet";
+                } catch (SocketException) { status.Text = "Cannot open Ethernet. Check the network and try again."; }
+            };
             timer.Interval = 250;
             timer.Tick += RefreshStatus;
             timer.Start();
@@ -95,7 +117,10 @@ namespace FPVS.Recording {
             }
         }
         void RefreshStatus(object sender, EventArgs args) {
+            if (peer == null) { select.Enabled = false; return; }
             try { peer.Tick(); }
+            catch (IOException) { select.Enabled = false; status.Text = "Shared folder unavailable. Reconnect the drive and check folder access."; return; }
+            catch (UnauthorizedAccessException) { select.Enabled = false; status.Text = "Check write permission on the shared folder."; return; }
             catch (SocketException) {
                 select.Enabled = false;
                 status.Text = "Network unavailable. Check Ethernet and reopen Recording Companion.";
@@ -107,7 +132,7 @@ namespace FPVS.Recording {
                 status.Text = "Connection checked from Studio. Open the visit on the stimulus PC when you're ready.";
             else if (!select.Enabled) status.Text = paired
                 ? "Waiting for Studio's next check. Keep recording while the experiment runs."
-                : "On the stimulus PC, enter this address and key in Studio under Tools → Recording Companion.";
+                : "In Studio, open Tools → Recording Companion. Choose the same shared folder or Ethernet address and enter the pairing key.";
             else if (peer.State == "waiting" && peer.FileMonitor.BrainVision)
                 status.Text = "Start saving in BrainVision Recorder, then select this visit's .vhdr or .bvrh header.";
             else if (peer.State == "waiting") status.Text = "Studio is connected. Start saving in ActiView and select this visit's BDF.";

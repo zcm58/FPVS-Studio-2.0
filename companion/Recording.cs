@@ -171,6 +171,13 @@ namespace FPVS.Recording {
 
     public sealed class Peer : IDisposable {
         readonly UdpClient socket;
+        readonly string folder;
+        System.Threading.Tasks.Task<byte[]> folderIO;
+        string lastFolderRequest;
+        public Peer(byte[] secret, string directory) {
+            key = secret;
+            folder = directory;
+        }
         readonly byte[] key;
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastRequest;
@@ -213,35 +220,66 @@ namespace FPVS.Recording {
                 FileMonitor.Select(null);
             }
             State = FileMonitor.Sample();
+            if (folder != null) { TickFolder(); return; }
             for (int i = 0; i < 16 && socket.Client.Poll(0, SelectMode.SelectRead); i++) {
                 IPEndPoint sender = null;
                 byte[] bytes = socket.Receive(ref sender);
-                if (bytes.Length != 136) continue;
-                string[] fields = Encoding.ASCII.GetString(bytes).Split(' ');
-                if (fields.Length != 4 || (fields[0] != "FPVS1" && fields[0] != "FPBV1" && fields[0] != "FPLK1") || !IsToken(fields[1])
-                    || !IsToken(fields[2])) continue;
-                string challenge = String.Join(" ", fields, 0, 3);
-                if (!Matches(fields[3], Sign(challenge))) continue;
-                if (fields[0] == "FPLK1") {
-                    lastConnectionCheck = clock.ElapsedMilliseconds;
-                    Reply(sender, challenge + " connected -");
-                    continue;
-                }
-                bool brainVision = fields[0] == "FPBV1";
-                if (Visit != null && (Visit != fields[1] || FileMonitor.BrainVision != brainVision)) continue;
-                FileMonitor.BrainVision = brainVision;
-                Visit = fields[1];
-                lastRequest = clock.ElapsedMilliseconds;
-                string name = State == "ready" ?
-                    Convert.ToBase64String(Encoding.UTF8.GetBytes(FileMonitor.Name)) : "-";
-                Reply(sender, challenge + " " + State + " " + name);
+                string response = Respond(bytes);
+                if (response == null) continue;
+                byte[] reply = Signed(response);
+                socket.Send(reply, reply.Length, sender);
             }
         }
-        void Reply(IPEndPoint sender, string body) {
-            byte[] reply = Encoding.ASCII.GetBytes(body + " " + Sign(body));
-            socket.Send(reply, reply.Length, sender);
+        byte[] Signed(string body) {
+            return Encoding.ASCII.GetBytes(body + " " + Sign(body));
+        }
+        string Respond(byte[] bytes) {
+            if (bytes.Length != 136) return null;
+            string[] fields = Encoding.ASCII.GetString(bytes).Split(' ');
+            if (fields.Length != 4 || (fields[0] != "FPVS1" && fields[0] != "FPBV1" && fields[0] != "FPLK1") || !IsToken(fields[1])
+                || !IsToken(fields[2])) return null;
+            string challenge = String.Join(" ", fields, 0, 3);
+            if (!Matches(fields[3], Sign(challenge))) return null;
+            if (fields[0] == "FPLK1") {
+                lastConnectionCheck = clock.ElapsedMilliseconds;
+                return challenge + " connected -";
+            }
+            bool brainVision = fields[0] == "FPBV1";
+            if (Visit != null && (Visit != fields[1] || FileMonitor.BrainVision != brainVision)) return null;
+            FileMonitor.BrainVision = brainVision;
+            Visit = fields[1];
+            lastRequest = clock.ElapsedMilliseconds;
+            string name = State == "ready" ?
+                Convert.ToBase64String(Encoding.UTF8.GetBytes(FileMonitor.Name)) : "-";
+            return challenge + " " + State + " " + name;
+        }
+        void TickFolder() {
+            byte[] reply = null;
+            if (folderIO != null) {
+                if (!folderIO.IsCompleted) return;
+                var completed = folderIO;
+                folderIO = null;
+                byte[] request = completed.GetAwaiter().GetResult();
+                if (request != null) {
+                    string raw = Encoding.ASCII.GetString(request);
+                    if (raw != lastFolderRequest) {
+                        string response = Respond(request);
+                        if (response != null) { lastFolderRequest = raw; reply = Signed(response); }
+                    }
+                }
+            }
+            folderIO = System.Threading.Tasks.Task.Run(() => {
+                if (reply != null) File.WriteAllBytes(Path.Combine(folder, "fpvs-reply.dat"), reply);
+                try {
+                    using (var file = new FileStream(Path.Combine(folder, "fpvs-request.dat"),
+                            FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+                        if (file.Length != 136) return null;
+                        using (var reader = new BinaryReader(file)) return reader.ReadBytes(136);
+                    }
+                } catch (FileNotFoundException) { return null; }
+            });
         }
         public int Port { get { return ((IPEndPoint)socket.Client.LocalEndPoint).Port; } }
-        public void Dispose() { socket.Close(); }
+        public void Dispose() { if (socket != null) socket.Close(); }
     }
 }

@@ -78,6 +78,36 @@ def observed_after_write(peer):
     return peer.stdout.readline().strip()
 
 
+@pytest.mark.parametrize("extension", [".bdf", ".vhdr", ".bvrh"])
+def test_shared_folder_requires_live_peer_and_fresh_writes(tmp_path, compiled_peer, extension):
+    folder = tmp_path / "lab mailbox"
+    folder.mkdir()
+    peer = subprocess.Popen([str(compiled_peer), "--folder", str(folder)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True)
+    host, key, visit = str(folder), "00" * 16, "11" * 16
+    family = "biosemi" if extension == ".bdf" else "brainvision"
+    try:
+        assert peer.stdout.readline().strip() == "0"
+        assert "Connected" in client.check_connection(host, key)
+        assert not client.probe(host, key, visit, family)[0]
+        header, signal, frame = synthetic_recording(tmp_path / "eeg", extension)
+        peer.stdin.write(str(header) + "\n")
+        peer.stdin.flush()
+        assert observed_after_write(peer) == "idle"
+        for state in ("idle", "ready"):
+            with signal.open("ab") as output:
+                output.write(bytes(frame))
+            assert observed_after_write(peer) == state
+        assert client.probe(host, key, visit, family) == (True, header.name)
+    finally:
+        peer.kill()
+        peer.communicate(timeout=5)
+    # Leave the authentic ready reply on disk. A new challenge must still fail.
+    assert client.probe(host, key, visit, family) == (False, client.FOLDER_ERROR)
+    folder.rename(tmp_path / "drive disconnected")
+    assert client.probe(host, key, visit, family) == (False, client.FOLDER_ERROR)
+
+
 def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch, compiled_peer):
     peer = subprocess.Popen([str(compiled_peer)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True)

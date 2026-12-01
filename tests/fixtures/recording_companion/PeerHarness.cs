@@ -17,8 +17,9 @@ class PeerHarness {
             return;
         }
 
-        using (var peer = new Peer(new byte[16], 0)) {
-            Console.WriteLine(peer.Port);
+        bool shared = args.Length == 2 && args[0] == "--folder";
+        using (var peer = shared ? new Peer(new byte[16], args[1]) : new Peer(new byte[16], 0)) {
+            Console.WriteLine(shared ? 0 : peer.Port);
             var line = System.Threading.Tasks.Task.Run(() => Console.ReadLine());
             while (true) {
                 peer.Tick();

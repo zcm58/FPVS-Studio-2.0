@@ -423,6 +423,16 @@ def test_final_companion_check_cannot_switch_to_another_ready_recording_mid_prob
         gate.verify_launch()
 
 
+def test_final_launch_check_blocks_after_shared_folder_disconnect(tmp_path):
+    from fpvs_studio.recording_companion import probe
+
+    gate = SimpleNamespace(settings=(True, str(tmp_path / "disconnected"), "00" * 16),
+                           visit="11" * 16, family="biosemi", result=(True, "session.bdf"))
+    _bind_methods(gate, "companion_gate.py", "CompanionGate", ["verify_launch"], probe=probe)
+    with pytest.raises(ValueError, match="No fresh reply"):
+        gate.verify_launch()
+
+
 @pytest.mark.parametrize("request_time, enabled", [(9.0, True), (5.0, False)])
 def test_launch_control_refresh_after_cached_recording_check_expires(request_time, enabled):
     now = 10.0

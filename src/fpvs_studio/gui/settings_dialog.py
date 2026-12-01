@@ -617,7 +617,8 @@ class AppSettingsDialog(QDialog):
         address.setObjectName("recording_companion_address")
         key.setObjectName("recording_companion_key")
         key.setEchoMode(QLineEdit.EchoMode.Password)
-        for label, field in (("Recording PC IPv4 address", address), ("Pairing key", key)):
+        for label, field in (("Shared folder or recording PC IPv4 address", address),
+                             ("Pairing key", key)):
             caption = QLabel(label, recording)
             caption.setBuddy(field)
             companion_layout.addWidget(caption)

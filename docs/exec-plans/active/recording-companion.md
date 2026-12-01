@@ -2,6 +2,12 @@
 
 Status: Active
 
+Companion 1.3 adds shared-folder transport. Windows loopback tests cover all
+three recording formats, stale signed replies and loss of the folder. A synthetic
+BioSemi visit exchanged challenges through a disposable directory on the ABE SMB
+share with Studio and the compiled peer running locally. Repeat the pairing,
+pause and disconnect checks on the physical workstation pair before collection.
+
 The Tools setup flow exports the standalone Windows installer to Desktop or USB.
 Companion 1.2 accepts authenticated setup checks independently of a visit. On
 Windows, the compiled peer accepted the check during an active visit without

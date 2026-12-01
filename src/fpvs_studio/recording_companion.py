@@ -6,9 +6,16 @@ import hashlib
 import hmac
 import secrets
 import socket
+import time
 from ipaddress import IPv4Address
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import Lock
 
 PORT = 45873
+_folder_lock = Lock()
+FOLDER_ERROR = ("No fresh reply from the recording PC. Check that both PCs can write to "
+                "the same folder and that the companion is open in shared-folder mode.")
 OFFLINE = ("Cannot reach Recording Companion. Open it on the recording PC and check "
            "the address, pairing key and Ethernet connection.")
 
@@ -23,15 +30,38 @@ def recorder_family(backend: object) -> str | None:
 
 def pairing_credentials(host: str, key: str) -> tuple[str, bytes]:
     try:
-        address = str(IPv4Address(host))
+        address = host if Path(host).is_absolute() else str(IPv4Address(host))
         secret = bytes.fromhex(key)
         if len(secret) != 16:
             raise ValueError
     except ValueError as error:
         raise ValueError(
-            "Enter the IPv4 address and 32-character key shown on the recording PC."
+            "Choose the shared folder or enter the IPv4 address, then enter the 32-character key."
         ) from error
     return address, secret
+
+
+def _folder_exchange(folder: Path, request: bytes, challenge: bytes) -> bytes:
+    deadline = time.monotonic() + 2.5
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=folder, prefix=".fpvs-", delete=False) as output:
+            temporary = Path(output.name)
+            output.write(request)
+        temporary.replace(folder / "fpvs-request.dat")
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    while time.monotonic() < deadline:
+        try:
+            with (folder / "fpvs-reply.dat").open("rb") as source:
+                packet = source.read(2049)
+            if packet.startswith(challenge + b" ") and time.monotonic() < deadline:
+                return packet
+        except (FileNotFoundError, PermissionError):
+            pass
+        time.sleep(0.08)
+    raise TimeoutError(FOLDER_ERROR)
 
 
 def _exchange(host: str, key: str, challenge: bytes) -> bytes:
@@ -41,11 +71,17 @@ def _exchange(host: str, key: str, challenge: bytes) -> bytes:
     def sign(data: bytes) -> bytes:
         return hmac.new(secret, data, hashlib.sha256).hexdigest().encode("ascii")
 
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(1.2)
-        sock.connect((address, PORT))
-        sock.send(challenge + b" " + sign(challenge))
-        packet = sock.recv(2048)
+    request = challenge + b" " + sign(challenge)
+    if Path(address).is_absolute():
+        # Polling, setup checks and the final launch check share a single mailbox.
+        with _folder_lock:
+            packet = _folder_exchange(Path(address), request, challenge)
+    else:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(1.2)
+            sock.connect((address, PORT))
+            sock.send(request)
+            packet = sock.recv(2048)
     prefix = challenge + b" "
     body, _, mac = packet.rpartition(b" ")
     if not hmac.compare_digest(mac, sign(body)) or not body.startswith(prefix):
@@ -61,6 +97,8 @@ def check_connection(host: str, key: str) -> str:
             return "Connected to the recording PC. You can check recording when you start a visit."
     except OSError:
         pass
+    if Path(host).is_absolute():
+        raise ConnectionError(FOLDER_ERROR)
     raise ConnectionError("No verified reply. Check the address, key and lab network, and open "
                           "Recording Companion 1.2 or later on the recording PC.")
 
@@ -77,6 +115,8 @@ def probe(host: str, key: str, visit: str, family: str = "biosemi") -> tuple[boo
     except ValueError:
         return False, "Enter the recording PC's IPv4 address and pairing key in Settings."
     except OSError:
+        if Path(host).is_absolute():
+            return False, FOLDER_ERROR
         reply = b""
     try:
         state, name = reply.split(b" ", 1)
