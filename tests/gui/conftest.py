@@ -102,6 +102,7 @@ def _clear_fpvs_root_setting() -> None:
         "FPVS Studio",
         "FPVS Studio",
     )
+    settings.remove("companion")
     settings.remove("developer/enabled")
     settings.remove("paths/fpvs_root_dir")
     settings.remove(controller_module._DEFAULT_RECORDING_CONFIGURATION_KEY)
@@ -115,6 +116,7 @@ def _clear_fpvs_root_setting() -> None:
     settings.remove(controller_module._RECENT_PROJECT_ROOTS_KEY)
     settings.sync()
     yield
+    settings.remove("companion")
     settings.remove("developer/enabled")
     settings.remove("paths/fpvs_root_dir")
     settings.remove(controller_module._DEFAULT_RECORDING_CONFIGURATION_KEY)

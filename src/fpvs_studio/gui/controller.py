@@ -657,6 +657,30 @@ class StudioController(QObject):
         if self.main_window is not None:
             self.main_window.document.set_require_biosemi_recording_confirmation(required)
 
+    def recording_companion_settings(self) -> tuple[bool, str, str]:
+        return (
+            bool(self._settings.value("companion/enabled", True, type=bool)),
+            str(self._settings.value("companion/address", "")),
+            str(self._settings.value("companion/key", "")),
+        )
+
+    def show_recording_companion(self) -> None:
+        from fpvs_studio.gui.recording_companion_dialog import RecordingCompanionDialog
+
+        dialog = RecordingCompanionDialog(
+            self.recording_companion_settings(), self.save_recording_companion,
+            self._update_lifecycle, self.main_window,
+        )
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
+
+    def save_recording_companion(self, enabled: bool, address: str, key: str) -> None:
+        for name, value in (("enabled", enabled), ("address", address), ("key", key)):
+            self._settings.setValue(f"companion/{name}", value)
+        self._settings.sync()
+        if self.main_window is not None:
+            self.main_window.document.companion.configure(enabled, address, key)
+
     def show_sophia_mode_ticker(self) -> bool:
         """Return whether Home should show the recording reminder ticker."""
 
@@ -1059,6 +1083,8 @@ class StudioController(QObject):
             on_show_library=self.show_library,
             detailed_run_exports_enabled=self.detailed_run_exports_enabled(),
             on_detailed_run_exports_changed=self.set_detailed_run_exports_enabled,
+            companion_settings=self.recording_companion_settings(),
+            on_companion_changed=self.save_recording_companion,
             biosemi_recording_confirmation_required=(
                 self.require_biosemi_recording_confirmation()
             ),
@@ -1264,6 +1290,7 @@ class StudioController(QObject):
         document.set_attentional_blink_pilot_mode_enabled(
             self.attentional_blink_pilot_mode_enabled()
         )
+        document.companion.configure(*self.recording_companion_settings())
         self.record_recent_project_root(document.project_root)
         previous_window = self.main_window
         self.main_window = StudioMainWindow(
@@ -1278,6 +1305,7 @@ class StudioController(QObject):
                 initial_category="Recording",
             ),
             on_request_library=self.show_library,
+            on_request_recording_companion=self.show_recording_companion,
             on_request_library_submission=self.show_library_submission,
             on_request_project_update=self.show_project_versions,
             on_open_study_path=self.request_open_project,
@@ -1329,6 +1357,7 @@ class StudioController(QObject):
         if previous_window is not None and previous_window is not target_window:
             if not previous_window.close_for_project_handoff():
                 self.main_window = previous_window
+                target_window.document.companion.timer.stop()
                 target_window.hide()
                 target_window.deleteLater()
                 previous_window.show()

@@ -222,7 +222,8 @@ def test_view_action_uses_ab_project_and_blocks_handoff_while_busy(
     assert window.fixation_cross_data_action.text() == "T1 and T2 Accuracy..."
     assert [
         action.text() for action in window.tools_menu.actions() if not action.isSeparator()
-    ] == ["Image Resizer", "Image Equalizer", "Trigger Tester", "Condition Figure"]
+    ] == ["Image Resizer", "Image Equalizer", "Trigger Tester", "Recording Companion",
+          "Condition Figure"]
     window.fixation_cross_data_action.trigger()
     task = DeferredTask.instances[-1]
     assert not window._allow_project_handoff_during_fixation_load()

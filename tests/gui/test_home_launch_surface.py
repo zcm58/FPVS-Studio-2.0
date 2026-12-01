@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QDialog,
     QLabel,
     QLineEdit,
@@ -413,6 +414,7 @@ def test_ready_home_launch_does_not_construct_setup_wizard(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Lazy Launch Project")
     _prepare_compile_ready_project(window, tmp_path / "lazy-launch-assets")
     assert window.save_project() is True
@@ -708,6 +710,7 @@ def test_home_launch_button_geometry_keeps_label_and_icon_uncropped(
     controller: StudioController,
     tmp_path: Path,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Launch Geometry Project")
     window.resize(1110, 700)
     QApplication.processEvents()
@@ -916,6 +919,7 @@ def test_ready_home_launch_state_does_not_keep_blocker_tooltip(
     controller: StudioController,
     tmp_path: Path,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Ready Tooltip Project")
     _prepare_compile_ready_project(window, tmp_path / "ready-tooltip-assets")
 
@@ -1222,3 +1226,90 @@ def test_linked_study_status_and_manual_roster_consent(
     qtbot.waitUntil(lambda: bool(urls))
     assert urls == [f"https://openfpvs.example/projects/{scope}#collection"]
     dialog.close()
+
+
+def test_recording_companion_settings_and_launch_gate(qtbot, controller, tmp_path, monkeypatch):
+    assert controller.recording_companion_settings()[0]
+    document, window = _open_created_project(controller, qtbot, tmp_path, "Recording gate")
+    _prepare_compile_ready_project(window, tmp_path / "stimuli")
+    document.set_recording_configuration({"recording_backend": "serial"})
+    document.set_experiment_test_mode_enabled(False)
+    home = window.home_page
+    run = window.run_page
+    dialog = AppSettingsDialog(
+        fpvs_root_dir=tmp_path, initial_category="Experimental",
+        recording_configuration=document.recording_configuration,
+        on_companion_changed=controller.save_recording_companion,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    enabled = dialog.findChild(QCheckBox, "recording_companion_enabled")
+    address = dialog.findChild(QLineEdit, "recording_companion_address")
+    key = dialog.findChild(QLineEdit, "recording_companion_key")
+    assert enabled.isVisible() and enabled.isChecked() and address.isEnabled()
+    enabled.setChecked(False)
+    assert not controller.recording_companion_settings()[0]
+    from PySide6.QtWidgets import QMessageBox
+    for choice in (QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes):
+        monkeypatch.setattr(QMessageBox, "question", lambda *_, reply=choice: reply)
+        enabled.click()
+        assert enabled.isChecked() == (choice == QMessageBox.StandardButton.Yes)
+    assert not home.launch_button.isEnabled() and not run.launch_button.isEnabled()
+    assert not window.launch_action.isEnabled()
+    answer = [
+        False, "Cannot reach Recording Companion. Open it on the recording PC and check "
+        "the address, pairing key and Ethernet connection.",
+    ]
+    monkeypatch.setattr("fpvs_studio.gui.companion_gate.probe", lambda *_: tuple(answer))
+    address.setText("127.0.0.1")
+    key.setText("01" * 16)
+    key.editingFinished.emit()
+    assert controller.recording_companion_settings() == (True, address.text(), key.text())
+    document.companion.timer.setInterval(30)
+    qtbot.waitUntil(lambda: answer[1] in home.companion_status.text())
+    for size in ((760, 520), (1120, 720)):
+        window.resize(*size)
+        window.show()
+        QApplication.processEvents()
+        label = home.companion_status
+        assert label.y() >= home.launch_button.geometry().bottom()
+        assert label.property("studioTextRole") == "sectionTitle"
+        assert label.height() >= label.heightForWidth(label.width())
+        assert label.parentWidget().rect().contains(label.geometry())
+    answer[:] = [True, "participant-01.bdf"]
+    qtbot.waitUntil(home.launch_button.isEnabled)
+    assert run.launch_button.isEnabled() and window.launch_action.isEnabled()
+    assert answer[1] in home.companion_status.text()
+    biosemi_visit = document.companion.visit
+    answer[:] = [False, "No new EEG samples yet."]
+    document.set_recording_configuration({"recording_backend": "brainproducts_triggerbox"})
+    assert document.companion.family is None
+    assert not window.recording_companion_action.isEnabled()
+    assert document.companion.visit != biosemi_visit
+    assert home.launch_button.isEnabled() and run.launch_button.isEnabled()
+    document.set_recording_configuration({"recording_backend": "serial"})
+    answer[:] = [True, "participant-01.bdf"]
+    qtbot.waitUntil(home.launch_button.isEnabled)
+    previous_visit = document.companion.visit
+    with document.companion.acquisition():
+        assert not document.companion.timer.isActive()
+        answer[:] = [False, "Recording stopped"]
+        document.companion.poll()
+        assert document.companion.result[1] == "Experiment in progress."
+        assert home.companion_status.isHidden() and run.companion_status.isHidden()
+        answer[:] = [True, "participant-01.bdf"]
+        assert not home.launch_button.isEnabled()
+    assert document.companion.visit != previous_visit
+    qtbot.waitUntil(home.launch_button.isEnabled)
+    answer[:] = [False, "Recording PC disconnected."]
+    with pytest.raises(ValueError, match="disconnected"):
+        document.companion.verify_launch()
+    qtbot.waitUntil(lambda: not home.launch_button.isEnabled())
+    assert not run.launch_button.isEnabled()
+    document.set_experiment_test_mode_enabled(True)
+    assert home.launch_button.isEnabled() and not document.companion.timer.isActive()
+    document.set_experiment_test_mode_enabled(False)
+    assert not home.launch_button.isEnabled()
+    enabled.setChecked(False)
+    assert home.launch_button.isEnabled() and not key.isEnabled()
+    assert not document.companion.timer.isActive()

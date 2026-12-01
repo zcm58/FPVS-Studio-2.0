@@ -162,6 +162,7 @@ class StudioMainWindow(QMainWindow):
         on_request_import_project_bundle: Callable[[], None],
         on_request_settings: Callable[[], None],
         on_request_recording_settings: Callable[[], None] | None = None,
+        on_request_recording_companion: Callable[[], None] | None = None,
         on_load_fpvs_root_dir: Callable[[], Path | None] | None = None,
         on_request_library: Callable[[], None] | None = None,
         on_request_library_publish: Callable[[], None] | None = None,
@@ -185,6 +186,7 @@ class StudioMainWindow(QMainWindow):
         self._on_request_import_project_bundle = on_request_import_project_bundle
         self._on_request_settings = on_request_settings
         self._on_request_recording_settings = on_request_recording_settings or on_request_settings
+        self._on_request_recording_companion = on_request_recording_companion
         self._on_request_library = on_request_library
         self._on_request_library_publish = on_request_library_publish
         self._on_request_library_submission = on_request_library_submission
@@ -314,6 +316,7 @@ class StudioMainWindow(QMainWindow):
             self._setup_wizard_page = page
             page.run_page.session_completed.connect(self._notify_session_completed)
             page.run_page.launch_finished.connect(self._check_condition_recovery)
+            page.run_page.launch_finished.connect(self._refresh_launch_action)
             page.run_page.set_launch_gate(self._notify_session_started)
             page.pending_edits_changed.connect(self._update_save_state)
             page.pending_edits_changed.connect(self._invalidate_handoff_approval)
@@ -752,6 +755,8 @@ class StudioMainWindow(QMainWindow):
         self.launch_action.setToolTip(launch_help)
         self.launch_action.setStatusTip(launch_help)
         self.launch_action.triggered.connect(self.launch_session)
+        self.document.companion.changed.connect(self._refresh_launch_action)
+        self._refresh_launch_action()
         self.image_resizer_action = QAction("Image Resizer", self)
         self.image_resizer_action.setObjectName("image_resizer_action")
         self.image_resizer_action.triggered.connect(self.show_image_resizer)
@@ -761,6 +766,11 @@ class StudioMainWindow(QMainWindow):
         self.trigger_tester_action = QAction("Trigger Tester", self)
         self.trigger_tester_action.setObjectName("trigger_tester_action")
         self.trigger_tester_action.triggered.connect(self.show_trigger_tester)
+        self.recording_companion_action = QAction("Recording Companion (experimental)", self)
+        self._refresh_companion_action()
+        self.document.project_changed.connect(self._refresh_companion_action)
+        if self._on_request_recording_companion is not None:
+            self.recording_companion_action.triggered.connect(self._on_request_recording_companion)
         self.condition_figure_action = QAction("Condition Figure", self)
         self.condition_figure_action.setObjectName("condition_figure_action")
         self.condition_figure_action.triggered.connect(self.show_condition_figure)
@@ -828,6 +838,7 @@ class StudioMainWindow(QMainWindow):
             ActionEntry(self.project_update_action, "File / Project", "library project version"),
             ActionEntry(self.image_resizer_action, "Tools", "resize images stimuli png"),
             ActionEntry(self.image_equalizer_action, "Tools", "grayscale brightness rms contrast"),
+            ActionEntry(self.recording_companion_action, "Tools", "pair EEG PC USB installer"),
             ActionEntry(
                 self.trigger_tester_action, "Tools",
                 "recording eeg brainvision biosemi egi din ant eego mylab ttl",
@@ -941,6 +952,7 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.image_resizer_action)
         self.tools_menu.addAction(self.image_equalizer_action)
         self.tools_menu.addAction(self.trigger_tester_action)
+        self.tools_menu.addAction(self.recording_companion_action)
         self.tools_menu.addAction(self.condition_figure_action)
 
         # Native menus collapse neighboring separators around hidden actions.
@@ -1153,10 +1165,27 @@ class StudioMainWindow(QMainWindow):
             return False
         return True
 
+    def _refresh_companion_action(self) -> None:
+        self.recording_companion_action.setEnabled(
+            self.document.companion_family is not None and not self.is_launch_busy()
+            and not self._bundle_import_processing_active and not self._project_update_reload_failed
+            and self._on_request_recording_companion is not None
+        )
+
+    def _refresh_launch_action(self) -> None:
+        self.launch_action.setEnabled(
+            not self._bundle_import_processing_active and not self._project_update_reload_failed
+            and not self.is_launch_busy() and not self.document.companion_blocker()
+        )
+
     def launch_session(self) -> None:
         if self._project_update_reload_failed or self._bundle_import_processing_active:
             return
         if self.is_launch_busy() or self._trigger_tester is not None:
+            return
+        blocker = self.document.companion_blocker()
+        if blocker:
+            QMessageBox.warning(self, "Recording not verified", blocker)
             return
         try:
             self.document.check_collection_open()
@@ -1239,7 +1268,7 @@ class StudioMainWindow(QMainWindow):
 
     def _on_participant_session_check_finished(self) -> None:
         self._active_participant_session_check = None
-        self.launch_action.setEnabled(True)
+        self._refresh_launch_action()
 
     def _launch_participant_session(
         self, participant_details: ParticipantLaunchDetails, refresh_hz: float,
@@ -1554,7 +1583,7 @@ class StudioMainWindow(QMainWindow):
     def _on_home_launch_finished(self) -> None:
         self._active_launch_task = None
         self._active_launch_participant_number = None
-        self.launch_action.setEnabled(True)
+        self._refresh_launch_action()
         self.home_page.refresh()
 
         self._check_condition_recovery()
@@ -1797,7 +1826,9 @@ class StudioMainWindow(QMainWindow):
         )
         for action in actions:
             action.setEnabled(not busy)
+        self._refresh_companion_action()
         if not busy:
+            self._refresh_launch_action()
             self.refresh_study_state()
         if self.publish_library_action is not None:
             self.publish_library_action.setEnabled(not busy)
@@ -2142,6 +2173,7 @@ class StudioMainWindow(QMainWindow):
             event.ignore()
             return
         if self._project_update_reload_failed:
+            self.document.companion.timer.stop()
             self._condition_recovery.deactivate()
             event.accept()
             return
@@ -2180,6 +2212,7 @@ class StudioMainWindow(QMainWindow):
             event.ignore()
             return
         if self.maybe_save_changes():
+            self.document.companion.timer.stop()
             self._condition_recovery.deactivate()
             event.accept()
         else:

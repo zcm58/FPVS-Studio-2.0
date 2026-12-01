@@ -62,6 +62,7 @@ from fpvs_studio.core.study_versions import (
 )
 from fpvs_studio.core.validation import validate_condition_repeat_cycle_consistency
 from fpvs_studio.engines.registry import create_engine
+from fpvs_studio.gui.companion_gate import CompanionGate
 from fpvs_studio.gui.document_conditions import DocumentConditionMixin
 from fpvs_studio.gui.document_runtime import DocumentRuntimeMixin
 from fpvs_studio.gui.document_stimuli import DocumentStimulusMixin
@@ -85,6 +86,7 @@ from fpvs_studio.gui.document_support import (
 from fpvs_studio.preprocessing.manifest import read_stimulus_manifest
 from fpvs_studio.preprocessing.models import StimulusManifest
 from fpvs_studio.preprocessing.normalization import ImageNormalizationScan
+from fpvs_studio.recording_companion import recorder_family
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL, VALID_EXPORT_MODES
 from fpvs_studio.runtime.launcher import launch_session
 from fpvs_studio.runtime.participant_history import (
@@ -159,6 +161,7 @@ class ProjectDocument(
         manifest: StimulusManifest | None = None,
     ) -> None:
         super().__init__()
+        self.companion = CompanionGate(self)
         self._project_root = Path(project_root)
         self._automatic_session_seed: int | None = None
         self.setup_save_handler: Callable[[ProjectFile, bool], None] | None = None
@@ -166,6 +169,7 @@ class ProjectDocument(
             self._save_display_resolution_for_launch, Qt.ConnectionType.BlockingQueuedConnection,
         )
         self._project = project
+        self.project_changed.connect(self.companion.sync)
         self._manifest = manifest
         self._dirty = False
         self._session_export_mode = EXPORT_MODE_FULL
@@ -278,6 +282,29 @@ class ProjectDocument(
         """Return the runtime export mode used for launches from this document."""
 
         return self._session_export_mode
+
+    @property
+    def companion_family(self) -> str | None:
+        return recorder_family(self.recording_configuration.get("recording_backend"))
+
+    @property
+    def companion_required(self) -> bool:
+        return (
+            self.companion.settings[0] and not self.local_testing_enabled
+            and self.companion_family is not None
+        )
+
+    def companion_launch_notice(self, blocker: str) -> str:
+        if blocker and self.companion_family == "biosemi" and not self.companion.playing:
+            status = (
+                f"Studio needs to verify recording on the recording PC before launch.\n{blocker}"
+            )
+        else:
+            status = blocker or f"Recording: {self.companion.result[1]}"
+        return "\n".join(filter(None, (status, self.companion.version_notice)))
+
+    def companion_blocker(self) -> str:
+        return self.companion.blocker() if self.companion_required else ""
 
     @property
     def require_biosemi_recording_confirmation(self) -> bool:

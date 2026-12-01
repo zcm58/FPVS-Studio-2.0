@@ -20,6 +20,7 @@ class _Document(DocumentRuntimeMixin):
         self.experiment_test_mode_enabled = True
         self.attentional_blink_pilot_mode_enabled = False
         self.local_testing_enabled = True
+        self.companion_required = False
         self.recording_configuration = {"recording_backend": "serial"}
         self.uses_default_recording_configuration = True
         self.validate_recording_launch = Mock(return_value="null")

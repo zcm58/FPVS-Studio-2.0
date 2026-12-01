@@ -408,3 +408,47 @@ def test_launch_cleanup_does_not_start_recovery_worker_during_shutdown(shutting_
     assert task_factory.call_count == int(not shutting_down)
     if not shutting_down:
         task_factory.return_value.start.assert_called_once()
+
+
+def test_final_companion_check_cannot_switch_to_another_ready_recording_mid_probe():
+    gate = SimpleNamespace(settings=(True, "127.0.0.1", "00" * 16), visit="visit",
+                           family="brainvision", result=(True, "participant-01.vhdr"))
+
+    def probe(*_):
+        # Simulate the GUI poll updating while the launch worker waits for its reply.
+        gate.result = (True, "participant-02.vhdr")
+        return gate.result
+
+    _bind_methods(gate, "companion_gate.py", "CompanionGate", ["verify_launch"], probe=probe)
+    with pytest.raises(ValueError, match="recording selection changed"):
+        gate.verify_launch()
+
+
+def test_final_launch_check_blocks_after_shared_folder_disconnect(tmp_path):
+    from fpvs_studio.recording_companion import probe
+
+    gate = SimpleNamespace(settings=(True, str(tmp_path / "disconnected"), "00" * 16),
+                           visit="11" * 16, family="biosemi", result=(True, "session.bdf"))
+    _bind_methods(gate, "companion_gate.py", "CompanionGate", ["verify_launch"], probe=probe)
+    with pytest.raises(ValueError, match="No fresh reply"):
+        gate.verify_launch()
+
+
+@pytest.mark.parametrize("request_time, enabled", [(9.0, True), (5.0, False)])
+def test_launch_control_refresh_after_cached_recording_check_expires(request_time, enabled):
+    now = 10.0
+    gate = SimpleNamespace(result=(True, "visit.bdf"), until=8.0, request_started=request_time,
+                           settings=(True, "127.0.0.1", "00" * 16), family="biosemi",
+                           visit="visit", pending=Mock(), changed=Mock(),
+                           playing=False, timer=Mock())
+    gate.pending.done.return_value = True
+    gate.pending.result.return_value = gate.result
+    _bind_methods(gate, "companion_gate.py", "CompanionGate", ["poll", "blocker"],
+                  monotonic=lambda: now, _pool=Mock(), probe=Mock())
+    # A page refresh observes the expired result just before the completed poll is collected.
+    launch_button = Mock()
+    gate.changed.emit.side_effect = lambda: launch_button.setEnabled(not gate.blocker())
+    launch_button.setEnabled(not gate.blocker())
+    launch_button.setEnabled.assert_called_with(False)
+    gate.poll()
+    launch_button.setEnabled.assert_called_with(enabled)

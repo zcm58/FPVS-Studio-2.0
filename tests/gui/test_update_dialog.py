@@ -118,7 +118,8 @@ def test_main_window_menu_groups_fit(
             "Fixation Task Accuracy...", "Data Sharing & Comparison...", "Interrupted Sessions…",
         ]),
         (window.tools_menu, [
-            "Image Resizer", "Image Equalizer", "Trigger Tester", "Condition Figure",
+            "Image Resizer", "Image Equalizer", "Trigger Tester",
+            "Recording Companion", "Condition Figure",
         ]),
         (window.import_menu, ["Project Bundle...", "Project Config..."]),
         (window.export_menu, [
