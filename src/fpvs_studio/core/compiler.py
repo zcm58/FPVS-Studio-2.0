@@ -98,14 +98,11 @@ from fpvs_studio.core.run_spec import (
     RunSpec,
 )
 from fpvs_studio.core.session_ordering import (
-    POOLED_ORDERING_POLICY,
-    RANDOMIZED_BLOCKS_ORDERING_POLICY,
-    SAVED_ORDERING_POLICY,
-    SAVED_RANDOMIZED_BLOCKS_ORDERING_POLICY,
     active_saved_condition_order,
     condition_order_blocks,
     condition_presentation_counts,
     constrained_condition_order,
+    ordinary_ordering_policy,
     randomized_condition_blocks,
     uses_pooled_condition_order,
     validate_condition_presentation_counts,
@@ -502,14 +499,10 @@ def _compile_session_plan(
     blocked_ordering = (pooled_ordering
                         and project.settings.session.condition_ordering == "randomized_blocks")
     saved_order = None
-    if pooled_ordering:
-        try:
-            saved_order = active_saved_condition_order(project, selected_conditions)
-        except ValueError as exc:
-            raise CompileError(str(exc)) from exc
     seed_snapshot = None
     if pooled_ordering:
         try:
+            saved_order = active_saved_condition_order(project, selected_conditions)
             seed_snapshot = resolve_randomization_seeds(
                 project, resolved_seeds=resolved_seeds, condition_order_seed=random_seed,
             )
@@ -707,36 +700,24 @@ def _compile_session_plan(
                     previous_masking_base[masking.variant] = base_events[-1].visual_id
                 # Only the current entry shares a linked pre/post realization.
                 task_inputs.memory_pairs.clear()
-                pre_tasks = compile_condition_tasks(
-                    project,
-                    condition,
-                    phase=TaskPhase.PRE_CONDITION,
-                    block_index=occurrence_index,
-                    block_count=condition_occurrence_count,
-                    session_seed=random_seed,
-                    run_id=run_id,
-                    project_root=project_root,
-                    run_spec=run_spec,
-                    global_order_index=global_order_index,
-                    inputs=task_inputs,
-                    stream_group_index=index_within_block if masking else None,
-                    stream_group_count=len(block_trials) if masking else None,
-                )
-                post_tasks = compile_condition_tasks(
-                    project,
-                    condition,
-                    phase=TaskPhase.POST_CONDITION,
-                    block_index=occurrence_index,
-                    block_count=condition_occurrence_count,
-                    session_seed=random_seed,
-                    run_id=run_id,
-                    project_root=project_root,
-                    run_spec=run_spec,
-                    global_order_index=global_order_index,
-                    inputs=task_inputs,
-                    stream_group_index=index_within_block if masking else None,
-                    stream_group_count=len(block_trials) if masking else None,
-                )
+                pre_tasks, post_tasks = [
+                    compile_condition_tasks(
+                        project,
+                        condition,
+                        phase=phase,
+                        block_index=occurrence_index,
+                        block_count=condition_occurrence_count,
+                        session_seed=random_seed,
+                        run_id=run_id,
+                        project_root=project_root,
+                        run_spec=run_spec,
+                        global_order_index=global_order_index,
+                        inputs=task_inputs,
+                        stream_group_index=index_within_block if masking else None,
+                        stream_group_count=len(block_trials) if masking else None,
+                    )
+                    for phase in (TaskPhase.PRE_CONDITION, TaskPhase.POST_CONDITION)
+                ]
                 if global_order_index == 0 and baseline_requirements:
                     pre_tasks.insert(0, compile_modifier_baseline(
                         project, baseline_requirements, condition=condition,
@@ -805,11 +786,8 @@ def _compile_session_plan(
         ),
         authored_task_flow=True if masking_groups else None,
         ordering_policy=(
-            SAVED_RANDOMIZED_BLOCKS_ORDERING_POLICY
-            if blocked_ordering and saved_order is not None else
-            RANDOMIZED_BLOCKS_ORDERING_POLICY if blocked_ordering else
-            SAVED_ORDERING_POLICY if saved_order is not None else
-            POOLED_ORDERING_POLICY if pooled_ordering else None
+            ordinary_ordering_policy(blocked=blocked_ordering, saved=saved_order is not None)
+            if pooled_ordering else None
         ),
         randomization_mode=(
             effective_randomization_mode(project) if seed_snapshot is not None else None

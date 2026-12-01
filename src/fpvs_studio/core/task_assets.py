@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import hashlib
 import shutil
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.paths import (
     resolve_project_relative_path,
     validate_project_relative_path,
@@ -119,7 +119,7 @@ def copy_task_asset(
     if destination.exists():
         if not destination.is_file():
             raise TaskAssetError(f"Task asset destination is not a file: {relative_path}")
-        if _sha256(destination) == _sha256(source_path):
+        if file_sha256(destination) == file_sha256(source_path):
             return relative_path
         raise TaskAssetError(
             f"A different task asset already uses destination path: {relative_path}"
@@ -142,11 +142,3 @@ def copy_task_asset(
             temporary_path.unlink(missing_ok=True)
         raise TaskAssetError(f"Unable to copy task asset to: {relative_path}") from exc
     return relative_path
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65_536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()

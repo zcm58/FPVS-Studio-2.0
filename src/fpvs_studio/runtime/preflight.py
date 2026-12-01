@@ -18,7 +18,7 @@ from fpvs_studio.core.attentional_blink_stream import (
     preview_attentional_blink_stream,
 )
 from fpvs_studio.core.contrast_modulation import is_sinusoidal_neutral_background
-from fpvs_studio.core.enums import DutyCycleMode, StimulusModality
+from fpvs_studio.core.enums import BLOCK_ORDERING_POLICIES, DutyCycleMode, StimulusModality
 from fpvs_studio.core.experiment_categories import RETIRED_IMAGE_PAIR_MESSAGE
 from fpvs_studio.core.paths import ProjectPathResolver
 from fpvs_studio.core.run_spec import (
@@ -869,7 +869,7 @@ def _validate_session_presentation_identity(session_plan: SessionPlan) -> None:
         session_plan.schema_version not in {"1.8.0", "1.9.0"}
     ):
         raise PreflightError("Saved ordering requires SessionPlan schema 1.8.0.")
-    if (session_plan.ordering_policy in {"randomized_blocks", "saved_randomized_blocks"}
+    if (session_plan.ordering_policy in BLOCK_ORDERING_POLICIES
             and session_plan.schema_version != "1.10.0"):
         raise PreflightError("Randomized blocks require SessionPlan schema 1.10.0.")
     seen: dict[str, tuple[int, int]] = {}

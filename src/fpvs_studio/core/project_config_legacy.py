@@ -9,6 +9,7 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
+from fpvs_studio.core.enums import BLOCK_ORDERING_POLICIES
 from fpvs_studio.core.models import AttentionalBlinkStreamSettings
 from fpvs_studio.core.presentation import legacy_project_presentation_settings
 from fpvs_studio.core.task_models import (
@@ -17,7 +18,7 @@ from fpvs_studio.core.task_models import (
 )
 
 if TYPE_CHECKING:
-    from fpvs_studio.core.project_config import ProjectConfigFile
+    from fpvs_studio.core.project_config_models import ProjectConfigFile
 
 
 LEGACY_CONFIG_VERSIONS = tuple(f"1.{minor}.0" for minor in range(16))
@@ -116,7 +117,7 @@ def validate_legacy_config_revision(config: ProjectConfigFile, version: str) -> 
         )),
         (15, "Randomized condition blocks", config.session.condition_ordering is not None or (
             completed is not None
-            and completed.ordering_policy in {"randomized_blocks", "saved_randomized_blocks"}
+            and completed.ordering_policy in BLOCK_ORDERING_POLICIES
         )),
     )
     for minimum, feature, present in rules:

@@ -1,10 +1,9 @@
 """Presentation pages defer document-driven work until they are shown again."""
 
-from types import SimpleNamespace
-
 import pytest
 from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 
+from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.gui.assets_pages import AssetsPage
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.home_page import HomePage
@@ -117,8 +116,11 @@ def test_explicit_hidden_refresh_is_synchronous_and_prevents_duplicate_show_refr
     assert len(validation_calls) == validations_per_refresh
 
 
-def test_hidden_run_session_change_is_reflected_when_shown(qtbot, tmp_path, monkeypatch):
-    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Session preview")
+def test_hidden_run_session_change_is_reflected_when_shown(
+    qtbot, sample_project, sample_project_root, monkeypatch,
+):
+    sample_project.settings.session.block_count = 6
+    document = ProjectDocument(project_root=sample_project_root, project=sample_project)
     page = RunPage(document)
     qtbot.addWidget(page)
     validation_calls = []
@@ -129,10 +131,9 @@ def test_hidden_run_session_change_is_reflected_when_shown(qtbot, tmp_path, monk
         return original_validation(refresh_hz=refresh_hz)
 
     monkeypatch.setattr(document, "validation_report", counted_validation)
-    # No compilation or runtime launch is needed to exercise the presentation signal.
-    document._last_session_plan = SimpleNamespace(
-        session_id="latest-preview", random_seed=23, block_count=2, total_runs=6,
-        refresh_hz=60.0, blocks=[], ordering_policy=None,
+    document._last_session_plan = compile_session_plan(
+        document.project, project_root=sample_project_root, refresh_hz=60.0,
+        random_seed=23, session_id="latest-preview",
     )
     document.session_plan_changed.emit()
     assert validation_calls == []

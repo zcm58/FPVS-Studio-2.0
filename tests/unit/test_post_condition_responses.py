@@ -152,7 +152,7 @@ def test_abort_before_questions_has_expected_row_without_fabricated_answer(
 def test_excel_lock_keeps_prior_csv_and_rebuild_recovers_all_answers(
     sample_project, sample_project_root, monkeypatch,
 ):
-    import fpvs_studio.runtime.session_export as exporters
+    from fpvs_studio.runtime import reporting_csv
 
     root = sample_project_root
     plan = _plan(sample_project, root)
@@ -160,14 +160,14 @@ def test_excel_lock_keeps_prior_csv_and_rebuild_recovers_all_answers(
     _complete(recorder, plan, journals)
     prior = post_condition_responses_path(root).read_bytes()
     recorder, journals = _recorder(root, plan, participant="002")
-    original_replace = exporters.replace_file_atomically
-    monkeypatch.setattr(exporters, "replace_file_atomically", lambda *_: (_ for _ in ()).throw(
+    original_replace = reporting_csv.replace_file_atomically
+    monkeypatch.setattr(reporting_csv, "replace_file_atomically", lambda *_: (_ for _ in ()).throw(
         PermissionError("Excel has the CSV open"),
     ))
     with pytest.raises(PermissionError, match="Excel"):
         _complete(recorder, plan, journals, option="yes")
     assert post_condition_responses_path(root).read_bytes() == prior
-    monkeypatch.setattr(exporters, "replace_file_atomically", original_replace)
+    monkeypatch.setattr(reporting_csv, "replace_file_atomically", original_replace)
     rebuild_post_condition_responses(root)
     assert len(_rows(root)[1]) == 2
 

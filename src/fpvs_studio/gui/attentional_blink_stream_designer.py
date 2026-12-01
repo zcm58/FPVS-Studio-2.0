@@ -744,5 +744,7 @@ class AttentionalBlinkStreamDesigner(QWidget):
         dialog.exec()
 
     def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
-        self._stop_preview()
+        # Qt can hide the native widget after its Python attributes are released.
+        if hasattr(self, "preview_timer"):
+            self._stop_preview()
         super().hideEvent(event)

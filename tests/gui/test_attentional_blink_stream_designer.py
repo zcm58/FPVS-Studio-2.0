@@ -340,8 +340,10 @@ def test_preview_preserves_symbol_error_priority_over_condition_timing(qtbot, st
     assert "whole multiple of 100 ms" in timing_error
 
     editor.base_edit.setText("A")
-    assert editor.validation_label.text().splitlines()[0] == (
-        "The base stream needs at least two different single letters or digits."
+    symbol_error = "The base stream needs at least two different single letters or digits."
+    assert editor.validation_label.toolTip() == symbol_error
+    assert editor.validation_label.text() == (
+        symbol_error + "\n\nCheck the item or setting described above, then try again."
     )
     assert editor.validation_label.text() == editor.validation_message()
     assert editor.condition_table.item(0, 2).text() == "—"

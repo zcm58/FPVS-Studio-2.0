@@ -680,14 +680,19 @@ def test_protocol_mismatch_cannot_be_explicitly_enabled(tmp_path):
     assert not load_settings(tmp_path).enabled
 
 
-@pytest.mark.parametrize("source, window", [("frames", 1000.0), ("timestamps", 900.0)])
-def test_reference_metrics_suppressed_when_local_scoring_differs(tmp_path, source, window):
+@pytest.mark.parametrize("condition, source, window, compatible", [
+    ("faces", "frames", 1000.0, False),
+    ("faces", "timestamps", 900.0, False),
+    ("faces", "timestamps", 1000.0, True),
+    ("other", "frames", 900.0, True),
+])
+def test_reference_metrics_follow_local_scoring(tmp_path, condition, source, window, compatible):
     enable(tmp_path)
     queue_report(tmp_path, report())
     response = json.loads(empty_comparison())
     response["conditions"] = [
         {
-            "condition_id": "faces",
+            "condition_id": condition,
             "session_count": 10,
             "device_count": 3,
             "eligible": True,
@@ -705,11 +710,15 @@ def test_reference_metrics_suppressed_when_local_scoring_differs(tmp_path, sourc
         return json.dumps(response).encode() if url.endswith("/comparison") else receipt_bytes(body)
 
     view = sync_project(tmp_path, HASH, Event(), client=client(transport))
-    assert view.remote.status == "insufficient_cohort"
+    assert view.remote.status == ("available" if compatible else "insufficient_cohort")
     reference = view.remote.conditions[0]
-    assert not reference.eligible
-    assert reference.fixation_targets is reference.fixation_hits is None
-    assert reference.mean_rt_ms is reference.accuracy_percent is None
+    assert reference.eligible is compatible
+    assert (reference.fixation_targets, reference.fixation_hits) == (
+        (100, 80) if compatible else (None, None)
+    )
+    assert (reference.mean_rt_ms, reference.accuracy_percent) == (
+        (350.0, 80.0) if compatible else (None, None)
+    )
     assert (reference.session_count, reference.device_count) == (10, 3)
     assert view.local_conditions[0].accuracy_percent == 80.0
 

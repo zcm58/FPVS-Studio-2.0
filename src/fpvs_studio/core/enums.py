@@ -6,6 +6,13 @@ only; validation rules and behavioral decisions live in the layers that consume 
 from __future__ import annotations
 
 from enum import Enum
+from typing import Literal
+
+SessionOrderingPolicy = Literal[
+    "pooled_no_adjacent", "saved_no_adjacent", "randomized_blocks", "saved_randomized_blocks",
+]
+SAVED_ORDERING_POLICIES = frozenset({"saved_no_adjacent", "saved_randomized_blocks"})
+BLOCK_ORDERING_POLICIES = frozenset({"randomized_blocks", "saved_randomized_blocks"})
 
 
 class StrEnum(str, Enum):

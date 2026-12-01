@@ -37,8 +37,11 @@ from fpvs_studio.engines.base import (
     TaskEngineInput,
 )
 from fpvs_studio.runtime.backward_counting import BackwardCountingSession
-from fpvs_studio.runtime.session_export import append_task_response_checkpoint
+from fpvs_studio.runtime.task_response_export import append_task_response_checkpoint
 
+_QUESTION_CONTROL_KINDS: dict[TaskQuestionKind, ResolvedTaskResponseKind] = {
+    kind: kind.value for kind in TaskQuestionKind
+}
 _MAX_BRANCH_TRANSITIONS_MULTIPLIER = 20
 LOGGER = logging.getLogger(__name__)
 
@@ -262,17 +265,8 @@ def _run_module_once(
                             f"Task '{module.name}' was aborted during step '{step.step_id}'."
                         ),
                     )
-            final_records: list[TaskResponseRecord] = []
-            for rendered_record in rendered:
-                if rendered_record.question_id is None:
-                    final_records = [rendered_record]
-                else:
-                    final_records = [
-                        existing
-                        for existing in final_records
-                        if existing.question_id != rendered_record.question_id
-                    ]
-                    final_records.append(rendered_record)
+            # Retries are contiguous for each question; ordinary steps use the None key.
+            final_records = {record.question_id: record for record in rendered}.values()
             for final_record in final_records:
                 if final_record.valid and final_record.selected_option_ids:
                     history_key = (
@@ -310,13 +304,15 @@ def _exhausted_required_response(
 ) -> bool:
     if record.aborted:
         return True
+    if record.valid:
+        return False
     if record.question_id is not None:
         question = next(
             (item for item in step.questions if item.question_id == record.question_id),
             None,
         )
-        return bool(question is not None and question.required and not record.valid)
-    return bool(step.require_response and not record.valid)
+        return bool(question is not None and question.required)
+    return step.require_response
 
 
 def _run_step(
@@ -339,95 +335,56 @@ def _run_step(
     viewport_size_px = engine.current_display_size_px()
     if viewport_size_px is None:
         viewport_size_px = (run_spec.display.screen_width_px, run_spec.display.screen_height_px)
-    if step.kind == TaskStepKind.QUESTIONNAIRE:
-        records: list[TaskResponseRecord] = []
-        for question in step.questions:
-            forbidden_ids = (
-                set()
-                if step.allow_duplicate_selections_across_repeats
-                else selection_history.get(
-                    (module.task_id, step.step_id, question.question_id),
-                    set(),
+    records: list[TaskResponseRecord] = []
+    # Each questionnaire question is one screen. Other steps have one screen of their own.
+    questions = step.questions if step.kind == TaskStepKind.QUESTIONNAIRE else (None,)
+    for question in questions:
+        question_id = question.question_id if question is not None else None
+        forbidden_ids = (
+            set() if step.allow_duplicate_selections_across_repeats
+            else selection_history.get((module.task_id, step.step_id, question_id), set())
+        )
+        for attempt_index in range(step.max_attempts):
+            if question is None:
+                screen = _resolved_step(
+                    module, step, run_spec=run_spec, viewport_size_px=viewport_size_px,
+                    forbidden_ids=forbidden_ids, clear_after_duration=terminal,
                 )
-            )
-            for attempt_index in range(step.max_attempts):
-                result = engine.render_task_step(
-                    _resolved_question_step(
-                        module,
-                        step,
-                        question,
-                        run_spec=run_spec,
-                        viewport_size_px=viewport_size_px,
-                        forbidden_ids=forbidden_ids,
-                    ),
-                    project_root,
-                )
-                record = _response_record(
-                    module,
-                    step,
-                    _core_step_result(result, question=question),
-                    run_spec=run_spec,
-                    block_index=block_index,
-                    global_order_index=global_order_index,
-                    module_repetition_index=module_repetition_index,
-                    step_repetition_index=step_repetition_index,
-                    attempt_index=attempt_index,
-                    response_index=response_start_index + len(records),
-                    question=question,
+            else:
+                screen = _resolved_question_step(
+                    module, step, question, run_spec=run_spec, viewport_size_px=viewport_size_px,
                     forbidden_ids=forbidden_ids,
                 )
-                record = backward_counting.record(module, record)
-                records.append(record)
-                checkpoint.append(record)
-                if record.aborted or not _should_retry(step, record, attempt_index):
-                    break
-            if records[-1].aborted or (question.required and not records[-1].valid):
-                break
-        return records
-
-    records = []
-    forbidden_ids = (
-        set()
-        if step.allow_duplicate_selections_across_repeats
-        else selection_history.get((module.task_id, step.step_id, None), set())
-    )
-    for attempt_index in range(step.max_attempts):
-        result = engine.render_task_step(
-            _resolved_step(
-                module,
-                step,
+            result = engine.render_task_step(screen, project_root)
+            record = _response_record(
+                module, step, _core_step_result(result, step=step, question=question),
                 run_spec=run_spec,
-                viewport_size_px=viewport_size_px,
+                block_index=block_index,
+                global_order_index=global_order_index,
+                module_repetition_index=module_repetition_index,
+                step_repetition_index=step_repetition_index,
+                attempt_index=attempt_index,
+                response_index=response_start_index + len(records),
+                question=question,
                 forbidden_ids=forbidden_ids,
-                clear_after_duration=terminal,
-            ),
-            project_root,
-        )
-        record = _response_record(
-            module,
-            step,
-            _core_step_result(result, step=step),
-            run_spec=run_spec,
-            block_index=block_index,
-            global_order_index=global_order_index,
-            module_repetition_index=module_repetition_index,
-            step_repetition_index=step_repetition_index,
-            attempt_index=attempt_index,
-            response_index=response_start_index + len(records),
-            forbidden_ids=forbidden_ids,
-        )
-        record = backward_counting.record(module, record)
-        records.append(record)
-        if (
-            run_spec.scene_stream is not None
-            and step.duration_seconds is not None
-            and record.response_kind == TaskResponseKind.NONE
-            and not record.aborted
+            )
+            record = backward_counting.record(module, record)
+            records.append(record)
+            if (
+                question is None
+                and run_spec.scene_stream is not None
+                and step.duration_seconds is not None
+                and record.response_kind == TaskResponseKind.NONE
+                and not record.aborted
+            ):
+                checkpoint.defer(record)
+            else:
+                checkpoint.append(record)
+            if record.aborted or not _should_retry(step, record, attempt_index):
+                break
+        if question is not None and (
+            records[-1].aborted or (question.required and not records[-1].valid)
         ):
-            checkpoint.defer(record)
-        else:
-            checkpoint.append(record)
-        if record.aborted or not _should_retry(step, record, attempt_index):
             break
     return records
 
@@ -454,7 +411,7 @@ def _resolved_step(
     clear_after_duration: bool = False,
 ) -> ResolvedTaskStep:
     items_by_id = {item.item_id: item for item in step.items}
-    ordered_ids = step.realized_item_order or [item.item_id for item in step.items]
+    ordered_ids = _realized_option_order(step, question=None)
     ordered_items = [items_by_id[item_id] for item_id in ordered_ids]
     resolved_items = _resolved_display_items(
         step,
@@ -511,16 +468,13 @@ def _resolved_question_step(
     forbidden_ids: set[str] | None = None,
 ) -> ResolvedTaskStep:
     if question.kind == TaskQuestionKind.RATING:
-        items, _rating_values = _rating_items(
+        items = _rating_items(
             question,
             viewport_size_px=viewport_size_px,
             forbidden_ids=forbidden_ids,
         )
     else:
-        order = step.realized_question_option_orders.get(
-            question.question_id,
-            [option.option_id for option in question.options],
-        )
+        order = _realized_option_order(step, question=question)
         options_by_id = {option.option_id: option for option in question.options}
         ordered_options = [options_by_id[option_id] for option_id in order]
         items = _question_option_items(
@@ -541,7 +495,7 @@ def _resolved_question_step(
         step_id=step.step_id,
         kind=step.kind.value,
         font_family=step.font_family.value,
-        response_kind=_question_response_kind(question),
+        response_kind=_QUESTION_CONTROL_KINDS[question.kind],
         heading=step.heading or None,
         body=step.text or None,
         prompt=question.prompt,
@@ -801,7 +755,7 @@ def _rating_items(
     *,
     viewport_size_px: tuple[int, int],
     forbidden_ids: set[str] | None = None,
-) -> tuple[tuple[ResolvedTaskItem, ...], dict[str, float]]:
+) -> tuple[ResolvedTaskItem, ...]:
     assert question.min_value is not None
     assert question.max_value is not None
     step = question.step or 1.0
@@ -823,10 +777,8 @@ def _rating_items(
     )
     text_height = max(20.0, viewport_height_px * 0.032)
     items: list[ResolvedTaskItem] = []
-    mapping: dict[str, float] = {}
     for index, numeric_value in enumerate(values):
         item_id = f"rating-{index + 1}"
-        mapping[item_id] = numeric_value
         items.append(
             ResolvedTaskItem(
                 item_id=item_id,
@@ -854,7 +806,7 @@ def _rating_items(
                 text_height_px=max(16.0, text_height * 0.75),
             )
         )
-    return tuple(items), mapping
+    return tuple(items)
 
 
 def _layout_value_px(
@@ -900,23 +852,11 @@ def _step_response_kind(step: TaskStepSpec) -> ResolvedTaskResponseKind:
     return "none"
 
 
-def _question_response_kind(question: TaskQuestion) -> ResolvedTaskResponseKind:
-    mapping: dict[TaskQuestionKind, ResolvedTaskResponseKind] = {
-        TaskQuestionKind.SINGLE_CHOICE: "single_choice",
-        TaskQuestionKind.MULTIPLE_CHOICE: "multiple_choice",
-        TaskQuestionKind.SHORT_TEXT: "short_text",
-        TaskQuestionKind.LONG_TEXT: "long_text",
-        TaskQuestionKind.NUMERIC: "numeric",
-        TaskQuestionKind.RATING: "rating",
-    }
-    return mapping[question.kind]
-
-
 def _core_step_result(
     result: TaskEngineInput,
     *,
-    step: TaskStepSpec | None = None,
-    question: TaskQuestion | None = None,
+    step: TaskStepSpec,
+    question: TaskQuestion | None,
 ) -> TaskStepResult:
     response_kind = TaskResponseKind.NONE
     numeric_value = result.numeric_value
@@ -937,11 +877,10 @@ def _core_step_result(
                 rating_index = -1
             if rating_index >= 0 and question.min_value is not None:
                 numeric_value = question.min_value + rating_index * (question.step or 1.0)
-    elif step is not None:
-        if step.kind == TaskStepKind.CHOICE_GRID:
-            response_kind = TaskResponseKind.OPTION_SELECTION
-        elif step.kind == TaskStepKind.RAW_KEY or step.continue_key is not None:
-            response_kind = TaskResponseKind.KEY
+    elif step.kind == TaskStepKind.CHOICE_GRID:
+        response_kind = TaskResponseKind.OPTION_SELECTION
+    elif step.kind == TaskStepKind.RAW_KEY or step.continue_key is not None:
+        response_kind = TaskResponseKind.KEY
     return TaskStepResult(
         aborted=result.aborted,
         timed_out=result.timed_out,
@@ -1043,13 +982,10 @@ def _realized_option_order(
     if question is not None:
         if question.kind == TaskQuestionKind.RATING:
             return _rating_option_ids(question)
-        return list(
-            step.realized_question_option_orders.get(
-                question.question_id,
-                [option.option_id for option in question.options],
-            )
-        )
-    return list(step.realized_item_order or [item.item_id for item in step.items])
+        if question.question_id in step.realized_question_option_orders:
+            return step.realized_question_option_orders[question.question_id]
+        return [option.option_id for option in question.options]
+    return step.realized_item_order or [item.item_id for item in step.items]
 
 
 def question_response_is_valid(question: TaskQuestion, result: TaskStepResult) -> bool:

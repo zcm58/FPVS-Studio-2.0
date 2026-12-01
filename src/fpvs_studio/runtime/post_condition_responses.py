@@ -19,8 +19,8 @@ from fpvs_studio.core.task_models import (
     TaskQuestionKind,
     TaskResponseRecord,
 )
+from fpvs_studio.runtime.reporting_csv import spreadsheet_safe_value, write_csv
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
-from fpvs_studio.runtime.session_export import _task_csv_value, _write_csv
 
 POST_CONDITION_RESPONSES_FILENAME = "post_condition_responses.csv"
 _CONTEXT_DIRECTORY = "logs/post-condition-responses"
@@ -164,7 +164,7 @@ class PostConditionResponseRecorder:
 def _question_columns(task_id: str, question: PostQuestionDefinition) -> tuple[str, str, str]:
     # The suffix prevents equal prompts, private copies and edited definitions merging.
     identity = f"{task_id}/{question.question_id}@{question.definition_version[:12]}"
-    answer = str(_task_csv_value(f"{question.prompt} [{identity}]"))
+    answer = str(spreadsheet_safe_value(f"{question.prompt} [{identity}]"))
     return answer, f"RT (s): {answer}", f"Status: {answer}"
 
 
@@ -199,10 +199,10 @@ def _answer(
     elif record.text_value is not None:
         value = record.text_value
         if not record.text_value.strip():
-            return _task_csv_value(value), record.reaction_time_s, "unanswered"
+            return spreadsheet_safe_value(value), record.reaction_time_s, "unanswered"
     else:
         return "", record.reaction_time_s, "unanswered"
-    return _task_csv_value(value), record.reaction_time_s, "answered"
+    return spreadsheet_safe_value(value), record.reaction_time_s, "answered"
 
 
 def _project_execution(
@@ -225,7 +225,7 @@ def _project_execution(
             context.execution_id, context.session_id, entry.run_id, first.condition_id,
             entry.global_order_index + 1,
         ], strict=True))
-        row = {key: _task_csv_value(value) for key, value in row.items()}
+        row = {key: spreadsheet_safe_value(value) for key, value in row.items()}
         row[_STREAM_COMPLETED_COLUMN] = (
             "Unknown" if entry.playback_completed is None else
             "Yes" if entry.playback_completed else "No"
@@ -333,5 +333,5 @@ def rebuild_post_condition_responses(project_root: Path) -> Path | None:
                     "The response CSV header was changed; preserve it before rebuilding.",
                 )
             header = existing + [column for column in header if column not in existing]
-        _write_csv(path, header, ([row.get(column, "") for column in header] for row in rows))
+        write_csv(path, header, ([row.get(column, "") for column in header] for row in rows))
         return path

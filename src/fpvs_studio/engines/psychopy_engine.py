@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from importlib import import_module
+from itertools import chain
 from pathlib import Path
 from typing import Any
 
@@ -1444,74 +1445,33 @@ class PsychoPyEngine(PresentationEngine):
     ) -> tuple[float | None, str | None, int | None, bool, str | None]:
         """Evaluate all timing records after the allocation-minimal display loop."""
 
-        chronological: list[tuple[str, int, float]] = [
-            ("warmup", index, interval_s) for index, interval_s in enumerate(warmup_intervals)
-        ]
-        if stream_onset_interval_s is not None:
-            chronological.append(("stream_onset", 0, stream_onset_interval_s))
-        chronological.extend(
-            ("run", interval.frame_index, interval.interval_s) for interval in frame_intervals
+        warmup = (("warmup", index, value) for index, value in enumerate(warmup_intervals))
+        onset = (
+            () if stream_onset_interval_s is None
+            else (("stream_onset", 0, stream_onset_interval_s),)
         )
-        timing_max_interval_s = (
-            max(interval_s for _phase, _frame_index, interval_s in chronological)
-            if chronological
-            else None
-        )
-        first_bad = next(
-            (
-                (phase, frame_index)
-                for phase, frame_index, interval_s in chronological
-                if interval_s > timing_config.miss_threshold_s
-            ),
-            None,
-        )
-        timing_first_bad_phase = first_bad[0] if first_bad is not None else None
-        timing_first_bad_frame_index = first_bad[1] if first_bad is not None else None
+        stream = (("run", item.frame_index, item.interval_s) for item in frame_intervals)
 
-        strict_miss: tuple[str, int, float] | None = None
-        if timing_config.strict_timing and timing_config.strict_timing_warmup:
-            strict_miss = next(
-                (
-                    ("warmup", index, interval_s)
-                    for index, interval_s in enumerate(warmup_intervals)
-                    if index + 1 >= timing_config.warmup_settle_frames
-                    and interval_s > timing_config.miss_threshold_s
-                ),
-                None,
-            )
-        if (
-            strict_miss is None
-            and timing_config.strict_timing
-            and stream_onset_interval_s is not None
-            and stream_onset_interval_s > timing_config.miss_threshold_s
-        ):
-            strict_miss = ("stream_onset", 0, stream_onset_interval_s)
-        if strict_miss is None and timing_config.strict_timing:
-            strict_miss = next(
-                (
-                    ("run", interval.frame_index, interval.interval_s)
-                    for interval in frame_intervals
-                    if interval.interval_s > timing_config.miss_threshold_s
-                ),
-                None,
-            )
-        strict_reason = (
-            self._timing_violation_reason(
-                phase=strict_miss[0],
-                frame_index=strict_miss[1],
-                interval_s=strict_miss[2],
-                timing_config=timing_config,
-            )
-            if strict_miss is not None
-            else None
-        )
-        return (
-            timing_max_interval_s,
-            timing_first_bad_phase,
-            timing_first_bad_frame_index,
-            strict_miss is not None,
-            strict_reason,
-        )
+        maximum = None
+        first_bad_phase = None
+        first_bad_index = None
+        strict_reason = None
+        for phase, index, interval in chain(warmup, onset, stream):
+            if maximum is None or interval > maximum:
+                maximum = interval
+            if interval > timing_config.miss_threshold_s:
+                if first_bad_phase is None:
+                    first_bad_phase, first_bad_index = phase, index
+                counts_for_strict_qc = phase != "warmup" or (
+                    timing_config.strict_timing_warmup
+                    and index + 1 >= timing_config.warmup_settle_frames
+                )
+                if timing_config.strict_timing and strict_reason is None and counts_for_strict_qc:
+                    strict_reason = timing_violation_reason(
+                        phase=phase, frame_index=index, interval_s=interval,
+                        timing_config=timing_config,
+                    )
+        return maximum, first_bad_phase, first_bad_index, strict_reason is not None, strict_reason
 
     def _runtime_metadata_for_run(
         self,
@@ -1547,21 +1507,6 @@ class PsychoPyEngine(PresentationEngine):
 
     def _timing_config_for_run(self, run_spec: RunSpec) -> TimingConfig:
         return timing_config_for_run(run_spec, self._runtime_options)
-
-    def _timing_violation_reason(
-        self,
-        *,
-        phase: str,
-        frame_index: int,
-        interval_s: float,
-        timing_config: TimingConfig,
-    ) -> str:
-        return timing_violation_reason(
-            phase=phase,
-            frame_index=frame_index,
-            interval_s=interval_s,
-            timing_config=timing_config,
-        )
 
     def _log_timing_diagnostics(
         self,

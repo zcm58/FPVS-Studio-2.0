@@ -16,7 +16,11 @@ from tests.gui.helpers import (
 from tests.gui.test_condition_timing_table import _document
 
 from fpvs_studio.core.enums import StimulusModality
-from fpvs_studio.core.randomization import RandomizationSeeds, configured_randomization_seeds
+from fpvs_studio.core.randomization import (
+    RandomizationSeeds,
+    configured_randomization_seeds,
+    effective_randomization_modes,
+)
 from fpvs_studio.gui.components import apply_studio_theme
 from fpvs_studio.gui.document import DocumentError, ProjectDocument
 from fpvs_studio.gui.experiment_designer_dialog import ExperimentDesignerWidget
@@ -106,6 +110,8 @@ def test_fixation_count_choices_preserve_participant_timing_policy(
     qtbot, tmp_path, background, reuse_mode, count_mode,
 ):
     document, _first, _second = _document(tmp_path)
+    modes = effective_randomization_modes(document.project).model_dump()
+    document.update_randomization_settings(modes={**modes, "fixation": reuse_mode})
     document.update_fixation_settings(
         target_count_mode=count_mode, changes_per_sequence=2,
         target_count_min=2, target_count_max=3, no_immediate_repeat_count=False,

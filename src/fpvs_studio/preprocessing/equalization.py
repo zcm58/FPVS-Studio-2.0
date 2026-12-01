@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, Lock
+from typing import TypeVar
 
 import numpy as np
 from PIL import Image, ImageFile, ImageOps
@@ -24,6 +25,7 @@ from fpvs_studio.preprocessing.inspection import (
     MAX_BUNDLE_IMAGE_BYTES,
     MAX_IMAGE_DIMENSION,
     MAX_IMAGE_PIXELS,
+    has_multiple_frames,
 )
 from fpvs_studio.preprocessing.normalization import NORMALIZATION_INPUT_SUFFIXES
 
@@ -32,6 +34,7 @@ REPORT_NAME = "image-equalizer-report.json"
 QUANTIZATION_TOLERANCE = 0.501
 # NumPy 2.2 accumulated the original equalizer's float64 variance in blocks of this size.
 _VARIANCE_BLOCK_PIXELS = 8192
+_PhaseResult = TypeVar("_PhaseResult")
 
 
 class ImageEqualizationError(ValueError):
@@ -117,17 +120,7 @@ def _read_grayscale(path: Path) -> tuple[np.ndarray, str]:
             if (max(width, height) > MAX_IMAGE_DIMENSION
                     or width * height > MAX_IMAGE_PIXELS):
                 raise ImageEqualizationError("Image exceeds the 8192-axis / 16-megapixel limit.")
-            if isinstance(image, TiffImageFile):
-                # Seeking only the second page avoids walking every TIFF directory.
-                try:
-                    image.seek(1)
-                except EOFError:
-                    multiple_frames = False
-                else:
-                    multiple_frames = True
-            else:
-                multiple_frames = getattr(image, "n_frames", 1) != 1
-            if multiple_frames:
+            if has_multiple_frames(image):
                 raise ImageEqualizationError("Use a single-frame image.")
             # Pillow can expose 16-bit RGB files as mode RGB after down-conversion.
             high_depth = image.format == "PNG" and data[24] > 8
@@ -150,6 +143,25 @@ def _read_grayscale(path: Path) -> tuple[np.ndarray, str]:
         return pixels, sha256(data).hexdigest()
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise ImageEqualizationError(f"{path.name}: {error}") from error
+
+
+def _equalized_png(
+    source: Path, before: ImageStatistics, source_digest: str, target_std: float,
+) -> bytes:
+    """Encode the matched image so its working pixels are released before verification."""
+    pixels, current_digest = _read_grayscale(source)
+    if current_digest != source_digest:
+        raise ImageEqualizationError(f"Source changed during processing: {source}")
+    pixels -= before.mean
+    pixels *= target_std / before.standard_deviation
+    pixels += TARGET_MEAN
+    # The analytical bound prevents clipping. Round into the private float32 array.
+    np.rint(pixels, out=pixels)
+    if pixels.min() < 0 or pixels.max() > 255:
+        raise ImageEqualizationError(f"Calculated intensity is out of range: {source}")
+    with io.BytesIO() as buffer:
+        Image.fromarray(pixels.astype(np.uint8)).save(buffer, format="PNG")
+        return buffer.getvalue()
 
 
 def _overlap(first: Path, second: Path) -> bool:
@@ -234,13 +246,27 @@ def equalize_image_folders(
         if progress is not None:
             progress(message)
 
-    def analyze(job: tuple[Path, Path]) -> tuple[ImageStatistics, str]:
+    def run_phase(operation: Callable[[int], _PhaseResult], label: str) -> list[_PhaseResult]:
+        completed = []
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="image-equalizer") as pool:
+            try:
+                for index, item in enumerate(pool.map(operation, range(len(jobs))), 1):
+                    completed.append(item)
+                    check_cancel()
+                    announce(f"{label} {index} of {len(jobs)} images…")
+            except Exception:
+                stop.set()
+                raise
+        return completed
+
+    def analyze(index: int) -> tuple[ImageStatistics, str]:
         check_cancel()
-        pixels, digest = _read_grayscale(job[0])
+        source, _ = jobs[index]
+        pixels, digest = _read_grayscale(source)
         stats = _statistics(pixels)
         if stats.standard_deviation == 0:
             raise ImageEqualizationError(
-                f"{job[0].name}: Flat images cannot be contrast-matched. Remove this image."
+                f"{source.name}: Flat images cannot be contrast-matched. Remove this image."
             )
         return stats, digest
 
@@ -252,16 +278,7 @@ def equalize_image_folders(
             stream.write(data)
 
     announce(f"Analyzing {len(jobs)} images…")
-    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="image-equalizer") as pool:
-        try:
-            measurements = []
-            for index, measured in enumerate(pool.map(analyze, jobs), 1):
-                measurements.append(measured)
-                check_cancel()
-                announce(f"Analyzed {index} of {len(jobs)} images…")
-        except Exception:
-            stop.set()
-            raise
+    measurements = run_phase(analyze, "Analyzed")
 
     requested_std = float(np.median([stats.standard_deviation for stats, _ in measurements]))
     feasible_limits = [min(
@@ -274,19 +291,7 @@ def equalize_image_folders(
         check_cancel()
         source, destination = jobs[index]
         before, digest = measurements[index]
-        pixels, current_digest = _read_grayscale(source)
-        if current_digest != digest:
-            raise ImageEqualizationError(f"Source changed during processing: {source}")
-        pixels -= before.mean
-        pixels *= target_std / before.standard_deviation
-        pixels += TARGET_MEAN
-        # The analytical bound prevents clipping. Round into the private float32 array.
-        np.rint(pixels, out=pixels)
-        if pixels.min() < 0 or pixels.max() > 255:
-            raise ImageEqualizationError(f"Calculated intensity is out of range: {source}")
-        buffer = io.BytesIO()
-        Image.fromarray(pixels.astype(np.uint8)).save(buffer, format="PNG")
-        write_new(destination, buffer.getvalue())
+        write_new(destination, _equalized_png(source, before, digest, target_std))
         saved_pixels, output_digest = _read_grayscale(destination)
         after = _statistics(saved_pixels)
         if (abs(after.mean - TARGET_MEAN) > QUANTIZATION_TOLERANCE
@@ -304,16 +309,7 @@ def equalize_image_folders(
             pair.output_dir.mkdir(parents=True, exist_ok=True)
             if any(pair.output_dir.iterdir()):
                 raise ImageEqualizationError(f"Output folder is no longer empty: {pair.output_dir}")
-        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="image-equalizer") as pool:
-            try:
-                completed = []
-                for index, image_result in enumerate(pool.map(transform, range(len(jobs))), 1):
-                    completed.append(image_result)
-                    check_cancel()
-                    announce(f"Equalized {index} of {len(jobs)} images…")
-            except Exception:
-                stop.set()
-                raise
+        completed = run_phase(transform, "Equalized")
         reports = tuple(pair.output_dir / REPORT_NAME for pair in selected)
         result = ImageEqualizationResult(
             tuple(completed), reports, target_std, requested_std, skipped, workers,

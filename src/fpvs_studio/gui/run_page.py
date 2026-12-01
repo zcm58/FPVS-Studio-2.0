@@ -34,6 +34,7 @@ from fpvs_studio.core.demographics import (
     DemographicsResponseError,
     default_demographics_questions,
 )
+from fpvs_studio.core.enums import SAVED_ORDERING_POLICIES
 from fpvs_studio.core.execution import ParticipantMetadata, collect_demographics
 from fpvs_studio.core.models import DisplaySettings, normalize_manual_removed_electrodes
 from fpvs_studio.core.session_plan import SessionPlan
@@ -56,6 +57,11 @@ from fpvs_studio.gui.document_support import DocumentError, format_validation_re
 from fpvs_studio.gui.monitor_selection_dialog import (
     choose_experiment_display,
     selected_display_options,
+)
+from fpvs_studio.gui.participant_launch import (
+    LaunchTaskResult,
+    ParticipantLaunchDetails,
+    prepare_participant_launch,
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
@@ -92,28 +98,10 @@ def _show_runtime_error_dialog(parent: QWidget, title: str, error: Exception) ->
 
 
 @dataclass(frozen=True)
-class ParticipantLaunchDetails:
-    """Launch-time participant details and optional ephemeral test scope."""
-
-    participant_number: str
-    participant_metadata: ParticipantMetadata | None = None
-    manual_removed_electrodes: tuple[str, ...] = ()
-    selected_condition_ids: tuple[str, ...] | None = None
-
-
-@dataclass(frozen=True)
 class TestModeLaunchSelection:
     """Accepted per-launch condition scope for Experiment Test Mode."""
 
     selected_condition_ids: tuple[str, ...] | None = None
-
-
-@dataclass(frozen=True)
-class LaunchTaskResult:
-    """Prepared session plan plus the resulting launch summary."""
-
-    session_plan: SessionPlan
-    summary: LaunchSummary
 
 
 class ParticipantSessionConfirmationDialog(QDialog):
@@ -1000,43 +988,20 @@ class RunPage(QWidget):
         display_device_name: str | None = None,
     ) -> None:
         try:
-            backend = self._document.validate_recording_launch()
-        except Exception as error:
-            _show_runtime_error_dialog(self, "Launch Blocked", error)
-            return
-        participant_number = participant_details.participant_number
-        if not self._document.experiment_test_mode_enabled:
-            try:
-                self._document.update_manual_removed_electrodes(
-                    participant_number,
-                    participant_details.manual_removed_electrodes,
-                )
-                self._document.save()
-            except Exception as error:
-                if isValid(self):
-                    _show_runtime_error_dialog(self, "Launch Blocked", error)
-                return
-            if not isValid(self):
-                return
-        try:
-            resolved_seeds = self._document.prepare_participant_randomization(
-                participant_number, participant_session_number,
-            )
-            session_plan = (
-                self._document.compile_session(
-                    refresh_hz=refresh_hz,
-                    condition_ids=participant_details.selected_condition_ids,
-                    resolved_seeds=resolved_seeds,
-                ) if local_display is None else None
+            prepared = prepare_participant_launch(
+                self._document, participant_details, refresh_hz, participant_session_number,
+                local_display=local_display, display_device_name=display_device_name,
+                owner_alive=lambda: isValid(self),
             )
         except Exception as error:
-            _show_runtime_error_dialog(self, "Launch Blocked", error)
+            if isValid(self):
+                _show_runtime_error_dialog(self, "Launch Blocked", error)
             return
-        if not confirm_brainvision_recording(self, backend):
+        if not confirm_brainvision_recording(self, prepared.recording_backend):
             return
-        if session_plan is not None:
+        if prepared.session_plan is not None:
             self._set_summary(
-                session_plan,
+                prepared.session_plan,
                 extra_lines=[
                     "Status: launch checks queued.",
                     *([f"Participant Session: {participant_session_number}"]
@@ -1049,37 +1014,13 @@ class RunPage(QWidget):
         ):
             return
 
-        def _launch() -> LaunchTaskResult:
-            compiled_plan = session_plan
-            if local_display is not None:
-                from fpvs_studio.gui.local_test_display_dialog import save_local_test_resolution
-
-                save_local_test_resolution(self._document, local_display)
-                compiled_plan = self._document.compile_session(
-                    refresh_hz=refresh_hz,
-                    condition_ids=participant_details.selected_condition_ids,
-                    resolved_seeds=resolved_seeds,
-                    local_display=local_display,
-                )
-            assert compiled_plan is not None
-            summary = self._document.launch_compiled_session(
-                compiled_plan,
-                participant_number=participant_number,
-                participant_metadata=participant_details.participant_metadata,
-                participant_session_number=participant_session_number,
-                display_index=None,
-                fullscreen=True,
-                **selected_display_options(display_device_name),
-            )
-            return LaunchTaskResult(session_plan=compiled_plan, summary=summary)
-
-        self._active_launch_participant_number = participant_number
+        self._active_launch_participant_number = participant_details.participant_number
         self._last_run_output_dir = None
         self._refresh_run_output_actions()
         task = ProgressTask(
             parent_widget=self,
             label="Launching experiment: Please wait",
-            callback=_launch,
+            callback=prepared.launch,
             dialog_factory=_compat_progress_dialog,
             window_title="FPVS Studio",
             persistent_thread=True,
@@ -1306,9 +1247,7 @@ class RunPage(QWidget):
         ]
         if session_plan.ordering_policy is not None:
             lines.insert(2, "Condition Order: " + (
-                "Saved arrangement" if session_plan.ordering_policy in {
-                    "saved_no_adjacent", "saved_randomized_blocks",
-                }
+                "Saved arrangement" if session_plan.ordering_policy in SAVED_ORDERING_POLICIES
                 else "Generated from the condition-order seed"
             ))
         lines.append("")

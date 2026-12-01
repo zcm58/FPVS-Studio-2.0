@@ -55,6 +55,11 @@ isolation, Windows test paths and `-Durations`.
 
 ## Performance and output parity
 
+Run [fingerprint_compiler.py](../../scripts/fingerprint_compiler.py) with the same Python
+environment and project roots on both checkouts to compare full plans, selected-condition
+plans and standalone runs. Its help includes the commands. Matching errors identify inputs
+both versions reject.
+
 - Use the affected entry point with the same project, assets, resolved seeds,
   settings, refresh rate and cache state on both builds. Check deterministic
   results bit for bit, including affected stimulus derivatives, compiled frame

@@ -18,7 +18,8 @@ from fpvs_studio.core.execution import ParticipantMetadata, SessionExecutionSumm
 from fpvs_studio.core.paths import logs_dir, runs_dir
 from fpvs_studio.core.serialization import read_json_file
 
-_SESSION_CONDITION_HISTORY_FILENAME = "session_condition_history.csv"
+ADMIN_TEST_PARTICIPANT_IDS = frozenset({"0", "00"})
+SESSION_CONDITION_HISTORY_FILENAME = "session_condition_history.csv"
 
 _SESSION_SEED_UPPER_BOUND = 2**31
 _MAX_SEED_GENERATION_ATTEMPTS = 10_000
@@ -97,6 +98,35 @@ def participant_session_history_identity(row: dict[str, str]) -> tuple[str, str,
         row.get("session_id", ""),
         output_dir,
         session_number,
+    )
+
+
+def group_participant_history(
+    history_rows: list[dict[str, str]],
+) -> dict[tuple[str, str, str, str], list[dict[str, str]]]:
+    """Group non-admin history rows by the participant-summary session identity."""
+
+    grouped_rows: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
+    for row in history_rows:
+        if _is_admin_test_participant_id(row.get("participant_number", "")):
+            continue
+        key = participant_session_history_identity(row)
+        if not any(key):
+            continue
+        grouped_rows.setdefault(key, []).append(row)
+    return grouped_rows
+
+
+def _is_admin_test_participant_id(participant_number: str) -> bool:
+    return participant_number.strip() in ADMIN_TEST_PARTICIPANT_IDS
+
+
+def session_history_rows_aborted(rows: list[dict[str, str]]) -> bool:
+    """Return whether any condition row aborts its whole participant session."""
+
+    return any(
+        _csv_bool(row.get("session_aborted")) or _csv_bool(row.get("run_aborted"))
+        for row in rows
     )
 
 
@@ -227,7 +257,7 @@ def _iter_session_summaries(
 def _iter_session_condition_history_summaries(
     project_root: Path,
 ) -> list[tuple[str, SessionExecutionSummary]]:
-    history_path = logs_dir(project_root) / _SESSION_CONDITION_HISTORY_FILENAME
+    history_path = logs_dir(project_root) / SESSION_CONDITION_HISTORY_FILENAME
     if not history_path.is_file():
         return []
 

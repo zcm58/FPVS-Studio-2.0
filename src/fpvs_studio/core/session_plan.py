@@ -16,7 +16,13 @@ from pydantic import (
     model_validator,
 )
 
-from fpvs_studio.core.enums import InterConditionMode, SchemaVersion
+from fpvs_studio.core.enums import (
+    BLOCK_ORDERING_POLICIES,
+    SAVED_ORDERING_POLICIES,
+    InterConditionMode,
+    SchemaVersion,
+    SessionOrderingPolicy,
+)
 from fpvs_studio.core.models import (
     FPVSBaseModel,
     RandomizationAlgorithmVersion,
@@ -25,6 +31,10 @@ from fpvs_studio.core.models import (
 )
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.task_models import TaskModuleSpec, task_requires_text_alignment_schema
+
+# Only recognized wire spellings grant schema features. Older or unknown strings
+# retain the legacy validation path, even when they look like a newer revision.
+_SCHEMA_REVISIONS = {f"1.{minor}.0": minor for minor in range(2, 11)}
 
 
 class InterConditionTransitionSpec(FPVSBaseModel):
@@ -142,9 +152,7 @@ class SessionPlan(FPVSBaseModel):
     blocks: list[SessionBlock] = Field(default_factory=list)
     total_runs: int = Field(ge=0)
     authored_task_flow: bool | None = None
-    ordering_policy: Literal[
-        "pooled_no_adjacent", "saved_no_adjacent", "randomized_blocks", "saved_randomized_blocks",
-    ] | None = None
+    ordering_policy: SessionOrderingPolicy | None = None
     randomization_mode: Literal["fixed", "new"] | None = None
     randomization_modes: RandomizationModes | None = None
     randomization_seeds: RandomizationSeeds | None = None
@@ -173,12 +181,13 @@ class SessionPlan(FPVSBaseModel):
             self.randomization_mode != self.randomization_modes.aggregate
         ):
             raise ValueError("Per-category randomization must match the overall policy.")
+        revision = _SCHEMA_REVISIONS.get(self.schema_version, 0)
         entries = [entry for block in self.blocks for entry in block.entries]
         has_questions = any(task.post_question_context is not None
                             for entry in entries for task in [*entry.pre_tasks, *entry.post_tasks])
-        if has_questions and self.schema_version not in {"1.9.0", "1.10.0"}:
+        if has_questions and revision < 9:
             raise ValueError("Post-question context requires SessionPlan schema 1.9.0.")
-        if self.schema_version == "1.9.0" and not has_questions:
+        if revision == 9 and not has_questions:
             raise ValueError("SessionPlan schema 1.9.0 requires post-question context.")
         has_randomization = (
             self.randomization_mode is not None or self.randomization_modes is not None
@@ -186,15 +195,13 @@ class SessionPlan(FPVSBaseModel):
             or self.randomization_algorithm_version is not None
             or any(entry.run_spec.randomization is not None for entry in entries)
         )
-        if (self.schema_version == "1.8.0" or self.ordering_policy in {
-            "saved_no_adjacent", "saved_randomized_blocks",
-        }) and (
+        if (revision == 8 or self.ordering_policy in SAVED_ORDERING_POLICIES) and (
             (self.randomization_modes.condition_order if self.randomization_modes is not None
                  else self.randomization_mode) != "fixed"
         ):
             raise ValueError("Saved condition ordering requires fixed randomization mode.")
-        if self.schema_version in {"1.7.0", "1.8.0", "1.10.0"} or (
-            self.schema_version == "1.9.0" and has_randomization
+        if revision in (7, 8, 10) or (
+            revision == 9 and has_randomization
         ):
             if (self.randomization_mode is None or self.randomization_seeds is None
                     or self.randomization_algorithm_version is None):
@@ -217,18 +224,18 @@ class SessionPlan(FPVSBaseModel):
         elif has_randomization:
             raise ValueError("Independent randomization requires SessionPlan schema 1.7.0.")
         has_presentations = any(entry.condition_presentation_index is not None for entry in entries)
-        block_policy = self.ordering_policy in {"randomized_blocks", "saved_randomized_blocks"}
-        if block_policy or self.schema_version == "1.10.0":
-            if (self.schema_version != "1.10.0" or not block_policy
+        block_policy = self.ordering_policy in BLOCK_ORDERING_POLICIES
+        if block_policy or revision == 10:
+            if (revision != 10 or not block_policy
                     or any(entry.condition_presentation_index is None for entry in entries)):
                 raise ValueError(
                     "Randomized blocks require SessionPlan schema 1.10.0 and occurrences."
                 )
-        elif self.schema_version in {"1.6.0", "1.7.0", "1.8.0"} or (
-            self.schema_version == "1.9.0" and self.ordering_policy is not None
+        elif revision in (6, 7, 8) or (
+            revision == 9 and self.ordering_policy is not None
         ):
-            expected_policy = ("saved_no_adjacent" if self.schema_version == "1.8.0"
-                               or self.schema_version == "1.9.0"
+            expected_policy = ("saved_no_adjacent" if revision == 8
+                               or revision == 9
                                and self.ordering_policy == "saved_no_adjacent"
                                else "pooled_no_adjacent")
             if self.ordering_policy != expected_policy or any(
@@ -239,26 +246,21 @@ class SessionPlan(FPVSBaseModel):
                 )
         elif self.ordering_policy is not None or has_presentations:
             raise ValueError("Presentation ordering metadata requires SessionPlan schema 1.6.0.")
-        if self.authored_task_flow is not None and self.schema_version not in {
-            "1.3.0", "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.10.0",
-        }:
+        if self.authored_task_flow is not None and revision < 3:
             raise ValueError("Authored task session flow requires SessionPlan schema 1.3.0.")
-        if any(entry.run_spec.scene_stream is not None
-               and entry.run_spec.scene_stream.is_catch_trial
-               for block in self.blocks for entry in block.entries):
-            if self.schema_version not in {
-                "1.4.0", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.10.0",
-            }:
-                raise ValueError("Catch trials require SessionPlan schema 1.4.0.")
-        if any(task_requires_text_alignment_schema(task)
-               for block in self.blocks for entry in block.entries
-               for task in [*entry.pre_tasks, *entry.post_tasks]):
-            if self.schema_version not in {"1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.10.0"}:
-                raise ValueError("Task text alignment requires SessionPlan schema 1.5.0.")
+        if revision < 4 and any(
+            entry.run_spec.scene_stream is not None and entry.run_spec.scene_stream.is_catch_trial
+            for entry in entries
+        ):
+            raise ValueError("Catch trials require SessionPlan schema 1.4.0.")
+        if revision < 5 and any(
+            task_requires_text_alignment_schema(task) for entry in entries
+            for task in (*entry.pre_tasks, *entry.post_tasks)
+        ):
+            raise ValueError("Task text alignment requires SessionPlan schema 1.5.0.")
         if self.block_count != len(self.blocks):
             raise ValueError("block_count must match the number of blocks.")
-        total_entries = sum(len(block.entries) for block in self.blocks)
-        if self.total_runs != total_entries:
+        if self.total_runs != len(entries):
             raise ValueError("total_runs must match the number of session entries.")
         return self
 

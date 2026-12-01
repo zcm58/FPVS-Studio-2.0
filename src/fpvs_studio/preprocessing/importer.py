@@ -18,6 +18,7 @@ from uuid import uuid4
 from PIL import Image
 
 from fpvs_studio.core.enums import StimulusModality, StimulusVariant
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.models import ProjectFile, StimulusSet
 from fpvs_studio.core.paths import (
     filesystem_path,
@@ -317,7 +318,7 @@ def _ensure_derivative(
             if imported_layout else destination_path
         )
         if recorded_path.is_file():
-            digest = _compute_file_sha256(recorded_path)
+            digest = file_sha256(recorded_path)
             if (
                 existing_derivative.sha256 is not None
                 and existing_derivative.sha256.lower() != digest
@@ -331,7 +332,7 @@ def _ensure_derivative(
             return existing_derivative.model_copy(update={
                 "relative_path": relative_path,
                 "resolution": asset.source.resolution,
-                "sha256": _compute_file_sha256(destination_path),
+                "sha256": file_sha256(destination_path),
             })
 
     source_path = project_root / Path(asset.source.relative_path)
@@ -355,7 +356,7 @@ def _ensure_derivative(
         variant=variant,
         relative_path=relative_path,
         resolution=asset.source.resolution,
-        sha256=_compute_file_sha256(destination_path),
+        sha256=file_sha256(destination_path),
         parameters=parameters,
         seed=seed,
         deterministic_policy=deterministic_policy,
@@ -383,7 +384,7 @@ def _restore_recorded_png(
                 shutil.copyfile(canonical, candidate)
             else:
                 _generate_variant(record.variant, source, candidate, seed)
-            if _compute_file_sha256(candidate) != expected:
+            if file_sha256(candidate) != expected:
                 raise ValueError(
                     "Stimulus checksum differs from the manifest. Restore the original PNG "
                     f"from a project backup: {record.relative_path}"
@@ -440,13 +441,3 @@ def _sorted_variants(variants: list[StimulusVariant]) -> list[StimulusVariant]:
     """Return variants in stable enum-value order without duplicates."""
 
     return sorted(set(variants), key=lambda item: item.value)
-
-
-def _compute_file_sha256(path: Path) -> str:
-    """Compute a SHA-256 hex digest for a generated file."""
-
-    digest = sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()

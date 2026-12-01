@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Final
 
 from fpvs_studio.core.compiler_support import check_compilation_cancelled, compilation_cancellation
-from fpvs_studio.core.enums import ExperimentCategory
+from fpvs_studio.core.enums import ExperimentCategory, SessionOrderingPolicy
 from fpvs_studio.core.masking import condition_masking
 from fpvs_studio.core.models import Condition, ProjectFile
 
@@ -32,32 +32,39 @@ def uses_pooled_condition_order(
     )
 
 
+def has_ordinary_conditions(project: ProjectFile) -> bool:
+    """Mixed studies can use ordinary ordering for a subset. Empty FPVS projects qualify."""
+    return project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK and (
+        not project.conditions or any(
+            condition_masking(project, condition) is None for condition in project.conditions
+        )
+    )
+
+
+def ordinary_ordering_policy(*, blocked: bool, saved: bool) -> SessionOrderingPolicy:
+    """Name the exact order shared by compiled plans and the protocol identity."""
+    if blocked:
+        return (SAVED_RANDOMIZED_BLOCKS_ORDERING_POLICY if saved
+                else RANDOMIZED_BLOCKS_ORDERING_POLICY)
+    return SAVED_ORDERING_POLICY if saved else POOLED_ORDERING_POLICY
+
+
 def condition_ordering_identity(project: ProjectFile) -> dict[str, object] | None:
     """Describe the ordinary ordering algorithm without rewriting editable projects."""
 
-    # A mixed project may execute only its ordinary subset, so its identity must
-    # describe that route even though compiling every condition together is invalid.
-    if project.conditions:
-        if not any(uses_pooled_condition_order(project, [condition])
-                   for condition in project.conditions):
-            return None
-    elif not uses_pooled_condition_order(project):
+    if not has_ordinary_conditions(project):
         return None
     saved = active_saved_condition_order(project)
+    policy = ordinary_ordering_policy(
+        blocked=project.settings.session.condition_ordering == "randomized_blocks",
+        saved=saved is not None,
+    )
     if saved is not None:
         return {
-            "policy": (SAVED_RANDOMIZED_BLOCKS_ORDERING_POLICY
-                       if project.settings.session.condition_ordering == "randomized_blocks"
-                       else SAVED_ORDERING_POLICY),
-            "algorithm_version": SAVED_ORDERING_ALGORITHM_VERSION,
+            "policy": policy, "algorithm_version": SAVED_ORDERING_ALGORITHM_VERSION,
             "condition_order": saved,
         }
-    return {
-        "policy": (RANDOMIZED_BLOCKS_ORDERING_POLICY
-                   if project.settings.session.condition_ordering == "randomized_blocks"
-                   else POOLED_ORDERING_POLICY),
-        "algorithm_version": POOLED_ORDERING_ALGORITHM_VERSION,
-    }
+    return {"policy": policy, "algorithm_version": POOLED_ORDERING_ALGORITHM_VERSION}
 
 
 def validate_saved_condition_order(
@@ -124,17 +131,14 @@ def preview_condition_order(
     """Generate an editable draft without assets, display timing or retained-order constraints."""
 
     from fpvs_studio.core.condition_timing import propose_condition_timing
-    from fpvs_studio.core.randomization import (
-        configured_randomization_seeds,
-        supports_independent_randomization,
-    )
+    from fpvs_studio.core.randomization import configured_randomization_seeds
 
     def check_cancelled() -> None:
         if cancelled is not None and cancelled():
             raise InterruptedError("Condition-order preview cancelled.")
 
     with compilation_cancellation(check_cancelled):
-        if not supports_independent_randomization(project):
+        if not uses_pooled_condition_order(project):
             raise ValueError(
                 "Condition order preview is unavailable for native AB or masking groups."
             )

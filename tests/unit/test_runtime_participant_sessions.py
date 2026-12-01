@@ -32,10 +32,10 @@ from fpvs_studio.runtime.participant_sessions import (
     reserve_participant_session,
     resolve_next_participant_session_number,
 )
+from fpvs_studio.runtime.reporting_csv import _upgrade_csv_header
 from fpvs_studio.runtime.session_export import (
     PARTICIPANT_SUMMARY_HEADER,
     SESSION_CONDITION_HISTORY_HEADER,
-    _upgrade_csv_header,
     append_session_condition_history,
     compact_task_checkpoint_path,
     refresh_participant_summary_if_stale,
@@ -378,7 +378,7 @@ def test_csv_header_migration_keeps_old_values_and_failed_replace_keeps_bytes(
         raise PermissionError("busy")
 
     with monkeypatch.context() as context:
-        context.setattr("fpvs_studio.runtime.session_export.os.replace", denied_replace)
+        context.setattr("fpvs_studio.runtime.reporting_csv.replace_file_atomically", denied_replace)
         with pytest.raises(PermissionError):
             _upgrade_csv_header(path, ["pid", "value", "visit"])
     assert path.read_bytes() == before

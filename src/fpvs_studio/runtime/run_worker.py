@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-from fpvs_studio.core.enums import RunMode
+from fpvs_studio.core.enums import BLOCK_ORDERING_POLICIES, RunMode
 from fpvs_studio.core.execution import (
     FixationResponseRecord,
     FixationRtScoringSource,
@@ -438,9 +438,8 @@ class RuntimeWorker:
         ) -> SessionExecutionSummary:
             return SessionExecutionSummary(
                 schema_version=(
-                    "1.5.0" if session_plan.ordering_policy in {
-                        "randomized_blocks", "saved_randomized_blocks",
-                    } else "1.4.0" if session_plan.ordering_policy is not None else
+                    "1.5.0" if session_plan.ordering_policy in BLOCK_ORDERING_POLICIES else
+                    "1.4.0" if session_plan.ordering_policy is not None else
                     "1.3.0" if session_plan.randomization_seeds is not None else "1.2.0"
                 ),
                 project_id=session_plan.project_id,
@@ -1282,7 +1281,7 @@ class RuntimeWorker:
         entry: SessionEntry,
         session_plan: SessionPlan,
     ) -> bool:
-        if session_plan.ordering_policy in {"randomized_blocks", "saved_randomized_blocks"}:
+        if session_plan.ordering_policy in BLOCK_ORDERING_POLICIES:
             return False
         if entry.block_index >= session_plan.block_count - 1:
             return False

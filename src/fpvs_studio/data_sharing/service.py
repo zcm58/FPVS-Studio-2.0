@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Event
 
 from fpvs_studio.core.data_sharing import (
+    ComparisonCondition,
     FixationOccurrence,
     SessionReport,
     SharingProfile,
@@ -24,13 +25,13 @@ from fpvs_studio.data_sharing.library_scope import validate_library_scope
 from fpvs_studio.data_sharing.storage import (
     MAX_RECORDS,
     CaptureArchiveReview,
-    OutboxRecord,
     SharingStorageError,
     archive_reviewed_captures,
     archive_uploaded,
     iter_validated_reports,
     list_pending,
     load_settings,
+    outbox_scope,
     read_payload,
     review_terminal_captures,
     save_enrollment_settings,
@@ -88,15 +89,6 @@ def configured() -> bool:
     return DataSharingClient.configured().enabled
 
 
-def _same_scope(record: OutboxRecord, profile: SharingProfile) -> bool:
-    return (
-        record.experiment_id == profile.experiment_id
-        and record.experiment_version == profile.experiment_version
-        and record.protocol_sha256 == profile.protocol_sha256
-        and record.project_id == profile.project_id
-    )
-
-
 def _local_rows(report: SessionReport) -> tuple[ConditionAggregate, ...]:
     groups: dict[str, list[FixationOccurrence]] = defaultdict(list)
     for occurrence in report.occurrences:
@@ -130,6 +122,28 @@ def _local_rows(report: SessionReport) -> tuple[ConditionAggregate, ...]:
     return tuple(rows)
 
 
+def _comparison_row(
+    item: ComparisonCondition, local: ConditionAggregate | None,
+) -> ConditionAggregate:
+    compatible = local is None or (
+        local.eligible and item.scoring_source == local.scoring_source
+        and item.response_window_ms == local.response_window_ms
+    )
+    return ConditionAggregate(
+        condition_id=item.condition_id,
+        label=item.condition_id,
+        fixation_targets=item.total_targets if compatible else None,
+        fixation_hits=item.hit_count if compatible else None,
+        session_count=item.session_count,
+        device_count=item.device_count,
+        mean_rt_ms=item.mean_rt_ms if compatible else None,
+        accuracy_percent=item.accuracy_percent if compatible else None,
+        eligible=item.eligible and compatible,
+        scoring_source=item.scoring_source,
+        response_window_ms=item.response_window_ms,
+    )
+
+
 def load_view(
     root: Path,
     protocol_sha256: str,
@@ -140,10 +154,11 @@ def load_view(
     """Read only; opening the dialog never enrolls, uploads, or edits research files."""
     check_cancel(cancel)
     settings = load_settings(root)
+    scope = outbox_scope(settings.profile) if settings.profile is not None else None
     scoped = []
     latest = None
     for record, report in iter_validated_reports(root):
-        if settings.profile is not None and _same_scope(record, settings.profile):
+        if scope is not None and outbox_scope(record) == scope:
             scoped.append(record)
             if latest is None or report.completed_at > latest.completed_at:
                 latest = report
@@ -357,9 +372,10 @@ def sync_project(
         release_held_records(root)
     now = datetime.now(timezone.utc)
     failure = ""
+    scope = outbox_scope(profile)
     for record in list_pending(root):
         check_cancel(cancel)
-        if not _same_scope(record, profile) or not _may_send(
+        if outbox_scope(record) != scope or not _may_send(
             root, profile, protocol_sha256, cancel
         ):
             continue
@@ -436,40 +452,10 @@ def sync_project(
         raise
     except DataSharingError as error:
         return replace(view, error=str(error), status="unavailable")
-    rows = tuple(
-        ConditionAggregate(
-            condition_id=item.condition_id,
-            label=item.condition_id,
-            fixation_targets=item.total_targets,
-            fixation_hits=item.hit_count,
-            session_count=item.session_count,
-            device_count=item.device_count,
-            mean_rt_ms=item.mean_rt_ms,
-            accuracy_percent=item.accuracy_percent,
-            eligible=item.eligible,
-            scoring_source=item.scoring_source,
-            response_window_ms=item.response_window_ms,
-        )
-        for item in snapshot.conditions
-    )
     local_by_condition = {row.condition_id: row for row in view.local_conditions}
     rows = tuple(
-        replace(
-            row,
-            eligible=False,
-            fixation_targets=None,
-            fixation_hits=None,
-            mean_rt_ms=None,
-            accuracy_percent=None,
-        )
-        if row.condition_id in local_by_condition
-        and (
-            not local_by_condition[row.condition_id].eligible
-            or row.scoring_source != local_by_condition[row.condition_id].scoring_source
-            or row.response_window_ms != local_by_condition[row.condition_id].response_window_ms
-        )
-        else row
-        for row in rows
+        _comparison_row(item, local_by_condition.get(item.condition_id))
+        for item in snapshot.conditions
     )
     available = any(row.eligible for row in rows)
     remote = ComparisonView(

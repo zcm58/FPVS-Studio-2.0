@@ -219,7 +219,7 @@ def test_memory_session_exports_keep_provenance_and_partial_data(
 def test_modifier_columns_upgrade_old_compact_response_table(
     sample_project, sample_project_root,
 ):
-    from fpvs_studio.runtime.session_export import _upgrade_csv_header
+    from fpvs_studio.runtime.reporting_csv import _upgrade_csv_header
 
     path = sample_project_root / "legacy-task-responses.csv"
     header = [column for column in COMPACT_TASK_RESPONSES_HEADER

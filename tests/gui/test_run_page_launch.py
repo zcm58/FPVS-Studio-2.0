@@ -870,7 +870,8 @@ def test_run_page_test_mode_skips_participant_collection_and_uses_reserved_id(
     qtbot.waitUntil(lambda: not controller.welcome_window.isVisible())
     _prepare_compile_ready_project(window, tmp_path / "test-mode-launch-first")
     _prepare_compile_ready_project(window, tmp_path / "test-mode-launch-second")
-    selected_condition_id = window.document.ordered_conditions()[1].condition_id
+    selected = window.document.ordered_conditions()[1]
+    selected_condition_id = selected.condition_id
     window.document.set_experiment_test_mode_enabled(True)
     monkeypatch.setattr("fpvs_studio.gui.run_page.ProgressTask", _ImmediateProgressTask)
     monkeypatch.setattr(
@@ -912,20 +913,21 @@ def test_run_page_test_mode_skips_participant_collection_and_uses_reserved_id(
 
     monkeypatch.setattr(window.document, "launch_compiled_session", _capture_launch)
 
-    errors = []
-    monkeypatch.setattr(
-        "fpvs_studio.gui.run_page._show_runtime_error_dialog",
-        lambda _parent, _title, error: errors.append(str(error)),
-    )
+    pending = []
+    monkeypatch.setattr(window, "_on_session_started", lambda _window, ready: pending.append(ready))
     window.run_page.launch_session()
-    qtbot.waitUntil(lambda: bool(captures or errors))
-    assert not errors
+    assert len(pending) == 1
+    assert captures == {}
+    pending[0]()
 
     assert captures["participant_number"] == TEST_MODE_PARTICIPANT_NUMBER
     assert captures["participant_metadata"] is None
     session_plan = captures["session_plan"]
     assert isinstance(session_plan, SessionPlan)
-    assert session_plan.total_runs == 1  # The selected condition has one authored presentation.
+    expected_runs = (
+        selected.presentation_count or window.document.project.settings.session.block_count
+    )
+    assert session_plan.total_runs == expected_runs
     assert {
         entry.condition_id for entry in session_plan.ordered_entries()
     } == {selected_condition_id}
@@ -1148,13 +1150,18 @@ def test_numbered_participant_sessions_gate_both_launch_surfaces(
     monkeypatch.setattr(
         QMessageBox, "warning", lambda _parent, _title, text: warnings.append(text),
     )
+    pending = []
+    monkeypatch.setattr(window, "_on_session_started", lambda _window, ready: pending.append(ready))
     page.launch_session()
 
     assert page._active_participant_session_check is None
+    assert captures == []
     if expected_number is None:
-        assert captures == []
+        assert pending == []
         assert window.document.project.manual_removed_electrodes == {}
     else:
+        assert len(pending) == 1
+        pending[0]()
         assert captures[0]["participant_number"] == "00011"
         assert captures[0]["participant_session_number"] == expected_number
         assert window.document.project.manual_removed_electrodes["00011"] == []

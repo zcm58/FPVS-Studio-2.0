@@ -29,7 +29,13 @@ from fpvs_studio.core.demographics import (
     DemographicsValue,
     default_demographics_questions,
 )
-from fpvs_studio.core.enums import RunMode, SchemaVersion
+from fpvs_studio.core.enums import (
+    BLOCK_ORDERING_POLICIES,
+    SAVED_ORDERING_POLICIES,
+    RunMode,
+    SchemaVersion,
+    SessionOrderingPolicy,
+)
 from fpvs_studio.core.models import (
     FPVSBaseModel,
     RandomizationAlgorithmVersion,
@@ -628,9 +634,7 @@ class SessionExecutionSummary(FPVSBaseModel):
     randomization_modes: RandomizationModes | None = None
     randomization_seeds: RandomizationSeeds | None = None
     randomization_algorithm_version: RandomizationAlgorithmVersion | None = None
-    ordering_policy: Literal[
-        "pooled_no_adjacent", "saved_no_adjacent", "randomized_blocks", "saved_randomized_blocks",
-    ] | None = None
+    ordering_policy: SessionOrderingPolicy | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
     total_condition_count: int = Field(default=0, ge=0)
@@ -660,10 +664,10 @@ class SessionExecutionSummary(FPVSBaseModel):
     @model_validator(mode="after")
     def validate_randomization_provenance(self) -> SessionExecutionSummary:
         if self.ordering_policy is not None:
-            block_policy = self.ordering_policy in {"randomized_blocks", "saved_randomized_blocks"}
+            block_policy = self.ordering_policy in BLOCK_ORDERING_POLICIES
             if self.schema_version != ("1.5.0" if block_policy else "1.4.0"):
                 raise ValueError("Session ordering policy requires result schema 1.4.0.")
-            if self.ordering_policy in {"saved_no_adjacent", "saved_randomized_blocks"} and (
+            if self.ordering_policy in SAVED_ORDERING_POLICIES and (
                 (self.randomization_modes.condition_order if self.randomization_modes is not None
                  else self.randomization_mode) != "fixed" or self.randomization_seeds is None
             ):

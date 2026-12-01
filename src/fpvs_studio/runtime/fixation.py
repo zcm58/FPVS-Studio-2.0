@@ -6,7 +6,7 @@ scheduling, participant feedback rendering, or engine input handling."""
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from fpvs_studio.core.execution import (
     FixationResponseRecord,
@@ -252,3 +252,14 @@ def build_fixation_task_summary(
         accuracy_percent=accuracy_percent,
         mean_rt_ms=mean_rt_ms,
     )
+
+
+def weighted_mean_rt_ms(observations: Iterable[tuple[int | None, float | None]]) -> float | None:
+    """Pool reported reaction times in history order, weighted by hits with a measured RT."""
+    weighted_rt_sum = 0.0
+    observed_hits = 0
+    for hits, mean_rt_ms in observations:
+        if hits is not None and hits > 0 and mean_rt_ms is not None:
+            weighted_rt_sum += mean_rt_ms * hits
+            observed_hits += hits
+    return weighted_rt_sum / observed_hits if observed_hits else None

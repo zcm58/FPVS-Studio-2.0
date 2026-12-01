@@ -310,17 +310,46 @@ def test_archive_preserves_latest_scope_pending_and_research(tmp_path, monkeypat
     storage.queue_report(tmp_path, report_fixture())
 
 
-def test_archive_corrupt_intent_fails_before_any_file_move(tmp_path):
+def test_archive_parses_once_and_breaks_completion_ties_by_id(tmp_path, monkeypatch):
+    completed = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    reports = [
+        report_fixture(report_id=f"00000000-0000-4000-8000-{i:012d}", completed_at=completed)
+        for i in (2, 1, 3)
+    ]
+    for report in reports[:2]:
+        _upload(tmp_path, report)
+    storage.queue_report(tmp_path, reports[2])
+
+    parse = Mock(wraps=SessionReport.model_validate_json)
+    monkeypatch.setattr(SessionReport, "model_validate_json", parse)
+    assert storage.archive_uploaded(tmp_path) == 1
+    assert parse.call_count == len(reports)
+    assert {item.report_id for item in storage.list_records(tmp_path)} == {
+        reports[0].report_id, reports[2].report_id,
+    }
+
+
+@pytest.mark.parametrize("corrupt", ["capture", "queued_report"])
+def test_archive_corruption_fails_before_any_file_move(tmp_path, corrupt):
     enable(tmp_path)
     first = report_fixture(completed_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
     second = report_fixture()
     _upload(tmp_path, first)
     _upload(tmp_path, second)
-    path = _capture(tmp_path, first)
-    path.write_text("invalid")
+    capture = _capture(tmp_path, first)
+    outbox = tmp_path / "logs/data-sharing/outbox"
+    if corrupt == "queued_report":
+        last = storage.queue_report(tmp_path, report_fixture(
+            report_id="ffffffff-ffff-4fff-bfff-ffffffffffff",
+        ))
+        (outbox / f"{last.report_id}.json").write_text("invalid")
+    else:
+        capture.write_text("invalid")
+    before = {path.name: path.read_bytes() for path in outbox.glob("*.json")}
     with pytest.raises(storage.SharingStorageError, match="malformed"):
         storage.archive_uploaded(tmp_path)
-    assert len(storage.list_records(tmp_path)) == 2
+    assert {path.name: path.read_bytes() for path in outbox.glob("*.json")} == before
+    assert capture.exists()
     assert not (tmp_path / "logs/data-sharing/archive").exists()
 
 

@@ -816,7 +816,7 @@ Toolbox handoff config is built from an in-memory project copy containing the
 effective recording selection, preventing config/evidence identity mismatches.
 Portable authoring exports keep the original override/inheritance state. No local
 preference enters `RunSpec`, `SessionPlan`, protocol timing or a guessed montage.
-`core/project_config.py::find_latest_completed_toolbox_config` reads and validates
+`core/project_config_storage.py::find_latest_completed_toolbox_config` reads and validates
 the retained completed handoff for manual completed export. It checks project,
 session, participant, run association and selected hardware against captured
 acquisition evidence. A changed current default never substitutes for historical

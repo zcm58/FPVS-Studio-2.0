@@ -469,6 +469,37 @@ def test_malformed_fixation_values_raise_recoverable_error(
         load_fixation_cross_data(project_root)
 
 
+def test_aborted_session_still_validates_earlier_rows(tmp_path: Path) -> None:
+    _write_history(tmp_path, [
+        _history_row(total_targets="10", hit_count="3", mean_rt_ms="unreadable"),
+        _history_row(run_aborted="Y"),
+    ])
+
+    with pytest.raises(FixationDataError, match="row 2 has an invalid mean_rt_ms"):
+        load_fixation_cross_data(tmp_path)
+
+
+def test_short_history_rows_accept_only_missing_optional_columns(tmp_path: Path) -> None:
+    row = _history_row(total_targets="2", hit_count="1", mean_rt_ms="120")
+    fields = [
+        "participant_number", "session_id", "output_dir", "session_aborted", "run_aborted",
+        "condition_id", "condition_name", "total_targets", "hit_count", "mean_rt_ms",
+    ]
+    path = tmp_path / "logs" / "session_condition_history.csv"
+    path.parent.mkdir()
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow([*fields, "participant_session_number"])
+        writer.writerow([row[key] for key in fields])
+    summary = load_fixation_cross_data(tmp_path)
+    assert summary is not None and summary.accuracy_percent == 50
+
+    with path.open("a", encoding="utf-8", newline="") as handle:
+        csv.writer(handle).writerow([row[key] for key in fields[:-1]])
+    with pytest.raises(FixationDataError, match="row 3 is missing values for: mean_rt_ms"):
+        load_fixation_cross_data(tmp_path)
+
+
 def test_missing_required_history_columns_raise_recoverable_error(tmp_path: Path) -> None:
     project_root = tmp_path / "missing-columns"
     history_path = project_root / "logs" / "session_condition_history.csv"

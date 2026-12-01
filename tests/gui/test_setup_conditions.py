@@ -29,7 +29,6 @@ from tests.gui.helpers import (
     _write_image_directory,
     _write_mixed_image_directory,
     assert_setup_wizard_vertical_scrolling_disabled,
-    record_setup_validation_dialogs,
 )
 
 from fpvs_studio.core.enums import (
@@ -114,6 +113,18 @@ def test_setup_wizard_conditions_step_duplicates_metadata_without_images(
     assert "Continuous Display" in step.condition_list.currentItem().text()
 
 
+def _assert_conditions_next_blocked(qtbot, guide, monkeypatch, expected: str) -> None:
+    prompts = []
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            QMessageBox, "information", lambda _, title, message: prompts.append((title, message)),
+        )
+        assert guide.setup_wizard_next_button.isEnabled()
+        qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
+    assert prompts == [("Complete this setup step", expected)]
+    assert guide.step_stack.currentWidget() is guide.conditions_step_surface
+
+
 def test_setup_wizard_conditions_step_authors_word_condition(
     qtbot,
     controller: StudioController,
@@ -143,10 +154,9 @@ def test_setup_wizard_conditions_step_authors_word_condition(
     assert step.words_panel.isVisible()
     assert not step.sources_row.isVisible()
     assert step.base_check_status.text() == "Base Words Not Configured"
-    messages = record_setup_validation_dialogs(monkeypatch)
-    next_button.click()
-    assert len(messages) == 1 and "Add base words" in messages[0][1]
-    assert guide.step_stack.currentWidget() is guide.conditions_step_surface
+    _assert_conditions_next_blocked(
+        qtbot, guide, monkeypatch, "Add base words to Animal Words",
+    )
 
     step.base_words_edit.setPlainText("cat\n dog\ncat\n")
     step.oddball_words_edit.setPlainText("tool\nchair")
@@ -161,6 +171,7 @@ def test_setup_wizard_conditions_step_authors_word_condition(
     assert step.oddball_words_count.text() == "2 words"
     assert step.base_check_status.text() == "Complete"
     assert step.oddball_check_status.text() == "Complete"
+    assert guide._current_step_valid()
     assert next_button.isEnabled()
 
 
@@ -492,16 +503,14 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     assert step.name_check_status.text() == "Complete"
     assert step.base_check_status.text() == "Base Images Not Selected"
     assert step.oddball_check_status.text() == "Oddball Images Not Selected"
-    messages = record_setup_validation_dialogs(monkeypatch)
-    next_button.click()
-    assert len(messages) == 1 and "Choose the image sources" in messages[0][1]
-    assert guide.step_stack.currentWidget() is guide.conditions_step_surface
+    _assert_conditions_next_blocked(
+        qtbot, guide, monkeypatch, "Choose the image sources for every condition",
+    )
 
     for valid_name in ("A", "AB", "Condition 3"):
         guide._document.update_condition(condition_id, name=valid_name)
         QApplication.processEvents()
         assert step.name_check_status.text() == "Complete"
-        assert "Choose the image sources" in guide._condition_setup_blocker()
 
     guide._document.update_condition(condition_id, name="Dog")
     QApplication.processEvents()
@@ -518,7 +527,6 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     assert step.trigger_check_status.text() == "Complete"
     assert step.base_check_status.text() == "Base Images Not Selected"
     assert step.oddball_check_status.text() == "Oddball Images Not Selected"
-    assert "Choose the image sources" in guide._condition_setup_blocker()
     assert step.sources_row.isVisible()
 
     base_dir = _write_image_directory(tmp_path / "gated-condition-base")
@@ -532,6 +540,7 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     QApplication.processEvents()
     assert step.base_check_status.text() == "Complete"
     assert step.oddball_check_status.text() == "Complete"
+    assert guide._current_step_valid()
     assert next_button.isEnabled()
 
 

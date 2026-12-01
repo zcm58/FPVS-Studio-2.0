@@ -9,8 +9,6 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Final, Literal
 
 from fpvs_studio.core.compiler_support import CompileError
-from fpvs_studio.core.enums import ExperimentCategory
-from fpvs_studio.core.masking import condition_masking
 from fpvs_studio.core.models import (
     Condition,
     ProjectFile,
@@ -18,6 +16,7 @@ from fpvs_studio.core.models import (
     RandomizationSeeds,
     SessionSettings,
 )
+from fpvs_studio.core.session_ordering import has_ordinary_conditions, uses_pooled_condition_order
 
 if TYPE_CHECKING:
     from fpvs_studio.core.run_spec import RunRandomizationSpec
@@ -30,12 +29,7 @@ def supports_independent_randomization(
 ) -> bool:
     """Keep native AB and specialized masking controls on their existing contracts."""
 
-    selected = project.conditions if conditions is None else conditions
-    return (
-        project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK
-        and not any(condition_masking(project, condition) is not None
-                    for condition in selected)
-    )
+    return uses_pooled_condition_order(project, conditions)
 
 
 def effective_randomization_mode(project: ProjectFile) -> Literal["fixed", "new"]:
@@ -167,10 +161,7 @@ def run_randomization_spec(
 def randomization_protocol_identity(project: ProjectFile) -> dict[str, object] | None:
     """Include fixed authored seeds; fresh seed values are execution provenance only."""
 
-    if project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
-        return None
-    if project.conditions and all(condition_masking(project, item) is not None
-                                  for item in project.conditions):
+    if not has_ordinary_conditions(project):
         return None
     mode = effective_randomization_mode(project)
     identity: dict[str, object] = {

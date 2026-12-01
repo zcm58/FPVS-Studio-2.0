@@ -8,11 +8,11 @@ from __future__ import annotations
 import os
 from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
-from hashlib import sha256
 from pathlib import Path
 
 from PIL import Image, ImageFile
 
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.models import ImageResolution, StimulusSet
 from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.core.portable_paths import validate_portable_path_inventory
@@ -32,6 +32,17 @@ MAX_BUNDLE_IMAGE_BYTES = 64 * 1024 * 1024
 
 class ImageInspectionError(ValueError):
     """Raised when a stimulus image or source directory fails inspection."""
+
+
+def has_multiple_frames(image: Image.Image) -> bool:
+    """For TIFF probe only page two; counting all frames walks every directory."""
+    if image.format == "TIFF":
+        try:
+            image.seek(1)
+        except EOFError:
+            return False
+        return True
+    return getattr(image, "n_frames", 1) != 1
 
 
 @contextmanager
@@ -93,17 +104,7 @@ def validate_image_files(
                         raise ImageInspectionError(
                             f"Image exceeds the pixel or decoded-memory limit: {path.name}"
                         )
-                    if expected_format == "TIFF":
-                        # TIFF n_frames walks every IFD; reject as soon as page two exists.
-                        try:
-                            image.seek(1)
-                        except EOFError:
-                            multiple_frames = False
-                        else:
-                            multiple_frames = True
-                    else:
-                        multiple_frames = getattr(image, "n_frames", 1) != 1
-                    if multiple_frames:
+                    if has_multiple_frames(image):
                         raise ImageInspectionError(
                             f"Animated or multipage stimulus images are unsupported: {path.name}"
                         )
@@ -121,11 +122,7 @@ def validate_image_files(
 def compute_file_sha256(path: Path) -> str:
     """Compute a hex SHA-256 digest for a file."""
 
-    digest = sha256()
-    with filesystem_path(path).open("rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return file_sha256(filesystem_path(path))
 
 
 def inspect_source_directory(

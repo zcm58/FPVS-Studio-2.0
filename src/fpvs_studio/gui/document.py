@@ -93,11 +93,11 @@ from fpvs_studio.runtime.participant_history import (
     completed_session_seeds,
     generate_unused_session_seed,
 )
-from fpvs_studio.runtime.preflight import preflight_session_plan
-from fpvs_studio.runtime.session_export import (
+from fpvs_studio.runtime.participant_workbooks import (
     refresh_participant_summary_if_stale,
     write_group_summary,
 )
+from fpvs_studio.runtime.preflight import preflight_session_plan
 
 _SESSION_SEED_UPPER_BOUND = 2**31
 

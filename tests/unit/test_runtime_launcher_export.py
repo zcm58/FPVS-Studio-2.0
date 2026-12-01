@@ -38,10 +38,10 @@ from fpvs_studio.runtime.launcher import (
     LaunchSettings,
     launch_session,
 )
+from fpvs_studio.runtime.participant_workbooks import _weighted_mean_rt_ms
 from fpvs_studio.runtime.session_export import (
     GROUP_SUMMARY_XLSX_SHEET_NAME,
     SESSION_CONDITION_HISTORY_HEADER,
-    _weighted_mean_rt_ms,
     ensure_participant_summary,
     refresh_participant_summary_if_stale,
     write_group_summary,
@@ -863,7 +863,7 @@ def test_refresh_participant_summary_if_stale_rebuilds_missing_xlsx(
 def test_open_participant_summary_reuses_current_workbook_and_updates_stale_workbook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from fpvs_studio.runtime import session_export
+    from fpvs_studio.runtime import participant_workbooks
 
     history = tmp_path / "logs" / "session_condition_history.csv"
     history.parent.mkdir()
@@ -876,8 +876,8 @@ def test_open_participant_summary_reuses_current_workbook_and_updates_stale_work
     assert path == history.with_name("participant_summary.xlsx")
     generated = path.read_bytes()
     generated_mtime = path.stat().st_mtime_ns
-    writer_spy = Mock(wraps=session_export._write_participant_summary_xlsx)
-    monkeypatch.setattr(session_export, "_write_participant_summary_xlsx", writer_spy)
+    writer_spy = Mock(wraps=participant_workbooks._write_participant_summary_xlsx)
+    monkeypatch.setattr(participant_workbooks, "_write_participant_summary_xlsx", writer_spy)
 
     assert ensure_participant_summary(tmp_path) == path
     writer_spy.assert_not_called()
@@ -896,12 +896,12 @@ def test_open_participant_summary_reuses_current_workbook_and_updates_stale_work
 
 
 def test_open_participant_summary_propagates_denied_workbook_read(tmp_path, monkeypatch):
-    from fpvs_studio.runtime import session_export
+    from fpvs_studio.runtime import participant_workbooks
 
     path = write_participant_summary(tmp_path)
     generated = path.read_bytes()
     reader = Mock(side_effect=PermissionError("workbook is locked"))
-    monkeypatch.setattr(session_export, "load_workbook", reader)
+    monkeypatch.setattr(participant_workbooks, "load_workbook", reader)
     with pytest.raises(PermissionError, match="workbook is locked"):
         ensure_participant_summary(tmp_path)
     reader.assert_called_once_with(path, read_only=True)
@@ -1137,7 +1137,7 @@ def test_group_summary_reads_history_without_requiring_task_workbook(tmp_path, m
         raise PermissionError("Participant workbook is open in Excel")
 
     monkeypatch.setattr(
-        "fpvs_studio.runtime.session_export._write_participant_summary_xlsx", locked,
+        "fpvs_studio.runtime.participant_workbooks._write_participant_summary_xlsx", locked,
     )
     path = write_group_summary(tmp_path, tmp_path / "group.xlsx")
     workbook = load_workbook(path)
