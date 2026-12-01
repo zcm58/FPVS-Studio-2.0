@@ -7,6 +7,9 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyFileVersion("1.2.3.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("1.2.3")]
+
 namespace FPVS.Recording {
     sealed class CompanionWindow : Form {
         readonly Peer peer;
@@ -31,7 +34,7 @@ namespace FPVS.Recording {
         }
 
         public CompanionWindow() {
-            Text = "FPVS Recording Companion";
+            Text = "FPVS Recording Companion " + Application.ProductVersion;
             Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Dpi;

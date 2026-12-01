@@ -6,7 +6,7 @@ from shutil import copyfileobj
 from tempfile import NamedTemporaryFile
 from zipfile import ZipFile
 
-INSTALLER_NAME = "FPVS-Recording-Companion-1.2.0-Setup.exe"
+INSTALLER_NAME = "FPVS-Recording-Companion-1.2.3-Setup.exe"
 PAYLOAD = Path(__file__).with_name("assets") / "recording-companion.zip"
 
 
