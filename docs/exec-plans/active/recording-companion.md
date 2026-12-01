@@ -1,8 +1,8 @@
-# BioSemi Recording Companion
+# EEG Recording Companion
 
 Status: Active
 
-Build an independently installable Windows observer, pair it with Studio over the private lab network and gate BioSemi acquisition on new BDF records. Machine preferences belong in Settings. Preserve project files, compiled plans, serial triggers and Test Mode. See the [operator and protocol contract](../../../companion/README.md).
+Build an independently installable Windows observer, pair it with Studio over the private lab network and gate BioSemi and Brain Products acquisition on fresh signal records. Machine preferences belong in Settings. Preserve project files, compiled plans, serial triggers and Test Mode. See the [operator and protocol contract](../../../companion/README.md).
 
 ## Verification
 
@@ -17,3 +17,13 @@ For the visible smoke, open a disposable BioSemi project, enable the companion i
 ## Lab acceptance
 
 On the two actual workstations, verify the installed companion and enabled Studio against a disposable ActiView recording. Open Studio before ActiView starts saving, select the BDF, let it grow, pause saving, resume, disconnect Ethernet and reconnect. Confirm the launch controls follow recording status, COM3 remains available to Studio, and the next participant requires a new selection. Measure write intervals on the lab storage and verify the five-second freshness window is appropriate.
+
+For BrainVision, exercise both TriggerBox and parallel configurations. Check a Recorder 1 `.vhdr` and Recorder 2 `.bvrh` during live acquisition. Verify header-only and marker-only edits keep launch blocked, stopping the signal stream expires readiness and changing the recording system requires a new selection.
+
+The 1.1 Windows installer was built and the production client and compiled peer replayed the
+[MNE Recorder 1 fixture](https://github.com/mne-tools/mne-python/tree/main/mne/io/brainvision/tests/data)
+and [Brain Products Recorder 2 fixture](https://github.com/brain-products/bvrf_reader/tree/main/tests/fixtures).
+The expected signal frame sizes were 64 and 12 bytes, respectively. Each unlocked only on
+the second observed complete frame. The new Studio client also verified a replayed BioSemi
+recording using the original companion 1.0 executable and blocked BrainVision with that version.
+The 1.1 branch precommit passed 6,774 tests with 42 skips. All 14 focused companion tests passed on Windows. Live two-PC acquisition and visible GUI checks remain pending.

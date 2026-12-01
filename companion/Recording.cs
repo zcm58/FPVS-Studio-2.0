@@ -1,5 +1,6 @@
 // FPVS Recording Companion protocol v1. Built with the Windows .NET Framework compiler.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -11,8 +12,11 @@ using Microsoft.Win32.SafeHandles;
 using System.Text;
 
 namespace FPVS.Recording {
-    public sealed class BdfMonitor {
+    public sealed class RecordingMonitor {
         string path;
+        public bool BrainVision { get; set; }
+        BrainVisionHeader layout;
+        FileInformation headerId;
         long recordBytes, records, length;
         // Windows can preserve a path's creation time across replacement (NTFS tunneling).
         // Compare the file object itself before crediting another record to this selection.
@@ -34,6 +38,7 @@ namespace FPVS.Recording {
 
         public void Select(string file) {
             path = file;
+            layout = null;
             identityKnown = false;
             recordBytes = 0;
             observations = 0;
@@ -77,24 +82,64 @@ namespace FPVS.Recording {
             recordBytes = size;
         }
 
+        static FileStream Open(string name) {
+            return new FileStream(name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        }
+
+        static FileInformation Identify(FileStream file) {
+            FileInformation id;
+            if (!GetFileInformationByHandle(file.SafeFileHandle, out id))
+                throw new IOException("Cannot identify the recording file.");
+            return id;
+        }
+
+        // Header files can be rewritten while recording. Reparse changed metadata,
+        // and require reselection if the header, signal path or sample layout changes.
+        string ResolveSignal() {
+            string extension = Path.GetExtension(path).ToLowerInvariant();
+            if (!BrainVision) {
+                if (extension != ".bdf") throw new InvalidDataException();
+                return path;
+            }
+            if (extension != ".vhdr" && extension != ".bvrh") throw new InvalidDataException();
+            using (var header = Open(path)) {
+                var id = Identify(header);
+                if (layout != null && (id.Volume != headerId.Volume || id.IndexHigh != headerId.IndexHigh
+                    || id.IndexLow != headerId.IndexLow)) return null;
+                if (layout == null || id.SizeLow != headerId.SizeLow || id.SizeHigh != headerId.SizeHigh
+                    || !id.Written.Equals(headerId.Written) || recordBytes == 0) {
+                    var next = BrainVisionHeader.Read(path, header);
+                    if (layout != null && (layout.FrameBytes != next.FrameBytes ||
+                        !String.Equals(layout.SignalPath, next.SignalPath, StringComparison.OrdinalIgnoreCase)))
+                        return null;
+                    layout = next;
+                    headerId = id;
+                }
+                return layout.SignalPath;
+            }
+        }
+
         public string Sample() {
             if (path == null) return "waiting";
             try {
-                if (!String.Equals(Path.GetExtension(path), ".bdf", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException();
-                using (var f = new FileStream(path, FileMode.Open, FileAccess.Read,
-                    FileShare.ReadWrite | FileShare.Delete)) {
+                string signal = ResolveSignal();
+                if (signal == null) {
+                    Select(null);
+                    return "waiting";
+                }
+                using (var f = Open(signal)) {
                     long bytes = f.Length;
-                    FileInformation id;
-                    if (!GetFileInformationByHandle(f.SafeFileHandle, out id))
-                        throw new IOException("Cannot identify the BDF.");
+                    FileInformation id = Identify(f);
                     if (identityKnown && (id.Volume != volume || id.IndexHigh != indexHigh
                         || id.IndexLow != indexLow || bytes < length)) {
                         Select(null);
                         return "waiting";
                     }
                     if (recordBytes == 0) {
-                        ReadFormat(f);
+                        if (BrainVision) {
+                            headerBytes = 0;
+                            recordBytes = layout.FrameBytes;
+                        } else ReadFormat(f);
                         identityKnown = true;
                         volume = id.Volume;
                         indexHigh = id.IndexHigh;
@@ -116,6 +161,10 @@ namespace FPVS.Recording {
             } catch (IOException) { }
               catch (UnauthorizedAccessException) { }
               catch (InvalidDataException) { }
+              catch (ArgumentException) { }
+              catch (KeyNotFoundException) { }
+              catch (FormatException) { }
+              catch (OverflowException) { }
             recordBytes = 0;
             observations = 0;
             return "invalid";
@@ -128,7 +177,7 @@ namespace FPVS.Recording {
         readonly Stopwatch clock = Stopwatch.StartNew();
         long lastRequest;
         public string Visit { get; private set; }
-        public readonly BdfMonitor FileMonitor = new BdfMonitor();
+        public readonly RecordingMonitor FileMonitor = new RecordingMonitor();
         public string State { get; private set; }
 
         public Peer(byte[] secret, int port) {
@@ -167,11 +216,13 @@ namespace FPVS.Recording {
                 byte[] bytes = socket.Receive(ref sender);
                 if (bytes.Length != 136) continue;
                 string[] fields = Encoding.ASCII.GetString(bytes).Split(' ');
-                if (fields.Length != 4 || fields[0] != "FPVS1" || !IsToken(fields[1])
+                if (fields.Length != 4 || (fields[0] != "FPVS1" && fields[0] != "FPBV1") || !IsToken(fields[1])
                     || !IsToken(fields[2])) continue;
                 string challenge = String.Join(" ", fields, 0, 3);
                 if (!Matches(fields[3], Sign(challenge))) continue;
-                if (Visit != null && Visit != fields[1]) continue;
+                bool brainVision = fields[0] == "FPBV1";
+                if (Visit != null && (Visit != fields[1] || FileMonitor.BrainVision != brainVision)) continue;
+                FileMonitor.BrainVision = brainVision;
                 Visit = fields[1];
                 lastRequest = clock.ElapsedMilliseconds;
                 string name = State == "ready" ?

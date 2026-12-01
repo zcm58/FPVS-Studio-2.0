@@ -1419,9 +1419,9 @@ This wording/token update retains backend eligibility, Test/Pilot bypasses and t
 persisted `launch/require_biosemi_recording_confirmation` and
 `launch/show_sophia_mode_ticker` preference keys.
 
-Settings > Recording offers an optional machine-local **Require an active BDF before launching**
-check for BioSemi acquisition. Home and Run display the recording status and disable launch
-until the paired recording PC observes the selected file growing. Studio requests a fresh
+Settings > Recording offers an optional machine-local **Verify recording before launch**
+check for BioSemi and Brain Products acquisition. Home and Run display the recording status and disable launch
+until the paired recording PC observes new records in the selected recording’s signal file. Studio requests a fresh
 status again immediately before dispatching playback. Experiment Test Mode and local pilot
 runs skip this check. See [Recording Companion setup](../companion/README.md).
 

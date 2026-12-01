@@ -85,6 +85,7 @@ from fpvs_studio.gui.document_support import (
 from fpvs_studio.preprocessing.manifest import read_stimulus_manifest
 from fpvs_studio.preprocessing.models import StimulusManifest
 from fpvs_studio.preprocessing.normalization import ImageNormalizationScan
+from fpvs_studio.recording_companion import recorder_family
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL, VALID_EXPORT_MODES
 from fpvs_studio.runtime.launcher import launch_session
 from fpvs_studio.runtime.participant_history import (
@@ -278,12 +279,14 @@ class ProjectDocument(
         return self._session_export_mode
 
     @property
+    def companion_family(self) -> str | None:
+        return recorder_family(self.recording_configuration.get("recording_backend"))
+
+    @property
     def companion_required(self) -> bool:
         return (
             self.companion.settings[0] and not self.local_testing_enabled
-            and self.recording_configuration.get("recording_backend") in (
-                "serial", "biosemi_active_three",
-            )
+            and self.companion_family is not None
         )
 
     def companion_blocker(self) -> str:

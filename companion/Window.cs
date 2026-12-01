@@ -62,7 +62,7 @@ namespace FPVS.Recording {
                 address.Text = adapters[networks.SelectedIndex].Address;
             };
             AddField(panel, "Pairing key for Studio Settings", Peer.Hex(key));
-            select.Text = "Select this visit's BDF…";
+            select.Text = "Select recording…";
             select.AutoSize = true;
             select.Enabled = false;
             select.Click += Choose;
@@ -83,8 +83,9 @@ namespace FPVS.Recording {
         }
         void Choose(object sender, EventArgs args) {
             string visit = peer.Visit;
-            using (var dialog = new OpenFileDialog { Title = "Select the BDF being saved by ActiView",
-                Filter = "BioSemi recording (*.bdf)|*.bdf", CheckFileExists = true }) {
+            bool bv = peer.FileMonitor.BrainVision;
+            using (var dialog = new OpenFileDialog { Title = bv ? "Select this visit's BrainVision header" : "Select this visit's ActiView recording",
+                Filter = bv ? "BrainVision recording header (*.vhdr;*.bvrh)|*.vhdr;*.bvrh" : "BioSemi recording (*.bdf)|*.bdf", CheckFileExists = true }) {
                 if (dialog.ShowDialog(this) == DialogResult.OK && visit != null && visit == peer.Visit)
                     peer.FileMonitor.Select(dialog.FileName);
             }
@@ -99,11 +100,16 @@ namespace FPVS.Recording {
             select.Enabled = peer.Visit != null;
             paired |= select.Enabled;
             if (!select.Enabled) status.Text = paired
-                ? "Waiting for Studio's next check. Keep ActiView saving while the experiment runs."
+                ? "Waiting for Studio's next check. Keep recording while the experiment runs."
                 : "Enter the address and pairing key in Studio Settings → Recording.";
+            else if (peer.State == "waiting" && peer.FileMonitor.BrainVision)
+                status.Text = "Start saving in BrainVision Recorder, then select this visit's .vhdr or .bvrh header.";
             else if (peer.State == "waiting") status.Text = "Studio is connected. Start saving in ActiView and select this visit's BDF.";
+            else if (peer.State == "idle" && peer.FileMonitor.BrainVision)
+                status.Text = peer.FileMonitor.Name + " — No new EEG samples yet. Check that Recorder is saving.";
             else if (peer.State == "idle") status.Text = peer.FileMonitor.Name + " — Waiting for new records. Check Start File and Pause Save in ActiView.";
             else if (peer.State == "ready") status.Text = peer.FileMonitor.Name + " — Recording verified. You can launch from Studio.";
+            else if (peer.FileMonitor.BrainVision) status.Text = "Cannot read this recording. Check that the header and signal file are in the same folder.";
             else status.Text = "Cannot read the BDF. Check the file and select it again.";
         }
         protected override void Dispose(bool disposing) {

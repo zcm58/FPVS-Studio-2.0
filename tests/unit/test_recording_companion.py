@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import json
 import os
 import socket
 import subprocess
@@ -48,21 +49,30 @@ def test_client_validates_reply_before_enabling_launch(case, monkeypatch):
         )
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows companion uses .NET Framework")
-def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch):
+@pytest.fixture(scope="module")
+def compiled_peer(tmp_path_factory):
+    if sys.platform != "win32":
+        pytest.skip("Windows companion uses .NET Framework")
+    tmp_path = tmp_path_factory.mktemp("companion-build")
     root = Path(__file__).resolve().parents[2]
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     companion = tmp_path / "RecordingCompanion.exe"
     subprocess.run([
-        str(compiler), "/nologo", "/target:winexe", f"/out:{companion}",
-        str(root / "companion/Recording.cs"), str(root / "companion/Window.cs"),
+        str(compiler), "/nologo", "/target:winexe", "/reference:System.Web.Extensions.dll",
+        f"/out:{companion}",
+        *(str(src) for src in sorted((root / "companion").glob("*.cs"))),
     ], check=True)
     exe = tmp_path / "peer.exe"
     subprocess.run([
         str(compiler), "/nologo", f"/out:{exe}", f"/reference:{companion}",
         str(root / "tests/fixtures/recording_companion/PeerHarness.cs"),
     ], check=True)
-    peer = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    return exe
+
+
+def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch, compiled_peer):
+    peer = subprocess.Popen([str(compiled_peer)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            text=True)
     visit = "11" * 16
 
     def check():
@@ -122,6 +132,97 @@ def test_compiled_peer_requires_fresh_complete_bdf_records(tmp_path, monkeypatch
         assert check() == (False, client.OFFLINE)
         time.sleep(5.1)
         expect("select this visit")
+    finally:
+        peer.kill()
+        peer.communicate(timeout=5)
+
+@pytest.mark.parametrize(("backend", "expected"), [
+    ("serial", "biosemi"), ("biosemi_active_three", "biosemi"),
+    ("brainproducts_triggerbox", "brainvision"), ("brainproducts_parallel", "brainvision"),
+    ("unicorn_udp", None), (None, None),
+])
+def test_recorder_selected_by_studio_backend(backend, expected):
+    assert client.recorder_family(backend) == expected
+
+
+@pytest.mark.parametrize("extension", [".vhdr", ".bvrh"])
+def test_brainvision_checks_signal_growth_and_identity(tmp_path, monkeypatch, compiled_peer,
+                                                      extension):
+    header = tmp_path / ("visit" + extension)
+    if extension == ".vhdr":
+        signal = tmp_path / "visit-signal.eeg"
+        content = (
+            "Brain Vision Data Exchange Header File Version 1.0\n[Common Infos]\n"
+            "NumberOfChannels=2\nDataFile=$b-signal.eeg\nDataFormat=BINARY\n"
+            "DataOrientation=MULTIPLEXED\n[Binary Infos]\nBinaryFormat=IEEE_FLOAT_32\n"
+        )
+    else:
+        signal = header.with_suffix(".bvrd")
+        content = json.dumps({"EEGModality": {
+            "Channels": [{"Name": "C3"}, {"Name": "C4"}],
+            "BVRFFiles": {"DataFile": {"NumericDataType": "Single"}},
+        }})
+    peer = subprocess.Popen([str(compiled_peer)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            text=True)
+    visit = "33" * 16
+
+    def check():
+        return client.probe("127.0.0.1", "00" * 16, visit, "brainvision")
+
+    def expect(fragment):
+        deadline = time.monotonic() + 3
+        while True:
+            ready, message = check()
+            if not ready and fragment in message:
+                return
+            assert time.monotonic() < deadline, (ready, message)
+            time.sleep(0.05)
+
+    def select(path):
+        peer.stdin.write(str(path) + "\n")
+        peer.stdin.flush()
+
+    try:
+        monkeypatch.setattr(client, "PORT", int(peer.stdout.readline()))
+        expect("select its header")
+        select(header.with_suffix(".bdf"))
+        expect("Cannot read")
+        header.write_text("bad header", encoding="utf-8")
+        select(header)
+        expect("Cannot read")
+        header.write_text(content, encoding="utf-8-sig")
+        expect("Cannot read")
+        if extension == ".vhdr":
+            outside = tmp_path.parent / "other-visit.eeg"
+            outside.write_bytes(bytes(800))
+            for invalid_name in ("../other-visit.eeg", "NUL.eeg"):
+                header.write_text(content.replace("$b-signal.eeg", invalid_name), encoding="utf-8")
+                expect("Cannot read")
+            header.write_text(content, encoding="utf-8")
+        signal.write_bytes(bytes(800))
+        expect("No new EEG")
+        with signal.open("ab", buffering=0) as writer:
+            marker = header.with_suffix(".vmrk" if extension == ".vhdr" else ".bvrm")
+            marker.write_bytes(bytes(100))
+            writer.write(bytes(7))
+            expect("No new EEG")
+            writer.write(bytes(1))
+            expect("No new EEG")
+            writer.write(bytes(8))
+        assert check() == (True, header.name)
+        assert not client.probe("127.0.0.1", "00" * 16, visit, "biosemi")[0]
+        for _ in range(4):
+            time.sleep(1)
+            check()
+        expect("No new EEG")
+        header.write_text("incomplete header", encoding="utf-8")
+        expect("Cannot read")
+        header.write_text(content, encoding="utf-8")
+        expect("No new EEG")
+        signal.rename(tmp_path / "old.bin")
+        expect("Cannot read")
+        signal.write_bytes(bytes(8192))
+        expect("select its header")
     finally:
         peer.kill()
         peer.communicate(timeout=5)

@@ -26,6 +26,7 @@ class CompanionGate(QObject):
     def __init__(self, parent: ProjectDocument) -> None:
         super().__init__(parent)
         self.document = parent
+        self.family: str | None = None
         self.playing = False
         self.playback_changed.connect(self._set_playing)
         self.settings = (False, "", "")
@@ -46,7 +47,9 @@ class CompanionGate(QObject):
 
     def sync(self, *, force: bool = False) -> None:
         required = self.document.companion_required and not self.playing
-        if force or self.timer.isActive() != required:
+        family = self.document.companion_family if required else None
+        if force or self.family != family or self.timer.isActive() != required:
+            self.family = family
             self.timer.stop()
             self.reset()
             if required:
@@ -69,7 +72,10 @@ class CompanionGate(QObject):
         """Recheck the selected recording in the launch worker before starting playback."""
         _, host, key = self.settings
         visit = self.visit
-        ready, message = probe(host, key, visit)
+        family = self.family
+        if family is None:
+            raise ValueError("Check the recording setup and launch again.")
+        ready, message = probe(host, key, visit, family)
         if not ready:
             raise ValueError(message)
         if self.visit != visit or self.result != (True, message):
@@ -115,4 +121,5 @@ class CompanionGate(QObject):
                 self.changed.emit()
         _, host, key = self.settings
         self.request_started = monotonic()
-        self.pending = _pool.submit(probe, host, key, self.visit)
+        if self.family is not None:
+            self.pending = _pool.submit(probe, host, key, self.visit, self.family)

@@ -13,7 +13,15 @@ OFFLINE = ("Cannot reach Recording Companion. Open it on the recording PC and ch
            "the address, pairing key and Ethernet connection.")
 
 
-def probe(host: str, key: str, visit: str) -> tuple[bool, str]:
+def recorder_family(backend: object) -> str | None:
+    if backend in ("serial", "biosemi_active_three"):
+        return "biosemi"
+    if backend in ("brainproducts_triggerbox", "brainproducts_parallel"):
+        return "brainvision"
+    return None
+
+
+def probe(host: str, key: str, visit: str, family: str = "biosemi") -> tuple[bool, str]:
     try:
         address = str(IPv4Address(host))
         secret = bytes.fromhex(key)
@@ -22,7 +30,11 @@ def probe(host: str, key: str, visit: str) -> tuple[bool, str]:
     except ValueError:
         return False, "Enter the recording PC's IPv4 address and pairing key in Settings."
 
-    challenge = f"FPVS1 {visit} {secrets.token_hex(16)}".encode("ascii")
+    if family not in ("biosemi", "brainvision"):
+        return False, "Recording Companion does not support this recording system."
+    brainvision = family == "brainvision"
+    protocol = "FPBV1" if brainvision else "FPVS1"
+    challenge = f"{protocol} {visit} {secrets.token_hex(16)}".encode("ascii")
 
     def sign(data: bytes) -> bytes:
         return hmac.new(secret, data, hashlib.sha256).hexdigest().encode("ascii")
@@ -39,8 +51,17 @@ def probe(host: str, key: str, visit: str) -> tuple[bool, str]:
         state, name = body[len(challenge) + 1:].split(b" ", 1)
         if state == b"ready":
             filename = base64.b64decode(name, validate=True).decode("utf-8")
-            if filename.lower().endswith(".bdf"):
+            extensions = (".vhdr", ".bvrh") if brainvision else (".bdf",)
+            if filename.lower().endswith(extensions):
                 return True, filename
+        if brainvision:
+            if state == b"waiting":
+                return False, "Start recording in BrainVision Recorder, then select its header."
+            if state == b"invalid":
+                return False, ("Cannot read the BrainVision recording. Select its .vhdr or .bvrh "
+                               "header and check that the signal file is in the same folder.")
+            if state == b"idle":
+                return False, "No new EEG samples yet. Check that BrainVision Recorder is saving."
         if state == b"waiting":
             return False, ("Start saving in ActiView, then select this visit's BDF "
                            "on the recording PC.")
@@ -51,4 +72,6 @@ def probe(host: str, key: str, visit: str) -> tuple[bool, str]:
             return False, "The BDF is not growing yet. Check Start File and Pause Save in ActiView."
     except (OSError, ValueError):
         pass
+    if brainvision:
+        return False, (OFFLINE + " BrainVision requires Recording Companion 1.1 or later.")
     return False, OFFLINE

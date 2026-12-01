@@ -1256,6 +1256,14 @@ def test_recording_companion_settings_and_launch_gate(qtbot, controller, tmp_pat
     qtbot.waitUntil(home.launch_button.isEnabled)
     assert run.launch_button.isEnabled() and window.launch_action.isEnabled()
     assert answer[1] in home.companion_status.text()
+    biosemi_visit = document.companion.visit
+    answer[:] = [False, "No new EEG samples yet."]
+    document.set_recording_configuration({"recording_backend": "brainproducts_triggerbox"})
+    assert document.companion.family == "brainvision"
+    assert document.companion.visit != biosemi_visit
+    assert not home.launch_button.isEnabled() and not run.launch_button.isEnabled()
+    answer[:] = [True, "participant-01.bvrh"]
+    qtbot.waitUntil(home.launch_button.isEnabled)
     previous_visit = document.companion.visit
     with document.companion.acquisition():
         assert not document.companion.timer.isActive()
