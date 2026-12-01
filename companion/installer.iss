@@ -4,6 +4,7 @@ AppName=FPVS Recording Companion
 AppVersion=1.1.1
 DefaultDirName={localappdata}\Programs\FPVS Recording Companion
 PrivilegesRequired=lowest
+SetupIconFile=recording-companion.ico
 UninstallDisplayIcon={app}\RecordingCompanion.exe
 OutputBaseFilename=FPVS-Recording-Companion-1.1.1-Setup
 [Files]

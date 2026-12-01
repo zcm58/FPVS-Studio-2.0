@@ -32,6 +32,7 @@ namespace FPVS.Recording {
 
         public CompanionWindow() {
             Text = "FPVS Recording Companion";
+            Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(480, 285);
