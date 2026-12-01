@@ -76,7 +76,7 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | Windows/Mac presentation monitor | `gui/monitor_selection_dialog.py`, `runtime/windows_display.py`, `runtime/macos_display.py`, `runtime/display_refresh.py`, `runtime/macos_session_process.py`, `engines/psychopy_window.py`; [launch contract](docs/GUI_WORKFLOW.md#launch) |
 | Trigger Tester | `gui/trigger_tester.py`, `triggers/manual.py`, `triggers/unicorn_udp_backend.py`, port discovery |
 | Interrupted occurrence recovery | `runtime/condition_recovery.py` |
-| Participant results | `runtime/session_export.py`, `runtime/participant_results.py`, [workbooks](src/fpvs_studio/runtime/participant_workbooks.py); [contract](docs/RUNTIME_EXECUTION.md#exports) |
+| Participant results | `runtime/session_export.py`, `runtime/participant_results.py`, [workbooks](src/fpvs_studio/runtime/participant_workbooks.py), [I/O](src/fpvs_studio/runtime/research_io.py); [contract](docs/RUNTIME_EXECUTION.md#exports) |
 | Settings preferences and account entry | `gui/settings_dialog.py`, `gui/controller.py`; [Settings workflow](docs/GUI_WORKFLOW.md#settings-appearance-and-layout) |
 | GUI task lifetime through native cleanup | `gui/update_lifecycle.py`, `gui/thread_completion.py` |
 | Mac repair/reporting/display/input adapters | `scripts/macos-source.sh`, `Repair Mac 2.py`, `Repair Mac 2.command`, `scripts/macos_pycharm.py`, `runtime/macos_display.py`, `runtime/macos_session_process.py`, `engines/psychopy_macos_display.py`, `gui/local_test_display_dialog.py`, `gui/native_files.py`; [support](docs/MACOS_SUPPORT.md) |

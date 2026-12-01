@@ -50,7 +50,7 @@ flow, scoring, recovery and exports. Read the relevant section of
   cohort from retained evidence. See the [whole-study wire contract](../../../docs/PROJECT_CONFIG.md#whole-study-handoff).
 - `session_export.py` coordinates output. `reporting_csv.py` commits CSV rows,
   `task_response_export.py` checkpoints and exports answers, and `participant_workbooks.py`
-  builds participant and group spreadsheets. Journal operations can run independently of XLSX.
+  builds participant and group spreadsheets. `research_io.py` validates research CSV rows and atomically publishes workbooks. Journal operations can run independently of XLSX.
 - Full exports write numbered visit folders under `runs/`; compact writes project logs
   without detailed run folders. Canonical filenames/schema compatibility are in the
   runtime contract. Raw task answers stay out of application logs and generic summary

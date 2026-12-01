@@ -26,6 +26,7 @@ from fpvs_studio.runtime.participant_history import (
     participant_session_history_identity,
     session_history_rows_aborted,
 )
+from fpvs_studio.runtime.research_io import save_workbook_atomically
 
 __all__ = [
     "FIXATION_TASK_ACCURACY_FILENAME",
@@ -132,7 +133,7 @@ def write_fixation_task_accuracy_xlsx(
 
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        workbook.save(path)
+        save_workbook_atomically(workbook, path)
     except OSError as exc:
         raise FixationExportError(
             "The fixation task accuracy workbook could not be saved."

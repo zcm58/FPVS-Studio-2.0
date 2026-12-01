@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from fpvs_studio.core.serialization import replace_file_atomically
+from fpvs_studio.runtime.research_io import read_research_csv
 
 
 def write_csv(path: Path, header: Iterable[str], rows: Iterable[Iterable[object]] = ()) -> None:
@@ -49,8 +50,7 @@ def commit_numbered_rows(
     incoming = list(csv.DictReader(incoming_buffer))
     existing: list[dict[str, str]] = []
     if path.is_file() and path.stat().st_size:
-        _upgrade_csv_header(path, header)
-        existing = read_csv_rows(path)
+        existing = _upgrade_csv_header(path, header)
     replacements = {
         tuple(row.get(column, "") for column in identity): row
         for row in incoming if row.get("participant_session_number")
@@ -80,52 +80,19 @@ def spreadsheet_safe_value(value: object) -> object:
     return f"'{value}" if visible_prefix.startswith(("=", "+", "-", "@")) else value
 
 
-def _upgrade_csv_header(path: Path, header: list[str]) -> None:
-    """Add compatible export fields with an atomic replacement of the old table."""
-
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if reader.fieldnames and len(set(reader.fieldnames)) != len(reader.fieldnames):
-            raise ValueError(
-                f"{path.name} has duplicate column names; existing data was preserved."
-            )
-        if reader.fieldnames == header:
-            return
-        if not reader.fieldnames or any(column not in header for column in reader.fieldnames):
+def _upgrade_csv_header(path: Path, header: list[str]) -> list[dict[str, str]]:
+    columns, rows = read_research_csv(path)
+    if columns != header:
+        if not columns or any(column not in header for column in columns):
             raise ValueError(
                 f"{path.name} has an incompatible header; existing data was preserved."
             )
-        rows = list(reader)
-    if any(None in row for row in rows):
-        raise ValueError(f"{path.name} has malformed rows; existing data was preserved.")
-    temporary_path: Path | None = None
-    try:
-        with NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="", dir=path.parent,
-            prefix=f".{path.name}.", suffix=".tmp", delete=False,
-        ) as handle:
-            temporary_path = Path(handle.name)
-            writer = csv.writer(handle)
-            writer.writerow(header)
-            writer.writerows([row.get(column, "") for column in header] for row in rows)
-        replace_file_atomically(temporary_path, path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+        write_csv(path, header, ([row.get(column, "") for column in header] for row in rows))
+    return rows
 
 
 def read_csv_rows(path: Path) -> list[dict[str, str]]:
-    with path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if reader.fieldnames and len(set(reader.fieldnames)) != len(reader.fieldnames):
-            raise ValueError(f"{path.name} contains duplicate column names.")
-        rows = list(reader)
-        if any(None in row for row in rows):
-            raise ValueError(f"{path.name} contains malformed rows.")
-        return [
-            {str(key): "" if value is None else value for key, value in row.items() if key}
-            for row in rows
-        ]
+    return read_research_csv(path)[1]
 
 
 def format_float(value: float | None) -> str:
