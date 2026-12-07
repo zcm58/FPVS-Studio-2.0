@@ -552,7 +552,11 @@ def test_checked_in_verification_config_is_valid() -> None:
         "updates",
     }
     assert "tests/unit/test_qt_test_registry.py" in scopes["repo"].tests
-    assert scopes["gui"].full_tests == ("tests/gui",)
+    assert scopes["gui"].full_tests == (
+        "tests/gui",
+        "tests/unit/test_document_conditions.py",
+        "tests/unit/test_document_summary_refresh.py",
+    )
     assert "tests/unit/test_library_client.py" in scopes["library"].tests
     assert "tests/unit/test_library_cache.py" in scopes["library"].tests
     assert "tests/unit/test_library_credentials.py" in scopes["library"].tests

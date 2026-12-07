@@ -1,5 +1,15 @@
 # GUI Workflow
 
+## GUI task routes
+
+- **Open or switch projects.** See [opening and saving](#project-opening-and-saving) for project formats and [responsiveness](#authoring-and-project-discovery-responsiveness) for slow reads, cancellations and stale results.
+- **Edit conditions in Setup.** See [Home and Setup](#existing-home-and-setup-flow) for copying conditions and editing sources, and [Setup acceptance](#setup-design-and-manual-acceptance) for the visible workflow.
+- **Launch with current participant results.** See [Launch](#launch) for preflight and [participant results workbook](#participant-results-workbook) for summary refresh.
+
+The [project document recipes](agent/task-recipes.md#project-document-workflows) pair these workflows with their source owners and focused tests.
+
+## Startup crash reporting
+
 Settings > Diagnostics exposes default-on automatic error and crash reporting at the shared
 `860x560` minimum and `1000x680` default sizes. The checkbox shows the preference
 and carries the current status in its tooltip and accessible description. On the

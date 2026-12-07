@@ -7,6 +7,14 @@ See [Data sharing](DATA_SHARING.md) for capture/recovery, privacy and delivery o
 
 Phase 4 introduces the first real execution path from `SessionPlan` to PsychoPy.
 
+## Runtime task routes
+
+| Task and contract | Source owner | Regression coverage |
+| --- | --- | --- |
+| [Measure playback cadence](#playback-cadence-reporting) and export it per run | [Flip-time calculation](../src/fpvs_studio/engines/psychopy_timing.py) · [Session export](../src/fpvs_studio/runtime/session_export.py) | [Complete and incomplete flip timing](../tests/unit/test_psychopy_engine.py) · [Full and compact exports, legacy history](../tests/unit/test_runtime_launcher_export.py) |
+| [Recover an interrupted condition](#interrupted-condition-recovery) | [Checkpoint, discovery and rerun logic](../src/fpvs_studio/runtime/condition_recovery.py) | [Interrupted vs. completed runs, locks and acknowledgements](../tests/unit/test_condition_recovery.py) |
+| [Export the completed study to Toolbox](PROJECT_CONFIG.md#whole-study-handoff) | [Session acquisition evidence](../src/fpvs_studio/runtime/acquisition_evidence.py) · [Study handoff writer](../src/fpvs_studio/runtime/study_handoff.py) | [Multiple visits, historical sessions and missing evidence](../tests/unit/test_whole_study_handoff.py) |
+
 ## Ownership split
 
 - core compiles neutral contracts

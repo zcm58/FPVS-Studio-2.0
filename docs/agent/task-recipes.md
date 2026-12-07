@@ -48,7 +48,6 @@ findings that meet its tracking rules.
 | Cognitive Load creation and Masking marker authoring | `gui/create_project_dialog.py`, `gui/condition_modifier_dialog.py` | [Cognitive Load](../COGNITIVE_LOAD_FPVS.md), [Masking](../MASKING.md) |
 | Find Action and condition search | `gui/action_palette.py`, `gui/main_window.py`; `tests/gui/test_condition_search.py` | [Action discovery](../GUI_WORKFLOW.md#action-discovery-and-condition-search) |
 | Manage Projects rename/discovery | `gui/manage_projects_dialog.py`, `gui/controller.py`, `core/project_service.py`; `tests/unit/test_project_service.py` | [Project opening/saving](../GUI_WORKFLOW.md#project-opening-and-saving) |
-| Opening, hidden-page refresh and stale jobs | `gui/controller.py`, `gui/document.py`; `tests/gui/test_frontend_responsiveness.py`, `tests/gui/test_hidden_page_refresh.py` | [Responsiveness](../GUI_WORKFLOW.md#authoring-and-project-discovery-responsiveness) |
 | Windows long paths and scaled display | `core/paths.py`, affected I/O caller; `tests/unit/test_bundle_open_setup.py` | [Security](../SECURITY.md), relevant [GUI workflow](../GUI_WORKFLOW.md) section |
 | Windows source setup and PyCharm | `Setup Windows.cmd`, `scripts/setup_windows.ps1`, `scripts/windows_pycharm.py`; `tests/unit/test_windows_source_setup.py` | [Windows source setup](../ENVIRONMENT.md#windows-source-setup) |
 | Retained image/AB editors and category repair | `core/experiment_design.py`, `gui/attentional_blink_stream_designer.py`, `gui/attentional_blink_character_size.py` | [Categories](../EXPERIMENT_CATEGORIES.md), [designer](../VISUAL_EXPERIMENT_DESIGNER.md) |
@@ -57,6 +56,16 @@ Use the GUI scope for interactions, project-io for persistence and core/compiler
 validation or scheduling. Preserve timing/navigation aliases and drafts. Retained
 editor source is not permission to reintroduce a guided Design step. Thumbnail
 caches are scoped to an update; do not cache mutable project validation across edits.
+
+### Project document workflows
+
+| Task and contract | Start in | Focused coverage |
+| --- | --- | --- |
+| [Open or switch projects](../GUI_WORKFLOW.md#project-opening-and-saving) while a previous read or page refresh is pending | [Controller](../../src/fpvs_studio/gui/controller.py), [project document](../../src/fpvs_studio/gui/document.py) | [Canceled reads and failed opens](../../tests/gui/test_frontend_responsiveness.py), [hidden pages show the latest document](../../tests/gui/test_hidden_page_refresh.py) |
+| [Copy, save or duplicate conditions in Setup](../GUI_WORKFLOW.md#existing-home-and-setup-flow) | [Condition edits](../../src/fpvs_studio/gui/document_conditions.py) | [Saved image variants and independent word sets](../../tests/unit/test_document_conditions.py) |
+| Defer [participant summary](../GUI_WORKFLOW.md#participant-results-workbook) refresh on open and rebuild stale results at launch | [Project document](../../src/fpvs_studio/gui/document.py) | [Workbook handling on open and launch](../../tests/unit/test_document_summary_refresh.py) |
+
+The `gui` full scope includes both project document test modules under `tests/unit/`. Follow the [verification tiers](agent-index.md#verification-tiers) for visible Qt execution.
 
 ## Timing, Seeds, Tasks and Accuracy
 
