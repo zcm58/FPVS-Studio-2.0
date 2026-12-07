@@ -1,5 +1,19 @@
 # Output isolation shared by the developer build stages; never used by installed apps.
 
+function Get-CleanPackagingCommit {
+    param([Parameter(Mandatory = $true)][string]$RepoRoot)
+
+    if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return }
+    $top = & git -C $RepoRoot rev-parse --show-toplevel
+    if ($LASTEXITCODE -ne 0 -or [IO.Path]::GetFullPath($top) -ne [IO.Path]::GetFullPath($RepoRoot)) {
+        return
+    }
+    $head = & git -C $RepoRoot rev-parse --verify --quiet HEAD
+    if ($LASTEXITCODE -ne 0 -or $head -cnotmatch '\A[0-9a-f]{40}\z') { return }
+    $changes = @(& git -C $RepoRoot status --porcelain=v1 --untracked-files=all --ignore-submodules=none)
+    if ($LASTEXITCODE -eq 0 -and $changes.Count -eq 0) { return $head }
+}
+
 function Assert-PackagingBuildLabel {
     param([string]$BuildLabel)
 
@@ -121,4 +135,25 @@ function Remove-PackagingOutput {
         }
     }
     Remove-Item -LiteralPath $target -Recurse -Force
+}
+
+function Clear-PackagingSourceReceipt {
+    param(
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [Parameter(Mandatory = $true)][string]$Directory,
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('studio-bundle-source.json', 'installer-source.json')][string]$Name
+    )
+    $parent = Assert-PackagingOutputPath -RepoRoot $RepoRoot -TargetPath $Directory
+    $path = Join-Path $parent $Name
+    try {
+        $file = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+    }
+    catch [System.Management.Automation.ItemNotFoundException] {
+        return
+    }
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Refusing unexpected packaging receipt type: $path"
+    }
+    Remove-Item -LiteralPath $path -Force
 }

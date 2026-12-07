@@ -10,9 +10,11 @@ param(
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$sourceCommit = & (Join-Path $PSScriptRoot 'assert_installer_main.ps1')
 . (Join-Path $PSScriptRoot "script_helpers.ps1")
 . (Join-Path $PSScriptRoot "build_paths.ps1")
 $BuildPaths = Get-PackagingBuildPaths -RepoRoot $RepoRoot -BuildLabel $BuildLabel
+$bundleReceipt = Join-Path $BuildPaths.WorkRoot 'studio-bundle-source.json'
 $Python = Resolve-RepoPython -RepoRoot $RepoRoot
 $SpecPath = Join-Path $RepoRoot "packaging\inno\fpvs_studio.iss"
 $BundleRoot = $BuildPaths.BundleRoot
@@ -153,6 +155,12 @@ try {
         Remove-Item -LiteralPath $BuildPaths.DllAuditReceipt -Force
     }
     Assert-BundleInput
+    $sourceReceipt = Join-Path $InventoryOutputDir 'installer-source.json'
+    Clear-PackagingSourceReceipt -RepoRoot $RepoRoot -Directory $InventoryOutputDir -Name 'installer-source.json'
+    if (-not (Test-Path -LiteralPath $bundleReceipt -PathType Leaf) -or
+        (Get-Content -Raw -LiteralPath $bundleReceipt | ConvertFrom-Json).source_commit -cne $sourceCommit) {
+        throw 'Rebuild the Studio executable on clean main with build_exe.ps1 and the same BuildLabel.'
+    }
     Write-Output "Building the independent FPVS Studio updater before final bundle inventory..."
     & $BuildUpdaterScript -BuildLabel $BuildLabel -AllowVisibleGui:$AllowVisibleGui
     if ($LASTEXITCODE -ne 0) {
@@ -174,11 +182,17 @@ try {
         "--legacy-inventory", $LegacyInventoryPath,
         "--output-dir", $InventoryOutputDir
     )
+    $sourceTool = Join-Path $PSScriptRoot 'installer_build_source.py'
+    $targetManifest = Join-Path $InventoryOutputDir 'current-owned-files.txt'
+    Invoke-Native -File $Python -Arguments @(
+        $sourceTool, 'verify-bundle', $bundleReceipt, $sourceCommit, $appVersion, $targetManifest
+    )
     $isccPath = Resolve-InnoCompiler -ConfiguredPath $InnoCompiler
     Remove-PackagingOutput -RepoRoot $RepoRoot -TargetPath $InstallerOutputDir
     New-Item -ItemType Directory -Force -Path $InstallerOutputDir | Out-Null
 
     Invoke-Native -File $isccPath -Arguments @(
+        "/DInstallerSourceCommit=$sourceCommit",
         "/DAppVersion=$appVersion",
         "/DBundleRoot=$BundleRoot",
         "/DOwnedInventoryRoot=$InventoryOutputDir",
@@ -209,6 +223,7 @@ try {
         $patchBuild = Join-Path $patchRoot "patch-build.json"
         $patch = Get-Content -LiteralPath $patchBuild -Raw | ConvertFrom-Json
         Invoke-Native -File $isccPath -Arguments @(
+            "/DInstallerSourceCommit=$sourceCommit",
             "/DAppVersion=$appVersion",
             "/DBundleRoot=$BundleRoot",
             "/DOwnedInventoryRoot=$InventoryOutputDir",
@@ -239,6 +254,13 @@ try {
         "--installer-dir", $InstallerOutputDir,
         "--write-receipt", $BuildPaths.DllAuditReceipt
     ))
+    if ((& (Join-Path $PSScriptRoot 'assert_installer_main.ps1')) -cne $sourceCommit) {
+        throw 'Installer source changed during compilation. Rebuild from clean main.'
+    }
+    Invoke-Native -File $Python -Arguments @(
+        $sourceTool, 'record-installer', $sourceReceipt, $sourceCommit, $appVersion,
+        $targetManifest, $BuildPaths.DllAuditReceipt
+    )
 
     Write-Output ""
     Write-Output "FPVS Studio installer built successfully:"

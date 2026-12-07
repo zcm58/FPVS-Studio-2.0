@@ -15,11 +15,11 @@ $ErrorActionPreference = 'Stop'
 $stableTag = '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$'
 $sha256 = '^[0-9a-f]{64}$'
 $maxPatchDistance = 5
-if ($Repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or
+if ($Repository -cne 'zcm58/FPVS-Studio-2.0' -or
     $Tag -cnotmatch $stableTag -or $SourceCommit -notmatch '^[0-9a-f]{40}$' -or
     $SetupSha256 -notmatch $sha256 -or $UpdateSha256 -notmatch $sha256 -or
     $TargetInventorySha256 -notmatch $sha256) {
-    throw 'Supply a repository, a stable vX.Y.Z tag, the full source commit, and three SHA-256 digests.'
+    throw 'Supply the canonical Studio repository, a stable vX.Y.Z tag, the full source commit, and three SHA-256 digests.'
 }
 
 function Invoke-Gh([string[]]$Arguments) {
@@ -75,6 +75,12 @@ function Assert-JsonKeys($Document, [string[]]$Keys) {
         (Compare-Object -ReferenceObject $Keys -DifferenceObject @($Document.Keys) -CaseSensitive)) {
         throw 'Invalid update manifest schema.'
     }
+}
+
+$main = @(git ls-remote --exit-code "https://github.com/$Repository.git" refs/heads/main)
+if ($LASTEXITCODE -ne 0 -or $main.Count -ne 1 -or
+    $main[0] -cne "$SourceCommit`trefs/heads/main") {
+    throw 'The installer source must match the current canonical main commit.'
 }
 
 $draftId = (Invoke-Gh @('release', 'view', $Tag, '--repo', $Repository, '--json', 'databaseId') |
