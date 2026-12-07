@@ -53,13 +53,12 @@ Studio pauses companion polling during playback and starts a new check after pla
 
 ## Build and compatibility
 
-Run `./companion/build.ps1` on Windows with .NET Framework 4.x and Inno Setup. Use `-InnoCompiler` for a different compiler location and `-OutputDirectory` to choose the output folder. The installer and app are independent of the Studio and Python installations.
-
-Studio ships a copy of the companion installer for offline transfer. When updating the
-bundled companion, update the assembly versions in `companion/Window.cs` and the filename in
-`src/fpvs_studio/companion_installer.py`. From the repository root, package the standalone
-build with `python -m zipfile -c src/fpvs_studio/assets/recording-companion.zip <path-to-setup.exe>`.
-Studio-only updates can reuse this archive.
+Recording Companion is available in the experimental Studio branch. On Windows,
+run `./companion/build.ps1 -ExecutableOnly` with .NET Framework 4.x to compile
+`RecordingCompanion.exe` for development. Use `-OutputDirectory` to choose the
+output folder. The experimental Studio checkout retains its existing offline
+installer for compatibility tests. New installer builds and release uploads
+require the repository's `main` release path.
 
 **Check connection** requires companion 1.2 or later. Its authenticated `FPLK1` challenge
 returns `connected -` without creating or refreshing a visit, choosing a recorder family

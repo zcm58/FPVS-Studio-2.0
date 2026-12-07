@@ -12,7 +12,10 @@ settings, templates, or runtime/session contracts.
   `pyproject.toml`.
 - Keep `scripts/build_exe.ps1` as the developer entry point for local executable builds.
 - Keep `scripts/build_installer.ps1` as the developer entry point for local Inno Setup
-  installer builds.
+  installer builds. Require the [canonical main check](../scripts/assert_installer_main.ps1)
+  before compiling a production installer. Bind the existing executable bundle and
+  final release assets to the same clean source. Development executable builds and
+  isolated inert installer fixtures have separate entry points.
 - Keep `scripts/build_release.ps1` and `scripts/build_release.cmd` as thin convenience
   wrappers over the executable and installer scripts; do not duplicate stage logic there.
 - Generate direct patch payloads with `scripts/build_patch.py` from authenticated

@@ -1,3 +1,7 @@
+#define MainGuard AddBackslash(SourcePath) + "..\scripts\assert_installer_main.ps1"
+#if Exec("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ + MainGuard + """") != 0
+  #error Recording Companion installer compilation requires the release branch.
+#endif
 #define CompanionVersion GetStringFileInfo(BuildDir + "\RecordingCompanion.exe", "ProductVersion")
 [Setup]
 AppId=OpenFPVS.RecordingCompanion

@@ -7,8 +7,18 @@
 #define UpdaterExeName "Updater\FPVS Studio Updater.exe"
 #ifndef AppIdGuid
   #define AppIdGuid "C0EAFB18-1DC5-4C77-8FDB-F6C1E7874694"
+  #ifndef InstallerSourceCommit
+    #error Use scripts/build_installer.ps1 to compile the verified main-branch Studio bundle.
+  #endif
+  #define MainGuard AddBackslash(SourcePath) + "..\..\scripts\assert_installer_main.ps1"
+  #if Exec("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ + MainGuard + """ -ExpectedSourceCommit """ + InstallerSourceCommit + """") != 0
+    #error Production installer compilation requires clean canonical GitHub main.
+  #endif
 #else
   // Only synthetic lifecycle fixtures override the application identity.
+  #if LowerCase(AppIdGuid) == "c0eafb18-1dc5-4c77-8fdb-f6c1e7874694"
+    #error A fixture must use a distinct application ID.
+  #endif
   #define IsLifecycleFixture
 #endif
 #if VER < 0x06050000
@@ -19,6 +29,18 @@
 #endif
 #ifndef OwnedInventoryRoot
   #define OwnedInventoryRoot "..\..\build\installer-inventory"
+#endif
+#ifdef IsLifecycleFixture
+  #define FixtureExe AddBackslash(BundleRoot) + AppExeName
+  #if FileSize(FixtureExe) > 128
+    #error Installer fixtures require an inert synthetic payload.
+  #endif
+  #define FixtureHandle FileOpen(FixtureExe)
+  #define FixtureText FileRead(FixtureHandle)
+  #expr FileClose(FixtureHandle)
+  #if Copy(FixtureText, 1, 29) != "INERT NON-EXECUTABLE FIXTURE "
+    #error Installer fixtures require an inert synthetic payload.
+  #endif
 #endif
 
 [Setup]

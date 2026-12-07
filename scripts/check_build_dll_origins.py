@@ -167,11 +167,11 @@ def _installer_assets(installer_dir: Path) -> dict[str, dict[str, int | str]]:
     return assets
 
 
-def _atomic_receipt(path: Path, contents: bytes) -> None:
+def write_build_receipt(path: Path, contents: bytes) -> None:
     temporary: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
-            dir=path.parent, prefix=".dll-origins-", delete=False
+            dir=path.parent, prefix=".build-receipt-", delete=False
         ) as handle:
             temporary = Path(handle.name)
             handle.write(contents)
@@ -200,7 +200,7 @@ def check_receipt(
             _plain_file(path)
         except FileNotFoundError:
             pass
-        _atomic_receipt(path, contents)
+        write_build_receipt(path, contents)
     elif _read_audit_input(path) != contents:
         raise NativeOriginError(
             f"Receipt does not match the audited build and installer assets: {path}"

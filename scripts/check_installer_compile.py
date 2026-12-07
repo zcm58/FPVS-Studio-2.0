@@ -6,6 +6,7 @@ import argparse
 import json
 import subprocess
 import tempfile
+import uuid
 from pathlib import Path
 
 from build_installer_inventory import build_inventories, sha256_file
@@ -25,7 +26,7 @@ def main() -> int:
         bundle = fixture / "bundle"
         bundle.mkdir()
         executable = bundle / "FPVS Studio.exe"
-        executable.write_bytes(b"This is a non-executable packaging compile fixture.\n")
+        executable.write_bytes(b"INERT NON-EXECUTABLE FIXTURE 0.0.2\n")
         (bundle / "_internal").mkdir()
         (bundle / "_internal" / "fixture.txt").write_text("compile only", encoding="utf-8")
         legacy = fixture / "synthetic-legacy.json"
@@ -60,6 +61,7 @@ def main() -> int:
                 str(arguments.inno_compiler.resolve()),
                 "/Qp",
                 "/DAppVersion=0.0.2",
+                f"/DAppIdGuid={str(uuid.uuid4()).upper()}",
                 f"/DBundleRoot={bundle}",
                 f"/DOwnedInventoryRoot={inventories}",
                 f"/O{fixture / 'compiled'}",

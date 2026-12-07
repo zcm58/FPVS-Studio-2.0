@@ -313,6 +313,14 @@ Compress-Archive -Path "dist\FPVS Studio\*" -DestinationPath "dist\FPVS-Studio.z
 
 ## Build The Installer
 
+Build Studio installers from a clean checkout of the `main` branch of
+`github.com/zcm58/FPVS-Studio-2.0`. Commit and push the version and intended
+changes first. The build checks the live `origin/main` SHA over the network.
+GitHub Actions must run on that repository's `refs/heads/main` at the same
+commit. Detached checkouts, including release tags, can inspect or test
+existing artifacts. For a development executable on any branch, use
+[`build_exe.ps1`](../scripts/build_exe.ps1).
+
 Install Inno Setup 6.5 or newer locally before building an installer. Clean-upgrade
 verification uses its stream-based SHA-256 support; older compilers are rejected.
 The build script looks for
@@ -360,6 +368,12 @@ Then build the setup EXE:
 ```powershell
 .\scripts\build_installer.ps1 -AllowVisibleGui
 ```
+
+A clean-main executable build records its source commit and a digest of its
+file inventory. Before compiling full setup or any patch, the installer stage
+compares that receipt with the selected build label's files. If it is missing
+or the bundle changed, rebuild the executable on current main. The installer
+stage builds the independent updater from the same checkout.
 
 Expected output for the current package:
 
@@ -529,8 +543,12 @@ matching TOC and release asset hashes. If the receipt is missing or a file
 differs, rebuild through the standard executable and installer stages.
 Keep the receipt as local build evidence.
 
-Upload the verified full installer, update JSON, any eligible patches and their
-SHA-256 sidecars to the same GitHub release draft. A 3.1.5 release offering a patch
+The installer stage also records the source commit and SHA-256 digests for
+full setup, update JSON and the target ownership inventory in
+`installer-source.json` alongside the DLL receipt. Use the
+[release publication procedure](release-publication.md) to stage that build
+with `scripts/publish_studio_release.py stage` and publish after acceptance
+with `scripts/publish_studio_release.py publish`. A 3.1.5 release offering a patch
 from 3.1.4 includes these assets and a `.sha256` sidecar for each.
 
 ```text
@@ -602,7 +620,7 @@ SHA-256 of the locally built full setup, update JSON and target ownership
 inventory. The pinned JSON also binds the hash and size of each offered patch.
 
 ```powershell
-gh workflow run windows-installer-acceptance.yml -f tag=$tag -f source_commit=$sourceCommit `
+gh workflow run windows-installer-acceptance.yml --ref main -f tag=$tag -f source_commit=$sourceCommit `
   -f setup_sha256=$setupSha256 -f update_sha256=$updateSha256 `
   -f target_inventory_sha256=$targetInventorySha256
 ```
