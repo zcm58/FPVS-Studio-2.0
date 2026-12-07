@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -15,6 +16,8 @@ from fpvs_studio.core.execution import RunExecutionSummary, SessionExecutionSumm
 from fpvs_studio.core.serialization import read_json_file
 from fpvs_studio.core.task_models import TaskPhase, TaskResponseRecord
 from fpvs_studio.runtime import (
+    attentional_blink_report,
+    fixation_report,
     participant_history,
     participant_results,
     run_worker,
@@ -160,6 +163,37 @@ def test_bom_history_migration_keeps_original_on_replace_failure(tmp_path, monke
         )
     assert path.read_bytes() == original
     assert not list(tmp_path.glob(".*.tmp"))
+
+
+@pytest.mark.parametrize("report", ["group", "fixation", "attentional-blink"])
+def test_failed_manual_workbook_write_preserves_previous_file(tmp_path, monkeypatch, report):
+    destination = tmp_path / "exports" / "summary.xlsx"
+    destination.parent.mkdir()
+    destination.write_bytes(b"previously saved report")
+
+    def interrupted_save(_workbook, path):
+        Path(path).write_bytes(b"partial ZIP")
+        raise OSError("interrupted write")
+
+    monkeypatch.setattr(session_export.Workbook, "save", interrupted_save)
+    if report == "group":
+        history = tmp_path / "logs" / session_export.SESSION_CONDITION_HISTORY_FILENAME
+        history.parent.mkdir()
+        history.write_text("participant_number,session_id\n001,visit\n", encoding="utf-8")
+        with pytest.raises(OSError, match="interrupted write"):
+            session_export.write_group_summary(tmp_path, destination)
+    elif report == "fixation":
+        with pytest.raises(fixation_report.FixationExportError):
+            fixation_report.write_fixation_task_accuracy_xlsx(
+                fixation_report.FixationCrossDataSummary(1, 1, 1, 100, None, ()), destination,
+            )
+    else:
+        with pytest.raises(attentional_blink_report.AttentionalBlinkExportError):
+            attentional_blink_report.write_attentional_blink_accuracy_xlsx(
+                attentional_blink_report.AttentionalBlinkDataSummary((), (), 0, 0, 0), destination,
+            )
+    assert destination.read_bytes() == b"previously saved report"
+    assert list(destination.parent.iterdir()) == [destination]
 
 
 @pytest.mark.parametrize("failure", ["feedback", "completion", "cleanup"])

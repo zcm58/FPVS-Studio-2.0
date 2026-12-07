@@ -1478,8 +1478,9 @@ Atomic table replacement preserves legacy unnumbered rows and prior row order.
 Derived participant workbook generation happens after research commits; an unavailable
 workbook is reported as an export error without undoing completed results. Retrying
 the same numbered commit or regenerating summaries does not duplicate research rows.
-Workbook replacements preserve the previous file on write failure. Historical session
-plans are read for seed backfill only when the corresponding CSV seed is missing.
+Participant, group, fixation and attentional-blink exports keep the previous workbook
+until its replacement is fully written. Historical session plans are read for seed
+backfill only when the corresponding CSV seed is missing.
 
 Task response exports contain stable task/step/question ids, realized option order,
 module and step repetition, retry attempt, raw value, RT, mouse details, validity,

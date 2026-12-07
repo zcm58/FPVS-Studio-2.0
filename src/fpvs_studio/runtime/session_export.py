@@ -65,6 +65,7 @@ from fpvs_studio.runtime.participant_history import (
     participant_session_history_identity,
 )
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
+from fpvs_studio.runtime.research_io import save_workbook_atomically
 from fpvs_studio.runtime.workbook_layout import autofit_workbook, autofit_worksheet
 
 SESSION_CONDITION_HISTORY_FILENAME = "session_condition_history.csv"
@@ -1614,23 +1615,7 @@ def _write_participant_summary_xlsx(
             raise
     else:
         autofit_workbook(workbook)
-    _save_workbook_atomically(workbook, path)
-
-
-def _save_workbook_atomically(workbook: Any, path: Path) -> None:
-    temporary_path: Path | None = None
-    try:
-        with NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp",
-                                delete=False) as handle:
-            temporary_path = Path(handle.name)
-        workbook.save(temporary_path)
-        with temporary_path.open("r+b") as handle:
-            os.fsync(handle.fileno())
-        replace_file_atomically(temporary_path, path)
-    finally:
-        workbook.close()
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+    save_workbook_atomically(workbook, path)
 
 
 def _write_group_summary_xlsx(
@@ -1666,7 +1651,7 @@ def _write_group_summary_xlsx(
         float_columns=_GROUP_SUMMARY_FLOAT_COLUMNS,
     )
     autofit_workbook(workbook)
-    workbook.save(path)
+    save_workbook_atomically(workbook, path)
 
 
 def _group_summary_rows(
