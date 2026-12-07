@@ -47,7 +47,6 @@ tests/gui/test_project_update_controller.py
 tests/gui/test_project_version_dialog.py
 tests/gui/test_qt_diagnostics.py
 tests/gui/test_randomization_controls.py
-tests/gui/test_recording_companion_dialog.py
 tests/gui/test_recording_setup.py
 tests/gui/test_refresh_recommendation_dialog.py
 tests/gui/test_report_bug_dialog.py

@@ -753,12 +753,6 @@ class RunPage(QWidget):
         mark_text_role(self.recording_summary, "supporting")
         self.recording_summary.setWordWrap(True)
         controls_card.body_layout.addWidget(self.recording_summary)
-        self.companion_status = QLabel(self)
-        self.companion_status.setWordWrap(True)
-        self.companion_status.setTextFormat(Qt.TextFormat.PlainText)
-        self.companion_status.hide()
-        controls_card.body_layout.addWidget(self.companion_status)
-        self._document.companion.changed.connect(self._refresh_companion)
         controls_card.body_layout.addWidget(self.launch_button)
         controls_card.body_layout.addWidget(self.compile_button)
 
@@ -904,10 +898,6 @@ class RunPage(QWidget):
 
     def launch_session(self) -> None:
         if self.is_launch_busy():
-            return
-        blocker = self._document.companion_blocker()
-        if blocker:
-            QMessageBox.warning(self, "Recording not verified", blocker)
             return
         try:
             self._document.check_collection_open()
@@ -1116,20 +1106,6 @@ class RunPage(QWidget):
         self._update_launch_buttons()
         self.launch_finished.emit()
 
-    def _refresh_companion(self) -> None:
-        required = self._document.companion_required
-        blocker = self._document.companion_blocker() if required else ""
-        if hasattr(self, "_base_launch_badge"):
-            state, label = self._base_launch_badge
-            if blocker and self._launch_available:
-                state, label = "warning", "Waiting for recording"
-            self.readiness_badge.set_state(state, label)
-        self.companion_status.setVisible(required)
-        if required:
-            filename = self._document.companion.result[1]
-            self.companion_status.setText(blocker or f"Recording: {filename}")
-        self.launch_button.setEnabled(getattr(self, "_launch_available", False) and not blocker)
-
     def _update_launch_buttons(
         self,
         status_report: LauncherReadinessReport | None = None,
@@ -1142,10 +1118,8 @@ class RunPage(QWidget):
             or status_report.status_label == "Check Local Display"
             or status_report.status_label == "Validation Issues"
         )
-        self._base_launch_badge = status_report.badge_state, status_report.status_label
         self.compile_button.setEnabled(not is_busy)
-        self._launch_available = not is_busy and launch_ready
-        self._refresh_companion()
+        self.launch_button.setEnabled(not is_busy and launch_ready)
 
     def is_launch_busy(self) -> bool:
         """Keep the owning window alive during participant checks and playback."""

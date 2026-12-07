@@ -11,7 +11,6 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
-    QCheckBox,
     QDialog,
     QLabel,
     QLineEdit,
@@ -1212,73 +1211,3 @@ def test_linked_study_status_and_manual_roster_consent(
     qtbot.waitUntil(lambda: bool(urls))
     assert urls == [f"https://openfpvs.example/projects/{scope}#collection"]
     dialog.close()
-
-
-def test_recording_companion_settings_and_launch_gate(qtbot, controller, tmp_path, monkeypatch):
-    document, window = _open_created_project(controller, qtbot, tmp_path, "Recording gate")
-    _prepare_compile_ready_project(window, tmp_path / "stimuli")
-    document.set_recording_configuration({"recording_backend": "serial"})
-    document.set_experiment_test_mode_enabled(False)
-    home = window.home_page
-    run = window.run_page
-    dialog = AppSettingsDialog(
-        fpvs_root_dir=tmp_path, initial_category="Recording",
-        on_companion_changed=controller.save_recording_companion,
-    )
-    qtbot.addWidget(dialog)
-    dialog.show()
-    enabled = dialog.findChild(QCheckBox, "recording_companion_enabled")
-    address = dialog.findChild(QLineEdit, "recording_companion_address")
-    key = dialog.findChild(QLineEdit, "recording_companion_key")
-    assert not enabled.isChecked() and not address.isEnabled()
-    enabled.setChecked(True)
-    assert not home.launch_button.isEnabled() and not run.launch_button.isEnabled()
-    assert not window.launch_action.isEnabled()
-    answer = [
-        False, "Cannot reach Recording Companion. Open it on the recording PC and check "
-        "the address, pairing key and Ethernet connection.",
-    ]
-    monkeypatch.setattr("fpvs_studio.gui.companion_gate.probe", lambda *_: tuple(answer))
-    address.setText("127.0.0.1")
-    key.setText("01" * 16)
-    key.editingFinished.emit()
-    assert controller.recording_companion_settings() == (True, address.text(), key.text())
-    document.companion.timer.setInterval(30)
-    qtbot.waitUntil(lambda: home.companion_status.text() == answer[1])
-    for size in ((760, 520), (1120, 720)):
-        window.resize(*size)
-        window.show()
-        QApplication.processEvents()
-        label = home.companion_status
-        assert label.height() >= label.heightForWidth(label.width())
-        assert label.parentWidget().rect().contains(label.geometry())
-    answer[:] = [True, "participant-01.bdf"]
-    qtbot.waitUntil(home.launch_button.isEnabled)
-    assert run.launch_button.isEnabled() and window.launch_action.isEnabled()
-    assert answer[1] in home.companion_status.text()
-    biosemi_visit = document.companion.visit
-    answer[:] = [False, "No new EEG samples yet."]
-    document.set_recording_configuration({"recording_backend": "brainproducts_triggerbox"})
-    assert document.companion.family == "brainvision"
-    assert document.companion.visit != biosemi_visit
-    assert not home.launch_button.isEnabled() and not run.launch_button.isEnabled()
-    answer[:] = [True, "participant-01.bvrh"]
-    qtbot.waitUntil(home.launch_button.isEnabled)
-    previous_visit = document.companion.visit
-    with document.companion.acquisition():
-        assert not document.companion.timer.isActive()
-        assert not home.launch_button.isEnabled()
-    assert document.companion.visit != previous_visit
-    qtbot.waitUntil(home.launch_button.isEnabled)
-    answer[:] = [False, "Recording PC disconnected."]
-    with pytest.raises(ValueError, match="disconnected"):
-        document.companion.verify_launch()
-    qtbot.waitUntil(lambda: not home.launch_button.isEnabled())
-    assert not run.launch_button.isEnabled()
-    document.set_experiment_test_mode_enabled(True)
-    assert home.launch_button.isEnabled() and not document.companion.timer.isActive()
-    document.set_experiment_test_mode_enabled(False)
-    assert not home.launch_button.isEnabled()
-    enabled.setChecked(False)
-    assert home.launch_button.isEnabled() and not key.isEnabled()
-    assert not document.companion.timer.isActive()

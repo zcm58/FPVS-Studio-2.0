@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import logging
-from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from threading import Event
@@ -1162,7 +1161,6 @@ def test_comparison_keeps_cohort_rules_separate_from_current_notice(state, messa
 
 
 def _document_launch_methods(namespace):
-    namespace.setdefault("nullcontext", nullcontext)
     namespace.setdefault("sys", SimpleNamespace(platform="win32"))
     repository = Path(__file__).resolve().parents[2]
     methods = []
@@ -1335,7 +1333,7 @@ def test_launch_hash_belongs_to_current_compiled_plan_only(
     })
     document = SimpleNamespace(
         _project=sample_project, _project_root=sample_project_root, _last_session_plan=None,
-        experiment_test_mode_enabled=False, local_testing_enabled=False, companion_required=False,
+        experiment_test_mode_enabled=False, local_testing_enabled=False,
         recording_configuration={"recording_backend": "serial"},
         uses_default_recording_configuration=sample_project.settings.recording is None,
         attentional_blink_pilot_mode_enabled=False, _session_export_mode="full",

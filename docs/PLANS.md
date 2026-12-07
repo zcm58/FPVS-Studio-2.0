@@ -34,7 +34,6 @@ watchdog and matched every retained report payload, receipt and capture.
 
 | Plan | Current scope or remaining gate |
 | --- | --- |
-| [EEG Recording Companion](exec-plans/active/recording-companion.md) | Standalone installer and Studio launch verification. Qualify ActiView, BrainVision Recorder and Ethernet on the recording workstation. |
 | [ANT eego mylab TTL](exec-plans/active/ant-mylab-ttl.md) | Eight-bit wired marker output and native CNT verification. The lab has no physical setup for receipt or optical timing checks. |
 | [Net Amps 400 DIN markers](exec-plans/active/egi-din-markers.md) | Sender and MFF verification tested in software. Physical receipt and optical timing are unqualified because the lab has no hardware access. |
 | [Slate & Signal Teal](exec-plans/active/slate-and-signal-teal-appearance.md) | Theme switching, contrast, experiment isolation and full-window 125% checks passed. Repeat the full-window matrix at 150% on a taller display. |
