@@ -30,15 +30,25 @@ permissions:
 jobs:
   installer:
     name: Fresh install, upgrade, and uninstall
+    if: github.repository == 'zcm58/FPVS-Studio-2.0' && github.ref == 'refs/heads/main'
+    environment: installer-release
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
       # GitHub requires write access to read unpublished release assets.
       contents: write
     steps:
+      - name: Require the dispatched main revision as the build source
+        env:
+          RELEASE_SOURCE: ${{ inputs.source_commit }}
+        run: |
+          if ($env:RELEASE_SOURCE -cne $env:GITHUB_SHA) {
+            throw 'Dispatch this workflow on main at the exact installer build commit.'
+          }
       - name: Check out the acceptance workflow scripts
         uses: actions/checkout@v6
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Authenticate the draft and published baselines
         env:
@@ -75,4 +85,11 @@ jobs:
         with:
           name: studio-installer-acceptance
           path: ${{ runner.temp }}/studio-acceptance
+          retention-days: 14
+      - name: Retain the accepted asset identities for publication
+        uses: actions/upload-artifact@v7
+        with:
+          name: studio-publication-receipt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/studio-acceptance/release-assets.json
+          if-no-files-found: error
           retention-days: 14

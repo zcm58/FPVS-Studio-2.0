@@ -375,12 +375,38 @@ checks = []
 tests = [
   "tests/unit/test_app_main.py",
   "tests/unit/test_installer_inventory.py",
+  "tests/unit/test_installer_main_source.py",
   "tests/unit/test_legacy_installer_inventory.py",
   "tests/unit/test_package_metadata.py",
   "tests/unit/test_patch_packaging.py",
+  "tests/unit/test_studio_release_publication.py",
 ]
 full_tests = []
-include = ["packaging/**", "scripts/build_*.ps1", "scripts/build_installer_inventory.py", "scripts/build_patch.py", "scripts/check_patch_installer_lifecycle.py", "scripts/refresh_legacy_installer_inventory.py", "scripts/check_installer_compile.py", "scripts/check_installer_tree.py", "scripts/smoke_packaged_app.ps1", "src/fpvs_studio/app/**", "src/fpvs_studio/__init__.py", "tests/unit/test_app_main.py", "tests/unit/test_package_metadata.py", "tests/unit/test_*installer_inventory.py", "tests/unit/test_patch_packaging.py", "pyproject.toml"]
+include = [
+  "packaging/**",
+  "scripts/build_*.ps1",
+  "scripts/assert_installer_main.ps1",
+  "scripts/build_installer_inventory.py",
+  "scripts/build_patch.py",
+  "scripts/check_build_dll_origins.py",
+  "scripts/check_patch_installer_lifecycle.py",
+  "scripts/refresh_legacy_installer_inventory.py",
+  "scripts/check_installer_compile.py",
+  "scripts/check_installer_tree.py",
+  "scripts/check_release_draft.ps1",
+  "scripts/installer_build_source.py",
+  "scripts/publish_studio_release.py",
+  "scripts/smoke_packaged_app.ps1",
+  "src/fpvs_studio/app/**",
+  "src/fpvs_studio/__init__.py",
+  "tests/unit/test_app_main.py",
+  "tests/unit/test_package_metadata.py",
+  "tests/unit/test_*installer_inventory.py",
+  "tests/unit/test_installer_main_source.py",
+  "tests/unit/test_patch_packaging.py",
+  "tests/unit/test_studio_release_publication.py",
+  "pyproject.toml",
+]
 manual_smoke = ["Build and launch the packaged application when packaging inputs or startup wiring changes."]
 
 

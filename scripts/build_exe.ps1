@@ -10,7 +10,17 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "build_paths.ps1")
 . (Join-Path $PSScriptRoot "build_environment.ps1")
 $BuildPaths = Get-PackagingBuildPaths -RepoRoot $RepoRoot -BuildLabel $BuildLabel
+$bundleReceipt = Join-Path $BuildPaths.WorkRoot 'studio-bundle-source.json'
+Clear-PackagingSourceReceipt -RepoRoot $RepoRoot -Directory $BuildPaths.WorkRoot -Name 'studio-bundle-source.json'
 $Python = Resolve-RepoPython -RepoRoot $RepoRoot
+# Development builds do not need a release inventory or a remote connection.
+$sourceCommit = $null
+if (Get-Command git -ErrorAction SilentlyContinue) {
+    $branch = & git -C $RepoRoot symbolic-ref --quiet HEAD
+    if ($LASTEXITCODE -eq 0 -and $branch -ceq 'refs/heads/main') {
+        $sourceCommit = Get-CleanPackagingCommit -RepoRoot $RepoRoot
+    }
+}
 
 function Get-AppVersion {
     $pyprojectPath = Join-Path $RepoRoot "pyproject.toml"
@@ -114,6 +124,12 @@ try {
         )
     }
     Assert-BundledPackageMetadataVersion -ExpectedVersion $appVersion
+    if ($sourceCommit -and $sourceCommit -ceq (Get-CleanPackagingCommit -RepoRoot $RepoRoot)) {
+        Invoke-NativeChecked -File $Python -Arguments @(
+            (Join-Path $PSScriptRoot 'installer_build_source.py'), 'record-bundle',
+            $bundleReceipt, $sourceCommit, $appVersion, $BuildPaths.BundleRoot
+        )
+    }
 
     Write-Output ""
     Write-Output "FPVS Studio executable built successfully:"

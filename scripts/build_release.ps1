@@ -11,6 +11,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$null = & (Join-Path $PSScriptRoot 'assert_installer_main.ps1')
 $BuildExeScript = Join-Path $PSScriptRoot "build_exe.ps1"
 $BuildInstallerScript = Join-Path $PSScriptRoot "build_installer.ps1"
 
