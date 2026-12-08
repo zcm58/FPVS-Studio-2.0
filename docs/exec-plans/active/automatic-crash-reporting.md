@@ -28,8 +28,7 @@ query from a non-elevated Windows account. A synthetic 25-day-old event passed
 through the Studio outbox, Feedback intake, private issue, downloadable excerpt
 and email with distinct occurrence and acceptance times. The lookup also
 preserved an access-denied status and excluded the raw process identifiers and
-paths. Installed crash recovery, visible Qt and live staging delivery remain to
-be verified before release.
+paths. Packaged and live acceptance are recorded below.
 
 Focused verification passed 113 Studio tests and 58 Feedback tests, and the
 Feedback Worker dry run passed. The broader Studio run passed 6,774 tests but
@@ -37,6 +36,25 @@ hit Windows fixture path limits and injected Git environment settings. All
 eight affected modules passed on rerun with a shorter fixture path and isolated
 Git configuration (338 passed, two skipped). Ruff, type and harness checks
 passed.
+
+### Studio 3.2.0 Windows release
+
+[Studio 3.2.0](https://github.com/zcm58/FPVS-Studio-2.0/releases/tag/v3.2.0)
+was published as an immutable full-installer release on December 8, 2026,
+after production Feedback verified the new and legacy report schemas. The
+published version is bound to `61d801e229a7482723867e0e296244433e0b3948`.
+The non-elevated Windows bundle recovered a controlled Application Error event
+and an isolated 25-day-old session at normal startup. All 95 visible Qt tests
+for crash reporting and Settings passed on the native desktop.
+
+[Hosted installer acceptance](https://github.com/zcm58/FPVS-Studio-2.0/actions/runs/48093327564)
+verified 6,918 installed files for fresh setup and a full upgrade from 3.1.9,
+including uninstall and preservation of test data.
+[Exact-source CI](https://github.com/zcm58/FPVS-Studio-2.0/actions/runs/48092136108)
+passed on Windows, Intel macOS and Apple Silicon macOS with all cross-platform
+handoffs. GitHub verified the release and four asset attestations. Public update
+discovery selected the full 3.2.0 setup from 3.1.9 and recognized 3.2.0 as current.
+Local release evidence is under `build/studio320-evidence/`.
 
 ## Current baseline (2026-11-19)
 
@@ -68,18 +86,14 @@ test checked the app, incident and date for recovered unclean shutdown logs.
 
 ## Remaining acceptance
 
-- [ ] Verify the packaged reporter in Studio and in a Toolbox release that includes
-  the implementation. Use isolated profiles and authorized synthetic incidents.
-  Verify the current app's disclosure, retained opt-out, handled error and
-  next-launch recovery, and an ambiguous retry with the same receipt. Record the
-  build, outcome and delivery evidence for each app. Verify one private issue and
-  maintainer email per accepted incident, with the expected sanitized facts and
-  a private redacted log when available.
+- [ ] Verify the packaged reporter in a Toolbox release that includes the
+  implementation. Use isolated profiles and authorized synthetic incidents.
+  Verify disclosure, retained opt-out, handled errors, next-launch recovery
+  and retry with the same receipt. Confirm the sanitized issue, email and
+  private redacted log for an accepted test incident.
 
-Feedback commit `a44fa63` with clearer crash filenames and email text is pushed
-and awaits its own service rollout. Its deployment is independent of the packaged
-reporter check. If rolled out, verify the revised issue, email and private asset
-using a synthetic staging incident and record the deployed version.
+Feedback deployed the revised private log and notification format before the
+Studio 3.2.0 release. See the [service deployment record](https://github.com/zcm58/FPVS-Studio-Feedback/blob/main/DEPLOYMENT.md).
 
 ## Historical evidence
 
