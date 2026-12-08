@@ -253,8 +253,8 @@ def test_settings_categories_fit_minimum_and_default_sizes(
             assert dialog.library_button.text() == "Manage Library Access…"
             assert page.findChild(QPushButton, "manage_condition_templates_button") is None
         if category == "Diagnostics":
-            assert not page.findChildren(QLabel)
             assert dialog.crash_reports_checkbox.isVisible()
+            assert page.findChild(QLabel, "automatic_crash_reports_details").isVisible()
         title_left_edges = {label.mapTo(page, label.rect().topLeft()).x() for label in titles}
         assert len(title_left_edges) <= 1, category
         page.verticalScrollBar().setValue(page.verticalScrollBar().maximum())

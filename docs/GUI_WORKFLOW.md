@@ -12,12 +12,14 @@ The [project document recipes](agent/task-recipes.md#project-document-workflows)
 
 Settings > Diagnostics exposes default-on automatic error and crash reporting at the shared
 `860x560` minimum and `1000x680` default sizes. The checkbox shows the preference
-and carries the current status in its tooltip and accessible description. On the
-first eligible launch, the startup notice describes the report before capture
-and offers **Keep enabled** and **Turn off**. In a visible smoke test, tab from
-Diagnostics to the checkbox in both themes at both sizes. Simulate a delivery
-failure and verify that the status is available and the checkbox still works. Network and storage
-run through the application-owned crash controller. See
+and carries the current status in its tooltip and accessible description. The
+wrapped text below it explains what Studio sends, including matched Windows crash
+evidence. Reporting runs in the background on the first eligible launch. In a
+visible smoke test with a fresh Windows profile, check that no crash-reporting
+prompt or browser appears. Open Diagnostics in both themes at both sizes, read the
+explanation and tab to the checkbox. Simulate a delivery failure, clear the checkbox
+and restart to verify the saved preference remains off. Network and storage run
+through the application-owned crash controller. See
 [Bug reporting](BUG_REPORTING.md) for preferences, wire contracts and activation status.
 
 ## OpenFPVS Library access on startup

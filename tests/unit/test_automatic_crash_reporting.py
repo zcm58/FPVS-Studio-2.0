@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
@@ -24,13 +25,18 @@ from fpvs_studio.support.crash_reporting import (
     CrashSession,
     CrashStore,
     HandledIncident,
+    WindowsProcess,
     process_alive,
     safe_frame,
 )
 from fpvs_studio.support.diagnostics import (
     DiagnosticLogging,
     collect_diagnostics,
-    refresh_automatic_capture,
+)
+from fpvs_studio.support.windows_crash_events import (
+    ProcessIdentity,
+    WindowsCrashEvent,
+    WindowsCrashLookup,
 )
 
 
@@ -57,7 +63,7 @@ def session(store, consent=None, **fields):
 
 
 def enabled(store):
-    value = CrashConsent(enabled=True, expanded_disclosed=True)
+    value = CrashConsent(enabled=True)
     store.save_consent(value)
     return value
 
@@ -71,7 +77,9 @@ def test_on_by_default_persists_identity_and_never_backfills_historical_sessions
     assert crash_store._session_path(old).exists()
 
 
-def test_disclosure_blocks_upload_and_legacy_sessions_are_never_backfilled(crash_store):
+def test_background_recovery_needs_no_disclosure_flag_and_does_not_backfill_legacy_sessions(
+    crash_store,
+):
     consent = crash_store.consent()
     legacy = session(crash_store, consent)
     legacy.generation = None
@@ -79,11 +87,12 @@ def test_disclosure_blocks_upload_and_legacy_sessions_are_never_backfilled(crash
     crash_store.save_session(legacy)
     assert consent.enabled and not consent.expanded_disclosed
     assert crash_store.recover() == []
-    consent = crash_store.disclose()
-    assert consent.expanded_disclosed and crash_store.recover() == []
+    current = session(crash_store, consent)
+    event, = crash_store.recover()
+    assert event.report.report_id == current.session_id
 
 
-def test_disclosure_retries_a_transient_windows_replace_lock(crash_store, monkeypatch):
+def test_opt_out_retries_a_transient_windows_replace_lock(crash_store, monkeypatch):
     before = crash_store.consent()
     replace = os.replace
     injections = []
@@ -97,7 +106,7 @@ def test_disclosure_retries_a_transient_windows_replace_lock(crash_store, monkey
         return replace(source, destination)
 
     monkeypatch.setattr(os, "replace", briefly_locked)
-    assert crash_store.disclose().expanded_disclosed
+    assert not crash_store.disable().enabled
     assert crash_store.consent().installation_id == before.installation_id
     assert len(injections) == 1
 
@@ -493,7 +502,7 @@ def test_background_inventory_omits_private_or_absent_facts(monkeypatch):
     assert "serial" not in context.model_dump_json()
 
 
-def test_live_disclosure_enables_capture_and_preserves_session_facts(crash_store, monkeypatch):
+def test_background_capture_preserves_session_facts_without_prompt(crash_store, monkeypatch):
     from fpvs_studio.support.crash_reporting import CrashContext
 
     monkeypatch.setattr(
@@ -510,10 +519,8 @@ def test_live_disclosure_enables_capture_and_preserves_session_facts(crash_store
     logging_session = DiagnosticLogging(crash_store.root, capture_native=True)
     logging_session.start()
     try:
-        assert not query_ran.is_set() and not logging_session.capture_enabled.is_set()
-        crash_store.disclose()
-        refresh_automatic_capture(enabled=True)
         assert query_ran.wait(3)
+        assert logging_session.capture_enabled.is_set()
         try:
             code = compile(
                 "raise RuntimeError('private participant information')",
@@ -638,15 +645,111 @@ def test_queue_and_metadata_retention_bounds(crash_store):
     assert len(crash_store.recover()) == 10
     assert len(crash_store.pending()) == 10
     event = crash_store.pending()[0]
-    event.created_epoch = time.time() - 8 * 86400
+    event.created_epoch = time.time() - 25 * 86400
+    crash_store.save_event(event)
+    assert len(crash_store.pending()) == 10
+    event.created_epoch = time.time() - 31 * 86400
     crash_store.save_event(event)
     assert len(crash_store.pending()) == 9
-    old = session(crash_store, consent, created_epoch=time.time() - 8 * 86400)
+    old = session(crash_store, consent, created_epoch=time.time() - 31 * 86400)
     foreign = crash_store.folder() / "user-notes.txt"
     foreign.write_text("retain")
     crash_store.prune_sessions()
     assert not crash_store._session_path(old).exists()
     assert foreign.read_text() == "retain"
+
+
+def test_periodic_activity_keeps_a_long_running_session_recoverable(crash_store):
+    now = time.time()
+    affected = session(crash_store, enabled(crash_store), created_epoch=now - 60 * 86400)
+    diagnostic = DiagnosticLogging(crash_store.root, capture_native=True)
+    diagnostic._crash_store = crash_store
+    diagnostic._crash_session = affected
+    diagnostic.capture_refresh.clear()
+    diagnostic.capture_enabled.set()
+
+    diagnostic._update_crash_capture()
+    after_heartbeat = crash_store._session_path(affected).read_bytes()
+    diagnostic._update_crash_capture()
+    assert crash_store._session_path(affected).read_bytes() == after_heartbeat
+    crash_store.prune_sessions()
+
+    event, = crash_store.recover()
+    assert event.report.report_id == affected.session_id
+    assert event.report.time_basis == "last_seen"
+    assert datetime.fromisoformat(event.report.created_at).timestamp() >= now
+
+
+def test_delayed_windows_crash_uses_matched_event_time_and_never_exports_identity(
+    crash_store, monkeypatch,
+):
+    now = time.time()
+    crash_time = now - 25 * 86400
+    timestamp = datetime.fromtimestamp(crash_time, timezone.utc).isoformat()
+    image = r"C:\Synthetic Profile\private\FPVS Studio.exe"
+    affected = session(
+        crash_store, enabled(crash_store), created_epoch=now - 60 * 86400,
+        last_seen_epoch=crash_time - 60,
+        windows_process=WindowsProcess(creation_filetime=1234, executable=image),
+    )
+    monkeypatch.setattr("fpvs_studio.support.crash_reporting.process_alive", lambda _pid: True)
+    monkeypatch.setattr(
+        "fpvs_studio.support.crash_reporting.get_process_identity",
+        lambda _pid: ProcessIdentity(2345, image),  # The OS reused the PID for a newer process.
+    )
+
+    def windows_event(**query):
+        assert query["pid"] == affected.pid and query["creation_filetime"] == 1234
+        assert query["executable"] == image and query["earliest"] < crash_time < query["latest"]
+        return WindowsCrashLookup("matched", WindowsCrashEvent(
+            timestamp, "0xc0000005", "Qt6Core.dll", "6.11.2.0", "0x23",
+        ))
+
+    monkeypatch.setattr(
+        "fpvs_studio.support.crash_reporting.read_windows_application_error", windows_event,
+    )
+    crash_store.prune_sessions()
+    event, = crash_store.recover()
+    assert event.report.crash_type == "native_fault"
+    assert event.report.time_basis == "occurrence" and event.report.created_at == timestamp
+    assert event.created_epoch >= now
+    assert event.report.windows_event_status == "matched"
+    assert event.report.windows_event is not None
+    assert event.report.windows_event.faulting_module == "Qt6Core.dll"
+    serialized = event.model_dump_json()
+    assert "private" not in serialized and "creation_filetime" not in serialized
+
+
+def test_windows_log_access_denied_preserves_status_and_last_seen(crash_store, monkeypatch):
+    last_seen = time.time() - 25 * 86400
+    session(
+        crash_store, enabled(crash_store), created_epoch=last_seen - 15 * 86400,
+        last_seen_epoch=last_seen,
+        windows_process=WindowsProcess(creation_filetime=1234, executable=r"C:\App\Studio.exe"),
+    )
+    monkeypatch.setattr(
+        "fpvs_studio.support.crash_reporting.read_windows_application_error",
+        lambda **_query: WindowsCrashLookup("access_denied"),
+    )
+    event, = crash_store.recover()
+    assert event.report.crash_type == "unclean_shutdown" and event.report.time_basis == "last_seen"
+    assert event.report.created_at == datetime.fromtimestamp(last_seen, timezone.utc).isoformat()
+    assert event.report.windows_event_status == "access_denied"
+    assert event.report.windows_event is None
+
+
+def test_cpu_clock_suffix_retains_model_and_rejects_other_at_signs(monkeypatch):
+    monkeypatch.setattr(inventory, "_windows_inventory", lambda: {
+        "cpu_model": "Intel(R) Core(TM) i7-1185G7 @ 3.00GHz",
+    })
+    assert inventory.collect_inventory("Windows", None).cpu_model == (
+        "Intel(R) Core(TM) i7-1185G7 at 3.00GHz"
+    )
+    monkeypatch.setattr(inventory, "_windows_inventory", lambda: {
+        "cpu_model": "example@private.test @ 3.00GHz",
+    })
+    monkeypatch.setattr(inventory, "_windows_cpu_model", lambda: None)
+    assert inventory.collect_inventory("Windows", None).cpu_model is None
 
 
 def test_malformed_local_event_is_retained_but_never_sent(crash_store):
@@ -700,7 +803,6 @@ def test_real_logging_child_session_lifecycle(tmp_path, outcome, pycharm_hosted,
     store = CrashStore(tmp_path)
     # The first launch must capture a crash even before background registration succeeds.
     assert store.consent().enabled
-    store.disclose()
     script = """
 import os, sys
 from pathlib import Path
@@ -734,8 +836,6 @@ session.close()
 @pytest.mark.parametrize("failure", ["budget", "startup_budget", "io"])
 @pytest.mark.parametrize("outcome", ["clean", "abrupt", "python"])
 def test_log_sink_failure_preserves_the_actual_application_lifecycle(tmp_path, failure, outcome):
-    store = CrashStore(tmp_path)
-    store.disclose()
     script = """
 import os, sys, time
 from pathlib import Path

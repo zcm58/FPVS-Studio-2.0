@@ -1,4 +1,4 @@
-"""Approved visible opt-out/settings tests; no real network, browser or credentials."""
+"""Visible automatic-reporting tests with synthetic delivery and no sign-in."""
 
 from __future__ import annotations
 
@@ -66,13 +66,12 @@ class FakeLifecycle(QObject):
         (True, "", False),
         (False, "", False),
         (True, "Connecting to the reporting service…", True),
-        (True, "Review the report contents before automatic reporting starts.", False),
         (True, "Delivery is unavailable. Queued reports stay on this computer and will be retried.",
          False),
         (False, "Access revocation will retry when connected.", False),
         (False, "Could not read or save the setting. No reports will be sent this launch.", False),
     ],
-    ids=["enabled", "off", "registering", "disclosure", "delivery-error", "revocation",
+    ids=["enabled", "off", "registering", "delivery-error", "revocation",
          "preference-error"],
 )
 def test_settings_diagnostics_fit_and_bind(
@@ -102,7 +101,17 @@ def test_settings_diagnostics_fit_and_bind(
 
     page = dialog.pages.currentWidget()
     assert page.findChildren(QCheckBox) == [dialog.crash_reports_checkbox]
-    assert not page.findChildren(QLabel)
+    details, = page.findChildren(QLabel)
+    assert details.objectName() == "automatic_crash_reports_details"
+    assert details.isVisible() and details.wordWrap()
+    assert details.height() >= details.heightForWidth(details.width())
+    for term in (
+        "maintainer", "CPU", "GPU", "memory", "Windows Application Error",
+        "faulting module name and version", "exception code", "fault offset",
+        "time of the incident", "participant records", "turn off",
+    ):
+        assert term in details.text()
+    assert dialog.crash_reports_checkbox.width() >= dialog.crash_reports_checkbox.sizeHint().width()
     dialog.navigation.setFocus()
     qtbot.keyClick(dialog.navigation, Qt.Key.Key_Tab)
     assert dialog.focusWidget() is dialog.crash_reports_checkbox
@@ -112,13 +121,13 @@ def test_settings_diagnostics_fit_and_bind(
     assert changes == [not enabled]
 
 
-def controller(tmp_path, monkeypatch, transport, *, disclosed=True):
-    store = CrashStore(tmp_path)
-    if disclosed and not (store.folder() / "consent.json").exists():
-        store.disclose()
+def controller(tmp_path, monkeypatch, transport):
     lifecycle = FakeLifecycle()
     monkeypatch.setattr(module, "update_lifecycle", lambda app=None: lifecycle)
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: pytest.fail("browser opened"))
+    monkeypatch.setattr(
+        module, "QMessageBox", lambda *_: pytest.fail("startup opened a prompt"), raising=False,
+    )
     value = module.CrashReportController(
         QApplication.instance(),
         root=tmp_path,
@@ -134,35 +143,33 @@ def registration(method, url, data, headers):
     return json.dumps({"installation_id": body["installation_id"], "state": "registered"}).encode()
 
 
-def test_startup_disclosure_precedes_capture_and_background_registration(
-    qtbot, tmp_path, monkeypatch,
+@pytest.mark.parametrize("legacy_preference", [False, True], ids=["fresh", "legacy-default-on"])
+def test_default_on_startup_registers_in_background_without_prompt(
+    qapp, tmp_path, monkeypatch, legacy_preference,
 ):
+    if legacy_preference:
+        CrashStore(tmp_path).save_consent(CrashConsent(enabled=True, expanded_disclosed=False))
     requests = []
+    capture = []
+    monkeypatch.setattr(
+        module, "refresh_automatic_capture", lambda *, enabled: capture.append(enabled),
+    )
 
     def transport(*args):
         requests.append(args)
         return registration(*args)
 
-    value, lifecycle = controller(tmp_path, monkeypatch, transport, disclosed=False)
+    value, lifecycle = controller(tmp_path, monkeypatch, transport)
+    before = set(qapp.topLevelWidgets())
     value.start()
+    assert not value.busy and not capture and not requests
     lifecycle.jobs[-1][0].complete()  # Local preference.
-    assert value.enabled and not value.busy and requests == []
-    assert not value.store().consent().expanded_disclosed
-    notice = value._disclosure
-    assert notice is not None
-    qtbot.waitUntil(notice.isVisible)
-    assert all(field in notice.informativeText() for field in ("hardware model", "GPU", "memory"))
-    for label in notice.findChildren(QLabel):
-        if label.isVisible() and label.wordWrap():
-            assert label.height() >= label.heightForWidth(label.width())
-    keep = next(button for button in notice.buttons() if button.text() == "Keep enabled")
-    qtbot.mouseClick(keep, Qt.MouseButton.LeftButton)
-    lifecycle.jobs[-1][0].complete()  # Persist the choice before registration.
-    assert value.store().consent().expanded_disclosed
+    assert capture == [True]
     assert value.enabled and value.busy
     assert value.status == "Connecting to the reporting service…"
     assert requests == []
     lifecycle.jobs[-1][0].complete()  # Background registration, empty outbox.
+    assert set(qapp.topLevelWidgets()) == before
     assert value.enabled and not value.busy
     assert not value.status
     assert CrashStore(tmp_path).consent().registered
@@ -174,8 +181,11 @@ def test_startup_disclosure_precedes_capture_and_background_registration(
     value.deleteLater()
 
 
-def test_saved_opt_out_has_no_http_on_startup(tmp_path, monkeypatch):
+def test_saved_opt_out_has_no_http_or_capture_on_startup(tmp_path, monkeypatch):
     CrashStore(tmp_path).save_consent(CrashConsent(enabled=False))
+    monkeypatch.setattr(
+        module, "refresh_automatic_capture", lambda **_: pytest.fail("capture after opt-out"),
+    )
     value, lifecycle = controller(
         tmp_path, monkeypatch, lambda *args: pytest.fail("HTTP after opt-out")
     )
@@ -302,7 +312,7 @@ def test_expected_registration_cancellation_is_not_logged_as_failure(
 
 def test_reenable_revokes_old_access_before_registering_new_generation(tmp_path, monkeypatch):
     store = CrashStore(tmp_path)
-    first = store.disclose()
+    first = store.consent()
     store.disable()
     requests = []
 
@@ -324,7 +334,7 @@ def test_reenable_revokes_old_access_before_registering_new_generation(tmp_path,
     value.deleteLater()
 
 
-def test_pending_revocation_and_disclosure_can_finish_independently(qtbot, tmp_path, monkeypatch):
+def test_reenable_saves_while_revocation_is_in_flight(tmp_path, monkeypatch):
     store = CrashStore(tmp_path)
     disabled = store.disable()
     requests = []
@@ -335,21 +345,20 @@ def test_pending_revocation_and_disclosure_can_finish_independently(qtbot, tmp_p
             return b'{"state":"revoked"}'
         return registration(method, url, data, headers)
 
-    value, lifecycle = controller(tmp_path, monkeypatch, transport, disclosed=False)
-    value.configure(True)
-    lifecycle.jobs[-1][0].complete()  # Re-enable the preference while revocation is queued.
+    value, lifecycle = controller(tmp_path, monkeypatch, transport)
+    value.start()
+    lifecycle.jobs[-1][0].complete()
     revoke_work = lifecycle.jobs[-1][0]
-    notice = value._disclosure
-    assert notice is not None
-    keep = next(button for button in notice.buttons() if button.text() == "Keep enabled")
-    qtbot.mouseClick(keep, Qt.MouseButton.LeftButton)
+    value.configure(True)
+    assert revoke_work.cancel_event.is_set()
     assert lifecycle.jobs[-1][0] is not revoke_work
-    lifecycle.jobs[-1][0].complete()  # Disclosure never waits for the network worker.
-    assert store.consent().expanded_disclosed and store.consent().revoke_pending
+    lifecycle.jobs[-1][0].complete()  # Local preference never waits for the network worker.
+    assert store.consent().enabled and store.consent().revoke_pending
+    assert not requests
     revoke_work.complete()
     lifecycle.jobs[-1][0].complete()
     active = store.consent()
-    assert active.expanded_disclosed and active.registered and not active.revoke_pending
+    assert active.enabled and active.registered and not active.revoke_pending
     assert active.installation_id != disabled.installation_id
     assert [path.rsplit("/", 1)[-1] for path in requests] == ["revoke", "crash-installations"]
     value.deleteLater()
@@ -407,7 +416,7 @@ def test_expired_grant_is_registered_again_without_browser_or_losing_reports(tmp
 
     monkeypatch.setattr("fpvs_studio.support.crash_reporting.process_alive", lambda pid: False)
     store = CrashStore(tmp_path)
-    consent = store.disclose()
+    consent = store.consent()
     store.mark_registered(consent.installation_id, Event())
     store.save_session(
         CrashSession(
@@ -449,7 +458,6 @@ def test_native_fatal_is_recovered_for_default_enabled_first_session(tmp_path):
     import sys
 
     store = CrashStore(tmp_path)
-    store.disclose()
     script = """
 import sys
 from pathlib import Path
@@ -499,7 +507,7 @@ def test_real_worker_keeps_gui_responsive_and_retains_opt_out_after_settings_clo
     monkeypatch.setattr(qapp, "_fpvs_update_lifecycle", lifecycle, raising=False)
     monkeypatch.setattr("fpvs_studio.support.crash_reporting.process_alive", lambda pid: False)
     store = CrashStore(tmp_path)
-    consent = store.disclose()
+    consent = store.consent()
     store.save_session(CrashSession(
         session_id=uuid4(), pid=123456, os_version="Synthetic OS",
         installation_id=consent.installation_id,

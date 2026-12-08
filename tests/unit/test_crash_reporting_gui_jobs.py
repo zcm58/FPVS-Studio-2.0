@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from fpvs_studio.support.client import ReportCancelled, ReportServiceError
+from fpvs_studio.support.crash_reporting import CrashConsent
 
 _LOGGER_NAME = "fpvs_studio.gui.crash_report_controller"
 _PRIVATE_MESSAGE = "private-response-body synthetic-secret-token participant=private-person"
@@ -23,19 +24,24 @@ def completion():
         node for node in tree.body
         if isinstance(node, ast.ClassDef) and node.name == "CrashReportController"
     )
-    method = next(
+    methods = [
         node for node in controller.body
-        if isinstance(node, ast.FunctionDef) and node.name == "_done"
-    )
-    method.decorator_list = []
+        if isinstance(node, ast.FunctionDef) and node.name in ("_done", "_upload")
+    ]
+    for method in methods:
+        method.decorator_list = []
     module = ast.Module(body=[
         ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0),
-        method,
+        *methods,
     ], type_ignores=[])
+    capture = []
     namespace = {
+        "CrashConsent": CrashConsent,
         "ReportCancelled": ReportCancelled,
         "ReportServiceError": ReportServiceError,
         "_LOGGER": logging.getLogger(_LOGGER_NAME),
+        "_SyncResult": SimpleNamespace,
+        "refresh_automatic_capture": lambda *, enabled: capture.append(enabled),
     }
     exec(compile(ast.fix_missing_locations(module), str(source), "exec"), namespace)
     notifications, retries, preference_failures, uploads = [], [], [], []
@@ -50,9 +56,31 @@ def completion():
     )
     return SimpleNamespace(
         done=lambda result: namespace["_done"](value, result),
+        upload=lambda: namespace["_upload"](value),
         value=value, notifications=notifications, retries=retries,
-        preference_failures=preference_failures, uploads=uploads,
+        preference_failures=preference_failures, uploads=uploads, capture=capture,
     )
+
+
+@pytest.mark.parametrize("enabled", [True, False], ids=["default-on", "saved-off"])
+def test_startup_load_uses_saved_preference_without_legacy_acknowledgement(completion, enabled):
+    value = completion.value
+    value._stage = "load"
+    value._preference_job = None
+    value._report_state = lambda: None
+    value.client = SimpleNamespace(enabled=True)
+    value._upload = completion.upload
+    value._sync = object()
+    starts = []
+    value._start = lambda stage, task: starts.append((stage, task))
+
+    consent = CrashConsent(enabled=enabled, expanded_disclosed=False)
+    completion.done(SimpleNamespace(error=None, cancelled=False, value=consent))
+
+    assert value.enabled is enabled
+    assert value._consent is consent
+    assert completion.capture == ([True] if enabled else [])
+    assert starts == ([("sync", value._sync)] if enabled else [])
 
 
 @pytest.mark.parametrize("stage", ["load", "sync"])

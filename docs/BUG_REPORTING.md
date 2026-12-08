@@ -74,7 +74,8 @@ GPU model or other optional field never blocks the report.
 | GPU | Model names of adapters reported by the OS when available. Use the OS inventory without creating a graphics context or loading a driver to probe it. |
 | Memory | Total installed RAM in GiB, rounded to the nearest whole GiB, when available. |
 | Relevant software | Allowlisted version pairs for implicated dependencies such as Python, Qt, PsychoPy, NumPy or SciPy. Use the versions the app is running with when known. |
-| Incident | Random report UUID, failure category, failed operation from an app-defined list, and a short redacted error summary. Record the UTC occurrence time when known. Otherwise label the recovery time as such. Include a bounded excerpt of sanitized package-relative module/function/line locations when available. |
+| Incident | Random report UUID, failure category, failed operation from an app-defined list, and a short redacted error summary. Record the UTC occurrence time when known. Label last activity or recovery explicitly when the occurrence is unknown. Include a bounded excerpt of sanitized package-relative module/function/line locations when available. |
+| Studio on Windows | When a Windows Application Error matches the failed Studio process, include its exception code, faulting module basename and version, fault offset and occurrence time. Include the lookup status when Windows evidence is unavailable. |
 
 Build the summary from an allowlisted failure type, operation and safe diagnostic
 facts. Include at most 40 sanitized frames and replace external source locations
@@ -87,9 +88,10 @@ Cap the complete UTF-8 upload envelope at 32 KiB, including receipt metadata.
 ### Preference, delivery and receipt
 
 - Settings > Diagnostics is app-local. Automatic error and crash reporting defaults
-  on for fresh installs. Preserve saved off choices across upgrades, disclose the
-  expanded fields before the first expanded capture, and recheck the active
-  preference generation before capture and delivery. Opt-out stops new automatic
+  on for fresh installs. Studio describes the collected fields in Diagnostics and
+  performs capture and delivery in the background without startup or crash prompts.
+  Preserve saved off choices across upgrades and recheck the active preference
+  generation before capture and delivery. Opt-out stops new automatic
   report capture, discards unsent reports and queues revocation of the scoped grant.
   Sessions created while off and historical sessions from before eligible capture
   stay local.
@@ -97,7 +99,7 @@ Cap the complete UTF-8 upload envelope at 32 KiB, including receipt metadata.
   capability scoped to automatic reports. Use the fixed approved HTTPS Feedback
   origin. Browser verification and OpenFPVS sign-in are unnecessary for this flow.
   Keep report files and retry state in protected app-local support storage, with
-  the existing seven-day expiry and ten-report outbox limit. Retry with the same
+  a 30-day Studio outbox expiry from queueing and a ten-report limit. Retry with the same
   immutable payload using 15-minute to 24-hour backoff and at most three attempts
   per worker pass. Keep capture and receipt recovery responsive during network
   failures.
@@ -112,7 +114,8 @@ Cap the complete UTF-8 upload envelope at 32 KiB, including receipt metadata.
 - Match the Mac repair email's compact format. Put the app and failure category in
   the subject. In at most 20 lines and 8 KiB of UTF-8 email body, place the app/OS
   versions and hardware snapshot above the error summary, followed by a short
-  stack excerpt if available and the private issue link. Prioritize the summary
+  stack excerpt if available and the private issue link. Show the incident, last-seen
+  or recovery time separately from the service upload time. Prioritize the summary
   and link when space runs out. A service receipt records acceptance. Issue
   creation and email delivery have their own outcomes. If an email acknowledgment
   is lost, the existing queue can retry the notification using the same issue.
@@ -183,9 +186,9 @@ have separate routes and installation capabilities.
 ### Studio capture and recovery
 
 Settings > Diagnostics offers **Automatically send error and crash reports**, on by
-default. A saved off choice remains off across upgrades and restarts. A one-time
-startup notice lists the expanded fields and offers **Keep enabled** or **Turn off**.
-Studio waits for the local disclosure record before expanded capture and delivery.
+default. A saved off choice remains off across upgrades and restarts. The Diagnostics
+tab describes the fields and destination. Studio captures, registers and delivers in
+the background without opening a prompt or requiring administrator rights.
 The switch remains usable during network work. Local preference writes run independently
 of blocked HTTP, serialize repeated changes and finish during ordinary shutdown.
 Stale network/load results cannot restore an earlier preference. Registration happens in a worker
@@ -199,7 +202,7 @@ After an unexpected exit, the next Studio startup recovers eligible app-owned
 session records in a background worker. The first launch persists a stable random
 installation identity before capture, even if registration is offline. Only sessions
 started with reporting enabled in the active preference generation are eligible.
-Studio may begin capture within the first eligible launch after showing the notice.
+Studio begins capture on the first eligible launch.
 Sessions started while off and pre-v2 historical sessions stay local.
 Python failures and native trace evidence
 have separate categories; without native evidence the report says **unclean shutdown**,
@@ -207,7 +210,13 @@ which can also mean forced termination or power loss. Healthy active processes a
 clean exits are excluded. Windows can emit a traceback for the recoverable COM
 diagnostic `0x8001010d`. Recovery excludes that diagnostic and its thread frames
 when assessing a complete trace. Other fault records in the same file remain eligible.
-This is best-effort recovery, not a guaranteed minidump.
+On Windows the recovery worker queries local Application Error event 1000. It matches
+the faulting PID, process creation time and executable before keeping allowlisted
+facts. Those identifiers, paths and raw event XML stay local. A missing, inaccessible
+or ambiguous event still permits a report using available Studio evidence. Where
+Studio can only establish when the app was last active, the report labels it as
+**Last seen UTC**. Older sessions can use **Recovered UTC**. Reports show server
+acceptance separately as **Uploaded UTC**.
 Studio keeps exits from PyCharm source runs local when no Python failure or native
 trace was recorded. PyCharm's Stop button can end the process before it saves a
 clean shutdown. Captured Python, native and handled internal failures in those
@@ -222,7 +231,7 @@ provide stronger evidence. An already queued report keeps its identity and conte
 The session snapshot preserves the original Studio and OS versions and any
 available allowlisted hardware and software facts. Inventory work runs outside
 the GUI, presentation and fault-handler paths. Reports contain a failure category,
-operation, occurrence or recovery timestamp and up to 40 sanitized stack locations.
+operation, occurrence, last-seen or recovery timestamp and up to 40 sanitized stack locations.
 Only package-relative Studio locations, function names and line numbers survive.
 External paths and function names become `<external>`.
 
@@ -230,8 +239,14 @@ The account-local `support/automatic-crashes/` directory owns consent and a rand
 installation capability, session snapshots and queued payloads/receipt capabilities.
 These use the existing protected account directory and atomic files (0600 on POSIX),
 without separate encryption. No service credentials are included in Studio. Local
-records expire after seven days; at most 100 inactive session snapshots and ten
-queued reports remain. Active sessions are never pruned. The outbox reuses the same
+queued reports expire 30 days after being queued. Inactive session snapshots age
+from the latest recorded activity or known Python failure and have a 30-day
+recovery window. The background logger refreshes an active session snapshot every
+five minutes and when it records new incident or inventory data. A fresh failure
+can be recovered even if the process ran for weeks. Pruning keeps the newest 100
+session snapshots and any still-active sessions, and the outbox retains up to ten
+reports. Local application logs and native trace files retain the seven-day cleanup
+policy below. The outbox reuses the same
 UUID and exact payload after ambiguous delivery, with 15-minute to 24-hour backoff
 and at most three attempts per worker pass. A timer revisits delivery every 15 minutes.
 
@@ -267,6 +282,10 @@ and accepts exactly `{report, receipt_token_sha256}`. Required report fields are
 `schema_version: "2"`, `kind: "crash"`, `report_id`, `created_at`, `time_basis`,
 `product`, `app_version`, `os_family`, `os_version`, `crash_type`, `operation` and
 `stack`. The optional `context` object contains the allowlisted inventory above.
+Windows failures may provide `windows_event_status` and, for a unique match,
+`windows_event` with the exception code and optional module, version and offset.
+The `time_basis` field distinguishes occurrence, last seen and recovery. Older
+clients can continue sending schema-2 reports without these optional fields.
 Each stack frame has exactly `module`, `function`, and `line`. The complete envelope
 is capped at 32 KiB. Ambiguous delivery checks the same report UUID and the separate
 receipt capability at `/v1/reports/{id}/status` before a retry.
@@ -438,7 +457,7 @@ The reviewed report is UTF-8 JSON, sorted keys, no insignificant whitespace,
 | --- | --- |
 | schema_version | String `1` |
 | report_id | UUID string, stable across retries |
-| created_at | UTC ISO timestamp |
+| created_at | UTC ISO timestamp when the draft was created |
 | title | Required, at most 160 characters |
 | happened | Required text |
 | steps / expected | Optional text; all description fields together at most 16 KiB UTF-8 |
@@ -491,8 +510,10 @@ is uncertain or pending. It shows Check status after ambiguous delivery, preserv
 the same report ID; it never automatically POSTs again. A received report is shown
 as pending GitHub delivery. Submitted becomes Done only after the issue and every
 required diagnostic part are confirmed. The service never returns
-a private GitHub URL as the user's receipt link. Cancellation does not retract bytes
-already sent, so receipt checks remain necessary after interrupted uploads.
+a private GitHub URL as the user's receipt link. The private issue and email show
+the draft creation time separately from the time the service accepted its upload.
+Cancellation does not retract bytes already sent, so receipt checks remain
+necessary after interrupted uploads.
 
 ## Cloudflare service ownership
 

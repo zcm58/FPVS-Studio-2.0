@@ -664,6 +664,18 @@ class AppSettingsDialog(QDialog):
         self.crash_reports_checkbox.setAccessibleDescription(automatic_crash_reports_status)
         self.crash_reports_checkbox.toggled.connect(self._configure_crash_reports)
         diagnostics_layout.addWidget(self.crash_reports_checkbox)
+        report_details = _supporting_text(
+            "Reports go to Studio’s maintainer and may include app and operating system versions, "
+            "hardware model, CPU, GPU, memory, selected software versions, the failed operation, "
+            "and sanitized stack locations. For a matching Windows Application Error event, "
+            "reports may include the faulting module name and version, exception code, fault "
+            "offset, and time of the incident. Reports exclude raw error messages, full logs, "
+            "project data, stimuli, and participant records. "
+            "Clear the checkbox to turn off automatic reporting.",
+            diagnostics,
+        )
+        report_details.setObjectName("automatic_crash_reports_details")
+        diagnostics_layout.addWidget(report_details)
         diagnostics_layout.addStretch(1)
         self._refresh_developer_status()
 

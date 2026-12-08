@@ -4,6 +4,40 @@ Status: Active
 
 Date: 2026-10-08
 
+## Windows crash evidence and retention (2026-12-08)
+
+1. Preserve the CPU model and collect a matched Windows Application Error in
+   the background. Verify provider and process identity, time matching,
+   denied access, redaction and the standard-user path.
+2. Keep seven-day local log cleanup and extend the automatic outbox to 30 days.
+   Track session activity so recovery covers a fresh failure after a long run.
+   Verify older saved records, retry identity, opt-out and retention boundaries.
+3. Use passive Diagnostics disclosure and background registration without
+   a startup or crash prompt. Verify fresh and previously opted-out profiles.
+4. Show the incident, last-seen or recovery time separately from service
+   acceptance. Manually written bug reports show their draft creation time.
+   Verify delayed delivery into the private issue, log and maintainer email.
+
+Feedback must accept the optional Windows fields before an updated Studio
+installer is published. Use fixture-based verification before separate,
+standard-user installed Windows and staging-service acceptance. A matched
+Windows event contributes bounded facts only. Raw logs and dumps stay local.
+
+Source acceptance includes the real Windows event channel and CPU registry
+query from a non-elevated Windows account. A synthetic 25-day-old event passed
+through the Studio outbox, Feedback intake, private issue, downloadable excerpt
+and email with distinct occurrence and acceptance times. The lookup also
+preserved an access-denied status and excluded the raw process identifiers and
+paths. Installed crash recovery, visible Qt and live staging delivery remain to
+be verified before release.
+
+Focused verification passed 113 Studio tests and 58 Feedback tests, and the
+Feedback Worker dry run passed. The broader Studio run passed 6,774 tests but
+hit Windows fixture path limits and injected Git environment settings. All
+eight affected modules passed on rerun with a shorter fixture path and isolated
+Git configuration (338 passed, two skipped). Ruff, type and harness checks
+passed.
+
 ## Current baseline (2026-11-19)
 
 [Studio 3.1.0](../completed/release-3.1.0.md) ships the expanded automatic error and
@@ -34,9 +68,9 @@ test checked the app, incident and date for recovered unclean shutdown logs.
 
 ## Remaining acceptance
 
-- [ ] Verify the packaged reporter in Studio 3.1.0 and in a Toolbox release that
-  includes the implementation. Use isolated profiles and authorized synthetic
-  incidents. Check the first-use disclosure, retained opt-out, handled error and
+- [ ] Verify the packaged reporter in Studio and in a Toolbox release that includes
+  the implementation. Use isolated profiles and authorized synthetic incidents.
+  Verify the current app's disclosure, retained opt-out, handled error and
   next-launch recovery, and an ambiguous retry with the same receipt. Record the
   build, outcome and delivery evidence for each app. Verify one private issue and
   maintainer email per accepted incident, with the expected sanitized facts and
