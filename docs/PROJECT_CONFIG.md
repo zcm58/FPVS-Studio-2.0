@@ -78,6 +78,14 @@ Use **File > Export** and choose the artifact for the next operator.
 | Review a participant visit in Toolbox | **Completed Project Config…** exports the latest finalized research session on demand. Full and compact sessions retain their setup and completion receipts locally. [Runtime contract](RUNTIME_EXECUTION.md#completed-toolbox-handoff) |
 | Review the completed study in Toolbox | On the completed Home, choose **Export results** and the whole-study Toolbox handoff. **File > Export** offers the same action. [Whole-study format](#whole-study-handoff) |
 
+Single-session export validates the retained receipts and selects the unique
+latest recording by its recorded completion time (`acquisition_evidence.updated_at_utc`).
+Copying or touching a file cannot reorder visits. A damaged receipt, a tie at
+the latest time or missing chronology across candidates blocks automatic choice.
+Check individual visits in the study handoff before choosing the recording.
+Projects predating acquisition receipts use the finished time from eligible
+session summaries. A sole historical plan remains exportable without a summary.
+
 In Toolbox, **Import FPVS Studio Config…** creates a local project for a supported
 design. The operator confirms hardware and registers the external EEG recordings.
 Import copies neither raw EEG nor stimulus or task media. Completed evidence
@@ -226,7 +234,10 @@ execution, retain the effective hardware, display settings and compiled refresh 
 fingerprint matches another visit. Preserve the execution and visit identifiers,
 condition order, randomization, planned marker frames, actual trigger attempts
 and operator-reviewed electrode exclusions. Keep unknown exclusions distinct
-from a reviewed empty list. The cohort review lists known unfinished research
+from an empty list. A sole legacy `N/A` label becomes unknown at export in both
+formats. The original logs stay intact. An empty optional entry alone provides
+no independent evidence that all electrodes were connected.
+The cohort review lists known unfinished research
 executions, including interrupted or aborted visits, as exceptions with their
 recorded status. Exclude them from the completed visit count and processing
 batch. Retain Test/Pilot evidence locally and exclude those runs from the

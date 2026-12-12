@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -45,7 +46,12 @@ from fpvs_studio.core.paths import (
     task_assets_root,
     validate_project_id,
 )
-from fpvs_studio.core.serialization import atomic_text_write, save_project_file
+from fpvs_studio.core.serialization import (
+    atomic_text_write,
+    same_project_revision,
+    save_project_file,
+)
+from fpvs_studio.core.study_lifecycle import study_transaction
 from fpvs_studio.core.template_library import DEFAULT_TEMPLATE_ID, get_template
 from fpvs_studio.preprocessing.cognitive_load_placeholders import (
     create_cognitive_load_placeholder_images,
@@ -95,16 +101,35 @@ def discover_project_roots(
     return sorted(projects)
 
 
-def rename_project(project_root: Path, name: str) -> ProjectMeta:
+def _save_metadata_edit(path: Path, before: bytes, payload: dict) -> None:
+    """Serialize narrow edits with setup saves, retaining legacy JSON layouts."""
+    try:
+        # Rename is synchronous. Never wait on a busy authoring worker here.
+        with study_transaction(path.parent, timeout=0) as db:
+            if path.read_bytes() != before:
+                raise ValueError("The saved project has changed. Reopen it before saving.")
+            atomic_text_write(path, json.dumps(payload, indent=2, ensure_ascii=False))
+            # No database changes belong to this metadata-only write.
+            db.rollback()
+    except sqlite3.Error as exc:
+        raise ValueError("Could not lock the study for editing. Reopen it and retry.") from exc
+
+
+def rename_project(
+    project_root: Path, name: str, *, expected_project: ProjectFile | None = None,
+) -> ProjectMeta:
     """Atomically change only saved display-name metadata, preserving identity and paths."""
     name = name.strip()
     if not name:
         raise ValueError("Enter a project name.")
     path = filesystem_path(project_json_path(project_root))
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    before = path.read_bytes()
+    payload = json.loads(before)
     if not isinstance(payload, dict):
         raise ValueError("Project file must contain a JSON object.")
     project = migrate_project_payload(payload)
+    if expected_project is not None and not same_project_revision(project, expected_project):
+        raise ValueError("The saved project has changed. Reopen it before renaming.")
     if project.meta.name == name:
         return project.meta
     meta = project.meta.model_copy(update={"name": name, "updated_at": utc_now()})
@@ -112,7 +137,7 @@ def rename_project(project_root: Path, name: str) -> ProjectMeta:
     # Do not rewrite schema versions, conditions, or any other authoring state.
     payload["meta"]["name"] = meta.name
     payload["meta"]["updated_at"] = meta.updated_at.isoformat()
-    atomic_text_write(path, json.dumps(payload, indent=2, ensure_ascii=False))
+    _save_metadata_edit(path, before, payload)
     return meta
 
 
@@ -133,7 +158,8 @@ def save_project_recording_settings(
             raise ValueError("Only a BioSemi recording device can change its serial port.")
         serial_port = serial_port.strip()
     path = filesystem_path(project_json_path(project_root))
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    before = path.read_bytes()
+    payload = json.loads(before)
     if not isinstance(payload, dict):
         raise ValueError("Project file must contain a JSON object.")
     migrate_project_payload(payload)
@@ -146,7 +172,7 @@ def save_project_recording_settings(
         from fpvs_studio.core.serialization import project_from_json
         reviewed_save(project_from_json(json.dumps(payload)))
     else:
-        atomic_text_write(path, json.dumps(payload, indent=2, ensure_ascii=False))
+        _save_metadata_edit(path, before, payload)
 
 
 def build_starter_project(
@@ -232,12 +258,13 @@ def create_project(
         experiment_category=experiment_category,
     )
     target_dir = project_dir(parent_dir, project.meta.project_id)
-    if project_json_path(target_dir).exists() or (
-        experiment_category == ExperimentCategory.COGNITIVE_LOAD_FPVS and target_dir.exists()
-    ):
-        raise FileExistsError(f"Project folder already exists: {target_dir}")
+    # Claim a new directory atomically. An absent project.json can mean a
+    # damaged study or an interrupted restore, even with valid research inside.
+    try:
+        target_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as exc:
+        raise FileExistsError(f"Project folder already exists: {target_dir}") from exc
     for folder in (
-        target_dir,
         stimuli_dir(target_dir),
         stimulus_original_images_root(target_dir),
         stimulus_generated_variants_root(target_dir),

@@ -145,6 +145,84 @@ def test_project_discovery_reopens_a_retargeted_study_database(tmp_path, monkeyp
     assert read_study_and_saved_version_count(tmp_path) == (prior_state, 2)
 
 
+@pytest.mark.parametrize("save_version", [False, True])
+@pytest.mark.parametrize("change", ["electrodes", "rename"])
+def test_setup_commit_rechecks_nonprotocol_edits(
+    sample_project_root, sample_project, save_version, change,
+):
+    root = sample_project_root
+    path = root / "project.json"
+    save_project_file(sample_project, path)
+    ensure_working_setup(root)
+    original = current_version(root)
+    candidate = load_project_file(path)
+    candidate.settings.protocol.base_hz = 8
+    draft = prepare_setup_change(root, candidate)
+    independent = load_project_file(path)
+    if change == "rename":
+        independent.meta.name = "Another editor"
+    else:
+        independent.manual_removed_electrodes = {"001": ["C4"]}
+    save_project_file(independent, path)
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="changed after review"):
+        commit_setup_change(
+            root, candidate, draft, "", research_visits_by_version, save_version=save_version
+        )
+    assert path.read_bytes() == before
+    assert current_version(root) == original
+
+
+def test_stale_metadata_only_edit_cannot_replace_another_participant(
+    sample_project_root, sample_project,
+):
+    root = sample_project_root
+    path = root / "project.json"
+    save_project_file(sample_project, path)
+    baseline = load_project_file(path)
+    candidate = load_project_file(path)
+    candidate.manual_removed_electrodes = {"007": ["O2"]}
+    draft = prepare_setup_change(root, candidate, expected_project=baseline)
+    assert not draft.changes
+    sample_project.manual_removed_electrodes = {"008": ["C4"]}
+    save_project_file(sample_project, path)
+    with pytest.raises(ValueError, match="Reopen"):
+        prepare_setup_change(root, candidate, expected_project=baseline)
+    with pytest.raises(ValueError, match="changed after review"):
+        commit_setup_change(
+            root, candidate, draft, "", research_visits_by_version,
+            save_version=False, completed_setup=False,
+        )
+    assert load_project_file(path).manual_removed_electrodes == {"008": ["C4"]}
+
+
+def test_restore_verifies_the_displaced_tree_before_discard(
+    sample_project_root, sample_project, monkeypatch,
+):
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    prepare_change(root, sample_project)
+    original = current_version(root)
+    sample_project.conditions[0].name = "New setup"
+    commit_change(root, sample_project, prepare_change(root, sample_project), "",
+                  research_visits_by_version)
+    current = current_version(root)
+    draft = historical_draft(root, original.version_id)
+    materialize = study_versions._materialize
+    late = root / "stimuli" / "late.png"
+
+    def copy_during_restore(*args, **kwargs):
+        materialize(*args, **kwargs)
+        late.write_bytes(b"unsaved stimulus")
+
+    monkeypatch.setattr(study_versions, "_materialize", copy_during_restore)
+    with pytest.raises(ValueError, match="stimuli changed"):
+        restore_version(root, draft, "", research_visits_by_version)
+    assert late.read_bytes() == b"unsaved stimulus"
+    assert current_version(root) == current
+    assert load_project_file(root / "project.json") == sample_project
+
+
 def test_save_restore_and_fork_exact_image_and_protocol(
     sample_project_root, sample_project, tmp_path
 ):

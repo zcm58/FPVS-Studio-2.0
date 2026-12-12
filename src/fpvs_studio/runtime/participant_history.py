@@ -5,7 +5,7 @@ only; scoring, compilation, and export writing stay in adjacent runtime or core 
 
 from __future__ import annotations
 
-import csv
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,6 +17,7 @@ from fpvs_studio.core.enums import RunMode
 from fpvs_studio.core.execution import ParticipantMetadata, SessionExecutionSummary
 from fpvs_studio.core.paths import logs_dir, runs_dir
 from fpvs_studio.core.serialization import read_json_file
+from fpvs_studio.runtime.research_io import read_research_csv
 
 _SESSION_CONDITION_HISTORY_FILENAME = "session_condition_history.csv"
 
@@ -92,12 +93,110 @@ def participant_session_history_identity(row: dict[str, str]) -> tuple[str, str,
     session_number = row.get("participant_session_number", "")
     if not session_number and not output_dir and row.get("logged_at_utc"):
         session_number = f"legacy-export:{row['logged_at_utc']}"
+    elif not session_number and not output_dir and row.get("session_started_at"):
+        session_number = f"legacy-start:{row['session_started_at']}"
     return (
         row.get("participant_number", ""),
         row.get("session_id", ""),
         output_dir,
         session_number,
     )
+
+
+_TRUE_VALUES = frozenset({"1", "true", "yes", "y"})
+_FALSE_VALUES = frozenset({"", "0", "false", "no", "n"})
+
+
+def validate_history_scores(
+    rows: list[dict[str, str]], *, require_condition_id: bool = False,
+) -> None:
+    """Check the same reporting values before any workbook aggregates them.
+
+    Historical participant summaries may lack condition IDs and optional
+    columns. Only per-condition fixation reports require the ID.
+    """
+    for row_number, row in enumerate(rows, start=2):
+        _history_bool(row, "session_aborted", row_number=row_number)
+        _history_bool(row, "run_aborted", row_number=row_number)
+        total_targets = history_count(row, "total_targets", row_number=row_number)
+        hit_count = history_count(row, "hit_count", row_number=row_number)
+        history_count(row, "false_alarm_count", row_number=row_number)
+        history_count(row, "miss_count", row_number=row_number)
+        if hit_count > total_targets:
+            raise ValueError(
+                f"Fixation history row {row_number} has more hits than targets."
+            )
+        if require_condition_id and total_targets > 0 and not row["condition_id"].strip():
+            raise ValueError(
+                f"Fixation history row {row_number} has targets but no condition id."
+            )
+        mean_rt_ms = _history_float(row, "mean_rt_ms", row_number=row_number)
+        if hit_count > 0 and mean_rt_ms is None:
+            raise ValueError(
+                f"Fixation history row {row_number} has hits but no mean reaction time."
+            )
+
+
+def _history_bool(
+    row: dict[str, str],
+    column: str,
+    *,
+    row_number: int,
+) -> bool:
+    value = row.get(column, "").strip().lower()
+    if value in _TRUE_VALUES:
+        return True
+    if value in _FALSE_VALUES:
+        return False
+    raise ValueError(
+        f"Fixation history row {row_number} has an invalid {column} value."
+    )
+
+
+def history_count(
+    row: dict[str, str],
+    column: str,
+    *,
+    row_number: int | None = None,
+) -> int:
+    value = row.get(column, "").strip()
+    if not value:
+        return 0
+    try:
+        count = int(value)
+    except ValueError as exc:
+        location = f" row {row_number}" if row_number is not None else ""
+        raise ValueError(
+            f"Fixation history{location} has an invalid {column} value."
+        ) from exc
+    if count < 0:
+        location = f" row {row_number}" if row_number is not None else ""
+        raise ValueError(
+            f"Fixation history{location} has a negative {column} value."
+        )
+    return count
+
+
+def _history_float(
+    row: dict[str, str],
+    column: str,
+    *,
+    row_number: int,
+) -> float | None:
+    value = row.get(column, "").strip()
+    if not value:
+        return None
+    try:
+        parsed = float(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"Fixation history row {row_number} has an invalid {column} value."
+        ) from exc
+    if not math.isfinite(parsed) or parsed < 0:
+        raise ValueError(
+            f"Fixation history row {row_number} has an invalid {column} value."
+        )
+    return parsed
 
 
 def find_completed_sessions_for_participant(
@@ -231,21 +330,9 @@ def _iter_session_condition_history_summaries(
     if not history_path.is_file():
         return []
 
-    with history_path.open("r", encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if not reader.fieldnames or not {"session_id", "participant_number"}.issubset(
-            reader.fieldnames
-        ):
-            raise ValueError("Participant session history has an incompatible header.")
-        if len(set(reader.fieldnames)) != len(reader.fieldnames):
-            raise ValueError("Participant session history contains duplicate column names.")
-        raw_rows = list(reader)
-        if any(None in row for row in raw_rows):
-            raise ValueError("Participant session history contains malformed rows.")
-        rows = [
-            {str(key): "" if value is None else value for key, value in row.items() if key}
-            for row in raw_rows
-        ]
+    header, rows = read_research_csv(history_path)
+    if not {"session_id", "participant_number"}.issubset(header):
+        raise ValueError("Participant session history has an incompatible header.")
 
     grouped_rows: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
     for row in rows:

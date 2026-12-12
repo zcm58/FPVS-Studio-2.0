@@ -311,17 +311,15 @@ class RuntimeWorker:
                 relative_output_dir=relative_output_dir,
             )
         except Exception:
-            try:
-                recovery.finish("interrupted")
-            except Exception:
-                LOGGER.exception("Condition recovery checkpoint also failed after interruption.")
+            if recovery.checkpoint.state == "running":
+                try:
+                    recovery.finish("interrupted")
+                except Exception:
+                    LOGGER.exception("Recovery checkpoint also failed after interruption.")
             raise
-        else:
-            if recovery.checkpoint.state != "interrupted":
-                recovery.finish("cancelled" if result.aborted else "completed")
-            return result
         finally:
             recovery.close()
+        return result
 
     def _execute_session(
         self, project_root: Path, session_plan: SessionPlan, output_dir: Path, *,
@@ -985,17 +983,11 @@ class RuntimeWorker:
                     warnings.append(
                         "Data sharing report could not be queued. Review Data Sharing and retry.",
                     )
-            write_participant_summary(project_root)
             if execution_error is None and trigger_error is None:
-                if compact_summary_path is not None:
-                    compact_summary_path.unlink(missing_ok=True)
-                for path in compact_run_paths:
-                    path.unlink(missing_ok=True)
-                if compact_task_checkpoint is not None and (
-                    post_responses is None or not post_responses.enabled
-                ):
-                    compact_task_checkpoint.discard()
                 acquisition.write_completed_handoff(session_plan)
+            else:
+                # Preserve any secondary report failure alongside the primary error.
+                write_participant_summary(project_root)
         except Exception as export_error:
             if post_responses is not None and post_responses.enabled:
                 try:
@@ -1024,6 +1016,21 @@ class RuntimeWorker:
                 recovery.finish("interrupted")
             except Exception as recovery_error:
                 raise trigger_error from recovery_error
+            return session_summary
+
+        # The research rows and recording receipt are committed. A failure to
+        # regenerate a workbook or remove a checkpoint must still surface, but
+        # cannot retroactively interrupt playback or invalidate its evidence.
+        recovery.finish("cancelled" if session_summary.aborted else "completed")
+        write_participant_summary(project_root)
+        if compact_summary_path is not None:
+            compact_summary_path.unlink(missing_ok=True)
+        for path in compact_run_paths:
+            path.unlink(missing_ok=True)
+        if compact_task_checkpoint is not None and (
+            post_responses is None or not post_responses.enabled
+        ):
+            compact_task_checkpoint.discard()
         return session_summary
 
     def _finalize_run_summary(

@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from shiboken6 import delete as delete_qobject
+from shiboken6 import isValid
 
 from fpvs_studio import __version__
 from fpvs_studio.core.enums import ExperimentCategory
@@ -1254,6 +1255,8 @@ class StudioMainWindow(QMainWindow):
                     participant_number, participant_details.manual_removed_electrodes,
                 )
                 self.document.save()
+                if not isValid(self):
+                    return
             resolved_seeds = self.document.prepare_participant_randomization(
                 participant_number, participant_session_number,
             )
@@ -1265,7 +1268,8 @@ class StudioMainWindow(QMainWindow):
                 ) if local_display is None else None
             )
         except Exception as error:
-            _show_error_dialog(self, "Launch Blocked", error)
+            if isValid(self):
+                _show_error_dialog(self, "Launch Blocked", error)
             return
         if (
             self.document.require_biosemi_recording_confirmation
@@ -1969,23 +1973,32 @@ class StudioMainWindow(QMainWindow):
         if not selected:
             return
         destination = _ensure_config_suffix(Path(selected))
+        self._start_study_export(
+            lambda: export_study_handoff(root, destination),
+            label="Preparing completed study…", title="Study Export", status="Study",
+        )
+
+    def _start_study_export(
+        self, callback: Callable[[], Path], *, label: str, title: str, status: str,
+    ) -> None:
         task = ProgressTask(
-            parent_widget=self, label="Preparing completed study…", window_title="Study Export",
-            callback=lambda: export_study_handoff(root, destination),
+            parent_widget=self, label=label, window_title=title, callback=callback,
         )
         self._study_export_task = task
         self.export_study_action.setEnabled(False)
+        self.export_completed_project_config_action.setEnabled(False)
         task.succeeded.connect(
-            lambda path: self.statusBar().showMessage(f"Study exported to {path}", 8000)
+            lambda path: self.statusBar().showMessage(f"{status} exported to {path}", 8000)
         )
         task.failed.connect(
-            lambda error: _show_error_dialog(self, "Study Export", _coerce_exception(error))
+            lambda error: _show_error_dialog(self, title, _coerce_exception(error))
         )
         task.finished.connect(self._finish_study_export)
         task.start()
 
     def _finish_study_export(self) -> None:
         self._study_export_task = None
+        self.export_completed_project_config_action.setEnabled(True)
         self.refresh_study_state()
 
     def export_group_summary(self) -> bool:
@@ -2012,7 +2025,7 @@ class StudioMainWindow(QMainWindow):
         return True
 
     def _export_config(self, *, include_completed: bool) -> bool:
-        if not self.flush_pending_edits():
+        if self._study_export_task is not None or not self.flush_pending_edits():
             return False
         default_name = project_config_filename(
             self.document.project.meta.name,
@@ -2028,7 +2041,6 @@ class StudioMainWindow(QMainWindow):
             if include_completed
             else "Export FPVS Toolbox Config Error"
         )
-        status_label = "Completed project config" if include_completed else "FPVS Toolbox config"
         selected_path, _selected_filter = QFileDialog.getSaveFileName(
             self,
             dialog_title,
@@ -2044,11 +2056,18 @@ class StudioMainWindow(QMainWindow):
             return False
         path = _ensure_config_suffix(Path(selected_path))
         try:
-            self.document.export_config_file(path, include_completed=include_completed)
+            if include_completed:
+                self._start_study_export(
+                    self.document.config_export_job(path, include_completed=True),
+                    label="Checking completed visits…", title=dialog_title,
+                    status="Completed project config",
+                )
+                return True
+            self.document.export_config_file(path)
         except Exception as error:
             _show_error_dialog(self, error_title, error)
             return False
-        self.statusBar().showMessage(f"{status_label} exported: {path}", 3000)
+        self.statusBar().showMessage(f"FPVS Toolbox config exported: {path}", 3000)
         return True
 
     def _invalidate_handoff_approval(self) -> None:

@@ -13,7 +13,11 @@ from uuid import UUID
 from fpvs_studio import __version__
 from fpvs_studio.core.execution import AcquisitionEvidence
 from fpvs_studio.core.paths import project_json_path, resolve_project_relative_path
-from fpvs_studio.core.project_config import ProjectConfigFile, read_retained_session_config
+from fpvs_studio.core.project_config import (
+    ProjectConfigFile,
+    read_retained_session_config,
+    toolbox_electrode_snapshot,
+)
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.serialization import atomic_text_write, load_project_file, read_json_file
 from fpvs_studio.runtime.participant_history import _iter_session_history_summaries
@@ -353,7 +357,7 @@ def build_study_handoff(project_root: Path) -> dict[str, Any]:
                         and "manual_removed_electrodes" in completed.model_fields_set
                         and "manual_removed_electrodes" in snapshot
                         and completed.manual_removed_electrodes
-                        != snapshot["manual_removed_electrodes"])
+                        != toolbox_electrode_snapshot(snapshot["manual_removed_electrodes"]))
                 ):
                     raise ValueError(f"As-run settings conflict with the retained visit {key}.")
                 setup = snapshot["setup"]
@@ -459,6 +463,9 @@ def build_study_handoff(project_root: Path) -> dict[str, Any]:
         # research execution can legitimately reuse the tuple from a rehearsal.
         if visit["recording"] is None and _identity(visit) in tests_and_pilots:
             continue
+        visit["manual_removed_electrodes"] = toolbox_electrode_snapshot(
+            visit["manual_removed_electrodes"]
+        )
         roster.append(visit)
     used_setups = {visit["setup_id"] for visit in roster}
     setups = {key: value for key, value in setups.items() if key in used_setups}

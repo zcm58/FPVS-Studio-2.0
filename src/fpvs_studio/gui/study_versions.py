@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.models import ProjectFile
-from fpvs_studio.core.serialization import save_project_file
 from fpvs_studio.core.study_versions import (
     ProtocolDraft,
     StudyVersion,
@@ -203,7 +202,10 @@ class StudyVersionController:
         def prepare() -> tuple[ProtocolDraft, bool, bool, bool] | None:
             draft = self.document.prepare_protocol_change(project)
             if not completed_setup and not draft.changes:
-                save_project_file(project, self.root / "project.json")
+                commit_setup_change(
+                    self.root, project, draft, "", research_visits_by_version,
+                    save_version=False, completed_setup=False,
+                )
                 return None
             collected = bool(draft.changes) and bool(research_visits_by_version(self.root))
             first = completed_setup and saved_version_count(self.root) == 0

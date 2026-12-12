@@ -30,6 +30,50 @@ from fpvs_studio.core.serialization import load_project_file, read_json_file
 from fpvs_studio.preprocessing.models import StimulusManifest
 
 
+def test_legacy_generated_timestamps_do_not_create_false_edit_conflicts(tmp_path):
+    from fpvs_studio.core.study_versions import prepare_setup_change
+
+    root = create_project(tmp_path, "Untimed").project_root
+    path = root / "project.json"
+    payload = json.loads(path.read_bytes())
+    del payload["meta"]["created_at"], payload["meta"]["updated_at"]
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    opened = load_project_file(path)
+    assert not prepare_setup_change(root, opened, expected_project=opened).changes
+    saved_meta = rename_project(root, "Renamed", expected_project=opened)
+    reopened = opened.model_copy(update={"meta": saved_meta})
+    assert not prepare_setup_change(root, reopened, expected_project=reopened).changes
+    with pytest.raises(ValueError, match="Reopen"):
+        prepare_setup_change(root, opened, expected_project=opened)
+
+
+def test_rename_respects_writer_and_open_document_revision(tmp_path):
+    from fpvs_studio.core.study_lifecycle import study_transaction
+
+    scaffold = create_project(tmp_path, "Busy")
+    root = scaffold.project_root
+    path = root / "project.json"
+    original = path.read_bytes()
+    with study_transaction(root), pytest.raises(ValueError, match="lock"):
+        rename_project(root, "Concurrent", expected_project=scaffold.project)
+    assert path.read_bytes() == original
+    rename_project(root, "Edited", expected_project=scaffold.project)
+    with pytest.raises(ValueError, match="Reopen"):
+        rename_project(root, "Stale", expected_project=scaffold.project)
+    assert load_project_file(path).meta.name == "Edited"
+
+
+def test_create_project_refuses_existing_study_without_project_file(tmp_path):
+    root = create_project(tmp_path, "Study").project_root
+    (root / "project.json").unlink()
+    history = root / "logs" / "visits.csv"
+    history.write_text("preserve", encoding="utf-8")
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    with pytest.raises(FileExistsError):
+        create_project(tmp_path, "Study")
+    assert {p: p.read_bytes() for p in root.rglob("*") if p.is_file()} == before
+
+
 def test_rename_preserves_identity_files_and_legacy_payload(tmp_path):
     scaffold = create_project(tmp_path, "Original name")
     path = scaffold.project_root / "project.json"

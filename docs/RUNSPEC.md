@@ -257,6 +257,14 @@ participant reports colorblindness. This does not mutate editable project settin
 
 Each fixation event contains a concrete target onset and duration in frames.
 
+New compilations round authored decimal durations up to whole frames without
+adding a frame at exact boundaries. The effective scoring window is the compiled
+frame count divided by the configured refresh rate. For example, a second at
+60.02 Hz occupies 61 frames. For accuracy tasks, the last onset must allow both
+the full response window and the target plus its trailing gap before the terminal
+flip. These intervals may overlap. This can move seeded targets in a short-gap
+design. It never extends the stream or changes previously compiled plans or scores.
+
 Editable `FixationTaskSettings.target_onset_window` optionally restricts the single
 target's onset using `earliest_seconds_before_end` and
 `latest_seconds_before_end`, measured backward from the end of the stimulus stream.

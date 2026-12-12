@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from tests.unit.studio_handoff_fixtures import legacy_config_payload
@@ -13,6 +13,7 @@ from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.enums import (
     ImageGeometryMode,
     PresentationUnit,
+    RunMode,
     StimulusModality,
     StimulusTransform,
     StimulusVariant,
@@ -22,6 +23,7 @@ from fpvs_studio.core.execution import (
     AcquisitionEvidence,
     AcquisitionRunEvidence,
     RecordingSnapshot,
+    SessionExecutionSummary,
 )
 from fpvs_studio.core.models import (
     ImageGeometrySettings,
@@ -35,6 +37,7 @@ from fpvs_studio.core.project_config import (
     completed_toolbox_config,
     create_project_from_config,
     export_project_config,
+    find_latest_completed_session_dir,
     find_latest_completed_toolbox_config,
     project_config_filename,
     read_project_config,
@@ -341,7 +344,7 @@ def test_latest_completed_toolbox_config_keeps_captured_hardware_and_source_file
     assert not (sample_project_root / "runs").exists()
 
 
-def test_latest_completed_toolbox_config_reads_only_newest_artifact(
+def test_latest_completed_toolbox_config_refuses_unorderable_receipt(
     captured_completed_config, sample_project_root,
 ):
     root = sample_project_root / "logs/acquisition"
@@ -353,10 +356,11 @@ def test_latest_completed_toolbox_config_reads_only_newest_artifact(
     os.utime(older, ns=(1_000_000, 1_000_000))
     os.utime(path, ns=(2_000_000, 2_000_000))
 
-    assert find_latest_completed_toolbox_config(sample_project_root) == captured_completed_config
+    with pytest.raises(ProjectConfigError, match="not valid JSON"):
+        find_latest_completed_toolbox_config(sample_project_root)
 
 
-def test_latest_completed_toolbox_config_breaks_equal_mtime_ties_by_name(
+def test_latest_completed_toolbox_config_uses_recorded_completion_and_refuses_ties(
     captured_completed_config, sample_project_root,
 ):
     root = sample_project_root / "logs/acquisition"
@@ -364,11 +368,18 @@ def test_latest_completed_toolbox_config_breaks_equal_mtime_ties_by_name(
     write_project_config(older, captured_completed_config)
     newer = captured_completed_config.model_copy(deep=True)
     newer.project.name = "Selected captured snapshot"
+    newer.completed_session.execution_id = "another-execution"
+    evidence = newer.completed_session.acquisition_evidence
+    evidence.execution_id = newer.completed_session.execution_id
     path = root / "z-completed.fpvsconfig"
     write_project_config(path, newer)
-    for candidate in (older, path):
-        os.utime(candidate, ns=(2_000_000, 2_000_000))
+    with pytest.raises(ProjectConfigError, match="same completion time"):
+        find_latest_completed_toolbox_config(sample_project_root)
 
+    evidence.updated_at_utc += timedelta(seconds=1)
+    write_project_config(path, newer)
+    os.utime(older, ns=(2_000_000, 2_000_000))
+    os.utime(path, ns=(1_000_000, 1_000_000))
     assert find_latest_completed_toolbox_config(sample_project_root) == newer
 
 
@@ -426,6 +437,34 @@ def test_latest_completed_toolbox_config_reports_unreadable_newest(
     monkeypatch.setattr(Path, "read_text", locked_snapshot)
     with pytest.raises(ProjectConfigError, match="Unable to read project config"):
         find_latest_completed_toolbox_config(sample_project_root)
+
+
+def test_legacy_session_selection_does_not_guess_from_directory_times(
+    sample_project, sample_project_root,
+):
+    plan = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60.0, random_seed=12,
+    )
+    old = sample_project_root / "runs" / "old"
+    latest = old.with_name("latest")
+    write_json_file(old / "session_plan.json", plan)
+    assert find_latest_completed_session_dir(sample_project_root) == old
+    write_json_file(latest / "session_plan.json", plan)
+    with pytest.raises(ProjectConfigError, match="completion time"):
+        find_latest_completed_session_dir(sample_project_root)
+    for directory, day in ((old, 1), (latest, 2)):
+        summary = SessionExecutionSummary(
+            project_id=plan.project_id, session_id=plan.session_id, engine_name="synthetic",
+            run_mode=RunMode.SESSION, finished_at=datetime(2026, 1, day, tzinfo=timezone.utc),
+            completed_condition_count=plan.total_runs, total_condition_count=plan.total_runs,
+        )
+        write_json_file(directory / "session_summary.json", summary)
+    os.utime(latest, ns=(1_000_000, 1_000_000))
+    os.utime(old, ns=(2_000_000, 2_000_000))
+    assert find_latest_completed_session_dir(sample_project_root) == latest
+    summary.aborted = True
+    write_json_file(latest / "session_summary.json", summary)
+    assert find_latest_completed_session_dir(sample_project_root) == old
 
 
 def test_latest_completed_toolbox_config_without_acquisition_artifacts_allows_legacy_export(

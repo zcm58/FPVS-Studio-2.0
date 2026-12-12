@@ -25,6 +25,7 @@ from fpvs_studio.core.experiment_categories import validate_experiment_category
 from fpvs_studio.core.fixation_planning import (
     max_supported_color_changes,
     milliseconds_to_frames,
+    seconds_to_frames,
 )
 from fpvs_studio.core.frame_validation import (
     FrameValidationError,
@@ -454,6 +455,10 @@ def condition_fixation_guidance(
         refresh_hz,
     )
     min_gap_frames = milliseconds_to_frames(fixation.min_gap_ms, refresh_hz)
+    scored_window = (
+        seconds_to_frames(fixation.response_window_seconds, refresh_hz)
+        if fixation.accuracy_task_enabled else 0
+    )
 
     guidance_rows: list[ConditionFixationGuidance] = []
     for condition in sorted(project.conditions, key=lambda item: item.order_index):
@@ -461,6 +466,7 @@ def condition_fixation_guidance(
         total_cycles = timing.total_oddball_cycles
         total_frames = timing.total_frames
         physical_max = max_supported_color_changes(
+            response_window_frames=scored_window,
             total_frames=total_frames,
             target_duration_frames=target_duration_frames,
             min_gap_frames=min_gap_frames,

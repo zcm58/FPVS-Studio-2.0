@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from openpyxl import load_workbook
 from tests.unit.runtime_launcher_helpers import StubEngine, _read_csv_rows
 
 from fpvs_studio.core.compiler import compile_session_plan
@@ -28,6 +29,7 @@ from fpvs_studio.runtime.condition_recovery import (
     ConditionRecoveryRecorder,
     query_condition_recovery,
 )
+from fpvs_studio.runtime.participant_sessions import resolve_next_participant_session_number
 from fpvs_studio.runtime.run_worker import RuntimeWorker
 from fpvs_studio.runtime.triggers import TriggerEmissionError
 from fpvs_studio.triggers.null_backend import NullBackend
@@ -165,6 +167,26 @@ def test_bom_history_migration_keeps_original_on_replace_failure(tmp_path, monke
     assert not list(tmp_path.glob(".*.tmp"))
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("damaged_row", ['001,"unfinished\r\n002,second\r\n', "001\r\n"])
+def test_damaged_record_blocks_history_replacement_and_visit_reservation(
+    tmp_path, legacy, damaged_row,
+):
+    path = tmp_path / "logs" / session_export.SESSION_CONDITION_HISTORY_FILENAME
+    path.parent.mkdir()
+    columns = ["participant_number", "session_id"]
+    path.write_bytes((",".join(columns) + "\r\n" + damaged_row).encode("utf-8-sig"))
+    original = path.read_bytes()
+    if legacy:
+        columns.append("participant_session_number")
+    with pytest.raises(ValueError, match="malformed rows"):
+        resolve_next_participant_session_number(tmp_path, "001")
+    with pytest.raises(ValueError, match="malformed rows"):
+        session_export._commit_numbered_rows(path, columns, [], identity=("participant_number",))
+    assert path.read_bytes() == original
+    assert list(path.parent.iterdir()) == [path]
+
+
 @pytest.mark.parametrize("report", ["group", "fixation", "attentional-blink"])
 def test_failed_manual_workbook_write_preserves_previous_file(tmp_path, monkeypatch, report):
     destination = tmp_path / "exports" / "summary.xlsx"
@@ -194,6 +216,82 @@ def test_failed_manual_workbook_write_preserves_previous_file(tmp_path, monkeypa
             )
     assert destination.read_bytes() == b"previously saved report"
     assert list(destination.parent.iterdir()) == [destination]
+
+
+def _legacy_history(root: Path, **changes: str) -> Path:
+    history = root / "logs" / session_export.SESSION_CONDITION_HISTORY_FILENAME
+    history.parent.mkdir(exist_ok=True)
+    with history.open("w", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(stream, fieldnames=session_export.SESSION_CONDITION_HISTORY_HEADER)
+        writer.writeheader()
+        for day, electrode in enumerate(("C4", "O2"), 1):
+            for index in (1, 2):
+                row = dict(
+                    participant_number="001", session_id="reused", participant_age=21 + day,
+                    logged_at_utc=f"2026-01-0{day}T12:00:00+00:00",
+                    manual_removed_electrodes=electrode, manual_removed_electrodes_recorded=True,
+                    session_aborted=day == 2, run_aborted=day == 2 and index == 2,
+                    condition_id=str(index), run_id=f"r{index}", total_targets=10,
+                    hit_count=index, mean_rt_ms=400,
+                )
+                writer.writerow(row | (changes if day == 1 and index == 1 else {}))
+    return history
+
+
+def test_unnumbered_compact_visit_identity_is_shared_by_workbook_sheets(tmp_path):
+    _legacy_history(tmp_path)
+    workbook = load_workbook(session_export.write_participant_summary(tmp_path))
+    try:
+        def column(sheet, name):
+            rows = workbook[sheet].values
+            index = next(rows).index(name)
+            return [row[index] for row in rows]
+
+        assert column("Participant Summary", "Include In Analysis") == ["Y", "N"]
+        assert column("Demographics", "Age") == [22, 23]
+        assert column("Demographics", "Manually Removed Electrodes") == ["C4", "O2"]
+        assert column("Fixation by Condition", "Include In Analysis") == ["Yes"] * 2 + ["No"] * 2
+    finally:
+        workbook.close()
+
+
+@pytest.mark.parametrize("changes", [
+    {"hit_count": "999"}, {"mean_rt_ms": ""}, {"session_aborted": "damaged"},
+    {"run_aborted": "?"}, {"total_targets": "-2"}, {"mean_rt_ms": "nan"},
+])
+def test_malformed_history_cannot_replace_valid_workbooks(tmp_path, changes):
+    _legacy_history(tmp_path)
+    participant = session_export.write_participant_summary(tmp_path)
+    group = session_export.write_group_summary(tmp_path, tmp_path / "group.xlsx")
+    path = _legacy_history(tmp_path, **changes)
+    before = [item.read_bytes() for item in (participant, group, path)]
+    with pytest.raises(ValueError, match="history row"):
+        session_export.write_participant_summary(tmp_path)
+    with pytest.raises(ValueError, match="history row"):
+        session_export.write_group_summary(tmp_path, group)
+    with pytest.raises(fixation_report.FixationDataError, match="history row"):
+        fixation_report.load_fixation_cross_data(tmp_path)
+    assert before == [item.read_bytes() for item in (participant, group, path)]
+
+
+def test_summary_workbooks_preserve_literal_metadata(tmp_path):
+    history = tmp_path / "logs" / session_export.SESSION_CONDITION_HISTORY_FILENAME
+    history.parent.mkdir()
+    history.write_text(
+        "participant_number,session_id,participant_sex,run_id,run_seed\n001,visit,=literal,run,11\n",
+        encoding="utf-8",
+    )
+    participant = session_export.write_participant_summary(tmp_path)
+    group = session_export.write_group_summary(tmp_path, tmp_path / "group.xlsx")
+    for path, sheet, row in ((participant, "Participant Summary", 2), (group, "Group Summary", 3)):
+        workbook = load_workbook(path)
+        try:
+            worksheet = workbook[sheet]
+            column = next(cell.column for cell in worksheet[1] if cell.value == "Sex")
+            assert worksheet.cell(row, column).value == "=literal"
+            assert worksheet.cell(row, column).data_type == "s"
+        finally:
+            workbook.close()
 
 
 @pytest.mark.parametrize("failure", ["feedback", "completion", "cleanup"])

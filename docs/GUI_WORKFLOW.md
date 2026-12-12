@@ -745,6 +745,12 @@ for Unsaved changes, Save blocked, or Save failed. Failures retain the open edit
 expose the reason in the tooltip and existing error dialog. This adds no footer or
 extra height to the guided content.
 
+New Project requires an unused folder name even when an earlier study has
+lost its `project.json`. Preserve the original directory for recovery.
+An open document checks its saved revision before saving, renaming or launching
+a reviewed setup. If a second editor has saved changes, keep a copy of the
+pending edits and reopen the project before applying them.
+
 Home elides long project titles to the available width while keeping the complete name
 in a tooltip and accessible description. Its launch panel reserves the height needed
 by wrapped descriptions, metrics and the launch button in both themes.
@@ -1826,7 +1832,9 @@ mapping, display/session settings, modular-task definitions and media, and
 Toolbox-oriented `event_map` metadata.
 `Export > Completed Project Config...` writes the same setup handoff plus a summary of
 the latest completed session's order, seeds, trigger schedule, display geometry, and
-stimulus-manifest provenance. Both actions use the same revision-2
+stimulus-manifest provenance. Studio checks the completion receipts in a
+background worker. A tie or unverified completion chronology blocks selection.
+Both actions use the same revision-2
 [Studio–Toolbox config format](PROJECT_CONFIG.md), with distinct document kinds;
 optional features no longer select a different envelope revision. Historical
 configs remain readable. The legacy completed-session export covers one capture. After collection closes,

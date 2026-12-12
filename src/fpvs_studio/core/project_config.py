@@ -13,9 +13,10 @@ import binascii
 import hashlib
 import json
 import re
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 
 from pydantic import (
     Field,
@@ -43,7 +44,11 @@ from fpvs_studio.core.enums import (
     StimulusVariant,
     TriggerBackendKind,
 )
-from fpvs_studio.core.execution import AcquisitionEvidence, RecordingSnapshot
+from fpvs_studio.core.execution import (
+    AcquisitionEvidence,
+    RecordingSnapshot,
+    SessionExecutionSummary,
+)
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
 from fpvs_studio.core.library_origin import load_library_origin
 from fpvs_studio.core.models import (
@@ -387,6 +392,15 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
         if self.randomization is None:
             payload.pop("randomization", None)
         return payload
+
+
+def toolbox_electrode_snapshot(labels: list[str] | None) -> list[str] | None:
+    """Map the legacy unrecorded sentinel only at the Toolbox boundary."""
+    if labels is not None and any(label.strip().upper() == "N/A" for label in labels):
+        if len(labels) != 1:
+            raise ProjectConfigError("N/A cannot be combined with recorded electrode labels.")
+        return None
+    return labels
 
 
 class ProjectConfigCompletedSession(FPVSBaseModel):
@@ -936,6 +950,11 @@ def write_project_config(path: Path, config: ProjectConfigFile) -> None:
     except ValueError as exc:
         raise ProjectConfigError(f"Project config failed validation: {exc}") from exc
     _require_config_category(config)
+    completed = config.completed_session
+    if completed and completed.manual_removed_electrodes:
+        completed.manual_removed_electrodes = toolbox_electrode_snapshot(
+            completed.manual_removed_electrodes
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_text_write(
         path,
@@ -1148,6 +1167,34 @@ def _decoded_task_assets(config: ProjectConfigFile) -> list[tuple[str, bytes]]:
     return decoded
 
 
+_Visit = TypeVar("_Visit")
+
+
+def _latest_completion(candidates: Iterable[tuple[datetime | None, _Visit]]) -> _Visit | None:
+    """Only a unique recorded maximum identifies the latest completed visit."""
+    latest: _Visit | None = None
+    latest_time: datetime | None = None
+    tied = False
+    for timestamp, candidate in candidates:
+        if latest is not None and (
+            latest_time is None or timestamp is None
+            or latest_time.utcoffset() is None or timestamp.utcoffset() is None
+        ):
+            raise ProjectConfigError(
+                "Missing or ambiguous completion time. Review the recorded visits individually."
+            )
+        if latest_time is None or (timestamp is not None and timestamp > latest_time):
+            latest, latest_time, tied = candidate, timestamp, False
+        elif timestamp == latest_time:
+            tied = True
+    if tied:
+        raise ProjectConfigError(
+            "Several recordings share the same completion time. "
+            "Review the individual visits before selecting one for Toolbox."
+        )
+    return latest
+
+
 def find_latest_completed_toolbox_config(project_root: Path) -> ProjectConfigFile | None:
     """Read the newest captured handoff without inferring hardware from today's setup.
 
@@ -1166,14 +1213,22 @@ def find_latest_completed_toolbox_config(project_root: Path) -> ProjectConfigFil
                     "session successfully before exporting its completed config."
                 )
             return None
-        latest = max(candidates, key=lambda path: (path.stat().st_mtime_ns, path.name))
-        path = resolve_project_relative_path(
-            project_root, f"logs/acquisition/{latest.name}",
-        )
         project = load_project_file(project_json_path(project_root))
+
+        def visits() -> Iterator[tuple[datetime, ProjectConfigFile]]:
+            for candidate in candidates:
+                path = resolve_project_relative_path(
+                    project_root, f"logs/acquisition/{candidate.name}",
+                )
+                config = read_retained_session_config(path, project.meta.project_id)
+                completed = config.completed_session
+                assert completed is not None and completed.acquisition_evidence is not None
+                # The final acquisition write is finish(), not the earlier setup export.
+                yield completed.acquisition_evidence.updated_at_utc, config
+
+        return _latest_completion(visits())
     except (OSError, ValueError) as exc:
         raise ProjectConfigError(str(exc)) from exc
-    return read_retained_session_config(path, project.meta.project_id)
 
 
 def read_retained_session_config(path: Path, project_id: str) -> ProjectConfigFile:
@@ -1186,6 +1241,10 @@ def read_retained_session_config(path: Path, project_id: str) -> ProjectConfigFi
         raise ProjectConfigError("Retained completed handoff is missing captured session evidence.")
     if config.project.project_id != project_id:
         raise ProjectConfigError("Retained completed handoff belongs to a different project.")
+    if completed.manual_removed_electrodes:
+        completed.manual_removed_electrodes = toolbox_electrode_snapshot(
+            completed.manual_removed_electrodes
+        )
     return config
 
 
@@ -1250,19 +1309,31 @@ def find_latest_completed_session_dir(project_root: Path) -> Path | None:
     root = runs_dir(project_root)
     if not root.is_dir():
         return None
-    candidates = [
-        candidate
-        for candidate in root.iterdir()
-        if candidate.is_dir() and (candidate / "session_plan.json").is_file()
-    ]
-    candidates.sort(key=lambda path: path.stat().st_mtime, reverse=True)
-    for candidate in candidates:
-        try:
-            _read_completed_session_plan(candidate)
-        except ProjectConfigError:
-            continue
-        return candidate
-    return None
+    def visits() -> Iterator[tuple[datetime | None, Path]]:
+        for candidate in root.iterdir():
+            if not candidate.is_dir() or not (candidate / "session_plan.json").is_file():
+                continue
+            plan = _read_completed_session_plan(candidate)
+            summary_path = candidate / "session_summary.json"
+            if not summary_path.is_file():
+                # A sole historical plan can still be exported without a summary.
+                yield None, candidate
+                continue
+            try:
+                result = read_json_file(summary_path, SessionExecutionSummary)
+            except (OSError, ValueError) as exc:
+                raise ProjectConfigError(f"Cannot verify session in {candidate.name}.") from exc
+            if result.project_id != plan.project_id or result.session_id != plan.session_id:
+                raise ProjectConfigError(f"Session identity mismatch in {candidate.name}.")
+            if result.aborted or result.completed_condition_count != plan.total_runs:
+                continue
+            if result.runtime_metadata and (
+                result.runtime_metadata.test_mode or result.runtime_metadata.pilot_mode
+            ):
+                continue
+            yield result.finished_at, candidate
+
+    return _latest_completion(visits())
 
 
 def _resolve_manifest(

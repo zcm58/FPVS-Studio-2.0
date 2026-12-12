@@ -5,6 +5,7 @@ from __future__ import annotations
 import random
 
 from fpvs_studio.core.compiler_support import CompileError, check_compilation_cancelled
+from fpvs_studio.core.fixation_planning import response_tail_frames
 from fpvs_studio.core.models import FixationTaskSettings
 from fpvs_studio.core.run_spec import FixationEvent
 
@@ -16,10 +17,16 @@ def build_fixation_events(
     target_duration_frames: int,
     min_gap_frames: int,
     rng: random.Random,
+    response_window_frames: int = 0,
     onset_window_frames: tuple[int, int] | None = None,
 ) -> list[FixationEvent]:
     """Generate seeded fixation events, optionally within a single-target window."""
 
+    # Keep the actual stream length and the authored end-relative bounds fixed.
+    # Only the scheduling interval is shortened when the normal tail is too short.
+    total_frames -= response_tail_frames(
+        target_duration_frames, min_gap_frames, response_window_frames,
+    )
     if onset_window_frames is not None:
         first_start_frame, last_start_frame = onset_window_frames
         if total_event_count != 1 or target_duration_frames <= 0 or total_frames <= 0:
@@ -34,7 +41,7 @@ def build_fixation_events(
         ):
             raise CompileError(
                 "Fixation target onset window does not fit within one condition run "
-                "after reserving the target duration and minimum-gap edge buffers."
+                "after reserving the target duration, minimum gap and response window."
             )
         return [FixationEvent(
             event_index=0,
