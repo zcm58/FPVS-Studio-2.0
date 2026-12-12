@@ -62,18 +62,19 @@ class SavedReportsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("saved_reports_dialog")
-        self.setWindowTitle("Saved reports need attention")
+        self.setWindowTitle("Report sharing")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.setMinimumSize(560, 360)
         self.resize(680, 440)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(12)
-        self.header = DialogHeader("Saved reports need attention", "", parent=self)
+        self.header = DialogHeader("Check report sharing", "", parent=self)
         self.header.subtitle_label.hide()
         layout.addWidget(self.header)
         self.guidance_label = QLabel(
-            "Open View > Data Sharing & Comparison in the listed projects to review their reports.",
+            ("Open this project" if len(notices) == 1 else "Open each project below")
+            + " and choose View > Data Sharing & Comparison to review the sharing settings.",
             self,
         )
         self.guidance_label.setWordWrap(True)
@@ -83,8 +84,9 @@ class SavedReportsDialog(QDialog):
         self.projects_edit.setReadOnly(True)
         self.projects_edit.setAccessibleName("Projects with saved reports needing attention")
         self.projects_edit.setPlainText("\n\n".join(
-            f"{notice.project_root.name}\n{notice.project_root}\n"
-            f"{describe_error('Saved Reports', notice.message)}"
+            f"{notice.project_root.name}\n"
+            f"{describe_error('Saved Reports', notice.message)}\n\n"
+            f"Project folder\n{notice.project_root}"
             for notice in notices
         ))
         self.projects_edit.setToolTip("\n\n".join(

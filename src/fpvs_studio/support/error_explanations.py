@@ -42,6 +42,24 @@ def explain_error(
         )
     text = "\n".join([message, details, *(str(cause) for cause in causes)]).lower()
     cause_names = {type(cause).__name__ for cause in causes}
+    if title == "Saved Reports":
+        if "results access belongs to a different library experiment or version" in text:
+            return ErrorExplanation(
+                "Studio paused sharing because this project is connected to a different "
+                "experiment or version in the Experiment Library. Your reports are still "
+                "saved on this computer.",
+                "Ask your study administrator to confirm which experiment and version "
+                "should receive these reports before you reconnect.",
+            )
+        if message in {
+            "Waiting for connection. Studio will retry on its next launch.",
+            "Saved reports are pending. Studio will retry on its next launch.",
+        }:
+            return ErrorExplanation(
+                "Studio is waiting for a connection." if message.startswith("Waiting")
+                else "Some saved reports are still waiting to be sent.",
+                "Studio will try again the next time you open it.",
+            )
     if any(type(cause).__name__ == "ParallelPortDriverUnavailableError" for cause in causes) or (
         "an already installed, running inpout driver is required for native lpt output" in text
     ):
