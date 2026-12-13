@@ -42,6 +42,8 @@ workflow to its separate owner.
 - `precommit`: repo audits, mypy, changed-file checks and the safe non-Qt suite.
   Use it after shared behavior or cross-layer changes. All-source mypy targets
   primary Windows; a separate Darwin pass checks secondary Mac adapter owners.
+- Brief visible Qt checks with synthetic data and isolated settings are preapproved.
+  Use the normal Qt opt-in. Full suites still require approval.
 - `full`: optional complete Ruff/mypy/pytest including registered Qt tests. It requires
   `FPVS_ALLOW_QT_TESTS=1` and user approval for a safe visible environment. Never set
   `QT_QPA_PLATFORM=offscreen` locally. Default collection excludes Qt modules before

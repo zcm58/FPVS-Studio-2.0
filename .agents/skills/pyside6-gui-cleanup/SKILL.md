@@ -32,7 +32,7 @@ description: Use for Windows-focused PySide6 GUI cleanup, widget refactors, dial
     visual-polish pass.
 14. Run `./scripts/verify.ps1 -Scope gui -Tier focused`, document a visible
     manual smoke path, then use the repo precommit tier when shared behavior changed.
-    Do not run Qt locally unless the user approves a safe visible environment.
+    Brief visible checks with synthetic data and isolated settings are preapproved under AGENTS.md.
 
 ## Output Checklist
 
@@ -41,4 +41,4 @@ description: Use for Windows-focused PySide6 GUI cleanup, widget refactors, dial
 - Confirm the tested minimum/default size and no-clipping coverage.
 - Report verification commands and results.
 - Include the visible/manual smoke path and state whether registered pytest-qt coverage
-  was not run or ran in an explicitly approved visible environment.
+  was not run or ran in a visible environment under the root Qt policy.

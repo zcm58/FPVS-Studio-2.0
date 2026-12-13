@@ -105,9 +105,8 @@ class LibraryPublisherDialog(QDialog):
         self.review_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.review_edit.setMinimumHeight(130)
         self.review_edit.setPlainText(
-            "Prepare a bundle to inspect included and omitted files, "
-            "sanitized fields and SHA-256.\n"
-            "Preparing saves the current experiment and creates a local copy. Nothing is uploaded."
+            "Preparing a bundle saves this experiment and creates a copy on this computer.\n"
+            "Review which files and details will be shared. Nothing is uploaded yet."
         )
         layout.addWidget(self.review_edit, 1)
         self.status_label = QLabel("", self)

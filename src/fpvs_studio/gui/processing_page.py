@@ -887,8 +887,8 @@ class BundleExportResultPage(QWidget):
         self.metadata_label.setText(size_text)
         self.path_label.set_path_text(str(self._bundle_path))
         self.contents_label.setText(
-            f"Project settings, {packaged_file_count:,} packaged files, "
-            "manifest and integrity hashes"
+            f"Project settings, {packaged_file_count:,} files and a list to check "
+            "that the files arrive unchanged"
         )
 
     def _request_copy_path(self) -> None:

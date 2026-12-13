@@ -80,7 +80,7 @@ class BundleImportReviewDialog(QDialog):
         self.manifest_badge = StatusBadgeLabel(parent=self)
         self.manifest_badge.setObjectName("bundle_import_review_status")
         self.manifest_badge.setMinimumWidth(110)
-        self.manifest_badge.set_state("ready", "Manifest readable")
+        self.manifest_badge.set_state("ready", "File list read")
 
         file_layout.addLayout(file_text_layout, 1)
         file_layout.addWidget(self.manifest_badge, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -92,15 +92,15 @@ class BundleImportReviewDialog(QDialog):
         self.destination_label.set_path_text(str(destination_path))
 
         collision_note = QLabel(
-            "Studio creates a new project folder. If this name is taken, Studio adds a suffix.",
+            "Studio creates a new folder. If the name is taken, Studio uses a different name.",
             self,
         )
         collision_note.setProperty("bundleWorkflowRole", "meta")
         collision_note.setWordWrap(True)
 
         safety_note = QLabel(
-            "The bundle includes original stimulus files, project settings, and provenance. "
-            "It excludes logs, runs, and cache.",
+            "You’ll import the original stimuli, project settings and source information. "
+            "Participant runs, logs and temporary files stay out of the new project.",
             self,
         )
         safety_note.setObjectName("bundle_import_review_safety_note")

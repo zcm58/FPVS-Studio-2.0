@@ -25,6 +25,18 @@ def test_pending_reports_explain_automatic_retry_without_manual_instructions():
     assert "reconnect" not in copy
 
 
+def test_sharing_settings_change_is_explained_in_both_views():
+    for title in ("Saved Reports", "Experiment Sharing"):
+        copy = describe_error(title, "Its current protocol needs a new registered version.")
+        assert "experiment settings" in copy
+        assert "study administrator" in copy
+
+
+def test_contextual_advice_preserves_specific_recovery():
+    assert "open copy" in describe_error("Export", "The destination is busy.")
+    assert describe_error("Export", "Choose another folder.") == "Choose another folder."
+
+
 @pytest.mark.parametrize("chained", [False, True])
 def test_macos_scipy_native_import_failure_offers_source_repair(chained):
     details = (

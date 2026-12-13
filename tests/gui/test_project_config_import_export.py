@@ -834,7 +834,7 @@ def test_bundle_import_review_dialog_shows_manifest_destination_and_choices(
     dialog.show()
     QApplication.processEvents()
 
-    assert dialog.manifest_badge.text() == "Manifest readable"
+    assert dialog.manifest_badge.text() == "File list read"
     assert dialog.size().toTuple() == size
     assert not any(
         widget.property("bundleWorkflowCard") == "true" for widget in dialog.findChildren(QWidget)

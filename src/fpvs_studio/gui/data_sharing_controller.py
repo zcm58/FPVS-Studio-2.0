@@ -413,8 +413,8 @@ class DataSharingController(QObject):
                     if operation == "protocol" and self.dialog is not None:
                         QApplication.clipboard().setText(self._protocol)
                         self.dialog.status_label.setText(
-                            "Protocol fingerprint copied. Ask the OpenFPVS administrator "
-                            "to enable this project."
+                            "Experiment code copied. Send it to your OpenFPVS administrator "
+                            "to enable sharing for this project."
                         )
                     if operation == "review" and self.dialog is not None:
                         review = self._view.capture_review
@@ -587,7 +587,7 @@ class DataSharingController(QObject):
             return
         profile = view.settings.profile
         if profile is None:
-            profile_text = "No experiment enrollment. Sharing is off."
+            profile_text = "No study is connected. Sharing is off."
         else:
             profile_text = (
                 f"{profile.title}\nExperiment: {profile.experiment_id} · Version: "
@@ -600,19 +600,35 @@ class DataSharingController(QObject):
                 "Connect to a shared study using this computer's lab access."
             ),
             "protocol_mismatch": (
-                "The protocol has changed. Register this protocol before sharing resumes."
+                "The experiment settings have changed. Ask the "
+                "study administrator to register the new version before sharing resumes."
             ),
-            "not_configured": "Sharing service is not configured. Local results remain available.",
+            "not_configured": (
+                "Online sharing hasn't been set up. You can still "
+                "view results on this computer."
+            ),
             "enabled": "Automatic sharing is enabled for newly completed eligible sessions.",
-            "uploaded": "Eligible completed session reports are uploaded.",
-            "pending": "Reports are pending. Retry when the service is available.",
+            "uploaded": (
+                "Studio has sent the reports for completed "
+                "sessions that qualify for sharing."
+            ),
+            "pending": (
+                "Some reports are waiting to be sent. Choose Retry "
+                "pending / refresh when connected."
+            ),
             "waiting_connection": (
                 "Waiting for connection. Reports are saved locally; "
                 "Studio will retry on its next launch."
             ),
             "ready": "Sharing is enabled. New eligible sessions will be reported automatically.",
-            "failed": "A contribution needs attention. Review the connection, then retry.",
-            "unavailable": "The sharing service is unavailable. Local results remain available.",
+            "failed": (
+                "Studio couldn't send a report. Check your "
+                "connection and the selected study before trying again."
+            ),
+            "unavailable": (
+                "Studio can't reach the sharing service. You can "
+                "still view results on this computer."
+            ),
         }.get(view.status, view.status.replace("_", " ").capitalize())
         if self._off_error or view.error:
             if status.startswith("Could not turn sharing off:"):
@@ -633,7 +649,10 @@ class DataSharingController(QObject):
                 "Choose the shared study for this experiment, then Connect."
             )
         if not self._backend.configured() and not view.error and not self._off_error:
-            status = "Sharing service is not configured. Local results remain available."
+            status = (
+                "Online sharing hasn't been set up. You can still "
+                "view results on this computer."
+            )
         dialog.set_state(
             connected=profile is not None, enabled=view.settings.enabled,
             profile=profile_text, status=status, pending=view.pending_count,
