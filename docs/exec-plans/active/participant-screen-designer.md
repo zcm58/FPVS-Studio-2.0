@@ -10,8 +10,8 @@ components that researchers preview. PsychoPy will continue to present timed
 stimulus streams, including image, word, Masking and attentional-blink sequences,
 their fixation events and flip-locked markers.
 
-**Only Phase 1 is authorized** on `experimental/python-3.11`. It compares two
-presentation approaches in an isolated Windows source prototype. The authorized
+**Phase 2 is authorized** on `experimental/python-3.11`. The chosen approach
+uses live Qt Quick pages and reserves PsychoPy for the timed stream. The
 shared engine change in Phase 1E removes duplicate refresh measurements from
 Studio playback windows. Existing studies, installers and releases stay unchanged. The
 [question styling proposal](../planned/participant-results-and-question-presentation.md)
@@ -351,27 +351,73 @@ output and the seed 311 shape fixture. No hardware timing claim.
   byte for byte for the full plan, selected condition plan and standalone run.
 
 **Gate.** The one-time check and initialization changes are complete in
-source. Keep the live Qt Quick recommendation. Phase 2 awaits approval.
+source. The user authorized Phase 2 with the live Qt Quick approach.
 The source tests do not qualify installed acquisition, physical display
 timing or EEG equipment.
 
 ## Phase 2 — Build the presentation components
 
-Entry requires agreement on the Phase 1 approach and its remaining risks.
+**Entry, 2026-12-14.** Build from `c77474b`. Retain the Phase 1 slate and
+mint participant styling for the examples. Use a shared Qt Quick surface for
+an interactive preview and a participant window in a synthetic source demo.
+Verify the versioned model, legacy bytes and stable response IDs first. Check
+fitted geometry and edits at two viewport sizes, then visible scaled input.
+Leave project opt-in, the editor and live experiment routing for later phases.
+Keep the repeated window memory question open for integration.
 
-- [ ] **2.1 Contract.** Define a versioned, data-only appearance and layout
+- [x] **2.1 Contract.** Define a versioned, data-only appearance and layout
   model. Keep Qt types out of core and machine settings out of compiled plans.
   Existing projects retain their renderer and serialized defaults until opt-in.
-- [ ] **2.2 Components.** Share headings, instructions, images, choices, ratings,
+- [x] **2.2 Components.** Share headings, instructions, images, choices, ratings,
   editable text and submission controls between preview and playback. Support
   fonts, color, spacing, alignment, focus, selection, disabled and error states.
-- [ ] **2.3 Fit and input.** Verify long and multilingual text, multiline editing,
+- [x] **2.3 Fit and input.** Verify long and multilingual text, multiline editing,
   pointer coordinates, keyboard navigation, Escape and scaling in visible tests.
   Reject unusable layouts before collection.
 
 **Definition of done.** Representative previews and playback agree on content,
 geometry and interaction. The [engine boundary](../../ENGINE_INTERFACE.md#modular-task-rendering)
 remains intact and legacy fixtures round-trip without changes.
+
+### Phase 2 verification — December 14, 2026
+
+- Data-only version 1 uses reference boxes and ordered element IDs. Role
+  defaults accept screen and element overrides. The [component contract](../../FRONTEND.md#participant-screen-components)
+  describes fitting, input, submission and ownership. The
+  [three-page demo](../../../scripts/participant_probe/README.md#try-the-phase-2-components)
+  uses synthetic pictures. Phase 1 playback and the installed workflow stay separate.
+- Compared five synthetic project inputs from schema 1.0 through 1.4 against
+  `c77474b`. Migration produced identical serialized bytes for each version
+  and left each source file untouched. The seeded sample project and compiled
+  session round-tripped exactly. All 71 screen model tests passed.
+- On Windows 11 with Python 3.11.18 and PySide6 6.12.0, opened both modes at 800 × 500
+  and 960 × 600. The initial pictures, recognition and response pages matched
+  pixel for pixel in each pair. Inspected both sizes including the disabled
+  button, over-selection warning and the light rating page. The initial dark
+  mark on teal was hard to read. Choose the checkmark color from the accent
+  luminance and keep a separate keyboard focus outline.
+- All 19 visible tests passed with software rendering at 100%, 125% and 150% Qt
+  scale factors, plus the default renderer at 100%. Included wide margins,
+  long multilingual prompts, plain-text markup, Unicode input, single and
+  multiline editing, tab order, selection changes, Escape, disabled controls,
+  one submission, missing assets, unavailable fonts and invalid layouts.
+  The single and multiline editors now preserve bold type and ensure contrast
+  for selected text. A pixel check reproduced hover tint on recognition images.
+  The border now shows hover without changing the picture's sampled color.
+  The separate scripted run completed all three pages with matching picture
+  IDs, rating and text. No visit, response file or timed stream was created.
+- Verification configuration passed. Focused checks passed for core (1,026
+  passed, one symlink skip) and GUI (214 passed). Tested a disposable
+  Python wheel from the local build cache. Both QML files, the model, the
+  renderer, the form and Open Sans were byte-identical to source.
+- The first precommit run flagged an overlong architecture guide. Linked
+  to the component contract and shortened the guide. The full rerun passed
+  with 7,030 tests, 24 subtests and 49 environment or platform skips.
+  The combined visible Phase 1 and 2 suite passed all 37 cases.
+
+**Gate.** Phase 2 covers the standalone, interactive components. Review the
+demo before Phase 3. These source checks do not qualify the installer,
+macOS, physical DPI changes across displays or acquisition timing.
 
 ## Phase 3 — Build the visual designer
 

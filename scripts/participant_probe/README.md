@@ -5,6 +5,33 @@ pages around one real Studio image stream. It does not modify the app, read a
 study or create a visit. Use only synthetic inputs. See the
 [Phase 1 decision and scope](../../docs/exec-plans/active/participant-screen-designer.md).
 
+## Try the Phase 2 components
+
+Double-click [Try participant screens.cmd](Try%20participant%20screens.cmd)
+in this folder. The windowed example runs on the source checkout and uses
+synthetic pictures. Study four pictures, continue, select four out of eight
+and submit. Try selecting a fifth, then revise a choice. On the last screen
+choose a rating, type an optional explanation and finish. Escape closes the
+demo. Responses are discarded. There is no timed stream or recording.
+
+Tab and Shift+Tab move through available controls. Space or Enter activates
+a focused button. Enter inserts a newline in the explanation. The light final
+page and dark picture pages demonstrate per-screen styling.
+
+Run the same examples in a preview window or a smaller participant window
+from the checkout root.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path ./src).Path
+.venv/Scripts/python.exe -B -m scripts.participant_probe.components
+.venv/Scripts/python.exe -B -m scripts.participant_probe.components --participant --small
+```
+
+For the [screen contract](../../docs/FRONTEND.md#participant-screen-components)
+and visible checks, use `tests/gui/test_participant_screen.py` with the
+same Qt opt-in as the handoff tests below. The rest of this guide covers
+the separate Phase 1 handoff comparison.
+
 ## Try the short condition
 
 In this checkout, double-click [Try picture memory.cmd](Try%20picture%20memory.cmd)

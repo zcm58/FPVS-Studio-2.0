@@ -15,6 +15,47 @@ when choosing visual and interaction patterns.
 - Use `../src/fpvs_studio/gui/design_system.py` for tokens and tiny text helpers.
 - Keep detailed behavior and test guidance in `GUI_WORKFLOW.md`.
 
+## Participant screen components
+
+Phase 2 is a source-only, opt-in component surface. The
+[visible demo](../scripts/participant_probe/README.md#try-the-phase-2-components)
+uses the same `gui.participant_screen.ScreenView` for preview and participant
+input. The two modes change only the window title. Existing projects, task
+draft previews, launch preflight and PsychoPy playback are unchanged.
+
+- `core.participant_screen.Screen` version 1 describes a reference canvas
+  and ordered elements. Keep this model separate from `ProjectFile`, `RunSpec`
+  and `SessionPlan`. IDs are unique. Element order determines keyboard traversal
+  and the order of returned choices. Boxes must stay inside the canvas without
+  overlap. A screen has one submit control, optional text inputs, at most one
+  choice group and one independent rating group. It may include a feedback
+  region for exceeding the choice limit.
+- Resolve a style from role defaults, screen properties and element overrides,
+  in that order. Support family, pixel size, bold text, line height, alignment,
+  text and fill colors, accent, corner radius and padding. Boxes set spacing.
+  Use installed families or bundled Open Sans. The editable document supplies
+  plain text and image keys only. Callers provide decoded `QImage` instances
+  for those keys. No project URLs, QML, scripts or path resolution reach the
+  view. Treat alternative text as participant-facing content.
+- Construct the view on the GUI thread at the intended logical `QSize` before
+  accepting responses. Uniform scaling centers the canvas within that size.
+  Round both edges independently. Drawing and hit testing share Qt coordinates,
+  including display scaling and margins. Recreate the view when changing target
+  size. The view has a fixed viewport for the duration of a response.
+- `ScreenFitError` rejects unavailable fonts or images, overflowing labels,
+  insufficient editing space and unusable sizes before exposure. The source
+  component requires at least 12 logical pixels for type and each displayed
+  image dimension, 32 pixels per interactive side and 3:1 text contrast.
+  Controls reserve at least eight pixels around content for focus and selection.
+  Check real layouts visually in addition to these minimums.
+- `gui.participant_form.ParticipantForm` holds only transient answers.
+  `submitted` emits one dictionary with `choices` (tuple of stable IDs),
+  `rating` (ID or None) and `text` (enabled input IDs to untrimmed strings).
+  Blank or whitespace-only required fields block submission. Escape and close
+  emit `cancelled`. A completed page never emits another outcome. Keep task
+  routing, scoring, clocks, records, asset containment and the stimulus stream
+  outside this layer.
+
 ## Skill Routing for GUI Work
 
 For substantial interface changes, use the brief, research and review criteria in

@@ -34,7 +34,7 @@ watchdog and matched every retained report payload, receipt and capture.
 
 | Plan | Current scope or remaining gate |
 | --- | --- |
-| [Participant Screen Designer](exec-plans/active/participant-screen-designer.md) | Phase 1 compares live and prepared pages on experimental Python 3.11. Studio and the fullscreen demo now verify refresh once per launch. Phase 2 awaits review. |
+| [Participant Screen Designer](exec-plans/active/participant-screen-designer.md) | Phase 2 shares the Qt Quick participant screen components with interactive preview on experimental Python 3.11. The visual editor awaits Phase 3 approval. |
 | [EEG Recording Companion](exec-plans/active/recording-companion.md) | Standalone installer and Studio launch verification. Qualify ActiView, BrainVision Recorder and Ethernet on the recording workstation. |
 | [ANT eego mylab TTL](exec-plans/active/ant-mylab-ttl.md) | Eight-bit wired marker output and native CNT verification. The lab has no physical setup for receipt or optical timing checks. |
 | [Net Amps 400 DIN markers](exec-plans/active/egi-din-markers.md) | Sender and MFF verification tested in software. Physical receipt and optical timing are unqualified because the lab has no hardware access. |

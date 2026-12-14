@@ -4,16 +4,16 @@
 
 ## Application Shape
 
-The PySide6 GUI edits projects and requests engine-neutral compilation. Runtime
-coordinates sessions; the PsychoPy engine renders compiled stimuli with lazy imports.
+PySide6 edits projects and requests engine-neutral compilation. Runtime
+coordinates sessions. The engine lazily imports PsychoPy to render compiled stimuli.
 Windows/Linux use the presentation worker; macOS source uses a child process's main
 thread for Cocoa playback and refresh probes. Test/Pilot explicitly selects null
 triggers; normal Windows/Linux launches retain hardware and display preflight.
 Mac tests retain refresh verification and transient calibration; EEG is excluded.
 Test Mode starts disabled.
 
-Setup owns page activation and retains Timing drafts across steps. Core defines
-demographics. Setup and launch share the participant form. See
+Setup activates pages and retains Timing drafts. Core defines demographics.
+Setup and launch share the participant form. See
 [Setup workflow](docs/GUI_WORKFLOW.md#frameless-setup-layout-and-copy).
 
 Core owns randomized block membership and occurrence identity; see the
@@ -64,7 +64,7 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | Effective frequency/duration and ordering | `core/condition_timing.py`, `core/session_ordering.py` |
 | Common display frame grid for mixed image rates | `core/validation.py`; shared by authoring, readiness and compilation |
 | Stimulus scheduling and participant reuse | `core/compiler_schedules.py`, `core/randomization.py`; [scheduling](docs/RUNSPEC.md#v1-scheduling-policy), [reuse](docs/SESSION_PLAN.md#independent-randomization) |
-| Task definitions and condition modifiers | `core/task_models.py`, `core/condition_modifiers.py`, [authoring drafts](src/fpvs_studio/gui/condition_task_drafts.py); [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering) |
+| Task definitions and condition modifiers | `core/task_models.py`, `core/condition_modifiers.py`, [authoring drafts](src/fpvs_studio/gui/condition_task_drafts.py); [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering), [Qt screens](docs/FRONTEND.md#participant-screen-components) |
 | Optional single-target fixation onset window | `core/compiler_fixation.py`; compiled frame events remain the runtime contract |
 | Library mouse-task compatibility floor | `core/library_publish.py`; final prepared-bundle verification rechecks it |
 | Manifest schemas and persistence | `preprocessing/models.py`, `preprocessing/manifest.py` |
