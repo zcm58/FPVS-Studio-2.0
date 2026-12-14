@@ -85,6 +85,7 @@ def test_runtime_launcher_dispatches_runspec_to_registered_engine(
     finally:
         unregister_engine("stub")
 
+    assert captures["refresh_measurement_count"] == 1
     assert captures["open_count"] == 1
     assert captures["close_count"] == 1
     assert captures["transitions"] == [
@@ -306,6 +307,7 @@ def test_launch_session_runs_all_entries_with_stub_engine_and_reuses_session_win
     finally:
         unregister_engine("stub-session")
 
+    assert captures["refresh_measurement_count"] == 1
     assert captures["open_count"] == 1
     assert captures["close_count"] == 1
     assert captures["run_ids"] == [entry.run_id for entry in session_plan.ordered_entries()]
@@ -787,6 +789,7 @@ def test_launch_session_reuses_participant_number_with_incremented_output_labels
     finally:
         unregister_engine("stub-participant-folders")
 
+    assert captures["refresh_measurement_count"] == 3
     assert summary_1.output_dir == f"runs/P{PARTICIPANT_NUMBER}_session01"
     assert summary_2.output_dir == f"runs/P{PARTICIPANT_NUMBER}_session02"
     assert summary_3.output_dir == f"runs/P{PARTICIPANT_NUMBER}_session03"

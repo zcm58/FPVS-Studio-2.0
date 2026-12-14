@@ -135,7 +135,6 @@ class _FakeWindow:
         self._call_on_flip: list[tuple[object, tuple[object, ...]]] = []
         self.callback_names: list[str] = []
         self.actual_frame_rate = actual_frame_rate
-        self.actual_frame_rate_kwargs: dict[str, object] | None = None
         self.closed = False
         self.backend = SimpleNamespace(refreshEventHandlerMacOS=SimpleNamespace(frameLock=False))
 
@@ -177,7 +176,7 @@ class _FakeWindow:
         self._call_on_flip.clear()
 
     def getActualFrameRate(self, **kwargs) -> float | None:  # noqa: N802
-        self.actual_frame_rate_kwargs = kwargs
+        self.events.append(("getActualFrameRate", kwargs))
         return self.actual_frame_rate
 
 
@@ -528,7 +527,7 @@ def test_fake_psychopy_gpu_barrier_never_imports_real_psychopy(monkeypatch) -> N
     assert captures["events"] == [("gpu_sync", None)]
 
 
-def test_measure_refresh_hz_uses_fullscreen_psychopy_probe_and_closes_window(monkeypatch) -> None:
+def test_measure_refresh_hz_probes_once_across_windows_session_reopens(monkeypatch) -> None:
     captures: dict[str, object] = {}
     fake_psychopy = _build_fake_psychopy(
         captures,
@@ -538,7 +537,8 @@ def test_measure_refresh_hz_uses_fullscreen_psychopy_probe_and_closes_window(mon
     engine = PsychoPyEngine()
     _patch_fake_psychopy(monkeypatch, engine, fake_psychopy)
 
-    measured_hz = engine.measure_refresh_hz(runtime_options={"display_index": 1})
+    options = {"display_index": 1}
+    measured_hz = engine.measure_refresh_hz(runtime_options=options)
 
     assert measured_hz == pytest.approx(143.92)
     assert captures["window_kwargs"] == {
@@ -554,14 +554,30 @@ def test_measure_refresh_hz_uses_fullscreen_psychopy_probe_and_closes_window(mon
     }
     window = captures["window"]
     assert isinstance(window, _FakeWindow)
-    assert window.actual_frame_rate_kwargs == {
-        "nIdentical": 20,
-        "nMaxFrames": 240,
-        "nWarmUpFrames": 60,
-        "threshold": 0.5,
-        "infoMsg": "FPVS Studio is measuring this display's refresh rate...",
-    }
     assert window.closed is True
+
+    for _ in range(2):
+        previous_window = window
+        try:
+            engine.open_session(runtime_options=options)
+            window = captures["window"]
+            assert isinstance(window, _FakeWindow)
+            assert window is not previous_window
+            assert window.kwargs["checkTiming"] is False
+        finally:
+            engine.close_session()
+        assert window.closed is True
+
+    measurements = [args for name, args in _events(captures) if name == "getActualFrameRate"]
+    assert measurements == [
+        {
+            "nIdentical": 20,
+            "nMaxFrames": 240,
+            "nWarmUpFrames": 60,
+            "threshold": 0.5,
+            "infoMsg": "FPVS Studio is measuring this display's refresh rate...",
+        }
+    ]
 
 
 def test_measure_refresh_hz_rejects_unstable_measurement_and_closes_window(monkeypatch) -> None:
@@ -881,6 +897,7 @@ def test_psychopy_engine_opens_fullscreen_window_for_launched_session(monkeypatc
         "color": "black",
         "units": "pix",
         "winType": "pyglet",
+        "checkTiming": False,
         "size": [1920, 1080],
     }
 
@@ -910,6 +927,7 @@ def test_psychopy_engine_preserves_windowed_session_size(monkeypatch) -> None:
         "color": "black",
         "units": "pix",
         "winType": "pyglet",
+        "checkTiming": False,
         "size": [1280, 720],
     }
 

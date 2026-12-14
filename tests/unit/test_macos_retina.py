@@ -117,15 +117,14 @@ def test_shared_engine_keeps_windows_contract_and_mac_backing_pixel_guard(
             tuple(value // 2 for value in expected) if backing == "logical_only" else None
         )
         assert captures["window_kwargs"].get("useRetina", False) is (platform == "darwin")
+        assert captures["window_kwargs"]["checkTiming"] is False
         if platform == "darwin":
-            assert captures["window_kwargs"]["checkTiming"] is False
             assert captures["window_kwargs"]["fullscr"] is False
             assert captures["keyboard_kwargs"] == {"backend": "event"}
             assert window.useRetina is False
             if backing == "matching":
                 assert engine.current_display_size_px() == expected
         else:
-            assert "checkTiming" not in captures["window_kwargs"]
             assert captures["window_kwargs"]["fullscr"] is True
             assert captures["keyboard_kwargs"] == {}
         if platform == "darwin" and backing != "matching":

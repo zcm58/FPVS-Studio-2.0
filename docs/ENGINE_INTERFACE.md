@@ -23,9 +23,11 @@ as PsychoPy. Runtime owns flow and calls engines through
   temporary fullscreen probe window; measured values do not leak PsychoPy types across
   the engine boundary. Runtime combines that stability observation with the exact
   Windows rational display mode; engines do not classify `59.94` versus `60`.
-  On Mac, runtime owns the bounded refresh subprocess. Mac window constructors set
-  `checkTiming=False` to avoid a second unbounded implicit measurement after required
-  preflight; Studio's frame-based QC remains independent of that constructor check.
+  Runtime owns one explicit fullscreen refresh measurement per verified launch.
+  All probe and playback windows use `checkTiming=False` to prevent PsychoPy from
+  running another measurement inside each constructor. The explicit probe still
+  calls `getActualFrameRate`. On Mac, runtime owns the bounded refresh subprocess.
+  Frame-based timing QC remains active independently of constructor settings.
   `psychopy_macos_display` bounds the backend's DisplayLink polling without disabling
   synchronization and selects foreground `event` keyboard input for Mac Test/Pilot.
   Missing callbacks fail explicitly; Windows retains its original backend/input path.

@@ -11,8 +11,9 @@ stimulus streams, including image, word, Masking and attentional-blink sequences
 their fixation events and flip-locked markers.
 
 **Only Phase 1 is authorized** on `experimental/python-3.11`. It compares two
-presentation approaches in an isolated Windows source prototype. No existing study,
-acquisition path, installer or release changes in this phase. The
+presentation approaches in an isolated Windows source prototype. The authorized
+shared engine change in Phase 1E removes duplicate refresh measurements from
+Studio playback windows. Existing studies, installers and releases stay unchanged. The
 [question styling proposal](../planned/participant-results-and-question-presentation.md)
 informs this work. Its results viewer and exports remain separate.
 
@@ -285,6 +286,74 @@ contributions of graphics backend and session retirement remain unisolated.
 Opening a new session cost 2.29–2.72 s per condition here. Reassess that cost
 and repeat the longer comparison before integrating multi-condition visits.
 Phase 2 remains paused.
+
+### Phase 1E — One refresh check per verified launch
+
+The user requested the same initialization policy in the Studio engine and
+the standalone fullscreen comparison. Keep the full preflight in the demo,
+accepting the extra time before the first page. Keep Phase 2 paused.
+
+- [x] Profile the Phase 1D baseline and isolate repeated work in window creation.
+- [x] Keep display validation in runtime preflight. Remove automatic constructor
+  checks. Preserve the explicit check for every new verified launch and recovery,
+  as well as the independent frame timing checks and display setup action.
+- [x] Run preflight before either fullscreen prototype presents instructions.
+  Separate participant flow, window ownership and diagnostic measurements.
+- [x] Check engine, launch, Qt and repository tests, plus compiled output parity.
+- [x] Compare native startup, profile repeated fullscreen trials and review
+  answers, markers, focus, timing and resource use against the baseline.
+
+**Evidence, 2026-12-14.** Compared `8081084` and the Phase 1E source on
+Windows 11, Python 3.11.18, PsychoPy 2026.2.5 and PySide6 6.12.0. Same
+i9-12900, High performance plan, primary P2422H at 1920 × 1080, 100% and
+60 Hz. Used private profiles, Test Mode ID 0, foreground keyboard, null
+output and the seed 311 shape fixture. No hardware timing claim.
+
+- In two fresh processes per version, native preflight plus opening Studio's
+  playback window took 8.18–8.19 s before and 6.23–6.26 s after. The full
+  check still took 5.84–5.87 s. These calls exclude imports and participant
+  screens. Studio normally opens one playback window per session.
+- Profiling two dual trials originally found two implicit constructor calls
+  to `getActualFrameRate` (4.01 s combined). The optimized profile recorded
+  one explicit 300-flip measurement across three windows, including the probe.
+- Two three-trial baseline runs and a 20-trial optimized run used
+  `dual --fullscreen --auto --alternate`. Median window opening fell from
+  2.33 to 0.39 s. Median Start to recognition fell from 8.20 to 6.32 s
+  (6.28–6.34 s after). Median terminal flip to recognition was 66 ms after.
+  The measurement now happens before instructions. The first scripted
+  completion took 16.3 s versus 13.4–13.6 s, including imports and scripted
+  waits. The user accepted that cost for the full check. Three completions
+  took 31.3 s versus 32.0–32.3 s.
+- All 2,000 stimulus intervals were at most 16.85 ms. All 60 expected null
+  callbacks, scripted choices and ratings matched. No early stream responses
+  or sampled focus or cursor failures. Two long warmup intervals (33.3 ms
+  at frames 8 and 9 on separate trials) fell inside Studio's existing 30-frame
+  settling period. The bare engine benchmark went straight from open to
+  warmup and also saw initial settling up to 68 ms. No thresholds changed.
+- Three-trial peak working set fell from 510 to 505 MiB. In 20 trials, working
+  set rose from 471 to 514 MiB while handle count went from 889 to 884.
+  PsychoPy retains closed window references for exit callbacks. The share of
+  growth attributable to that behavior is unknown. Check longer visits before
+  adopting repeated window retirement in production. Keep native cleanup.
+- Prepared fullscreen pages initially left a locked NVIDIA shader cache file
+  in the temporary profile. Both prototypes now use the same Qt software
+  renderer. Both sizes exited cleanly for each route. Separate fullscreen
+  pixel checks verified all 341 draws per route, including terminal fixation.
+  The demo now reports completion only after temporary profile cleanup succeeds.
+- A separate native run with strict startup and playback checks completed
+  all 100 frames and three callbacks. PsychoPy logged a 50 ms interval during
+  display verification and two early warmup outliers (maximum 65 ms).
+  The longest stimulus interval was 16.72 ms or less.
+- Repo precommit passed (6,959 tests and 24 subtests, 49 skips for environment
+  or platform requirements). Focused engine and runtime checks passed
+  (657 and 1,244 tests respectively, five runtime symlink skips). All 18
+  visible Qt tests passed under each renderer. Compiler fingerprints matched
+  byte for byte for the full plan, selected condition plan and standalone run.
+
+**Gate.** The one-time check and initialization changes are complete in
+source. Keep the live Qt Quick recommendation. Phase 2 awaits approval.
+The source tests do not qualify installed acquisition, physical display
+timing or EEG equipment.
 
 ## Phase 2 — Build the presentation components
 

@@ -153,6 +153,9 @@ def build_window_kwargs(runtime_options: Mapping[str, object]) -> dict[str, obje
         "screen": selected_display_index,
         "allowGUI": not fullscreen,
         "waitBlanking": True,
+        # Runtime preflight owns refresh verification for the entire experiment.
+        # PsychoPy otherwise repeats getActualFrameRate on every new Window.
+        "checkTiming": False,
         "color": "black",
         "units": "pix",
     }
@@ -160,9 +163,7 @@ def build_window_kwargs(runtime_options: Mapping[str, object]) -> dict[str, obje
         # Monitor identities were resolved against Pyglet's current screen list.
         window_kwargs["winType"] = "pyglet"
     if sys.platform == "darwin":
-        # Runtime already requires a bounded native/fullscreen verification. The
-        # constructor's extra getActualFrameRate loop cannot be canceled or timed.
-        window_kwargs.update({"useRetina": True, "winType": "pyglet", "checkTiming": False})
+        window_kwargs.update({"useRetina": True, "winType": "pyglet"})
     if fullscreen:
         fullscreen_size = _detect_fullscreen_size_px(selected_display_index)
         if sys.platform == "darwin":
@@ -217,9 +218,7 @@ def build_refresh_probe_window_kwargs(
 
     probe_options = dict(runtime_options or {})
     probe_options["fullscreen"] = True
-    window_kwargs = build_window_kwargs(probe_options)
-    window_kwargs["checkTiming"] = False
-    return window_kwargs
+    return build_window_kwargs(probe_options)
 
 
 def create_fixation_stim(

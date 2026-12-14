@@ -9,12 +9,15 @@ study or create a visit. Use only synthetic inputs. See the
 
 In this checkout, double-click [Try picture memory.cmd](Try%20picture%20memory.cmd)
 on the Windows test machine. Use the primary display at 100% scaling and 60 Hz.
-After startup, press Space to see four pictures and Space again to start. A
-plain background gives way to a fixation cross and a short sequence of shapes.
-Each Start opens PsychoPy. The question appeared about 8.2 to 8.6 seconds
-later on this machine. Pages wait for your input. Selecting four pictures
-enables Submit. Press Enter, rate your
-confidence from 1 to 5, then press Enter to finish. Escape cancels.
+Allow about nine seconds for startup on this machine. This includes Studio's
+full refresh check before the instructions appear. The check runs once per
+fullscreen launch, even when repeating trials. A fresh launch checks again.
+
+Press Space to see four pictures and Space again to start. A plain background
+gives way to a fixation cross and a short sequence of shapes. Each Start opens
+PsychoPy. The question appeared about 6.3 seconds later on this machine.
+Pages wait for your input. Selecting four pictures enables Submit. Press
+Enter, rate your confidence from 1 to 5, then press Enter to finish. Escape cancels.
 
 This launcher uses **dual fullscreen**. It resolves the checkout relative to
 itself and uses its Python 3.11 engine environment, or the local developer
@@ -37,7 +40,11 @@ $env:PYTHONPATH = (Resolve-Path ./src).Path
 & $python -B -m scripts.participant_probe.run single --fullscreen
 ```
 
-- **dual** uses a visible software-rendered Qt Quick window. Each Start opens
+Both routes render Qt Quick pages in software and leave PsychoPy's native
+OpenGL rendering intact. This keeps the comparison consistent and avoids
+GPU driver locks on the temporary Qt profile during cleanup.
+
+- **dual** uses a visible Qt Quick window. Each Start opens
   a native fullscreen PsychoPy window. Once its neutral background is ready,
   Qt hides for playback. Five neutral flips precede the normal warmup. On
   return, Qt covers the desktop while the probe closes the PsychoPy session.
@@ -53,7 +60,8 @@ Use the mouse or keyboard. Keys 1–8 toggle recognition choices. Escape or
 fullscreen focus loss cancels with exit code 2. An idle input wait times out
 after four minutes. Omit `--fullscreen` for the original decorated comparison
 at 960 × 600, or use `--small` for 800 × 500. That dual route hides Qt during
-playback. The windowed fixture uses 12 warmup frames and no fixation.
+playback. The windowed fixture skips the fullscreen refresh check and uses
+12 warmup frames with no fixation.
 
 For the fullscreen comparison, keep the foreground clear. The first trial
 matches the stream background. Subsequent trials alternate the matching slate
@@ -100,6 +108,10 @@ That is about 5.67 seconds, plus the handoff and terminal flip. No strict timing
 physical trigger output, display calibration or installed acquisition is involved.
 The fixture uses a fixed study and recognition order to isolate presentation.
 
+- `preflight_ms` times Studio's launch checks before the first page.
+  `measured_hz` is the one fullscreen refresh measurement, or null for a
+  windowed run. Each trial's `hz` comes from recorded stimulus flip intervals.
+  No new measurement runs when opening a playback window.
 - `qml_ms`, `engine_ms`, `setup_ms` time page preparation, opening the engine,
   and attaching the surface including initial texture upload. They exclude
   imports, fixture generation and participant waits. When dual fullscreen defers

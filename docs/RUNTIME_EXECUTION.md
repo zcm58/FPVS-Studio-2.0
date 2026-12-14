@@ -116,7 +116,11 @@ machine-local font installation.
 
 Default launch settings require connected-display refresh verification. Preflight first
 asks a runtime-owned platform adapter for the selected display's configured
-native mode, then asks the engine for one fullscreen observation per session. Windows
+native mode, then asks the engine for one fullscreen observation per session.
+That observation covers every entry in the compiled plan. It expires with the
+launch. A fresh launch or recovery checks the selected display again. Creating
+a playback window runs no additional refresh measurement. Per-condition warmup,
+flip recording and cadence checks still run on the compiled schedule. Windows
 uses `QueryDisplayConfig`. The native fraction `60000/1001` maps to `59.94 Hz`.
 An exact fixed mode near 60.02 Hz is supported. For a progressive, unscaled Windows
 signal with complete mode data, a desktop mode of `60/1` also maps to 60.02 Hz when
@@ -190,10 +194,7 @@ window cleanup. A stalled or canceled probe is killed and reaped, then its priva
 transport is removed; no rate is accepted and preflight cannot start playback.
 Setup's Cancel action and application shutdown signal cancellation without waiting
 on the GUI thread. This deadline applies only to the disposable probe, not an active
-experiment session or its result finalization. Mac playback constructors disable
-PsychoPy's duplicate implicit frame-rate check; the mandatory native/fullscreen probe
-and Studio's compiled-frame timing QC remain in force. Windows measurement and
-constructor behavior are unchanged. Both Mac probe and playback windows additionally
+experiment session or its result finalization. Both Mac probe and playback windows additionally
 bound PsychoPy's DisplayLink callback polling to one second per flip; a missing
 callback raises an explicit error and closes the window rather than bypassing sync.
 This does not interrupt a blocked native driver call or qualify physical timing.
@@ -230,7 +231,8 @@ The PsychoPy implementation:
 - keeps imports lazy inside `psychopy_engine.py`
 - measures actual refresh with a temporary fullscreen `visual.Window` and
   `getActualFrameRate(...)`, then closes that probe window before session playback opens
-- opens one `visual.Window` per launched session
+- opens one playback `visual.Window` per launched session, with `checkTiming=False`
+  on both probe and playback constructors so only preflight measures refresh
 - reuses that window across all runs in the `SessionPlan`
 - opens launched playback on the selected Windows/Mac display, defaulting to the
   native primary; Mac retains nonexclusive desktop-sized playback and Linux its

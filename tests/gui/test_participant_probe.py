@@ -11,8 +11,9 @@ from PIL import ImageChops
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from scripts.participant_probe.check_frames import validate_counts
+from scripts.participant_probe.diagnostics import Cancelled
+from scripts.participant_probe.display import Display
 from scripts.participant_probe.fixture import build_stream, make_cards
-from scripts.participant_probe.run import Cancelled, Display
 from scripts.participant_probe.screens import EXPECTED, STUDY, Pages, update_mask, visual_items
 
 
@@ -259,7 +260,7 @@ def test_return_retires_playback_before_accepting_answers(pages, monkeypatch):
         assert seen
 
     display.engine.close_session.side_effect = close_session
-    monkeypatch.setattr("scripts.participant_probe.run.check_closed", check_closed)
+    monkeypatch.setattr("scripts.participant_probe.display.check_closed", check_closed)
     display.finish_playback()
     display.engine.close_session.assert_called_once_with()
     handle.push_handlers.assert_not_called()
