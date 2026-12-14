@@ -10,9 +10,14 @@ components that researchers preview. PsychoPy will continue to present timed
 stimulus streams, including image, word, Masking and attentional-blink sequences,
 their fixation events and flip-locked markers.
 
-**Phase 3 is authorized** on `experimental/python-3.11`. The chosen approach
-uses live Qt Quick pages and reserves PsychoPy for the timed stream. The
-shared engine change in Phase 1E removes duplicate refresh measurements from
+**Decision, December 14, 2026.** Participant Screens will be the standard
+Setup workspace for all participant-facing authoring. Replace the separate
+question, advanced task and modifier-screen dialogs with a single workflow.
+Phase 3 delivered the visual editor in `2b765d3` on `experimental/python-3.11`.
+The [Setup workflow checkpoint](#phase-3b--participant-screens-in-setup)
+extends authoring before the separate Phase 4 playback decision.
+
+The shared engine change in Phase 1E removes duplicate refresh measurements from
 Studio playback windows. Existing studies, installers and releases stay unchanged. The
 [question styling proposal](../planned/participant-results-and-question-presentation.md)
 informs this work. Its results viewer and exports remain separate.
@@ -500,13 +505,58 @@ Unrelated conditions and scientific settings stay intact.
   three scales. Checked the source wheel for QML, font and designer modules.
   The checks cover the source build. Installer and macOS remain unqualified.
 
-**Review checkpoint**. Stop here for approval. Phase 4 will connect the
-renderer to live task execution and compare response records. Reusable
-layout libraries and cross-project transfers remain in Phase 5.
+**Review checkpoint**. The user chose a single Participant Screens workspace
+as the destination for participant authoring. The editor currently opens
+through **Edit appearance…**. The next checkpoint replaces that navigation.
+
+## Phase 3B — Participant Screens in Setup
+
+**Proposed workflow.** Open **Participant Screens** directly from Setup or
+from a selected condition. Both routes lead to the same workspace with the
+current condition selected. Show the participant's sequence in order, with a
+clear boundary between **Before**, **Stimulus stream** and **After**. Selecting
+a screen opens its content, response rules and appearance together. Selecting
+the stream leads to the existing condition settings for sources and timing.
+A researcher can add a single question using defaults without creating a
+modifier or editing a layout. Allow a condition with no extra screens.
+
+- [ ] **3B.1 Establish the workflow.** Map the existing [modifier](../../CONDITION_MODIFIERS.md)
+  and [question](../../POST_CONDITION_QUESTIONS.md) actions to the workspace.
+  Test the shortest path from a blank condition to a typed question, a
+  multiple-choice question and a working preview. Include add, reorder,
+  duplicate, remove and edit. Show when a screen runs, including once per
+  group, once per session and on a branch, where supported.
+- [ ] **3B.2 Keep activities connected.** Offer built-in and saved presets
+  alongside individual screens. Show how study and recognition share targets
+  and foils, counting uses a session baseline, and masking links target
+  answers to the stream. Expose those settings in context. Preserve custom
+  tasks, catch trials, activation limits, branching and scoring. Explain
+  conflicts before moving or deleting a required screen. Keep rendering,
+  task rules and the timed stimulus engine separate.
+- [ ] **3B.3 Preserve assignments and edits.** Show affected conditions and
+  offer a shared edit, an independent copy or removal from this condition.
+  Retain existing order, identifiers, calibrated coordinates and media.
+  Stage edits and assets together with one Apply/Cancel boundary. Keep
+  project Save separate. Preview with synthetic answers and a separate seed.
+  Retain access to response exports and rebuilding from the saved records.
+- [ ] **3B.4 Replace the old entry points.** Check existing study fixtures
+  through open, preview, edit, cancel, save and reopen. Compare unchanged
+  project bytes and seeded plans. Verify linked presets, custom questions,
+  shared edits, private copies, keyboard access and both desktop themes.
+  Route all task-authoring actions to this workspace and remove redundant
+  dialogs once parity is verified. Keep a tested rollback revision.
+
+**Definition of done.** Starting in Setup, a researcher can build a condition
+with a single question or a complete memory or masking activity, preview the
+sequence and revise any supported screen without leaving the workspace for
+another participant editor. Opening a saved study never silently changes its
+protocol. Review this workflow before Phase 4. Live presentation remains
+unchanged at this checkpoint.
 
 ## Phase 4 — Integrate task execution
 
-Entry requires a validated authoring and preview workflow.
+Entry requires an accepted Participant Screens workflow and explicit approval
+for live execution.
 
 - [ ] **4.1 Route.** Integrate instructions, breaks, study, recognition,
   questionnaires and completion with the selected approach. Preserve timed
@@ -535,7 +585,8 @@ Entry requires verified task and output parity.
   project-relative paths. Test missing media, incompatible versions and moving
   a study to another machine without the originating library.
 - [ ] **5.3 Versioning.** Capture the applied presentation with the study revision.
-  Exercise explicit opt-in, mid-study review, restore, fork and legacy open/save.
+  Exercise explicit migration of prior studies, mid-study review, restore,
+  fork and legacy open/save.
   Reject executable template content and paths outside the permitted root.
 
 **Definition of done.** A second machine can reproduce the authored screens.
@@ -544,7 +595,7 @@ a revision recovers its appearance and behavior.
 
 ## Phase 6 — Qualify the integrated workflow
 
-Entry requires the complete opt-in workflow and reproducible study fixtures.
+Entry requires the integrated workflow and reproducible study fixtures.
 
 - [ ] **6.1 Compatibility.** Verify old and new studies, both export modes,
   repeated launches, shutdown, recovery and long sessions. Check memory and
@@ -561,5 +612,6 @@ Entry requires the complete opt-in workflow and reproducible study fixtures.
   Review release readiness independently of permission to publish.
 
 **Definition of done.** Each claimed configuration has recorded acceptance
-evidence. No unresolved regression affects the proposed scope. Preserve a tested
-legacy path and archive this plan when accepted. Release remains a separate decision.
+evidence. No unresolved regression affects the proposed scope. Verify the
+rollback procedure independently of the standard authoring workflow. Archive
+this plan when accepted. Release remains a separate decision.
