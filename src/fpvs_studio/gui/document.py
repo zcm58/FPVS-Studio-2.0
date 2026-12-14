@@ -170,6 +170,11 @@ class ProjectDocument(
         )
         self._project = project
         self.project_changed.connect(self.companion.sync)
+        # Edits are staged on the live model. Keep the actual opened revision
+        # separate so a new review cannot silently adopt another editor's save.
+        self._saved_project = (
+            project.model_copy(deep=True) if self.project_file_path.is_file() else None
+        )
         self._manifest = manifest
         self._dirty = False
         self._session_export_mode = EXPORT_MODE_FULL
@@ -359,7 +364,9 @@ class ProjectDocument(
 
     def rename_saved_project(self, name: str) -> None:
         """Save only the name and keep unrelated in-memory edits unsaved."""
-        saved_meta = rename_project(self.project_root, name)
+        saved_meta = rename_project(self.project_root, name, expected_project=self._saved_project)
+        if self._saved_project is not None:
+            self._saved_project.meta = saved_meta
         was_dirty = self.dirty
         meta = _validated_copy(
             self._project.meta, name=saved_meta.name, updated_at=saved_meta.updated_at,
@@ -838,23 +845,22 @@ class ProjectDocument(
         from fpvs_studio.runtime.participant_results import research_visits_by_version
 
         if not self.project_file_path.exists():
-            if (database_path(self.project_root).exists()
+            if (self._saved_project is not None or database_path(self.project_root).exists()
                     or research_visits_by_version(self.project_root)):
                 raise DocumentError("Restore the saved project file before collecting data.")
             save_project_file(project, self.project_file_path)
+            self._saved_project = project.model_copy(deep=True)
             if not completed_setup:
                 return
         if self.setup_save_handler is not None:
             self.setup_save_handler(project, completed_setup)
-            return
-        draft = self.prepare_protocol_change(project)
-        if not completed_setup and not draft.changes:
-            save_project_file(project, self.project_file_path)
         else:
+            draft = self.prepare_protocol_change(project)
             commit_setup_change(
                 self.project_root, project, draft, "", research_visits_by_version,
                 save_version=False, completed_setup=completed_setup,
             )
+        self._saved_project = project.model_copy(deep=True)
 
     def prepare_protocol_change(
         self, project: ProjectFile, *, include_run_observations: bool = True
@@ -863,6 +869,7 @@ class ProjectDocument(
         return prepare_setup_change(
             self.project_root, project, transient_session_seed=transient,
             include_run_observations=include_run_observations,
+            expected_project=self._saved_project,
         )
 
     def _persist_project_update(self, project: ProjectFile) -> None:
@@ -873,6 +880,7 @@ class ProjectDocument(
 
     def accept_separated_project(self, project: ProjectFile) -> None:
         """Adopt the saved AB-only result of an explicit legacy separation."""
+        self._saved_project = project.model_copy(deep=True)
         self._replace_project(project)
         self._set_dirty(False)
         self.saved.emit()
@@ -888,6 +896,7 @@ class ProjectDocument(
         ):
             raise DocumentError("The updated models do not belong to this project.")
         self._project = project
+        self._saved_project = project.model_copy(deep=True)
         self._manifest = manifest
         self._last_session_plan = None
         self._image_normalization_scan_cache = None
@@ -899,22 +908,32 @@ class ProjectDocument(
     def export_config_file(self, path: Path, *, include_completed: bool = False) -> None:
         """Export the current project as a Studio `.fpvsconfig` file."""
 
-        completed_session_dir = None
-        if include_completed:
-            captured_config = find_latest_completed_toolbox_config(self._project_root)
-            if captured_config is not None:
-                write_project_config(path, captured_config)
-                return
-            completed_session_dir = find_latest_completed_session_dir(self._project_root)
-            if completed_session_dir is None:
-                raise DocumentError("No completed session exports were found for this project.")
-        config = export_project_config(
-            self._project,
-            self._project_root,
-            manifest=self._manifest,
-            completed_session_dir=completed_session_dir,
-        )
-        write_project_config(path, config)
+        self.config_export_job(path, include_completed=include_completed)()
+
+    def config_export_job(self, path: Path, *, include_completed: bool) -> Callable[[], Path]:
+        """Capture neutral inputs so scanning retained visits can run off the GUI thread."""
+        project_root = self._project_root
+        project = self._project
+        manifest = self._manifest
+
+        def export() -> Path:
+            completed_session_dir = None
+            if include_completed:
+                captured_config = find_latest_completed_toolbox_config(project_root)
+                if captured_config is not None:
+                    write_project_config(path, captured_config)
+                    return path
+                completed_session_dir = find_latest_completed_session_dir(project_root)
+                if completed_session_dir is None:
+                    raise DocumentError("No completed session exports were found for this project.")
+            config = export_project_config(
+                project, project_root, manifest=manifest,
+                completed_session_dir=completed_session_dir,
+            )
+            write_project_config(path, config)
+            return path
+
+        return export
 
     def export_bundle_file(self, path: Path, *, project_name: str | None = None) -> None:
         """Export the saved project as a portable Studio `.fpvsbundle` file."""

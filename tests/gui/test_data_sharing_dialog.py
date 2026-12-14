@@ -203,8 +203,8 @@ def test_sharing_dialog_fits_long_content_and_all_tabs(qtbot, size, state, shari
     )
     dialog.resize(*size)
     dialog.show()
-    assert "Retained uploaded: 9,999" in dialog.counts_label.text()
-    assert "cloud contributions remain" in dialog.counts_label.toolTip()
+    assert "Sent reports on this PC: 9,999" in dialog.counts_label.text()
+    assert "still count online" in dialog.counts_label.toolTip()
     assert f"Captures: {512 if state == 'full' else 32}/512" in dialog.counts_label.text()
     assert dialog.review_captures_button.isEnabled() == (state not in {"busy", "discovering"})
     assert dialog.profile_label.text() == profile.partition("\n")[0]
@@ -376,10 +376,10 @@ def test_excluded_capture_archive_confirmation_is_explicit_and_defaults_to_no(
     monkeypatch.setattr(QMessageBox, "question", lambda *args: questions.append(args) or answer)
     assert dialog.confirm_capture_archive(review) is (answer == QMessageBox.StandardButton.Yes)
     question = questions[0]
-    assert question[1] == "Archive excluded captures?"
-    assert "Archive 2 excluded capture(s)" in question[2]
+    assert question[1] == "Archive excluded session records?"
+    assert "Move 2 excluded session records" in question[2]
     assert "Incomplete session: 1" in question[2] and "Protocol mismatch: 1" in question[2]
-    assert "captures needing recovery stay unchanged" in question[2]
+    assert "records that need recovery stay unchanged" in question[2]
     assert question[-1] == QMessageBox.StandardButton.No
     dialog.set_state(connected=False, enabled=False, profile="", status="Sharing is off.",
                      captures=2, reviewable_captures=2)

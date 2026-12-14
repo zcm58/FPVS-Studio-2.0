@@ -126,6 +126,12 @@ current version, preserves the intervening versions and affects future visits.
 If a version save fails while committing the study history, Studio restores the
 previous working setup. If a file lock also prevents rollback, the error gives
 the location of the preserved files.
+Setup saves check the complete working document, including independent
+renames and electrode prefills, before publication under the study writer
+reservation. The protocol archive still omits those prefills. Restore checks
+the displaced stimulus folder against the reviewed contents before discarding
+anything. Files added during staging cause the restore to stop and preserve
+the working folder.
 Use the same two warnings for an in-place restore that changes a protocol
 after participant data exists. Each earlier visit keeps its recorded version.
 

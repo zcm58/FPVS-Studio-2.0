@@ -1829,7 +1829,7 @@ class StudioController(QObject):
             if current is not None:
                 current.document.rename_saved_project(name)
             else:
-                rename_project(root, name)
+                rename_project(root, name, expected_project=project)
         except Exception as error:
             _show_error(dialog, "Rename Project Error", error)
             return

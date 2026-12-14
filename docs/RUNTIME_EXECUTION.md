@@ -7,6 +7,14 @@ See [Data sharing](DATA_SHARING.md) for capture/recovery, privacy and delivery o
 
 Phase 4 introduces the first real execution path from `SessionPlan` to PsychoPy.
 
+## Runtime task routes
+
+| Task and contract | Source owner | Regression coverage |
+| --- | --- | --- |
+| [Measure playback cadence](#playback-cadence-reporting) and export it per run | [Flip-time calculation](../src/fpvs_studio/engines/psychopy_timing.py) · [Session export](../src/fpvs_studio/runtime/session_export.py) | [Complete and incomplete flip timing](../tests/unit/test_psychopy_engine.py) · [Full and compact exports, legacy history](../tests/unit/test_runtime_launcher_export.py) |
+| [Recover an interrupted condition](#interrupted-condition-recovery) | [Checkpoint, discovery and rerun logic](../src/fpvs_studio/runtime/condition_recovery.py) | [Interrupted vs. completed runs, locks and acknowledgements](../tests/unit/test_condition_recovery.py) |
+| [Export the completed study to Toolbox](PROJECT_CONFIG.md#whole-study-handoff) | [Session acquisition evidence](../src/fpvs_studio/runtime/acquisition_evidence.py) · [Study handoff writer](../src/fpvs_studio/runtime/study_handoff.py) | [Multiple visits, historical sessions and missing evidence](../tests/unit/test_whole_study_handoff.py) |
+
 ## Ownership split
 
 - core compiles neutral contracts
@@ -65,6 +73,7 @@ SessionPlan
   -> engine.close_session()
   -> runtime writes session artifacts when full export mode is enabled
   -> runtime appends logs/session_condition_history.csv
+  -> runtime retains eligible completed recording receipts after research commit
   -> runtime regenerates logs/participant_summary.xlsx (participant results workbook)
 ```
 
@@ -1013,7 +1022,9 @@ execution/participant/visit/session identity and the complete `acquisition_evide
 with actual `sent`/`error` attempts and clock semantics. Its `source_run_dir` points
 to `logs/acquisition`; compact mode does not invent a detailed run directory.
 The completed session also carries nullable `manual_removed_electrodes` from the same
-frozen launch snapshot used by reporting: null is unknown, and `[]` is reviewed empty.
+frozen launch snapshot used by reporting. A sole historical `N/A` becomes null
+(unknown) in the handoff. An empty list records no entered labels. Since entry
+is optional, this alone cannot establish that all electrodes were connected.
 It never uses a later edit to the participant prefill map.
 Aborted/interrupted and Test/Pilot sessions retain evidence but produce no completed
 recording handoff. A stale externally supplied compiled plan has no current native
@@ -1053,7 +1064,11 @@ Scoring semantics for the fixation accuracy task:
 
 - response key: `space`
 - `escape` is reserved for participant/operator abort and is rejected as a response key
-- response window: `1.0` second from fixation target onset
+- The default response window starts at target onset and requests one second.
+  Studio rounds up to whole frames at the configured refresh rate. At 60.02 Hz
+  this is 61 frames, about 1,016.33 ms. A press at the exact end is excluded.
+  New accuracy schedules reserve the complete window before the terminal flip,
+  even with a short minimum gap. Saved plans keep their original frame counts.
 - RT and response-window matching use seconds-based hardware timestamps when every
   target and task-key response has complete same-clock data; otherwise the entire run
   falls back to legacy frame scoring rather than mixing time bases
@@ -1202,6 +1217,12 @@ Participant results workbook:
     when the workbook schema needs updating. Rebuilds use recorded history and
     original participant-result sources, including the original question wording
     when retained.
+  - uses the same visit identity in participant, demographics and condition rows.
+    For unnumbered compact visits without a run path, the history batch timestamp
+    separates repeated uses of one plan, with session start as a fallback.
+    Participant, group and fixation reports reject malformed abort flags, negative
+    counts, more hits than targets and hits without a valid mean reaction time
+    before replacing any workbook.
   - `Participant Summary` preserves the existing headers and one row per participant
     session, excluding admin/test participant IDs `0` and `00`; it includes demographics,
     visit identity, display-order seeds, target/hit/false-alarm counts, abort/inclusion
@@ -1474,11 +1495,17 @@ Numbered condition-history, task-response and AB-event commits are retry-safe un
 the project reporting lock. They identify an execution by participant, visit and
 session, plus run/response/event identity, rather than by the compiled session ID alone.
 Atomic table replacement preserves legacy unnumbered rows and prior row order.
-Derived participant workbook generation happens after research commits; an unavailable
-workbook is reported as an export error without undoing completed results. Retrying
+The runtime commits the completed recording receipt and closes the recovery entry
+before regenerating the participant workbook or removing checkpoints. A locked
+workbook still raises an export error. It leaves the completed recording and
+post-question session state intact. Close the workbook and refresh participant
+results. A failed research write or missing receipt still blocks that visit's
+completed handoff. Rebuilding a spreadsheet cannot certify an earlier interrupted
+recording. Retrying
 the same numbered commit or regenerating summaries does not duplicate research rows.
-Workbook replacements preserve the previous file on write failure. Historical session
-plans are read for seed backfill only when the corresponding CSV seed is missing.
+Participant, group, fixation and attentional-blink exports keep the previous workbook
+until its replacement is fully written. Historical session plans are read for seed
+backfill only when the corresponding CSV seed is missing.
 
 Task response exports contain stable task/step/question ids, realized option order,
 module and step repetition, retry attempt, raw value, RT, mouse details, validity,

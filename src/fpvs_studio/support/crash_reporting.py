@@ -10,20 +10,29 @@ import secrets
 import stat
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, RLock
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from fpvs_studio import __version__
 from fpvs_studio.support.client import ReportClient
 from fpvs_studio.support.models import Intent, utc_now
 from fpvs_studio.support.storage import atomic_text, owned_folder
+from fpvs_studio.support.windows_crash_events import (
+    WindowsCrashLookup,
+    get_process_identity,
+    read_windows_application_error,
+    safe_faulting_module,
+)
 
 MAX_CRASH_BYTES = 32 * 1024
 _MAX_SESSION_BYTES = 160 * 1024
+_RECOVERY_AGE_SECONDS = 30 * 86400
+_OUTBOX_AGE_SECONDS = 30 * 86400
 _HANDLED_GRACE_SECONDS = 15
 _SESSION_NAME = re.compile(r"session-([0-9a-f]{32})\.json\Z")
 _EVENT_NAME = re.compile(r"crash-[a-f0-9-]{36}\.json\Z")
@@ -44,6 +53,7 @@ UTCTimestamp = Annotated[str, Field(
     pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$",
 )]
 Software = Literal["python", "qt", "pyside6", "psychopy", "numpy", "scipy", "mne"]
+WindowsEventStatus = Literal["matched", "not_found", "access_denied", "unavailable", "ambiguous"]
 
 
 class StackFrame(BaseModel):
@@ -83,13 +93,30 @@ class CrashContext(BaseModel):
     software: dict[Software, InventoryText] | None = None
 
 
+class WindowsCrashDetails(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    exception_code: str = Field(pattern=r"^0x[0-9a-f]{8}$")
+    faulting_module: str | None = None
+    faulting_module_version: str | None = Field(
+        default=None, max_length=64, pattern=r"^[0-9]+(?:\.[0-9]+)*$",
+    )
+    fault_offset: str | None = Field(default=None, pattern=r"^0x[0-9a-f]{1,16}$")
+
+    @field_validator("faulting_module")
+    @classmethod
+    def validate_faulting_module(cls, value: str | None) -> str | None:
+        if value is not None and safe_faulting_module(value) is None:
+            raise ValueError("Invalid Windows faulting module basename.")
+        return value
+
+
 class CrashReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
     schema_version: Literal["2"] = "2"
     kind: Literal["crash"] = "crash"
     report_id: UUID
     created_at: UTCTimestamp
-    time_basis: Literal["occurrence", "recovery"]
+    time_basis: Literal["occurrence", "recovery", "last_seen"]
     product: Literal["studio"] = "studio"
     app_version: InventoryText
     os_family: OSFamily
@@ -98,6 +125,18 @@ class CrashReport(BaseModel):
     operation: Operation
     stack: list[StackFrame] = Field(default_factory=list, max_length=40)
     context: CrashContext | None = None
+    windows_event_status: WindowsEventStatus | None = None
+    windows_event: WindowsCrashDetails | None = None
+
+    @model_validator(mode="after")
+    def validate_windows_evidence(self) -> CrashReport:
+        if (self.windows_event is not None) != (self.windows_event_status == "matched"):
+            raise ValueError("Windows event details require a matched event.")
+        if self.windows_event_status is not None and (
+            self.os_family != "Windows" or self.crash_type == "internal_error"
+        ):
+            raise ValueError("Windows event lookup is only valid after an unexpected Windows exit.")
+        return self
 
 
 class CrashConsent(BaseModel):
@@ -113,7 +152,7 @@ class CrashConsent(BaseModel):
     )
     enrollment: Intent | None = None
     revoke_pending: bool = False
-    expanded_disclosed: bool = False
+    expanded_disclosed: bool = False  # Preserve the previous release's saved preference format.
 
 
 class HandledIncident(BaseModel):
@@ -132,12 +171,22 @@ def _same_incident(handled: list[StackFrame], fatal: list[StackFrame]) -> bool:
     return leaf is not None and leaf in fatal
 
 
+class WindowsProcess(BaseModel):
+    """Process identity for local event matching. Never include it in a report."""
+
+    model_config = ConfigDict(extra="forbid")
+    creation_filetime: int = Field(gt=0, lt=2**64)
+    executable: str = Field(min_length=1, max_length=32767)
+
+
 class CrashSession(BaseModel):
     model_config = ConfigDict(extra="forbid")
     session_id: UUID
     pid: int = Field(gt=0)
     created_at: str = Field(default_factory=utc_now)
     created_epoch: float = Field(default_factory=time.time)
+    last_seen_epoch: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    windows_process: WindowsProcess | None = None
     app_version: str = Field(default_factory=lambda: str(__version__))
     os_version: str
     os_family: OSFamily | None = None
@@ -151,6 +200,17 @@ class CrashSession(BaseModel):
     operation: Operation = "unknown"
     handled: list[HandledIncident] = Field(default_factory=list, max_length=10)
     reported: bool = False
+
+    def activity_epoch(self) -> float:
+        latest = max(self.created_epoch, self.last_seen_epoch or 0)
+        if self.failed_at:
+            try:
+                failed = datetime.fromisoformat(self.failed_at.replace("Z", "+00:00"))
+                if failed.tzinfo is not None:
+                    latest = max(latest, failed.timestamp())
+            except (ValueError, OSError, OverflowError):
+                pass  # Older records can lack usable incident timestamps.
+        return latest
 
 
 class CrashEvent(BaseModel):
@@ -193,6 +253,15 @@ def process_alive(pid: int) -> bool:
     except PermissionError:
         return True
     return True
+
+
+def _session_alive(session: CrashSession) -> bool:
+    if session.state == "clean" or not process_alive(session.pid):
+        return False
+    if session.windows_process is None:
+        return True
+    current = get_process_identity(session.pid)
+    return current is None or current.creation_filetime == session.windows_process.creation_filetime
 
 
 def _read(path: Path, limit: int = MAX_CRASH_BYTES) -> bytes:
@@ -242,14 +311,6 @@ class CrashStore:
             consent.workflow_generation = uuid4()
             self.save_consent(consent)
             self.discard_pending()
-            return consent
-
-    def disclose(self) -> CrashConsent:
-        with self._lock:
-            consent = self.consent()
-            if consent.enabled:
-                consent.expanded_disclosed = True
-                self.save_consent(consent)
             return consent
 
     def mark_registered(self, installation_id: UUID, cancel: Event) -> CrashConsent:
@@ -306,8 +367,12 @@ class CrashStore:
 
     def save_session(self, session: CrashSession) -> None:
         with self._lock:
-            # Keep ordinary snapshots readable by older builds sharing this folder.
-            exclude = None if session.pycharm_hosted else {"pycharm_hosted"}
+            # Retain the legacy shape when newer recovery facts were never captured.
+            exclude = {"pycharm_hosted"} if not session.pycharm_hosted else set()
+            if session.windows_process is None:
+                exclude.add("windows_process")
+            if session.last_seen_epoch is None:
+                exclude.add("last_seen_epoch")
             atomic_text(self._session_path(session), session.model_dump_json(exclude=exclude))
 
     def update_session(self, session: CrashSession) -> bool:
@@ -315,7 +380,7 @@ class CrashStore:
         with self._lock:
             consent = self.consent()
             if (
-                not consent.enabled or not consent.expanded_disclosed or consent.revoke_pending
+                not consent.enabled or consent.revoke_pending
                 or consent.installation_id != session.installation_id
                 or consent.workflow_generation != session.generation
             ):
@@ -340,11 +405,11 @@ class CrashStore:
                 except (OSError, ValueError):
                     continue
                 sessions.append((session, path))
-        sessions.sort(key=lambda pair: pair[0].created_epoch, reverse=True)
+        cutoff = time.time() - _RECOVERY_AGE_SECONDS
+        sessions.sort(key=lambda pair: pair[0].activity_epoch(), reverse=True)
         for index, (session, path) in enumerate(sessions):
-            if index >= 100 or session.created_epoch < time.time() - 7 * 86400:
-                if not process_alive(session.pid):
-                    path.unlink(missing_ok=True)
+            if (index >= 100 or session.activity_epoch() < cutoff) and not _session_alive(session):
+                path.unlink(missing_ok=True)
 
     def _event_path(self, event: CrashEvent) -> Path:
         return self.folder() / f"crash-{event.report.report_id}.json"
@@ -357,6 +422,7 @@ class CrashStore:
 
     def pending(self) -> list[CrashEvent]:
         events = []
+        cutoff = time.time() - _OUTBOX_AGE_SECONDS
         for path in self.folder().iterdir():
             if not _EVENT_NAME.fullmatch(path.name):
                 continue
@@ -364,7 +430,7 @@ class CrashStore:
                 event = CrashEvent.model_validate_json(_read(path))
             except (OSError, ValueError):
                 continue  # Preserve invalid records locally, never transmit their content.
-            if event.created_epoch < time.time() - 7 * 86400:
+            if event.created_epoch < cutoff:
                 path.unlink()
             else:
                 events.append(event)
@@ -393,11 +459,13 @@ class CrashStore:
 
     def _recover(self) -> list[CrashEvent]:
         consent = self.consent()
-        if not consent.enabled or consent.revoke_pending or not consent.expanded_disclosed:
+        if not consent.enabled or consent.revoke_pending:
             return []
         events = self.pending()
         ids = {event.report.report_id for event in events}
         sessions = []
+        now = time.time()
+        cutoff = now - _RECOVERY_AGE_SECONDS
         for path in self.folder().iterdir():
             if not _SESSION_NAME.fullmatch(path.name):
                 continue
@@ -405,15 +473,15 @@ class CrashStore:
                 session = CrashSession.model_validate_json(_read(path, _MAX_SESSION_BYTES))
             except (OSError, ValueError):
                 continue
-            alive = session.state != "clean" and process_alive(session.pid)
-            if session.created_epoch < time.time() - 7 * 86400 and not alive:
+            alive = _session_alive(session)
+            if session.activity_epoch() < cutoff and not alive:
                 path.unlink()
             elif (
                 session.os_family is not None and session.installation_id == consent.installation_id
                 and session.generation == consent.workflow_generation
             ):
                 sessions.append((session, alive))
-        sessions.sort(key=lambda pair: pair[0].created_epoch, reverse=True)
+        sessions.sort(key=lambda pair: pair[0].activity_epoch(), reverse=True)
         for session, alive in sessions:
             if len(events) >= 10:
                 break
@@ -423,23 +491,28 @@ class CrashStore:
                 "python_exception" if session.state == "failed" else "unclean_shutdown"
             )
             stack = session.stack
+            windows = self._windows_event(session, cutoff, now) if fatal else None
             if fatal and kind != "python_exception":
                 try:
                     native = self._native_stack(session)
                 except OSError as error:
-                    _LOGGER.warning(
-                        "Native crash trace recovery deferred (%s)", type(error).__name__,
-                    )
-                    continue
+                    if windows is None or windows.event is None:
+                        _LOGGER.warning(
+                            "Native crash trace recovery deferred (%s)", type(error).__name__,
+                        )
+                        continue
+                    native = None  # A matching Windows event independently establishes a crash.
                 if native is not None:
-                    stack, kind = native, "native_fault"
+                    stack = native
+                if native is not None or (windows is not None and windows.event is not None):
+                    kind = "native_fault"
             if fatal:
                 # A force stop in PyCharm can leave an active record with no crash evidence.
                 if kind != "unclean_shutdown" or not session.pycharm_hosted:
                     matched = next((incident for incident in reversed(session.handled)
                                     if _same_incident(incident.stack, stack)), None)
                     if matched is None or (not matched.queued and matched.report_id not in ids):
-                        self._queue(session, events, consent, kind, stack, matched)
+                        self._queue(session, events, consent, kind, stack, matched, windows)
                     if matched is not None:
                         matched.queued = True
                 session.reported = True
@@ -456,19 +529,52 @@ class CrashStore:
                 self.save_session(session)
         return [event for event in events if event.installation_id == consent.installation_id]
 
+    def _windows_event(
+        self, session: CrashSession, cutoff: float, now: float,
+    ) -> WindowsCrashLookup | None:
+        if session.os_family != "Windows":
+            return None
+        identity = session.windows_process
+        if identity is None:
+            return WindowsCrashLookup("unavailable")
+        return read_windows_application_error(
+            pid=session.pid, creation_filetime=identity.creation_filetime,
+            executable=identity.executable,
+            earliest=max(cutoff, session.created_epoch - 1, (session.last_seen_epoch or 0) - 300),
+            latest=now,
+        )
+
     def _queue(
         self, session: CrashSession, events: list[CrashEvent], consent: CrashConsent,
         kind: CrashType, stack: list[StackFrame], incident: HandledIncident | None,
+        windows: WindowsCrashLookup | None = None,
     ) -> None:
         assert session.os_family is not None
+        details = windows.event if windows is not None else None
         occurred = session.failed_at if kind == "python_exception" else None
         if incident is not None and kind == "internal_error":
             occurred = incident.created_at
+        if occurred is None and details is not None:
+            occurred = details.occurred_at
+        timestamp = occurred or utc_now()
+        time_basis: Literal["occurrence", "recovery", "last_seen"] = (
+            "occurrence" if occurred else "recovery"
+        )
+        if occurred is None and session.last_seen_epoch is not None:
+            timestamp = datetime.fromtimestamp(session.last_seen_epoch, timezone.utc).isoformat()
+            time_basis = "last_seen"
+        windows_details = None
+        if details is not None:
+            windows_details = WindowsCrashDetails(
+                exception_code=details.exception_code, faulting_module=details.faulting_module,
+                faulting_module_version=details.faulting_module_version,
+                fault_offset=details.fault_offset,
+            )
         event = CrashEvent(
             report=CrashReport(
                 report_id=incident.report_id if incident else session.session_id,
-                created_at=occurred or utc_now(),
-                time_basis="occurrence" if occurred else "recovery",
+                created_at=timestamp,
+                time_basis=time_basis,
                 app_version=session.app_version,
                 os_family=session.os_family,
                 os_version=session.os_version,
@@ -476,6 +582,8 @@ class CrashStore:
                 operation=incident.operation if incident else session.operation,
                 stack=stack,
                 context=session.context,
+                windows_event_status=windows.status if windows is not None else None,
+                windows_event=windows_details,
             ),
             installation_id=consent.installation_id,
             session_id=session.session_id,
@@ -556,7 +664,6 @@ class CrashStore:
                 if (
                     cancel.is_set()
                     or not consent.enabled
-                    or not consent.expanded_disclosed
                     or consent.revoke_pending
                     or event.installation_id != consent.installation_id
                     or event.generation != consent.workflow_generation

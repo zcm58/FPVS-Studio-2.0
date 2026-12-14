@@ -42,6 +42,40 @@ def explain_error(
         )
     text = "\n".join([message, details, *(str(cause) for cause in causes)]).lower()
     cause_names = {type(cause).__name__ for cause in causes}
+    if title in {"Saved Reports", "Experiment Sharing", "Data Sharing & Comparison"}:
+        if "current protocol needs a new registered version" in text:
+            return ErrorExplanation(
+                "The experiment settings have changed since this project was connected. "
+                "Studio can't share new results under the previous settings.",
+                "Ask the study administrator to register the updated experiment, "
+                "then connect this project to the matching version.",
+            )
+        if "results access belongs to a different library experiment or version" in text:
+            return ErrorExplanation(
+                "Studio paused sharing because this project is connected to a different "
+                "experiment or version in the Experiment Library. Your reports are still "
+                "saved on this computer.",
+                "Ask your study administrator to confirm which experiment and version "
+                "should receive these reports before you reconnect.",
+            )
+        if message in {
+            "Waiting for connection. Studio will retry on its next launch.",
+            "Saved reports are pending. Studio will retry on its next launch.",
+        }:
+            return ErrorExplanation(
+                "Studio is waiting for a connection." if message.startswith("Waiting")
+                else "Some saved reports are still waiting to be sent.",
+                "Studio will try again the next time you open it.",
+            )
+        if message in {
+            "Could not check saved reports. See the Studio log for details.",
+            "Could not check projects under this root folder. See the Studio log for details.",
+        }:
+            return ErrorExplanation(
+                "Studio couldn't check whether reports in this folder were sent.",
+                "Check that the drive is connected and you can open the project folder. "
+                "Review the report status before sending anything again.",
+            )
     if any(type(cause).__name__ == "ParallelPortDriverUnavailableError" for cause in causes) or (
         "an already installed, running inpout driver is required for native lpt output" in text
     ):
@@ -405,8 +439,7 @@ def explain_error(
     )
     if plain and not generic and not programming_error:
         return ErrorExplanation(
-            plain, "" if _has_recovery(plain) else
-            "Check the item or setting described above, then try again.",
+            plain, "" if _has_recovery(plain) else _next_step(title),
         )
     operation = "finish this action"
     lowered_title = title.lower()
@@ -444,9 +477,40 @@ def explain_error(
                 break
     return ErrorExplanation(
         f"FPVS Studio couldn't {operation}.",
-        "The cause isn't clear from this error. Try again; if it still fails, report the error "
+        "Try again. If the problem continues, report the error "
         "with its details. A note about what you did is optional.",
     )
+
+
+def _next_step(title: str) -> str:
+    """Offer an action only when the current workflow gives us enough context."""
+    context = title.casefold()
+    for words, step in (
+        (
+            ("export", "save"), "Close any open copy of the file and check that "
+            "you can save to this folder.",
+        ),
+        (
+            ("import", "open"), "Check that you selected the right file or folder "
+            "and can open it on this computer.",
+        ),
+        (
+            ("sharing", "saved reports"), "Check the study and report status before sending "
+            "reports again.",
+        ),
+        (
+            ("library", "download"), "Check your connection and your access to this "
+            "experiment in the Library.",
+        ),
+        (("setup", "condition"), "Review the settings for this step before continuing."),
+        (
+            ("update",), "Check for updates again. If this continues, "
+            "include the details in a bug report.",
+        ),
+    ):
+        if any(word in context for word in words):
+            return step
+    return ""
 
 
 def _plain_message(message: str) -> str | None:

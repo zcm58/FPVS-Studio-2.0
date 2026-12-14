@@ -6,6 +6,7 @@ scoring, and participant feedback stay in compiler or runtime layers."""
 from __future__ import annotations
 
 import math
+from decimal import Decimal
 
 
 def milliseconds_to_frames(milliseconds: int, refresh_hz: float) -> int:
@@ -13,7 +14,7 @@ def milliseconds_to_frames(milliseconds: int, refresh_hz: float) -> int:
 
     if milliseconds <= 0:
         return 0
-    return max(1, math.ceil((milliseconds / 1000.0) * refresh_hz))
+    return math.ceil(milliseconds * Decimal(str(refresh_hz)) / 1000)
 
 
 def seconds_to_frames(seconds: float, refresh_hz: float) -> int:
@@ -21,7 +22,27 @@ def seconds_to_frames(seconds: float, refresh_hz: float) -> int:
 
     if seconds <= 0:
         return 0
-    return max(1, math.ceil(seconds * refresh_hz))
+    return math.ceil(Decimal(str(seconds)) * Decimal(str(refresh_hz)))
+
+
+def onset_frame_bounds(
+    total_frames: int, refresh_hz: float, earliest: float, latest: float,
+) -> tuple[int, int]:
+    """Inclusive frame bounds for times measured backwards from the terminal flip."""
+
+    rate = Decimal(str(refresh_hz))
+    return (
+        total_frames - math.floor(Decimal(str(earliest)) * rate),
+        total_frames - math.ceil(Decimal(str(latest)) * rate),
+    )
+
+
+def response_tail_frames(
+    target_duration_frames: int, min_gap_frames: int, response_window_frames: int,
+) -> int:
+    """Additional space beyond the last target and its normal trailing gap."""
+
+    return max(0, response_window_frames - target_duration_frames - min_gap_frames)
 
 
 def required_fixation_frames(
@@ -29,12 +50,15 @@ def required_fixation_frames(
     color_change_count: int,
     target_duration_frames: int,
     min_gap_frames: int,
+    response_window_frames: int = 0,
 ) -> int:
     """Return minimum frames required to fit color changes within one condition run."""
 
     if color_change_count <= 0:
         return min_gap_frames
-    return (color_change_count * target_duration_frames) + (
+    return response_tail_frames(
+        target_duration_frames, min_gap_frames, response_window_frames,
+    ) + (color_change_count * target_duration_frames) + (
         (color_change_count + 1) * min_gap_frames
     )
 
@@ -44,6 +68,7 @@ def max_supported_color_changes(
     total_frames: int,
     target_duration_frames: int,
     min_gap_frames: int,
+    response_window_frames: int = 0,
 ) -> int:
     """Return max color changes that fit one condition run under min-gap rules."""
 
@@ -51,7 +76,9 @@ def max_supported_color_changes(
         return 0
     if total_frames < min_gap_frames:
         return 0
-    return max(0, (total_frames - min_gap_frames) // (target_duration_frames + min_gap_frames))
+    tail = response_tail_frames(target_duration_frames, min_gap_frames, response_window_frames)
+    available = total_frames - min_gap_frames - tail
+    return max(0, available // (target_duration_frames + min_gap_frames))
 
 
 def minimum_cycles_required(

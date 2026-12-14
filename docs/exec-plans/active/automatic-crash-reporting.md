@@ -4,6 +4,58 @@ Status: Active
 
 Date: 2026-10-08
 
+## Windows crash evidence and retention (2026-12-08)
+
+1. Preserve the CPU model and collect a matched Windows Application Error in
+   the background. Verify provider and process identity, time matching,
+   denied access, redaction and the standard-user path.
+2. Keep seven-day local log cleanup and extend the automatic outbox to 30 days.
+   Track session activity so recovery covers a fresh failure after a long run.
+   Verify older saved records, retry identity, opt-out and retention boundaries.
+3. Use passive Diagnostics disclosure and background registration without
+   a startup or crash prompt. Verify fresh and previously opted-out profiles.
+4. Show the incident, last-seen or recovery time separately from service
+   acceptance. Manually written bug reports show their draft creation time.
+   Verify delayed delivery into the private issue, log and maintainer email.
+
+Feedback must accept the optional Windows fields before an updated Studio
+installer is published. Use fixture-based verification before separate,
+standard-user installed Windows and staging-service acceptance. A matched
+Windows event contributes bounded facts only. Raw logs and dumps stay local.
+
+Source acceptance includes the real Windows event channel and CPU registry
+query from a non-elevated Windows account. A synthetic 25-day-old event passed
+through the Studio outbox, Feedback intake, private issue, downloadable excerpt
+and email with distinct occurrence and acceptance times. The lookup also
+preserved an access-denied status and excluded the raw process identifiers and
+paths. Packaged and live acceptance are recorded below.
+
+Focused verification passed 113 Studio tests and 58 Feedback tests, and the
+Feedback Worker dry run passed. The broader Studio run passed 6,774 tests but
+hit Windows fixture path limits and injected Git environment settings. All
+eight affected modules passed on rerun with a shorter fixture path and isolated
+Git configuration (338 passed, two skipped). Ruff, type and harness checks
+passed.
+
+### Studio 3.2.0 Windows release
+
+[Studio 3.2.0](https://github.com/zcm58/FPVS-Studio-2.0/releases/tag/v3.2.0)
+was published as an immutable full-installer release on December 8, 2026,
+after production Feedback verified the new and legacy report schemas. The
+published version is bound to `61d801e229a7482723867e0e296244433e0b3948`.
+The non-elevated Windows bundle recovered a controlled Application Error event
+and an isolated 25-day-old session at normal startup. All 95 visible Qt tests
+for crash reporting and Settings passed on the native desktop.
+
+[Hosted installer acceptance](https://github.com/zcm58/FPVS-Studio-2.0/actions/runs/48093327564)
+verified 6,918 installed files for fresh setup and a full upgrade from 3.1.9,
+including uninstall and preservation of test data.
+[Exact-source CI](https://github.com/zcm58/FPVS-Studio-2.0/actions/runs/48092136108)
+passed on Windows, Intel macOS and Apple Silicon macOS with all cross-platform
+handoffs. GitHub verified the release and four asset attestations. Public update
+discovery selected the full 3.2.0 setup from 3.1.9 and recognized 3.2.0 as current.
+Local release evidence is under `build/studio320-evidence/`.
+
 ## Current baseline (2026-11-19)
 
 [Studio 3.1.0](../completed/release-3.1.0.md) ships the expanded automatic error and
@@ -34,18 +86,14 @@ test checked the app, incident and date for recovered unclean shutdown logs.
 
 ## Remaining acceptance
 
-- [ ] Verify the packaged reporter in Studio 3.1.0 and in a Toolbox release that
-  includes the implementation. Use isolated profiles and authorized synthetic
-  incidents. Check the first-use disclosure, retained opt-out, handled error and
-  next-launch recovery, and an ambiguous retry with the same receipt. Record the
-  build, outcome and delivery evidence for each app. Verify one private issue and
-  maintainer email per accepted incident, with the expected sanitized facts and
-  a private redacted log when available.
+- [ ] Verify the packaged reporter in a Toolbox release that includes the
+  implementation. Use isolated profiles and authorized synthetic incidents.
+  Verify disclosure, retained opt-out, handled errors, next-launch recovery
+  and retry with the same receipt. Confirm the sanitized issue, email and
+  private redacted log for an accepted test incident.
 
-Feedback commit `a44fa63` with clearer crash filenames and email text is pushed
-and awaits its own service rollout. Its deployment is independent of the packaged
-reporter check. If rolled out, verify the revised issue, email and private asset
-using a synthetic staging incident and record the deployed version.
+Feedback deployed the revised private log and notification format before the
+Studio 3.2.0 release. See the [service deployment record](https://github.com/zcm58/FPVS-Studio-Feedback/blob/main/DEPLOYMENT.md).
 
 ## Historical evidence
 

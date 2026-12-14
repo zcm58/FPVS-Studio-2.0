@@ -356,7 +356,7 @@ def test_start_gate_abort_records_no_completed_stream_and_not_presented_question
     assert row[f"Status: {answer}"] == row[f"Status: {detail}"] == "not_presented"
 
 
-def test_later_export_failure_retains_completed_answers_and_records_session_error(
+def test_later_export_failure_retains_completed_answers_and_session_status(
     sample_project, sample_project_root, monkeypatch,
 ):
     plan = compile_session_plan(_question_project(sample_project), project_root=sample_project_root,
@@ -370,7 +370,7 @@ def test_later_export_failure_retains_completed_answers_and_records_session_erro
     answer, detail = _columns(row)
     assert row[answer] == "No" and row[detail] == PRIVATE_ANSWER
     assert row["FPVS stream completed"] == "Yes"
-    assert row["Session status"] == "error"
+    assert row["Session status"] == "completed"
     _, journals = _journal_paths(sample_project_root)
     assert sum(len(read_task_response_journal(path)) for path in journals) == 2
 

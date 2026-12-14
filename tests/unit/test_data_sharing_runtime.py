@@ -470,7 +470,15 @@ def test_invalid_fixation_metrics_do_not_exclude_completed_electrode_evidence(
 
     monkeypatch.setattr(run_worker.RuntimeWorker, "_finalize_run_summary", final_summary)
     root, _ = execution
-    execute(execution, metadata=ParticipantMetadata(manual_removed_electrodes=["OZ"]))
+    metadata = ParticipantMetadata(manual_removed_electrodes=["OZ"])
+    if metric_error == "invalid":
+        # A corrupt score must stop workbook publication, but the completed
+        # visit's independent electrode evidence must already be durable.
+        with pytest.raises(ValueError, match="more hits than targets"):
+            execute(execution, metadata=metadata)
+        assert not (root / "logs" / "participant_summary.xlsx").exists()
+    else:
+        execute(execution, metadata=metadata)
     report = data_sharing.SessionReport.model_validate_json(list_records(root)[0].payload_json)
     assert report.occurrences == ()
     assert report.electrode_exclusions.removed_electrodes == ("OZ",)

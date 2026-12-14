@@ -25,6 +25,7 @@ from fpvs_studio.runtime.participant_history import (
     group_participant_history,
     participant_session_history_identity,
     session_history_rows_aborted,
+    validated_history_score,
 )
 from fpvs_studio.runtime.research_io import save_workbook_atomically
 
@@ -67,8 +68,6 @@ _REQUIRED_HISTORY_COLUMNS = frozenset(
         "mean_rt_ms",
     }
 )
-_TRUE_VALUES = frozenset({"1", "true", "yes", "y"})
-_FALSE_VALUES = frozenset({"", "0", "false", "no", "n"})
 _CONDITION_NAME_COLUMN_INDEX = 3
 _CONDITION_NAME_WRAP_WIDTH = 60
 _BASE_EXCEL_ROW_HEIGHT = 15.0
@@ -337,83 +336,12 @@ def _validate_history_header(fieldnames: Sequence[str]) -> None:
 
 
 def _validated_observation(row: dict[str, str], row_number: int) -> _HistoryObservation:
-    _history_bool(row, "session_aborted", row_number=row_number)
-    _history_bool(row, "run_aborted", row_number=row_number)
-    total_targets = _history_count(row, "total_targets", row_number=row_number)
-    hit_count = _history_count(row, "hit_count", row_number=row_number)
-    if hit_count > total_targets:
-        raise FixationDataError(
-            f"Fixation history row {row_number} has more hits than targets."
+    try:
+        targets, hits, mean_rt_ms = validated_history_score(
+            row, row_number, require_condition_id=True,
         )
-    if total_targets > 0 and not row["condition_id"].strip():
-        raise FixationDataError(
-            f"Fixation history row {row_number} has targets but no condition id."
-        )
-    mean_rt_ms = _history_float(row, "mean_rt_ms", row_number=row_number)
-    if hit_count > 0 and mean_rt_ms is None:
-        raise FixationDataError(
-            f"Fixation history row {row_number} has hits but no mean reaction time."
-        )
+    except ValueError as exc:
+        raise FixationDataError(str(exc)) from exc
     return _HistoryObservation(
-        participant_session_history_identity(row), total_targets, hit_count, mean_rt_ms,
+        participant_session_history_identity(row), targets, hits, mean_rt_ms,
     )
-
-
-def _history_bool(
-    row: dict[str, str],
-    column: str,
-    *,
-    row_number: int,
-) -> bool:
-    value = row[column].strip().lower()
-    if value in _TRUE_VALUES:
-        return True
-    if value in _FALSE_VALUES:
-        return False
-    raise FixationDataError(
-        f"Fixation history row {row_number} has an invalid {column} value."
-    )
-
-
-def _history_count(
-    row: dict[str, str],
-    column: str,
-    *,
-    row_number: int,
-) -> int:
-    value = row[column].strip()
-    if not value:
-        return 0
-    try:
-        count = int(value)
-    except ValueError as exc:
-        raise FixationDataError(
-            f"Fixation history row {row_number} has an invalid {column} value."
-        ) from exc
-    if count < 0:
-        raise FixationDataError(
-            f"Fixation history row {row_number} has a negative {column} value."
-        )
-    return count
-
-
-def _history_float(
-    row: dict[str, str],
-    column: str,
-    *,
-    row_number: int,
-) -> float | None:
-    value = row[column].strip()
-    if not value:
-        return None
-    try:
-        parsed = float(value)
-    except ValueError as exc:
-        raise FixationDataError(
-            f"Fixation history row {row_number} has an invalid {column} value."
-        ) from exc
-    if not math.isfinite(parsed) or parsed < 0:
-        raise FixationDataError(
-            f"Fixation history row {row_number} has an invalid {column} value."
-        )
-    return parsed

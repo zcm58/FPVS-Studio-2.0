@@ -74,8 +74,6 @@ Studio's project import does not use Git submodules.
 
 The published Python 3.10 build reviewed in that audit had the following upstream restrictions:
 
-The supported build still has these dependency constraints:
-
 - MoviePy 2.2.1 requires Pillow below 12. That build used Pillow 11.3.0.
   Studio's decoder allowlist excludes formats such as PSD and FITS. It also admits
   TIFF in several workflows, including image inspection. New upstream fixes cover

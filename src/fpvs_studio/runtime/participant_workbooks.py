@@ -29,6 +29,7 @@ from fpvs_studio.runtime.participant_history import (
     group_participant_history,
     infer_participant_session_numbers,
     session_history_rows_aborted,
+    validate_history_scores,
 )
 from fpvs_studio.runtime.reporting_csv import format_float, read_csv_rows
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
@@ -247,6 +248,7 @@ def _participant_summary_rows(
     project_root: Path,
     history_rows: list[dict[str, str]],
 ) -> list[list[object]]:
+    validate_history_scores(history_rows)
     grouped_rows = group_participant_history(history_rows)
     groups = list(grouped_rows.values())
     session_numbers = infer_participant_session_numbers([

@@ -10,7 +10,6 @@ from __future__ import annotations
 import random
 from collections import Counter
 from collections.abc import Callable
-from math import ceil, floor
 from pathlib import Path
 
 from fpvs_studio.core.attentional_blink_presets import RECALL_TASK_ID
@@ -64,6 +63,7 @@ from fpvs_studio.core.fixation_planning import (
     max_supported_color_changes,
     milliseconds_to_frames,
     minimum_cycles_required,
+    onset_frame_bounds,
     required_fixation_frames,
     seconds_to_frames,
 )
@@ -254,7 +254,9 @@ def _compile_prepared_run(
         refresh_hz,
     )
     min_gap_frames = milliseconds_to_frames(fixation_settings.min_gap_ms, refresh_hz)
+    scored_window = response_window_frames if fixation_settings.accuracy_task_enabled else 0
     max_supported_count = max_supported_color_changes(
+        response_window_frames=scored_window,
         total_frames=total_frames,
         target_duration_frames=target_duration_frames,
         min_gap_frames=min_gap_frames,
@@ -282,6 +284,7 @@ def _compile_prepared_run(
         )
     )
     required_frames = required_fixation_frames(
+        response_window_frames=scored_window,
         color_change_count=resolved_target_count,
         target_duration_frames=target_duration_frames,
         min_gap_frames=min_gap_frames,
@@ -305,6 +308,7 @@ def _compile_prepared_run(
             f"{fixation_settings.target_duration_ms} ms target duration, and "
             f"{fixation_settings.min_gap_ms} ms minimum gap. "
             "Color changes are distributed across the full condition duration. "
+            "Scored targets need the full response window within the condition. "
             "Adjust one of these settings: reduce color-change count per condition, "
             "reduce minimum gap, "
             "reduce target duration, or increase cycle count. "
@@ -314,15 +318,16 @@ def _compile_prepared_run(
         )
     fixation_events = (
         build_fixation_events(
+            response_window_frames=scored_window,
             total_frames=total_frames,
             total_event_count=resolved_target_count,
             target_duration_frames=target_duration_frames,
             min_gap_frames=min_gap_frames,
             rng=run_rng,
             onset_window_frames=(
-                (
-                    ceil(total_frames - window.earliest_seconds_before_end * refresh_hz),
-                    floor(total_frames - window.latest_seconds_before_end * refresh_hz),
+                onset_frame_bounds(
+                    total_frames, refresh_hz,
+                    window.earliest_seconds_before_end, window.latest_seconds_before_end,
                 )
                 if (window := fixation_settings.target_onset_window) is not None
                 else None
@@ -534,6 +539,10 @@ def _compile_session_plan(
         refresh_hz,
     )
     min_gap_frames = milliseconds_to_frames(fixation_settings.min_gap_ms, refresh_hz)
+    scored_window = (
+        seconds_to_frames(fixation_settings.response_window_seconds, refresh_hz)
+        if fixation_settings.accuracy_task_enabled else 0
+    )
     previous_realized_target_count: int | None = None
 
     blocks: list[SessionBlock] = []
@@ -660,6 +669,7 @@ def _compile_session_plan(
                                else session_rng.randrange(RANDOM_SEED_UPPER_BOUND))
             condition_total_frames = condition_timings[condition.condition_id].total_frames
             max_supported_count = max_supported_color_changes(
+                response_window_frames=scored_window,
                 total_frames=condition_total_frames,
                 target_duration_frames=target_duration_frames,
                 min_gap_frames=min_gap_frames,

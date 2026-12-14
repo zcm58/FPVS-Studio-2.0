@@ -13,7 +13,8 @@ explicit Submit/Check status action. Never ship service credentials. Preserve re
 identity and receipt capability after ambiguous delivery; do not automatically resend.
 The user-authorized automatic-crash feature is a separate exception: the reporting
 preference defaults on with a persistent opt-out and permits background uploads of
-structured sanitized source locations after installation registration. Preserve
+allowlisted diagnostics after installation registration. Matched Windows event
+details may be sent. The raw event, executable path and process identity stay local. Preserve
 preference generation, local opt-out before HTTP, bounded
 outbox/retries, and idempotent report identity. Never upload raw logs or exception
 messages automatically. Manual reporting retains its existing explicit actions.

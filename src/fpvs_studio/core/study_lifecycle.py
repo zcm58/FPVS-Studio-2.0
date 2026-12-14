@@ -25,12 +25,12 @@ def database_path(root: Path) -> Path:
 
 
 @contextmanager
-def study_transaction(root: Path) -> Iterator[sqlite3.Connection]:
+def study_transaction(root: Path, *, timeout: float = 5) -> Iterator[sqlite3.Connection]:
     if not filesystem_path(root / "project.json").is_file():
         raise ValueError("Open a saved Studio project first.")
     path = database_path(root)
     path.parent.mkdir(exist_ok=True)
-    with closing(sqlite3.connect(path, timeout=5)) as db, db:
+    with closing(sqlite3.connect(path, timeout=timeout)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("BEGIN IMMEDIATE")
         db.execute(

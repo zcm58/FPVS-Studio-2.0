@@ -26,6 +26,7 @@ from fpvs_studio.core.paths import (
 )
 from fpvs_studio.core.serialization import atomic_text_write
 from fpvs_studio.core.session_plan import SessionPlan
+from fpvs_studio.runtime.participant_history import participant_session_history_identity
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 from fpvs_studio.runtime.research_io import read_research_csv
 from fpvs_studio.runtime.workbook_layout import autofit_workbook
@@ -791,9 +792,9 @@ def _fixation_response_rows(records: list[tuple[dict[str, Any], str]]) -> list[l
 
 
 def _history_source(row: dict[str, str]) -> str:
-    return row.get("output_dir") or "history:" + json.dumps([
-        row.get("participant_number"), row.get("session_id"), row.get("session_started_at"),
-    ])
+    return row.get("output_dir") or "history:" + json.dumps(
+        participant_session_history_identity(row)
+    )
 
 
 def _session_status(record: dict[str, Any]) -> str:

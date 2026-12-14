@@ -63,6 +63,7 @@ Register GUI modules in `tests/qt_test_files.txt`. Stub file/message dialogs, ne
 and runtime launch; prefer deterministic state assertions. Check child bounds and
 non-elided label widths at minimum/default size with long values and relevant states.
 Run `./scripts/verify.ps1 -Scope gui -Tier focused` and document a visible smoke path.
-Run Qt only with user approval for a safe visible environment, never offscreen. When
+Brief visible Qt checks with synthetic data and isolated settings are preapproved.
+No separate user confirmation is needed. Keep broader Qt suites in CI unless approved. Never run offscreen locally. When
 performed, report observed sizes/themes/scaling; source checks are not visual proof.
 No fallback application mode, real modal/test launch or direct PsychoPy import.

@@ -30,12 +30,15 @@ from fpvs_studio.support.crash_reporting import (
     Operation,
     OSFamily,
     StackFrame,
+    WindowsProcess,
     safe_frame,
 )
 from fpvs_studio.support.models import MAX_LOG_BYTES, utc_now
 from fpvs_studio.support.storage import owned_folder, support_directory
+from fpvs_studio.support.windows_crash_events import get_process_identity
 
 _LOG_NAME = re.compile(r"session-[0-9a-f]{32}(?:-native)?\.log(?:\.[12])?\Z")
+_SESSION_HEARTBEAT_SECONDS = 300
 _CREDENTIAL = re.compile(
     r"""(?P<label>(?<!\w)(?P<key_quote>["']?)(?:password|token|secret|api[_-]?key)
     (?P=key_quote)\s*[:=]\s*)
@@ -275,6 +278,7 @@ class DiagnosticLogging:
         self.session_id = uuid4().hex
         self._crash_store: CrashStore | None = None
         self._crash_session: CrashSession | None = None
+        self._next_session_heartbeat = 0.0
         self._failure: tuple[str, Operation, list[StackFrame]] | None = None
         self._handled: queue.Queue[HandledIncident] = queue.Queue(maxsize=10)
         self._inventory: queue.Queue[CrashContext] = queue.Queue(maxsize=1)
@@ -406,12 +410,19 @@ class DiagnosticLogging:
                     self._capture_can_start = False  # An opted-out session stays local.
                 if (
                     self._capture_can_start and self._crash_session is None and consent.enabled
-                    and consent.expanded_disclosed and not consent.revoke_pending
+                    and not consent.revoke_pending
                 ):
                     family, version, build = os_identity()
+                    pid = os.getpid()
+                    identity = get_process_identity(pid) if family == "Windows" else None
                     self._crash_session = CrashSession(
-                        session_id=UUID(self.session_id), pid=os.getpid(),
+                        session_id=UUID(self.session_id), pid=pid,
                         os_version=version, os_family=family,
+                        last_seen_epoch=time.time(),
+                        windows_process=WindowsProcess(
+                            creation_filetime=identity.creation_filetime,
+                            executable=identity.executable,
+                        ) if identity is not None else None,
                         installation_id=consent.installation_id,
                         generation=consent.workflow_generation,
                         pycharm_hosted=(
@@ -420,6 +431,7 @@ class DiagnosticLogging:
                         ),
                     )
                     if store.update_session(self._crash_session):
+                        self._next_session_heartbeat = time.monotonic() + _SESSION_HEARTBEAT_SECONDS
                         self.capture_enabled.set()
                         inventory_worker = threading.Thread(
                             target=self._collect_inventory, args=(family, build), daemon=True,
@@ -448,8 +460,12 @@ class DiagnosticLogging:
                 changed = True
             if closing and session.state != "failed":
                 session.state = "clean"
-            if changed and not store.update_session(session):
-                self.capture_enabled.clear()
+            now = time.monotonic()
+            if changed or (self.capture_enabled.is_set() and now >= self._next_session_heartbeat):
+                session.last_seen_epoch = time.time()
+                self._next_session_heartbeat = now + _SESSION_HEARTBEAT_SECONDS
+                if not store.update_session(session):
+                    self.capture_enabled.clear()
         except (OSError, ValueError):
             self.capture_enabled.clear()
             _logging_notice = "Automatic crash capture could not update its local record."

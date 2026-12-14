@@ -30,7 +30,9 @@ from .paths import (
 from .serialization import (
     load_project_file,
     model_to_json,
+    project_from_json,
     read_json_file,
+    same_project_revision,
     save_project_file,
 )
 from .study_lifecycle import (
@@ -88,6 +90,9 @@ class ProtocolDraft:
     working_protocol: dict | None = None
     candidate_root: Path | None = None
     media_changed: bool = False
+    # Full working document, including participant prefills and metadata. This
+    # guard is transient and must never become part of a saved setup/version.
+    document_digest: str | None = None
 
 
 class ProtocolReviewRequired(ValueError):
@@ -130,7 +135,13 @@ def _restore_project_file(path: Path, backup: Path, project: ProjectFile) -> Non
         logging.getLogger(__name__).warning("Could not remove uncommitted project at %s", displaced)
 
 
-def _save_project_and_revision(root: Path, project: ProjectFile, db: sqlite3.Connection) -> None:
+def _document_digest(path: Path) -> str:
+    return hashlib.sha256(filesystem_path(path).read_bytes()).hexdigest()
+
+
+def _save_project_and_revision(
+    root: Path, project: ProjectFile, db: sqlite3.Connection, *, expected_digest: str | None = None,
+) -> None:
     """Keep the exact prior project until SQLite has committed the matching revision."""
     path = filesystem_path(root / "project.json")
     backup = filesystem_path(database_path(root).parent / f"project-before-save-{uuid4().hex}.json")
@@ -147,6 +158,8 @@ def _save_project_and_revision(root: Path, project: ProjectFile, db: sqlite3.Con
                 clean_backup = True
                 shutil.copyfileobj(source, target)
             shutil.copymode(path, backup)
+        if expected_digest is not None and _document_digest(backup) != expected_digest:
+            raise ValueError("The experiment changed after review. Reopen the project and retry.")
         save_project_file(project, path)
         try:
             db.commit()
@@ -492,8 +505,8 @@ def _capture_file(
         temp.unlink(missing_ok=True)
 
 
-def _stimulus_files(root: Path) -> Iterator[tuple[str, Path]]:
-    folder = filesystem_path(root / "stimuli")
+def _stimulus_files(folder: Path) -> Iterator[tuple[str, Path]]:
+    folder = filesystem_path(folder)
     if folder.exists():
         _regular(folder)
 
@@ -513,8 +526,12 @@ def _stimulus_files(root: Path) -> Iterator[tuple[str, Path]]:
 
 def _read_assets(root: Path) -> dict[str, str]:
     """Inventory working files for an explicit restore or fork without archiving them."""
+    return _inventory(root / "stimuli")
+
+
+def _inventory(folder: Path) -> dict[str, str]:
     assets = {}
-    for relative, path in _stimulus_files(root):
+    for relative, path in _stimulus_files(folder):
         before = _regular(path)
         stamp = _asset_stamp(path, before)
         digest = hashlib.sha256()
@@ -537,7 +554,7 @@ def _assets(
 ) -> dict[str, str]:
     inventory = {
         relative: _capture_file(root, path, relative, db, rollback)
-        for relative, path in _stimulus_files(source or root)
+        for relative, path in _stimulus_files((source or root) / "stimuli")
     }
     head = _latest(db)
     previous = json.loads(head["assets"]).get("manifest.json") if head else None
@@ -734,6 +751,7 @@ def prepare_setup_change(
     transient_session_seed: bool = False,
     stimuli_changed: bool = False,
     include_run_observations: bool = True,
+    expected_project: ProjectFile | None = None,
 ) -> ProtocolDraft:
     """Review authored fields and stimulus declarations without enumerating stimulus files."""
     from .run_stimulus_identity import read_run_stimulus_observation
@@ -744,7 +762,11 @@ def prepare_setup_change(
             read_run_stimulus_observation(db, row["version_id"])[1]
             if db is not None and row is not None and include_run_observations else {}
         )
-    saved = _protocol(load_project_file(root / "project.json"))
+    data = filesystem_path(root / "project.json").read_bytes()
+    document = project_from_json(data)
+    if expected_project is not None and not same_project_revision(document, expected_project):
+        raise ValueError("The saved project has changed. Reopen it before saving or launching.")
+    saved = _protocol(document)
     candidate = _protocol(project)
     manifest = _manifest_json(root)
     manifest_changed = False
@@ -772,7 +794,7 @@ def prepare_setup_change(
     return replace(
         draft,
         changes=tuple(changes),
-        setup_metadata=(json.dumps(saved, sort_keys=True), manifest),
+        setup_metadata=(hashlib.sha256(data).hexdigest(), manifest),
         media_changed=manifest_changed or stimuli_changed or bool(draft.observed_changes),
     )
 
@@ -780,11 +802,10 @@ def prepare_setup_change(
 def _validate_setup_review(root: Path, draft: ProtocolDraft, db: sqlite3.Connection) -> str:
     from .run_stimulus_identity import read_run_stimulus_observation
 
-    saved = _protocol(load_project_file(root / "project.json"))
     manifest = _manifest_json(root)
     pending = read_run_stimulus_observation(db, draft.previous)[1] if draft.previous else {}
     if (
-        draft.setup_metadata != (json.dumps(saved, sort_keys=True), manifest)
+        draft.setup_metadata != (_document_digest(root / "project.json"), manifest)
         or dict(draft.observed_changes) != pending
     ):
         raise ValueError("The experiment changed after review. Review its settings again.")
@@ -902,7 +923,8 @@ def commit_setup_change(
                 "UPDATE working_revisions SET pending=0 WHERE version_id=?", (draft.previous,)
             )
         if not discovered:
-            _save_project_and_revision(root, project, db)
+            assert draft.setup_metadata is not None
+            _save_project_and_revision(root, project, db, expected_digest=draft.setup_metadata[0])
             rollback.pop_all()
     if discovered:
         raise ProtocolReviewRequired(
@@ -987,8 +1009,8 @@ def prepare_change(
             changes = tuple(
                 c for c in draft.changes if not c.startswith("settings / session / session_seed:")
             )
-            return ProtocolDraft(draft.previous, protocol, assets, changes)
-        return draft
+            draft = replace(draft, changes=changes)
+        return replace(draft, document_digest=_document_digest(root / "project.json"))
 
 
 def _check_current(db: sqlite3.Connection, draft: ProtocolDraft) -> None:
@@ -1011,7 +1033,7 @@ def commit_change(
             )
         if draft.changes:
             _record(db, draft, reason)
-        _save_project_and_revision(root, project, db)
+        _save_project_and_revision(root, project, db, expected_digest=draft.document_digest)
 
 
 def prepare_library_update(
@@ -1081,7 +1103,8 @@ def historical_draft(root: Path, version_id: str) -> ProtocolDraft:
         head = _active(db)
         assert head is not None
         working = _read_assets(root)
-        working_protocol = _protocol(load_project_file(root / "project.json"))
+        data = filesystem_path(root / "project.json").read_bytes()
+        working_protocol = _protocol(project_from_json(data))
         saved_assets = json.loads(row["assets"])
         compared = working.copy()
         if (
@@ -1104,7 +1127,10 @@ def historical_draft(root: Path, version_id: str) -> ProtocolDraft:
             draft = replace(
                 draft, changes=("Restore the selected checkpoint as the current setup",)
             )
-        return replace(draft, working_assets=working, working_protocol=working_protocol)
+        return replace(
+            draft, working_assets=working, working_protocol=working_protocol,
+            document_digest=hashlib.sha256(data).hexdigest(),
+        )
 
 
 def _materialize(
@@ -1137,6 +1163,7 @@ def _materialize(
 @contextmanager
 def _install_stimuli(
     root: Path, replacement: Path, *, keep_original: bool = False,
+    expected_original: dict[str, str] | None = None,
 ) -> Iterator[Path | None]:
     """Keep working bytes outside temporary cleanup until installation or rollback succeeds."""
     active = filesystem_path(root / "stimuli")
@@ -1152,6 +1179,12 @@ def _install_stimuli(
         active.rename(filesystem_path(previous))
     installed = False
     try:
+        # Compare the tree that would actually be deleted, after displacement.
+        # A sync or another editor can have added files during materialization.
+        if expected_original is not None:
+            original = _inventory(previous) if had_original else {}
+            if original != expected_original:
+                raise ValueError("The working stimuli changed during review. Review again.")
         replacement.rename(active)
         installed = True
         yield previous if had_original else None
@@ -1185,10 +1218,6 @@ def restore_version(
     with study_transaction(root) as db:
         _check_current(db, draft)
         _require_reason(root, draft, reason, visits)
-        if draft.working_assets is not None and draft.working_assets != _read_assets(root):
-            raise ValueError(
-                "The working stimuli changed during review. Review this version again."
-            )
         saved = load_project_file(root / "project.json")
         if draft.working_protocol is not None and draft.working_protocol != _protocol(saved):
             raise ValueError(
@@ -1202,13 +1231,17 @@ def restore_version(
             }
         )
         if not draft.changes:
+            if draft.working_assets is not None and draft.working_assets != _read_assets(root):
+                raise ValueError("The working stimuli changed during review. Review again.")
             return saved
         with TemporaryDirectory(dir=database_path(root).parent) as work:
             stage = Path(work)
             _materialize(root, stage / "restored", draft.assets)
-            with _install_stimuli(root, stage / "restored"):
+            with _install_stimuli(root, stage / "restored", expected_original=draft.working_assets):
                 _record(db, draft, reason)
-                _save_project_and_revision(root, restored, db)
+                _save_project_and_revision(
+                    root, restored, db, expected_digest=draft.document_digest
+                )
         return restored
 
 
@@ -1364,7 +1397,9 @@ def create_from_version(
                     _materialize(
                         root, replacement, original_assets, available_assets=draft.assets
                     )
-                    swap.enter_context(_install_stimuli(root, replacement))
+                    swap.enter_context(
+                        _install_stimuli(root, replacement, expected_original=draft.assets)
+                    )
                 stage.rename(destination)
                 # This final source transaction guards the review and reads history.
                 # Release its reservation after publication without a writer commit.

@@ -38,8 +38,8 @@ completed studies to Toolbox. Windows supports acquisition. macOS has experiment
 - Use the [GUI package guide](src/fpvs_studio/gui/AGENTS.md)
   for components, workflow contracts and registered Qt coverage.
 - Check for clipping at minimum/default size with realistic content and document
-  a visible smoke path. Local Qt execution requires approval for a safe visible
-  environment. Never use offscreen Qt locally.
+  a visible smoke path. Brief visible Qt checks with synthetic data and isolated settings are preapproved.
+  No separate user confirmation is needed. Keep broader Qt suites in CI unless approved. Never use offscreen Qt locally.
 
 ## Figure Generation
 

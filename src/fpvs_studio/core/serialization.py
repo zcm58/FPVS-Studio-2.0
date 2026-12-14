@@ -120,6 +120,21 @@ def load_project_file(path: Path, *, maximum_bytes: int | None = None) -> Projec
     return project_from_json(_read_json_text(path, maximum_bytes))
 
 
+def same_project_revision(saved: ProjectFile, opened: ProjectFile) -> bool:
+    """Compare the full models without treating generated legacy dates as edits."""
+    if saved == opened:
+        return True
+    generated = {"created_at", "updated_at"}.difference(
+        saved.meta.model_fields_set, opened.meta.model_fields_set,
+    )
+    if not generated:
+        return False
+    comparable = saved.meta.model_copy(
+        update={field: getattr(opened.meta, field) for field in generated}
+    )
+    return saved.model_copy(update={"meta": comparable}) == opened
+
+
 def project_from_json(text: str | bytes) -> ProjectFile:
     """Decode and migrate the canonical project contract, including bounded archive reads."""
 

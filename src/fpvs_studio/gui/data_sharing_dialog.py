@@ -62,18 +62,19 @@ class SavedReportsDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setObjectName("saved_reports_dialog")
-        self.setWindowTitle("Saved reports need attention")
+        self.setWindowTitle("Report sharing")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
         self.setMinimumSize(560, 360)
         self.resize(680, 440)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 16, 20, 16)
         layout.setSpacing(12)
-        self.header = DialogHeader("Saved reports need attention", "", parent=self)
+        self.header = DialogHeader("Check report sharing", "", parent=self)
         self.header.subtitle_label.hide()
         layout.addWidget(self.header)
         self.guidance_label = QLabel(
-            "Open View > Data Sharing & Comparison in the listed projects to review their reports.",
+            ("Open this project" if len(notices) == 1 else "Open each project below")
+            + " and choose View > Data Sharing & Comparison to review the sharing settings.",
             self,
         )
         self.guidance_label.setWordWrap(True)
@@ -83,8 +84,9 @@ class SavedReportsDialog(QDialog):
         self.projects_edit.setReadOnly(True)
         self.projects_edit.setAccessibleName("Projects with saved reports needing attention")
         self.projects_edit.setPlainText("\n\n".join(
-            f"{notice.project_root.name}\n{notice.project_root}\n"
-            f"{describe_error('Saved Reports', notice.message)}"
+            f"{notice.project_root.name}\n"
+            f"{describe_error('Saved Reports', notice.message)}\n\n"
+            f"Project folder\n{notice.project_root}"
             for notice in notices
         ))
         self.projects_edit.setToolTip("\n\n".join(
@@ -152,7 +154,7 @@ class DataSharingDialog(QDialog):
         comparison_layout.setSpacing(8)
         self.tabs.addTab(sharing_page, "Sharing")
         self.tabs.addTab(comparison_page, "Comparison")
-        self.profile_label = self._label("No experiment enrollment. Sharing is off.")
+        self.profile_label = self._label("No study is connected. Sharing is off.")
         self.profile_label.setObjectName("sharing_profile")
         sharing_layout.addWidget(self.profile_label)
         self.study_combo = QComboBox(self)
@@ -228,9 +230,9 @@ class DataSharingDialog(QDialog):
         connection.addWidget(self.archive_button)
         sharing_layout.addLayout(connection)
         project_actions = QHBoxLayout()
-        self.protocol_button = QPushButton("Copy protocol fingerprint", self)
+        self.protocol_button = QPushButton("Copy experiment code", self)
         self.protocol_button.setToolTip(
-            "Copy the current protocol for the administrator to enable this project."
+            "Copy the code that identifies these experiment settings for your study administrator."
         )
         self.protocol_button.clicked.connect(lambda: self.action_requested.emit("protocol"))
         mark_secondary_action(self.protocol_button)
@@ -361,14 +363,14 @@ class DataSharingDialog(QDialog):
         self.profile_label.setToolTip(profile)
         self.status_label.setText(status)
         self.counts_label.setText(
-            f"Pending: {pending:,} · Held: {held:,} · Retained uploaded: {uploaded:,} "
+            f"Pending: {pending:,} · Held: {held:,} · Sent reports on this PC: {uploaded:,} "
             f"· Captures: {captures:,}/{capture_limit:,}"
         )
         self.counts_label.setToolTip(
-            "Uploaded counts the retained local comparison cache. Older accepted reports "
-            "are archived locally; their cloud contributions remain."
-            " Active captures include excluded and unfinished sessions. Review captures "
-            "archives only confirmed excluded evidence to free capture capacity."
+            "The sent count includes only reports kept here for comparison. Older reports "
+            "move to the local archive and still count online. Captures include unfinished "
+            "and excluded sessions. Use Review captures to archive excluded records and "
+            "make room for new ones."
         )
         self._update_controls()
 
@@ -378,12 +380,13 @@ class DataSharingDialog(QDialog):
             for reason, count in review.reason_counts
         )
         answer = QMessageBox.question(
-            self, "Archive excluded captures?",
-            f"Archive {len(review.captures):,} excluded capture(s) from this experiment's "
-            f"local reporting history?\n\n{reasons}\n\n"
-            "These sessions were not eligible for sharing. Their evidence will be kept "
-            "in the local archive. Research results, queued reports, accepted receipts "
-            "and captures needing recovery stay unchanged.",
+            self, "Archive excluded session records?",
+            f"Move {len(review.captures):,} excluded session "
+            f"{'record' if len(review.captures) == 1 else 'records'} to the local archive?"
+            f"\n\n{reasons}\n\n"
+            "These sessions did not qualify for sharing. You keep the records on this "
+            "computer. Research results, pending reports, delivery receipts and records "
+            "that need recovery stay unchanged.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

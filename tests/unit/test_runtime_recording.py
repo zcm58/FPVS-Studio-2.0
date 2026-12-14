@@ -475,14 +475,14 @@ def test_partial_evidence_survives_failure(execution, monkeypatch, failure, back
             brainproducts_amplifier="actichamp", brainproducts_sampling_rate_hz=500,
         )
     evidence = _evidence(root)
-    assert evidence.state == "interrupted"
+    assert evidence.state == ("completed" if failure == "export" else "interrupted")
     assert bool(evidence.runs[0].attempted_events) == (failure != "connect")
     assert evidence.recording.effective_backend == backend_name
     if failure == "connect":
         assert captures.get("open_count", 0) == 0
         assert backend.count == 0
     if failure == "export":
-        assert evidence.export_error == "workbook locked"
+        assert evidence.export_error is None
     assert backend.closed
 
 
@@ -1714,7 +1714,7 @@ def test_completed_handoff_automatically_retains_hardware_identity_and_event_evi
     assert (root / "runs").exists() == (export_mode == "full")
 
 
-@pytest.mark.parametrize("removed", [None, [], [" a1 ", "A1", "oz"]])
+@pytest.mark.parametrize("removed", [None, [], [" a1 ", "A1", "oz"], [" n/a "]])
 @pytest.mark.parametrize("export_mode", ["compact", "full"])
 def test_completed_handoff_keeps_immutable_nullable_electrode_snapshot(
     execution, sample_project, monkeypatch, removed, export_mode,
@@ -1722,7 +1722,9 @@ def test_completed_handoff_keeps_immutable_nullable_electrode_snapshot(
     root, plan = execution
     config = export_project_config(sample_project, root)
     metadata = ParticipantMetadata(manual_removed_electrodes=removed)
-    expected = None if removed is None else list(metadata.manual_removed_electrodes)
+    expected = None if metadata.manual_removed_electrodes in (None, ["N/A"]) else list(
+        metadata.manual_removed_electrodes
+    )
     monkeypatch.setattr(triggers, "SerialBackend", lambda *_args, **_kwargs: FakeSerial())
     original_open = StubEngine.open_session
 
@@ -1749,7 +1751,59 @@ def test_completed_handoff_keeps_immutable_nullable_electrode_snapshot(
     assert completed.completed_session.execution_id == evidence.execution_id
 
 
-def test_compact_cleanup_failure_retains_evidence_without_completed_handoff(
+def test_ambiguous_legacy_electrodes_block_export_without_interrupting_recording(
+    execution, sample_project, monkeypatch,
+):
+    root, plan = execution
+    config = export_project_config(sample_project, root)
+    monkeypatch.setattr(triggers, "SerialBackend", lambda *_args, **_kwargs: FakeSerial())
+    _execute(
+        root, plan, RuntimeWorker(StubEngine({})), recording_backend="serial",
+        metadata=ParticipantMetadata(manual_removed_electrodes=["N/A", "C4"]),
+        toolbox_handoff_config=config.model_dump(mode="json"),
+    )
+    evidence = _evidence(root)
+    assert evidence.state == "completed"
+    receipt = root / "logs/acquisition" / f"{evidence.execution_id}.study-session-v1.json"
+    original = receipt.read_bytes()
+    assert json.loads(original)["completed"]["manual_removed_electrodes"] == ["N/A", "C4"]
+    with pytest.raises(ProjectConfigError, match="cannot be combined"):
+        read_retained_session_config(receipt, evidence.project_id)
+    assert receipt.read_bytes() == original
+
+
+@pytest.mark.parametrize("export_mode", ["full", "compact"])
+def test_locked_report_keeps_completed_handoff(
+    execution, sample_project, monkeypatch, export_mode,
+):
+    from fpvs_studio.core.serialization import save_project_file
+    from fpvs_studio.runtime.study_handoff import build_study_handoff
+
+    root, plan = execution
+    save_project_file(sample_project, root / "project.json")
+    config = export_project_config(sample_project, root)
+    monkeypatch.setattr(triggers, "SerialBackend", lambda *_args, **_kwargs: FakeSerial())
+    monkeypatch.setattr(
+        run_worker, "write_participant_summary", Mock(side_effect=PermissionError("xlsx"))
+    )
+    with pytest.raises(PermissionError, match="xlsx"):
+        _execute(
+            root, plan, RuntimeWorker(StubEngine({})), export_mode=export_mode,
+            recording_backend="serial",
+            metadata=ParticipantMetadata(manual_removed_electrodes=["N/A"]),
+            toolbox_handoff_config=config.model_dump(mode="json"),
+        )
+    evidence = _evidence(root)
+    assert evidence.state == "completed" and evidence.export_error is None
+    receipt = root / "logs/acquisition" / f"{evidence.execution_id}.study-session-v1.json"
+    assert read_retained_session_config(receipt, evidence.project_id).completed_session
+    visit, = build_study_handoff(root)["visits"]
+    assert visit["state"] == "completed"
+    assert "incomplete_or_unverified_completion" not in visit["issues"]
+    assert visit["manual_removed_electrodes"] is None
+
+
+def test_compact_cleanup_failure_retains_completed_handoff(
     execution, sample_project, monkeypatch,
 ):
     root, plan = execution
@@ -1771,8 +1825,10 @@ def test_compact_cleanup_failure_retains_evidence_without_completed_handoff(
             toolbox_handoff_config=config.model_dump(mode="json"))
     evidence = _evidence(root)
     assert len(failed_paths) == 1 and failed_paths[0].exists()
-    assert evidence.state == "interrupted"
-    assert evidence.export_error == "session checkpoint locked"
+    assert evidence.state == "completed"
+    assert evidence.export_error is None
+    receipt = root / "logs/acquisition" / f"{evidence.execution_id}.study-session-v1.json"
+    assert read_retained_session_config(receipt, evidence.project_id).completed_session
     assert all(run.attempted_events for run in evidence.runs)
     assert not list((root / "logs" / "acquisition").glob("*-completed.fpvsconfig"))
 

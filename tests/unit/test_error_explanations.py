@@ -8,6 +8,35 @@ import pytest
 from fpvs_studio.support.error_explanations import describe_error, explain_error
 
 
+def test_saved_reports_explain_mismatched_destination_and_recovery():
+    message = "Results access belongs to a different Library experiment or version."
+    copy = describe_error("Saved Reports", message)
+    assert "different experiment or version" in copy
+    assert "still saved on this computer" in copy
+    assert "study administrator" in copy
+    assert "Check the item" not in copy
+
+
+def test_pending_reports_explain_automatic_retry_without_manual_instructions():
+    copy = describe_error(
+        "Saved Reports", "Saved reports are pending. Studio will retry on its next launch.",
+    )
+    assert "next time you open it" in copy
+    assert "reconnect" not in copy
+
+
+def test_sharing_settings_change_is_explained_in_both_views():
+    for title in ("Saved Reports", "Experiment Sharing"):
+        copy = describe_error(title, "Its current protocol needs a new registered version.")
+        assert "experiment settings" in copy
+        assert "study administrator" in copy
+
+
+def test_contextual_advice_preserves_specific_recovery():
+    assert "open copy" in describe_error("Export", "The destination is busy.")
+    assert describe_error("Export", "Choose another folder.") == "Choose another folder."
+
+
 @pytest.mark.parametrize("chained", [False, True])
 def test_macos_scipy_native_import_failure_offers_source_repair(chained):
     details = (

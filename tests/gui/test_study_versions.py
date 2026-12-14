@@ -1,6 +1,7 @@
 """Exercise the protected authoring workflow through real native Qt dialogs."""
 
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -64,6 +65,46 @@ def test_launch_worker_resolution_change_reviews_protected_study_on_gui_thread(
                 save.result()
             assert document.project_file_path.read_bytes() == original
     assert len(reviewed) == 1 and reviewed[0]
+
+
+def test_completed_config_scans_receipts_in_worker(qtbot, controller, tmp_path, monkeypatch):
+    from fpvs_studio.gui import document, main_window
+
+    _, window = open_created_project(controller, qtbot, tmp_path, "Completed export")
+    destination = tmp_path / "completed.fpvsconfig"
+    calls = []
+    errors = []
+
+    def scan(_root):
+        calls.append(threading.get_ident())
+        raise ValueError("Ambiguous completion")
+
+    monkeypatch.setattr(document, "find_latest_completed_toolbox_config", scan)
+    monkeypatch.setattr(
+        main_window.QFileDialog, "getSaveFileName", lambda *_: (str(destination), "")
+    )
+    monkeypatch.setattr(
+        main_window, "_show_error_dialog", lambda _w, _title, error: errors.append(str(error))
+    )
+    assert window.export_completed_project_config()
+    qtbot.waitUntil(lambda: window._study_export_task is None)
+    assert len(calls) == 1 and calls[0] != threading.get_ident()
+    assert errors == ["Ambiguous completion"]
+    assert not destination.exists()
+
+
+def test_stale_editor_cannot_discard_saved_electrodes(qtbot, controller, tmp_path):
+    first, _ = open_created_project(controller, qtbot, tmp_path, "Concurrent edits")
+    stale = ProjectDocument.open_existing(first.project_root)
+    first.update_manual_removed_electrodes("001", ["O2"])
+    first.save()
+    stale.update_manual_removed_electrodes("002", ["C4"])
+    with pytest.raises(ValueError, match="Reopen"):
+        stale.save()
+    assert stale.dirty
+    assert stale.project.manual_removed_electrodes == {"002": ["C4"]}
+    saved = ProjectDocument.open_existing(first.project_root)
+    assert saved.project.manual_removed_electrodes == {"001": ["O2"]}
 
 
 def test_only_final_setup_save_captures_stimuli(qtbot, controller, tmp_path, monkeypatch):

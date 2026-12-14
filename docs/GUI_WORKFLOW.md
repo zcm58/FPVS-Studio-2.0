@@ -1,13 +1,25 @@
 # GUI Workflow
 
+## GUI task routes
+
+- **Open or switch projects.** See [opening and saving](#project-opening-and-saving) for project formats and [responsiveness](#authoring-and-project-discovery-responsiveness) for slow reads, cancellations and stale results.
+- **Edit conditions in Setup.** See [Home and Setup](#existing-home-and-setup-flow) for copying conditions and editing sources, and [Setup acceptance](#setup-design-and-manual-acceptance) for the visible workflow.
+- **Launch with current participant results.** See [Launch](#launch) for preflight and [participant results workbook](#participant-results-workbook) for summary refresh.
+
+The [project document recipes](agent/task-recipes.md#project-document-workflows) pair these workflows with their source owners and focused tests.
+
+## Startup crash reporting
+
 Settings > Diagnostics exposes default-on automatic error and crash reporting at the shared
 `860x560` minimum and `1000x680` default sizes. The checkbox shows the preference
-and carries the current status in its tooltip and accessible description. On the
-first eligible launch, the startup notice describes the report before capture
-and offers **Keep enabled** and **Turn off**. In a visible smoke test, tab from
-Diagnostics to the checkbox in both themes at both sizes. Simulate a delivery
-failure and verify that the status is available and the checkbox still works. Network and storage
-run through the application-owned crash controller. See
+and carries the current status in its tooltip and accessible description. The
+wrapped text below it explains what Studio sends, including matched Windows crash
+evidence. Reporting runs in the background on the first eligible launch. In a
+visible smoke test with a fresh Windows profile, check that no crash-reporting
+prompt or browser appears. Open Diagnostics in both themes at both sizes, read the
+explanation and tab to the checkbox. Simulate a delivery failure, clear the checkbox
+and restart to verify the saved preference remains off. Network and storage run
+through the application-owned crash controller. See
 [Bug reporting](BUG_REPORTING.md) for preferences, wire contracts and activation status.
 
 ## OpenFPVS Library access on startup
@@ -732,6 +744,12 @@ save indicator stays hidden when the project is saved. On Home and Setup it appe
 for Unsaved changes, Save blocked, or Save failed. Failures retain the open edits and
 expose the reason in the tooltip and existing error dialog. This adds no footer or
 extra height to the guided content.
+
+New Project requires an unused folder name even when an earlier study has
+lost its `project.json`. Preserve the original directory for recovery.
+An open document checks its saved revision before saving, renaming or launching
+a reviewed setup. If a second editor has saved changes, keep a copy of the
+pending edits and reopen the project before applying them.
 
 Home elides long project titles to the available width while keeping the complete name
 in a tooltip and accessible description. Its launch panel reserves the height needed
@@ -1824,7 +1842,9 @@ mapping, display/session settings, modular-task definitions and media, and
 Toolbox-oriented `event_map` metadata.
 `Export > Completed Project Config...` writes the same setup handoff plus a summary of
 the latest completed session's order, seeds, trigger schedule, display geometry, and
-stimulus-manifest provenance. Both actions use the same revision-2
+stimulus-manifest provenance. Studio checks the completion receipts in a
+background worker. A tie or unverified completion chronology blocks selection.
+Both actions use the same revision-2
 [Studio–Toolbox config format](PROJECT_CONFIG.md), with distinct document kinds;
 optional features no longer select a different envelope revision. Historical
 configs remain readable. The legacy completed-session export covers one capture. After collection closes,

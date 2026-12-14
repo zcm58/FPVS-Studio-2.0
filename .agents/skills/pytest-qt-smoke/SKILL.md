@@ -1,6 +1,6 @@
 ---
 name: pytest-qt-smoke
-description: Use when adding or updating registered pytest-qt smoke coverage for changed PySide6 widgets, dialogs, windows, layout or text clipping, signals, controller bindings, enabled states, status text, or non-blocking GUI behavior. Do not run Qt unless the user approves a safe visible environment.
+description: Use when adding or updating registered pytest-qt smoke coverage for changed PySide6 widgets, dialogs, windows, layout or text clipping, signals, controller bindings, enabled states, status text, or non-blocking GUI behavior. Brief visible checks with synthetic data and isolated settings are preapproved under AGENTS.md.
 ---
 
 # pytest-qt Smoke
@@ -39,9 +39,8 @@ GUI scope and document a visible manual smoke path:
 ./scripts/verify.ps1 -Scope gui -Tier focused
 ```
 
-Do not set `QT_QPA_PLATFORM=offscreen`. Registered Qt tests run only through the optional
-`full` tier with `FPVS_ALLOW_QT_TESTS=1`, and only when the user explicitly approves a
-safe visible GUI environment. GitHub does not run them automatically.
+Do not set `QT_QPA_PLATFORM=offscreen`. Use `FPVS_ALLOW_QT_TESTS=1` in a visible session for focused smoke checks.
+The full suite still requires separate approval. GitHub does not run them automatically.
 
 ## Output Checklist
 

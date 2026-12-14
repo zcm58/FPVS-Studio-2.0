@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
 from fpvs_studio.support.diagnostics import record_internal_error
 from fpvs_studio.support.error_explanations import ErrorExplanation, explain_error
 
-REPORT_BUTTON_TEXT = "Report this bug. Please!"
+REPORT_BUTTON_TEXT = "Report a bug"
 _DECORATED = "fpvs_reportable_error"
 
 
@@ -87,7 +87,7 @@ class ErrorDialogReporter(QObject):
         button.setObjectName("report_error_button")
         button.setAccessibleName(REPORT_BUTTON_TEXT)
         button.setToolTip(
-            "Open a report with this error attached. Add a note if you like, then submit."
+            "Review the error details and add an optional note before sending."
         )
         button.setAutoDefault(False)
         button.setDefault(False)

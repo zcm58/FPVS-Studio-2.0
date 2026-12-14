@@ -16,6 +16,7 @@ from pathlib import Path
 from fpvs_studio.support.crash_reporting import CrashContext, OSFamily
 
 _NAME = re.compile(r"[A-Za-z0-9 .,_()+:\-]{1,128}\Z")
+_CPU_CLOCK_SEPARATOR = re.compile(r" +@ +(?=[0-9]+(?:\.[0-9]+)? *(?:MHz|GHz|THz)\Z)", re.I)
 _IDENTIFIER = re.compile(
     r"\b(?:serial|hostname|asset tag|service tag)\b|\b[0-9a-f]{12,}\b|"
     r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|"
@@ -38,6 +39,28 @@ def safe_name(value: object) -> str | None:
         if _NAME.fullmatch(value) and not _IDENTIFIER.search(value):
             return value
     return None
+
+
+def _safe_cpu_model(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return safe_name(_CPU_CLOCK_SEPARATOR.sub(" at ", value.strip()))
+
+
+def _windows_cpu_model() -> str | None:
+    if sys.platform != "win32":
+        return None
+    import winreg
+
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            access=winreg.KEY_QUERY_VALUE,
+        ) as key:
+            model, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+    except OSError:
+        return None
+    return _safe_cpu_model(model)
 
 
 def os_identity() -> tuple[OSFamily, str, str | None]:
@@ -201,6 +224,9 @@ def collect_inventory(os_family: OSFamily, os_build: str | None) -> CrashContext
         hardware = _mac_inventory()
     else:
         hardware = _linux_inventory()
+    cpu_model = _safe_cpu_model(hardware.get("cpu_model"))
+    if cpu_model is None and os_family == "Windows":
+        cpu_model = _windows_cpu_model()
     architecture = platform.machine()
     bits = struct.calcsize("P") * 8
     process_arch = (
@@ -214,7 +240,7 @@ def collect_inventory(os_family: OSFamily, os_build: str | None) -> CrashContext
             "os_build": os_build or hardware.get("os_build"),
             "hardware_model": hardware.get("hardware_model"),
             "cpu_arch": hardware.get("cpu_arch") or architecture,
-            "cpu_model": hardware.get("cpu_model"),
+            "cpu_model": cpu_model,
             "process_arch": process_arch,
             "translation": hardware.get("translation"),
         }.items()
