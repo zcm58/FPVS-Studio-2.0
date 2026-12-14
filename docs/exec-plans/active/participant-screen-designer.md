@@ -140,9 +140,10 @@ decision covers the isolated Windows probe only.
 
 ### Phase 1B — Fullscreen comparison on Windows
 
-**Revised decision.** Keep live Qt Quick. Start with Qt alone and hide the
-inactive window at each handoff. The original comparison below predates the
-[blank startup correction](#phase-1c--blank-startup-correction).
+**Revised decision.** Keep live Qt Quick. Start with Qt alone, then close
+the PsychoPy session before presenting the questions. The original comparison
+below predates the [startup correction](#phase-1c--blank-startup-correction)
+and the [return correction](#phase-1d--blank-return-correction).
 The prepared single surface returned faster. It still needs manually mapped
 input and pre-rendered variants for every interactive state. The small delay
 with live Qt occurred outside the timed stream. Both remain isolated prototypes.
@@ -252,8 +253,38 @@ The exact cause on the physical display was not established.
   or intervals over 25 ms in warmup or playback. All 18 visible tests passed.
 
 **Gate.** The earlier 20-trial live timing table describes the superseded
-implementation. Repeat the longer comparison before integration. A person
-at the monitor still needs to confirm visibility. Phase 2 remains paused.
+implementation. The subsequent physical check confirmed the instructions
+and exposed the return failure described below.
+
+### Phase 1D — Blank return correction
+
+**Reported on Windows at `fe58083`.** The monitor showed a blank slate
+background on return. Two blind selections reached the recognition page.
+The input log, focus checks and window captures alone had missed this failure.
+
+- [x] Keep the same opening sequence and colors. Use software rendering for
+  the visible Qt Quick pages. Leave PsychoPy's native fullscreen stream intact.
+  Add “Esc to exit” to the participant pages.
+- [x] Cover the desktop with Qt on return. Close PsychoPy's session and
+  verify the previous window handle has been destroyed before drawing
+  recognition. Discard early answers. Reopen for each subsequent stream.
+- [x] Two consecutive automatic trials took 8.60 and 8.18 s from Start to
+  recognition. The terminal flip to recognition took 71.7 and 72.1 ms,
+  including 37.2 and 36.2 ms of shutdown. All 200 stimulus frames and six
+  expected null callbacks completed. No sampled focus or cursor mismatches
+  or stimulus intervals over 25 ms. All 18 visible tests passed with both
+  the software and default Qt renderers.
+- [x] The user completed the saved demo and confirmed the physical display
+  worked as expected. Computer Use showed the recognition choices and exit
+  hint. The interactive run reached confidence and Finish, with 100 frames,
+  all three callbacks, 8.57 s from Start to recognition and 71.7 ms from
+  the terminal flip to recognition. No engine window remained on any question.
+
+**Gate.** Retain this as the working one-condition demo. The individual
+contributions of graphics backend and session retirement remain unisolated.
+Opening a new session cost 2.29–2.72 s per condition here. Reassess that cost
+and repeat the longer comparison before integrating multi-condition visits.
+Phase 2 remains paused.
 
 ## Phase 2 — Build the presentation components
 

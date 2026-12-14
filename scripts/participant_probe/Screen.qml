@@ -173,6 +173,15 @@ Item {
             font.pixelSize: 18 * root.unit
             color: root.muted
         }
+        Label {
+            objectName: "exitHint"
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 22 * root.unit
+            font.pixelSize: 16 * root.unit
+            color: root.muted
+            text: "Esc to exit"
+        }
         Rectangle {
             id: next
             objectName: "next"

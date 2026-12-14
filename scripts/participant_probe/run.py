@@ -14,7 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
 
-from .desktop import check_hidden, check_surface, cursor_visible
+from .desktop import check_closed, check_hidden, check_surface, cursor_visible
 
 
 def ms(start, finish):
@@ -139,7 +139,7 @@ class Display:
         if self.pages.fullscreen:
             check_surface(expected, self.pages.size)
             if qt and self.handle is not None:
-                check_hidden(self.handle._hwnd)
+                raise RuntimeError("The playback session still owns a window during a Qt page.")
             if self.dual and not qt:
                 check_hidden(int(self.pages.view.winId()))
             visible = cursor_visible()
@@ -153,14 +153,6 @@ class Display:
         self.bits = bits
         if self.dual:
             self.pages.show(page, bits)
-            if self.pages.fullscreen and self.handle is not None:
-                if self.handle.visible:
-                    # Qt has swapped the next page. Retire the other native
-                    # surface, then require a fresh swap with Qt alone.
-                    self.handle.set_visible(False)
-                    self.pages.present()
-                    self.pages.discard_previous()
-                self.handle.set_mouse_platform_visible(True)
         else:
             self.handle.switch_to()
             self.win.mouseVisible = True
@@ -233,14 +225,11 @@ class Display:
             if self.pages.fullscreen:
                 self.pages.cover()
                 self.check_exit()
-                if self.handle is None:
-                    # Keep the first two pages independent of the OpenGL window.
-                    started = perf_counter()
-                    self.engine.open_session(runtime_options=options)
-                    self.attach_window({})
-                    self.open_ms = ms(started, perf_counter())
-                else:
-                    self.handle.set_visible(True)
+                # Keep every participant page independent of the OpenGL session.
+                started = perf_counter()
+                self.engine.open_session(runtime_options=options)
+                self.attach_window({})
+                self.open_ms = ms(started, perf_counter())
                 self.handle.switch_to()
                 self.win.color = background
                 self.win.clearBuffer()
@@ -289,7 +278,23 @@ class Display:
         self.handle.remove_handlers(on_key_press=self.playback_key)
         self.check_exit()
         self.win.mouseVisible = True
-        self.handle.push_handlers(**self.listeners)
+        self.close_ms = 0
+        if self.dual and self.pages.fullscreen:
+            # Keep a solid Qt layer over the desktop while tearing down WGL.
+            # Never accept answers behind a hidden fullscreen PsychoPy window.
+            self.pages.cover()
+            self.handle.switch_to()
+            old_hwnd = self.handle._hwnd
+            started = perf_counter()
+            try:
+                self.engine.close_session()
+            finally:
+                self.win = self.handle = None
+            check_closed(old_hwnd)
+            self.close_ms = ms(started, perf_counter())
+            self.check_exit()
+        else:
+            self.handle.push_handlers(**self.listeners)
         self.show(2)
 
     def close(self):
@@ -387,6 +392,7 @@ def trial(display, root, spec, options, args, matched):
     metrics = dict(
         matched=matched,
         open_ms=display.open_ms,
+        close_ms=display.close_ms,
         settle_ms=display.settle_ms,
         onset_ms=display.engine.onset_ms,
         first_ms=round(intervals[0] * 1000, 3),
@@ -564,6 +570,9 @@ def main():
             path.mkdir()
             os.environ[name] = str(path)
         os.environ["QSG_RENDER_LOOP"] = "basic"
+        if args.fullscreen and args.mode == "dual":
+            # Live pages use a raster surface independent of PsychoPy's GL context.
+            os.environ["QT_QUICK_BACKEND"] = "software"
         try:
             execute(args, root)
         except Cancelled as exc:

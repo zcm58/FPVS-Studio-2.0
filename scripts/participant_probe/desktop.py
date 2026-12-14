@@ -43,3 +43,9 @@ def check_hidden(hwnd):
     """Focus alone cannot tell us whether a competing fullscreen surface is still mapped."""
     if ctypes.windll.user32.IsWindowVisible(wt.HWND(hwnd)):
         raise RuntimeError("The inactive fullscreen window is still visible.")
+
+
+def check_closed(hwnd):
+    """Verify native destruction even if the graphics backend suppressed a close error."""
+    if ctypes.windll.user32.IsWindow(wt.HWND(hwnd)):
+        raise RuntimeError("PsychoPy's fullscreen window survived session shutdown.")

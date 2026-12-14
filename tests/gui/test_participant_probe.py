@@ -239,24 +239,32 @@ def test_instructions_are_ready_before_psychopy_window(pages, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows foreground handle")
-def test_return_hides_playback_before_accepting_answers(pages, monkeypatch):
+def test_return_retires_playback_before_accepting_answers(pages, monkeypatch):
     pages.fullscreen = True
+    pages.show(1)
     display = Display(pages, Mock(), {})
     monkeypatch.setattr(display, "focus", Mock())
-    handle = display.handle = Mock(visible=True)
+    display.win = Mock()
+    handle = display.handle = Mock(_hwnd=371)
     seen = []
 
-    def hide(visible):
-        assert not visible
-        assert pages.view.isExposed() and pages.root.property("page") == 2
+    def close_session():
+        assert pages.view.isExposed() and pages.root.property("covered")
         seen.append(pages.frames)
-        handle.visible = False
         pages.actions.append("2")
 
-    handle.set_visible.side_effect = hide
-    display.show(2)
-    handle.set_visible.assert_called_once_with(False)
-    assert pages.frames > seen[0]
+    def check_closed(hwnd):
+        assert hwnd == 371 and display.handle is None and display.win is None
+        assert pages.root.property("covered")
+        assert seen
+
+    display.engine.close_session.side_effect = close_session
+    monkeypatch.setattr("scripts.participant_probe.run.check_closed", check_closed)
+    display.finish_playback()
+    display.engine.close_session.assert_called_once_with()
+    handle.push_handlers.assert_not_called()
+    assert pages.frames > seen[0] and not pages.root.property("covered")
     assert not pages.actions
+    assert _check_layout(pages, 2)["exitHint"].property("text") == "Esc to exit"
     _click(pages, "card7")
     assert display.receive(None) == "8"
