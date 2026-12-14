@@ -17,17 +17,18 @@ when choosing visual and interaction patterns.
 
 ## Participant screen components
 
-Phase 2 is a source-only, opt-in component surface. The
-[visible demo](../scripts/participant_probe/README.md#try-the-phase-2-components)
-uses the same `gui.participant_screen.ScreenView` for preview and participant
-input. The two modes change only the window title. Existing projects, task
-draft previews, launch preflight and PsychoPy playback are unchanged.
+In the experimental Python 3.11 source build, **Edit appearance…** opens the
+[screen designer](#visual-designer). Its interactive preview and the
+[component demo](../scripts/participant_probe/README.md#try-the-phase-2-components)
+use `gui.participant_screen.ScreenView`. The two modes change only the window
+title. The existing Studio task runner still draws live visits in PsychoPy.
 
 - `core.participant_screen.Screen` version 1 describes a reference canvas
   and ordered elements. Keep this model separate from `ProjectFile`, `RunSpec`
   and `SessionPlan`. IDs are unique. Element order determines keyboard traversal
   and the order of returned choices. Boxes must stay inside the canvas without
-  overlap. A screen has one submit control, optional text inputs, at most one
+  overlap, except for decorative panels behind the content. A screen has one
+  submit control, optional text inputs, at most one
   choice group and one independent rating group. It may include a feedback
   region for exceeding the choice limit.
 - Resolve a style from role defaults, screen properties and element overrides,
@@ -55,6 +56,41 @@ draft previews, launch preflight and PsychoPy playback are unchanged.
   emit `cancelled`. A completed page never emits another outcome. Keep task
   routing, scoring, clocks, records, asset containment and the stimulus stream
   outside this layer.
+
+### Visual designer
+
+Open the [disposable sample](../scripts/participant_probe/README.md#try-the-screen-designer)
+or use [condition modifiers](GUI_WORKFLOW.md). The editor changes a private copy
+of the existing task draft. Apply passes it back to the enclosing editor. The
+outer transaction stages media and controls project writes. Styling alone cannot
+change task answers, geometry in degrees, order, scoring, or session timing.
+
+- `core.participant_design.ScreenDesign` stores versioned overrides in the
+  optional `TaskStep.screen_designs` map. A questionnaire uses its question IDs,
+  other steps use `step`. An empty map is omitted. A control without a box
+  follows the generated grid. Paint layers are independent of keyboard order.
+  The screen's font inherits the task font until overridden.
+- For a new question workflow, keep answer rules on the task model. Map its
+  draft to stable controls in `gui.designer_layout` alongside text, rating and
+  option builders. Keep picture lookup, folder checks and native shape
+  rendering in `gui.designer_media`. Exact layouts project the original relative
+  positions onto the page. Degree spacing on the authoring display is approximate.
+  The preview uses authored order and an explicit submit button. Numeric input
+  previews the text field. The runner owns numeric checks, shuffling, response
+  keys, limits specific to the task and automatic advancement.
+- For new appearance properties, extend `Style`, the shared style resolver,
+  the QML component and the appropriate `designer_inspector` fields. The designer
+  board hosts the same `participant/Screen.qml` as the response window.
+  `designer_canvas` handles selection, snap guides and resize gestures.
+  `designer_edits` owns draft changes and undo history. `screen_designer`
+  coordinates those modules and owns preview lifetime. No research data is
+  written by a preview.
+- Save a styled study as an experimental Studio project or transfer it using
+  `.fpvsbundle`. Older strict readers can reject projects with these optional
+  fields. The compiled plan, sharing protocol identity and setup/completion
+  `.fpvsconfig` exports exclude appearance. Creating a project from a config
+  restores the task content with default styling. Content changes such as
+  revised instructions and added pictures still affect playback.
 
 ## Skill Routing for GUI Work
 

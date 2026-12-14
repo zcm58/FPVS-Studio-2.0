@@ -896,6 +896,12 @@ class ConditionTaskDialog(QDialog):
         preview_layout.addWidget(preview_heading)
         preview_layout.addWidget(self.preview, 1)
         preview_layout.addWidget(self.preview_summary)
+        self.appearance_button = QPushButton("Edit appearance…", preview_group)
+        self.appearance_button.setObjectName("condition_task_appearance")
+        self.appearance_button.setAutoDefault(False)
+        mark_secondary_action(self.appearance_button)
+        self.appearance_button.clicked.connect(self._edit_appearance)
+        preview_layout.addWidget(self.appearance_button)
 
         content = QHBoxLayout()
         content.setContentsMargins(0, 0, 0, 0)
@@ -1008,6 +1014,22 @@ class ConditionTaskDialog(QDialog):
             self.validation_label.setVisible(False)
             self.apply_button.setEnabled(True)
 
+    def _edit_appearance(self) -> None:
+        editor = self.pre_editor if self.phase_tabs.currentIndex() == 0 else self.post_editor
+        controls = editor.module_editor.step_editor
+        step = controls.step()
+        if step is None:
+            return
+        try:
+            from fpvs_studio.gui.screen_designer import edit_screen
+
+            result = edit_screen(self._document.project_root, step, self)
+        except (ImportError, OSError, ValueError, RuntimeError) as error:
+            self.preview_summary.setText(str(error))
+            return
+        if result is not None and result != step:
+            controls.apply_design(result)
+
     def _refresh_active_preview(self, *_args: object) -> None:
         editor = self.pre_editor if self.phase_tabs.currentIndex() == 0 else self.post_editor
         module = editor.module_editor.module()
@@ -1020,6 +1042,7 @@ class ConditionTaskDialog(QDialog):
 
     def _refresh_preview(self, step: TaskStepDraft | None) -> None:
         self.preview.set_step(step)
+        self.appearance_button.setEnabled(step is not None and not step.validation_error)
         if step is None:
             editor = self.pre_editor if self.phase_tabs.currentIndex() == 0 else self.post_editor
             module = editor.module_editor.module()
@@ -1041,4 +1064,6 @@ class ConditionTaskDialog(QDialog):
         elif step.kind == "questionnaire":
             count = len(step.questions)
             details.append(f"{count} {'question' if count == 1 else 'questions'}")
+        if step.screen_designs:
+            details.append("Custom preview in Edit appearance")
         self.preview_summary.setText(" · ".join(details))

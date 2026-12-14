@@ -1226,6 +1226,21 @@ The authoring window is organized around two user-facing modes:
     label. Local preset saves and project Apply remain separate actions.
     See [Condition modifiers](CONDITION_MODIFIERS.md) and
     [Post-condition Questions](POST_CONDITION_QUESTIONS.md).
+  - In the experimental source build, choose **Edit appearance…** for a before
+    or after question. For Masking or image memory, use **Edit modifier screens…**,
+    select the step, then **Edit appearance…**. Custom steps use **Advanced steps…**.
+    The [screen designer](FRONTEND.md#visual-designer) opens at 1280 × 780
+    with a 1024 × 640 minimum. Change screen defaults or select a layer, drag
+    or resize it and fine-tune its position in reference pixels. Alt bypasses
+    snapping. Arrows move one pixel and Shift moves ten. Tab visits layers,
+    Ctrl+Tab leaves the canvas, Ctrl+Z undoes and Ctrl+Y redoes. **Auto position**
+    rejoins the grid. **Reset page** clears that page's layout and styling.
+    Select a display or preview size, then **Preview**. Submit or Escape returns
+    to the editor and discards the answers. Apply each enclosing draft and
+    save the project to keep the design. Cancel discards pending edits.
+    Simple questions keep content editing in the question builder. Advanced
+    text and picture edits change the task itself. Layout and style changes
+    are visible only in the designer and its preview until runtime integration.
   - The modifier dialog fits a `1100x720` minimum and `1120x760` default. The existing
     advanced task editor remains available for custom pre/post steps. Its modules
     stay on the left, selected step occupies the center, and preview stays on the

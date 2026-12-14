@@ -154,6 +154,11 @@ def export_project_config(
     if recording is not None and session_plan is not None:
         # Historical plan-only exports have no launch snapshot for the operator's cap.
         recording.electrode_montage = None
+    # Keep preview layouts in editable Studio bundles. Strict Toolbox readers reject them.
+    task_modules = [task.model_copy(deep=True) for task in project.task_modules]
+    for task in task_modules:
+        for step in task.steps:
+            step.screen_designs.clear()
     return ProjectConfigFile(
         format=HANDOFF_FORMAT,
         format_version=HANDOFF_FORMAT_VERSION,
@@ -192,7 +197,7 @@ def export_project_config(
             )
             for stimulus_set in project.stimulus_sets
         ],
-        task_modules=[task.model_copy(deep=True) for task in project.task_modules],
+        task_modules=task_modules,
         condition_modifiers=[item.model_copy(deep=True) for item in project.condition_modifiers],
         task_assets=_portable_task_assets(project, project_root),
         display=_display_config(project.settings.display),

@@ -350,7 +350,14 @@ def protocol_fingerprint_with_assets(
 
     check_cancelled()
     payload = project.model_dump(
-        mode="json", exclude={"meta", "manual_removed_electrodes", "demographics_questions"},
+        mode="json",
+        exclude={
+            "meta": True,
+            "manual_removed_electrodes": True,
+            "demographics_questions": True,
+            # Preview layouts do not affect playback. Task content and media still do.
+            "task_modules": {"__all__": {"steps": {"__all__": {"screen_designs"}}}},
+        },
     )
     payload["template_id"] = project.meta.template_id
     settings = payload["settings"]

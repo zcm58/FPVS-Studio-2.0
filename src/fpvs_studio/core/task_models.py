@@ -22,11 +22,13 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from fpvs_studio.core.enums import PresentationUnit
+from fpvs_studio.core.participant_design import ScreenDesign
+from fpvs_studio.core.participant_screen import MAX_TASK_TEXT_CHARS
 from fpvs_studio.core.paths import validate_project_relative_path
 
-MAX_TASK_TEXT_CHARS = 16_384
 MAX_TASK_RESPONSE_TEXT_CHARS = 16_384
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _BIDI_CONTROL_CODEPOINTS = {
@@ -629,10 +631,13 @@ class TaskStep(TaskBaseModel):
     max_selections: int = Field(default=1, ge=1)
     allow_duplicate_selections_across_repeats: bool = True
     branch_rules: list[TaskBranchRule] = Field(default_factory=list)
+    screen_designs: dict[str, ScreenDesign] = Field(default_factory=dict, strict=True)
 
     @model_serializer(mode="wrap")
     def serialize_layout_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, object]:
         payload: dict[str, object] = handler(self)
+        if not self.screen_designs:
+            payload.pop("screen_designs", None)
         if self.prompt_width is None:
             payload.pop("prompt_width", None)
         if not self.randomize_positions:
@@ -640,6 +645,14 @@ class TaskStep(TaskBaseModel):
         if self.degree_geometry == "visual_angle":
             payload.pop("degree_geometry", None)
         return payload
+
+    @field_validator("screen_designs")
+    @classmethod
+    def validate_design_pages(cls, value: dict[str, ScreenDesign]) -> dict[str, ScreenDesign]:
+        # The step page and stable question IDs share the task slug syntax.
+        for key in value:
+            validate_task_slug(key, field_name="Screen design page")
+        return value
 
     @field_validator("step_id")
     @classmethod
@@ -1016,6 +1029,10 @@ class TaskBinding(TaskBaseModel):
 class TaskStepSpec(TaskStep):
     """Compiled step with deterministic option order recorded explicitly."""
 
+    # Appearance remains authoring-only. It cannot enter a saved session or its schema.
+    screen_designs: SkipJsonSchema[dict[str, ScreenDesign]] = Field(
+        default_factory=dict, exclude=True, max_length=0,
+    )
     random_seed: int = Field(ge=0)
     realized_item_order: list[str] = Field(default_factory=list)
     realized_question_option_orders: dict[str, list[str]] = Field(default_factory=dict)

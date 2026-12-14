@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QMessageBox
 from tests.gui.helpers import assert_visible_children_within_parent
 
@@ -15,7 +16,7 @@ from fpvs_studio.core.masking import (
     MaskingEventTriggers,
     add_masking_catch_condition,
 )
-from fpvs_studio.core.masking_presets import create_masking_modifier
+from fpvs_studio.core.masking_presets import MASKING_COLORS, create_masking_modifier
 from fpvs_studio.gui import condition_modifier_dialog
 from fpvs_studio.gui.condition_modifier_dialog import ConditionModifierDialog
 from fpvs_studio.gui.condition_pages import ConditionsPage
@@ -556,6 +557,86 @@ def test_changed_target_rgb_updates_only_matching_answer_fill(
     assert [item.model_dump() for item in identity.items[1:]] == original_choices[1:]
     dialog.reject()
     assert document.project.model_dump() == original_project
+
+
+def test_masking_color_appearance_applies_without_changing_task_content(
+    qtbot, tmp_path: Path, monkeypatch,
+) -> None:
+    from fpvs_studio.gui.screen_designer import ScreenDesignerDialog
+
+    document, condition_id = _document(tmp_path)
+    original = [task.model_dump() for task in document.project.task_modules]
+    dialog = ConditionModifierDialog(document, condition_id=condition_id)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.tabs.setCurrentIndex(1)
+
+    def style_target(designer: ScreenDesignerDialog) -> None:
+        assert QApplication.activeModalWidget() is designer
+        assert designer.edits.state.step.step_id == "masking-identification"
+        assert len(designer.board.pictures) == 4
+        designer.select("option-red")
+        designer.inspector.style_fields["radius"].setValue(18)
+        assert designer.apply.isEnabled(), designer.message.text()
+        designer.apply.click()
+        assert designer.result() == QDialog.DialogCode.Accepted, designer.message.text()
+
+    def choose_target(tasks: ConditionTaskDialog) -> None:
+        assert QApplication.activeModalWidget() is tasks
+        tasks.phase_tabs.setCurrentWidget(tasks.post_editor)
+        selector = tasks.post_editor.module_editor.step_selector
+        index = selector.findData("masking-identification")
+        assert index >= 0
+        selector.setCurrentIndex(index)
+        assert tasks.appearance_button.isVisible() and tasks.appearance_button.isEnabled()
+        tasks.appearance_button.click()
+        assert not tasks.findChildren(ScreenDesignerDialog)
+        assert tasks.apply_button.isEnabled(), tasks.validation_label.text()
+        tasks.apply_button.click()
+        assert tasks.result() == QDialog.DialogCode.Accepted, tasks.validation_label.text()
+
+    def drive(editor: QDialog) -> int:
+        def interact() -> None:
+            try:
+                if isinstance(editor, ScreenDesignerDialog):
+                    style_target(editor)
+                else:
+                    assert isinstance(editor, ConditionTaskDialog)
+                    choose_target(editor)
+            finally:
+                # Exit the nested modal loop even if an assertion fails.
+                if editor.isVisible():
+                    editor.reject()
+
+        QTimer.singleShot(0, interact)
+        return QDialog.exec(editor)
+
+    monkeypatch.setattr(ScreenDesignerDialog, "exec", drive)
+    monkeypatch.setattr(ConditionTaskDialog, "exec", drive)
+    assert dialog.screens_button.isVisible() and dialog.screens_button.isEnabled()
+    dialog.screens_button.click()
+    assert [task.model_dump() for task in document.project.task_modules] == original
+    dialog.apply_button.click()
+    qtbot.waitUntil(lambda: dialog._active_task is None, timeout=10000)
+    assert dialog.result() == QDialog.DialogCode.Accepted
+
+    document.save()
+    restored = ProjectDocument.open_existing(document.project_root)
+    modules = restored.project.task_modules
+    target = next(step for task in modules for step in task.steps
+                  if step.step_id == "masking-identification")
+    assert target.screen_designs["step"].elements["option-red"].style.radius == 18
+    assert target.randomize_positions and not target.randomize_options
+    assert {item.item_id: item.color_rgb for item in target.items} == MASKING_COLORS
+    assert [(item.x, item.y, item.width, item.height) for item in target.items] == [
+        (-5, 5, 5, 5), (5, 5, 5, 5), (-5, -5, 5, 5), (5, -5, 5, 5),
+    ]
+    after = [task.model_dump() for task in modules]
+    for task in after:
+        for step in task["steps"]:
+            if step["step_id"] == "masking-identification":
+                step.pop("screen_designs")
+    assert after == original
 
 
 def test_masking_screen_editor_preserves_first_and_last_group_bindings(

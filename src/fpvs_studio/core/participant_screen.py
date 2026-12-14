@@ -7,28 +7,30 @@ font metrics and image fit against the actual display before presentation.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from itertools import combinations
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from fpvs_studio.core.task_models import MAX_TASK_TEXT_CHARS
+MAX_TASK_TEXT_CHARS = 16_384
+MAX_SCREEN_ELEMENTS = 256
 
-_Key = Annotated[str, Field(max_length=128, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_-]*$")]
+ScreenKey = Annotated[str, Field(max_length=128, pattern=r"^[A-Za-z0-9_][A-Za-z0-9_-]*$")]
 _Color = Annotated[str, Field(pattern=r"^#[A-Fa-f0-9]{6}$")]
 _Length = Annotated[int, Field(ge=1, le=16_384)]
 _Text = Annotated[str, Field(max_length=MAX_TASK_TEXT_CHARS, pattern=r"^[^\x00]*$")]
-_MAX_ELEMENTS = 256
+ElementLayer = Annotated[int, Field(ge=-256, le=256)]
 
 
-class _ScreenData(BaseModel):
+class ScreenData(BaseModel):
     model_config = ConfigDict(
         extra="forbid", frozen=True, strict=True, allow_inf_nan=False, validate_default=True,
         revalidate_instances="always",
     )
 
 
-class Style(_ScreenData):
+class Style(ScreenData):
     """Optional screen or element overrides. Zero and False are explicit values."""
 
     family: str | None = Field(
@@ -45,7 +47,7 @@ class Style(_ScreenData):
     line_height: float | None = Field(default=None, ge=0.5, le=4.0)
 
 
-class Box(_ScreenData):
+class Box(ScreenData):
     """A rectangle measured from the top left. Adjacent edges may touch."""
 
     x: int = Field(ge=0, lt=16_384)
@@ -60,21 +62,23 @@ class Box(_ScreenData):
         )
 
 
-class Element(_ScreenData):
+class Element(ScreenData):
     """A participant-facing item. Image keys resolve through a supplied asset map."""
 
-    id: _Key
+    id: ScreenKey
     kind: Literal[
-        "heading", "instructions", "image", "choice", "rating", "input", "submit", "feedback"
+        "heading", "instructions", "image", "choice", "rating", "input", "submit", "feedback",
+        "panel",
     ]
     box: Box
     text: _Text = ""
-    image_key: _Key | None = None
+    image_key: ScreenKey | None = None
     alt: _Text = ""
     style: Style = Style()
     required: bool = False
     multiline: bool = False
     enabled: bool = True
+    layer: ElementLayer = 0
 
     @model_validator(mode="after")
     def validate_content(self) -> Element:
@@ -84,7 +88,7 @@ class Element(_ScreenData):
             raise ValueError("Only images and choices may reference an image.")
         if self.alt and (self.image_key is None or not self.alt.strip()):
             raise ValueError("Alternative text must name an image.")
-        if self.kind in {"image", "feedback"}:
+        if self.kind in {"image", "feedback", "panel"}:
             if self.text:
                 raise ValueError(f"{self.kind} cannot have authored text.")
         elif self.text or self.image_key is None:
@@ -102,23 +106,14 @@ class Element(_ScreenData):
         return self
 
 
-class Screen(_ScreenData):
-    """One submit action, up to one choice group and one independent rating group."""
+class ScreenCanvas(ScreenData):
+    """Reference dimensions and style shared by saved designs and resolved screens."""
 
     version: Literal[1] = 1
     width: _Length = 960
     height: _Length = 600
     background: _Color = "#122333"
     style: Style = Style()
-    elements: tuple[Element, ...] = Field(min_length=1, max_length=_MAX_ELEMENTS)
-    min_choices: int = Field(default=0, ge=0, le=_MAX_ELEMENTS)
-    max_choices: int = Field(default=1, ge=1, le=_MAX_ELEMENTS)
-
-    @field_validator("elements", mode="before")
-    @classmethod
-    def preserve_order(cls, value: object) -> object:
-        # Accept JSON arrays supplied as Python data, but reject unordered containers.
-        return tuple(value) if isinstance(value, list) else value
 
     @field_validator("version", mode="before")
     @classmethod
@@ -128,24 +123,45 @@ class Screen(_ScreenData):
             raise ValueError("Screen version must be an integer.")
         return value
 
+    def check_boxes(self, boxes: Iterable[tuple[str, Box, Style, bool]]) -> None:
+        """Validate placed elements. Decorative panels may sit behind any content."""
+        content: dict[str, Box] = {}
+        seen: set[str] = set()
+        for key, box, style, is_panel in boxes:
+            if key in seen:
+                raise ValueError(f"Duplicate element ID '{key}'.")
+            seen.add(key)
+            if box.x + box.width > self.width or box.y + box.height > self.height:
+                raise ValueError(f"Element '{key}' extends outside the screen.")
+            if is_panel:
+                continue
+            padding = style.padding if style.padding is not None else self.style.padding or 0
+            if 2 * padding >= min(box.width, box.height):
+                raise ValueError(f"Padding leaves no content area in '{key}'.")
+            content[key] = box
+        for first, second in combinations(content, 2):
+            if content[first].overlaps(content[second]):
+                raise ValueError(f"Elements '{first}' and '{second}' overlap.")
+
+
+class Screen(ScreenCanvas):
+    """One submit action, up to one choice group and one independent rating group."""
+
+    elements: tuple[Element, ...] = Field(min_length=1, max_length=MAX_SCREEN_ELEMENTS)
+    min_choices: int = Field(default=0, ge=0, le=MAX_SCREEN_ELEMENTS)
+    max_choices: int = Field(default=1, ge=1, le=MAX_SCREEN_ELEMENTS)
+
+    @field_validator("elements", mode="before")
+    @classmethod
+    def preserve_order(cls, value: object) -> object:
+        # Accept JSON arrays supplied as Python data, but reject unordered containers.
+        return tuple(value) if isinstance(value, list) else value
+
     @model_validator(mode="after")
     def validate_layout(self) -> Screen:
-        ids: set[str] = set()
-        for element in self.elements:
-            if element.id in ids:
-                raise ValueError(f"Duplicate element ID '{element.id}'.")
-            ids.add(element.id)
-            box = element.box
-            if box.x + box.width > self.width or box.y + box.height > self.height:
-                raise ValueError(f"Element '{element.id}' extends outside the screen.")
-            padding = element.style.padding
-            if padding is None:
-                padding = self.style.padding or 0
-            if 2 * padding >= min(box.width, box.height):
-                raise ValueError(f"Padding leaves no content area in '{element.id}'.")
-        for first, second in combinations(self.elements, 2):
-            if first.box.overlaps(second.box):
-                raise ValueError(f"Elements '{first.id}' and '{second.id}' overlap.")
+        self.check_boxes(
+            (item.id, item.box, item.style, item.kind == "panel") for item in self.elements
+        )
         return self
 
     @model_validator(mode="after")

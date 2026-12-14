@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.models import ProjectFile
+from fpvs_studio.core.participant_design import ScreenDesign
 from fpvs_studio.core.post_questions import (
     apply_post_questionnaire,
     apply_pre_questionnaire,
@@ -52,7 +53,11 @@ from fpvs_studio.gui.components import (
     mark_primary_action,
     mark_secondary_action,
 )
-from fpvs_studio.gui.condition_task_drafts import question_from_draft, step_to_draft
+from fpvs_studio.gui.condition_task_drafts import (
+    TaskQuestionDraft,
+    question_from_draft,
+    step_to_draft,
+)
 from fpvs_studio.gui.condition_task_fields import QuestionnaireEditor
 from fpvs_studio.gui.modifier_library_dialog import ModifierScopeDialog
 from fpvs_studio.runtime.task_runner import question_response_is_valid
@@ -312,7 +317,12 @@ class PostQuestionsDialog(QDialog):
         self.scope_label = _label("", self)
         layout.addWidget(self.scope_label)
         self.editor = QuestionnaireEditor(self, simple=True)
-        self.editor.set_questions(step_to_draft(step).questions)
+        draft = step_to_draft(step)
+        self._screen_designs = draft.screen_designs
+        self.editor.set_questions(draft.questions)
+        self._page_ids = {q.question_id for q in draft.questions}
+        self.editor.add_button.clicked.connect(self._sync_question_ids)
+        self.editor.remove_button.clicked.connect(self._sync_question_ids)
         if not self._existing:
             self.editor.question_prompt_edit.setPlainText("")
         self._original_questions = {question.question_id: question for question in step.questions}
@@ -323,7 +333,18 @@ class PostQuestionsDialog(QDialog):
         self.status.hide()
         layout.addWidget(self.status)
         footer = QHBoxLayout()
+        self.appearance_button = QPushButton("Edit appearance…", self)
+        self.appearance_button.setObjectName("question_edit_appearance")
+        self.appearance_button.setToolTip("Design the selected question and preview its layout.")
+        self.appearance_button.setEnabled(self.editor.question_list.currentRow() >= 0)
+        self.editor.question_list.currentRowChanged.connect(
+            lambda row: self.appearance_button.setEnabled(row >= 0),
+        )
+        self.appearance_button.clicked.connect(self._edit_appearance)
+        mark_secondary_action(self.appearance_button)
+        footer.addWidget(self.appearance_button)
         self.preview_button = QPushButton("Preview", self)
+        self.preview_button.setToolTip("Try the answer rules for all questions in a basic layout.")
         self.preview_button.clicked.connect(self._preview)
         mark_secondary_action(self.preview_button)
         footer.addWidget(self.preview_button)
@@ -387,33 +408,78 @@ class PostQuestionsDialog(QDialog):
             self._selected_ids = dialog.condition_ids
             self._refresh_scope()
 
+    def _sync_question_ids(self) -> None:
+        # A newly added question may reuse a deleted ID. It must start unstyled.
+        items = self.editor.question_list
+        current = {items.item(i).data(Qt.ItemDataRole.UserRole) for i in range(items.count())}
+        for key in self._page_ids ^ current:
+            self._screen_designs.pop(key, None)
+            self._original_questions.pop(key, None)
+            self._original_drafts.pop(key, None)
+        self._page_ids = current
+
+    def _question(self, draft: TaskQuestionDraft, index: int) -> TaskQuestion:
+        if not draft.prompt.strip():
+            raise ValueError(f"Question {index} needs question text.")
+        if any(not option.label.strip() for option in draft.options):
+            raise ValueError(f"Question {index} needs text for every answer.")
+        if self._existing and draft == self._original_drafts.get(draft.question_id):
+            return self._original_questions[draft.question_id].model_copy(deep=True)
+        return question_from_draft(draft)
+
+    def _edit_appearance(self) -> None:
+        row = self.editor.question_list.currentRow()
+        if row < 0:
+            return
+        try:
+            from fpvs_studio.gui.screen_designer import edit_screen
+
+            question = self._question(self.editor.questions()[row], row + 1)
+            page = question.question_id
+            # An unfinished sibling question must not block editing this page.
+            designs = {page: self._screen_designs[page]} if page in self._screen_designs else {}
+            step = self._module.steps[0].model_copy(update={
+                "questions": [question], "screen_designs": designs,
+            })
+            result = edit_screen(
+                self._project_root, step_to_draft(step), self, page=page, appearance_only=True,
+            )
+            if result is None:
+                return
+            design = result.screen_designs.get(page)
+            if design is None:
+                self._screen_designs.pop(page, None)
+            else:
+                self._screen_designs[page] = ScreenDesign.model_validate(design)
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            self._show_error(error)
+            return
+        self._clear_error()
+
     def _candidate(self) -> TaskModule:
         drafts = self.editor.questions()
         if not drafts:
             raise ValueError("Add at least one question.")
-        for index, draft in enumerate(drafts, 1):
-            if not draft.prompt.strip():
-                raise ValueError(f"Question {index} needs question text.")
-            if any(not option.label.strip() for option in draft.options):
-                raise ValueError(f"Question {index} needs text for every answer.")
-        questions = [
-            self._original_questions[draft.question_id].model_copy(deep=True)
-            if self._existing and draft == self._original_drafts.get(draft.question_id)
-            else question_from_draft(draft)
-            for draft in drafts
-        ]
-        step = self._module.steps[0].model_copy(update={"questions": questions}, deep=True)
+        questions = [self._question(draft, index) for index, draft in enumerate(drafts, 1)]
+        step = self._module.steps[0].model_copy(update={
+            "questions": questions, "screen_designs": self._screen_designs,
+        }, deep=True)
         module = TaskModule.model_validate({
             **self._module.model_dump(), "name": self.name_edit.text(), "steps": [step],
         })
         self._validate_module(module)
         return module
 
-    def _show_error(self, error: ValueError) -> None:
+    def _show_error(self, error: Exception) -> None:
         self.status.setText(describe_error("Condition questions", error))
         self.status.setToolTip(str(error))
         mark_error_text(self.status)
         self.status.show()
+
+    def _clear_error(self) -> None:
+        self.status.clear()
+        self.status.setToolTip("")
+        self.status.hide()
 
     def _preview(self) -> None:
         try:
@@ -421,9 +487,7 @@ class PostQuestionsDialog(QDialog):
         except ValueError as error:
             self._show_error(error)
             return
-        self.status.clear()
-        self.status.setToolTip("")
-        self.status.hide()
+        self._clear_error()
         PostQuestionPreview(module.steps[0].questions, self).exec()
 
     def _remove(self) -> None:

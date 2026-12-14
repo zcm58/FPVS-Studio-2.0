@@ -64,7 +64,7 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | Effective frequency/duration and ordering | `core/condition_timing.py`, `core/session_ordering.py` |
 | Common display frame grid for mixed image rates | `core/validation.py`; shared by authoring, readiness and compilation |
 | Stimulus scheduling and participant reuse | `core/compiler_schedules.py`, `core/randomization.py`; [scheduling](docs/RUNSPEC.md#v1-scheduling-policy), [reuse](docs/SESSION_PLAN.md#independent-randomization) |
-| Task definitions and condition modifiers | `core/task_models.py`, `core/condition_modifiers.py`, [authoring drafts](src/fpvs_studio/gui/condition_task_drafts.py); [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering), [Qt screens](docs/FRONTEND.md#participant-screen-components) |
+| Task definitions and condition modifiers | `core/task_models.py`, `core/condition_modifiers.py`, [authoring drafts](src/fpvs_studio/gui/condition_task_drafts.py); [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering), [screen designer](docs/FRONTEND.md#visual-designer) |
 | Optional single-target fixation onset window | `core/compiler_fixation.py`; compiled frame events remain the runtime contract |
 | Library mouse-task compatibility floor | `core/library_publish.py`; final prepared-bundle verification rechecks it |
 | Manifest schemas and persistence | `preprocessing/models.py`, `preprocessing/manifest.py` |

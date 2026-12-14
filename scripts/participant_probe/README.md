@@ -5,6 +5,21 @@ pages around one real Studio image stream. It does not modify the app, read a
 study or create a visit. Use only synthetic inputs. See the
 [Phase 1 decision and scope](../../docs/exec-plans/active/participant-screen-designer.md).
 
+## Try the screen designer
+
+Double-click [Try screen designer.cmd](Try%20screen%20designer.cmd) in this folder.
+Switch pages at the top to try multiple choice, a short answer and a multiline
+answer. Select a layer, move it, adjust its font or background, then choose
+**Preview**. Submit or Escape returns to the canvas. This disposable demo
+discards edits when you close it. To save changes, open **Edit appearance…**
+from [Studio's task editors](../../docs/GUI_WORKFLOW.md).
+
+Double-click [Try masking colors.cmd](Try%20masking%20colors.cmd) to open the
+factory Masking Color identification page. It uses the same disposable editor.
+
+The editor previews authored positions and colors. It does not simulate actual
+masking, scoring, calibrated size or the participant's randomized choice order.
+
 ## Try the Phase 2 components
 
 Double-click [Try participant screens.cmd](Try%20participant%20screens.cmd)

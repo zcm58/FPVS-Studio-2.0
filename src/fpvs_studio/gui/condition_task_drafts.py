@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Literal
 
 from fpvs_studio.core.enums import PresentationUnit
+from fpvs_studio.core.participant_design import ScreenDesign
 from fpvs_studio.core.task_models import (
     BackwardCountingConfig,
     ImageMemoryConfig,
@@ -119,6 +120,8 @@ class TaskQuestionDraft:
     branch_target_step_id: str = ""
     branch_rule_id: str = ""
     validation_error: str = ""
+    # Keep presentation attached to its row while an author edits a question ID.
+    page_design: ScreenDesign | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass
@@ -160,6 +163,7 @@ class TaskStepDraft:
     questions: list[TaskQuestionDraft] = field(default_factory=list)
     branch_rules: list[TaskBranchRuleDraft] = field(default_factory=list)
     validation_error: str = ""
+    screen_designs: dict[str, ScreenDesign] = field(default_factory=dict)
 
 
 @dataclass
@@ -441,6 +445,7 @@ def step_to_draft(step: TaskStep) -> TaskStepDraft:
         options=options,
         questions=questions,
         branch_rules=branch_rules,
+        screen_designs=copy.deepcopy(step.screen_designs),
     )
 
 
@@ -623,6 +628,7 @@ def _step_from_draft(step: TaskStepDraft) -> TaskStep:
         max_selections=maximum,
         allow_duplicate_selections_across_repeats=(step.allow_duplicate_choices_across_repeats),
         branch_rules=branch_rules,
+        screen_designs=copy.deepcopy(step.screen_designs),
     )
 
 

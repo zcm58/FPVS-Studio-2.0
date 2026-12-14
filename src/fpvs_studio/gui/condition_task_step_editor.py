@@ -746,6 +746,7 @@ class TaskStepEditor(QWidget):
             )
             self.show_footer_checkbox.setChecked(step.show_footer)
             self.questionnaire_editor.set_questions(step.questions)
+            self.questionnaire_editor.set_page_designs(step.screen_designs)
             self.raw_keys_edit.setText(format_keys(step.advance_keys))
             self.raw_timeout_checkbox.setChecked(step.timeout_seconds is not None)
             self.raw_timeout_spin.setValue(step.timeout_seconds or 1.0)
@@ -760,6 +761,17 @@ class TaskStepEditor(QWidget):
             or (step.kind == "instruction" and step.options) else 1
         )
 
+    def apply_design(self, result: TaskStepDraft) -> None:
+        """Appearance-only edits keep the active question, option widgets and selection."""
+        if self._step is not None and replace(
+            result, screen_designs=self._step.screen_designs,
+        ) == self._step:
+            self._step.screen_designs = copy.deepcopy(result.screen_designs)
+            self.questionnaire_editor.set_page_designs(self._step.screen_designs)
+        else:
+            self.set_step(result)
+        self.changed.emit(result)
+
     def step(self) -> TaskStepDraft | None:
         self._store(emit_changed=False)
         return copy.deepcopy(self._step)
@@ -773,6 +785,7 @@ class TaskStepEditor(QWidget):
         step.step_id = self.step_id_edit.text().strip()
         step.kind = kind  # type: ignore[assignment]
         if kind != previous_kind:
+            step.screen_designs = {}
             step.require_response = kind in {
                 "choice_grid",
                 "questionnaire",
@@ -827,6 +840,12 @@ class TaskStepEditor(QWidget):
         step.submission_mode = str(self.submission_mode_combo.currentData())
         step.show_footer = self.show_footer_checkbox.isChecked()
         step.questions = self.questionnaire_editor.questions()
+        if kind == "questionnaire":
+            step.screen_designs = {
+                q.question_id: q.page_design for q in step.questions if q.page_design is not None
+            }
+        for question in step.questions:
+            question.page_design = None
         if kind == "timed_feedback":
             step.duration_seconds = self.duration_spin.value()
         elif kind in {"instruction", "study"} and self.auto_advance_checkbox.isChecked():

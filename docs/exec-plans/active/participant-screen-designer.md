@@ -10,7 +10,7 @@ components that researchers preview. PsychoPy will continue to present timed
 stimulus streams, including image, word, Masking and attentional-blink sequences,
 their fixation events and flip-locked markers.
 
-**Phase 2 is authorized** on `experimental/python-3.11`. The chosen approach
+**Phase 3 is authorized** on `experimental/python-3.11`. The chosen approach
 uses live Qt Quick pages and reserves PsychoPy for the timed stream. The
 shared engine change in Phase 1E removes duplicate refresh measurements from
 Studio playback windows. Existing studies, installers and releases stay unchanged. The
@@ -421,20 +421,88 @@ macOS, physical DPI changes across displays or acquisition timing.
 
 ## Phase 3 — Build the visual designer
 
-Entry requires accepted components and a stable presentation model.
+**Entry, 2026-12-14.** The user accepted the shared renderer and authorized
+the visual designer on `experimental/python-3.11`, starting at `a8a5fcd`.
 
-- [ ] **3.1 Author.** Add a canvas with drag, resize, snapping, alignment,
+- Persist optional, versioned appearance overrides beside an editable task
+  step. Keep compiled tasks, calibration, answers and timing independent.
+- Integrate with the existing task draft and its staged image intake. Build
+  a layer list, direct manipulation on the shared Qt Quick page and a property
+  inspector. Keep the Studio desktop theme separate from participant colors.
+- Test nested Apply and Cancel, project reopen, isolation of unrelated data,
+  geometry, keyboard input, scaling and interactive preview. Stop before
+  routing real participant visits to Qt Quick.
+
+- [x] **3.1 Author.** Add a canvas with drag, resize, snapping, alignment,
   layering and keyboard adjustments. Offer responsive grids and precise values
   with clearly identified units. Keep existing calibrated placement available.
-- [ ] **3.2 Customize.** Show inherited styles and per-screen or element
+- [x] **3.2 Customize.** Show inherited styles and per-screen or element
   overrides. Support reset, undo, redo, Apply and Cancel with staged assets.
-- [ ] **3.3 Preview.** Exercise each interaction at the selected display size
+- [x] **3.3 Preview.** Exercise each interaction at the selected display size
   without creating research records. Check minimum and default editor sizes,
   realistic content, both Studio themes and multiple display scales.
 
 **Definition of done.** A researcher can create, preview, revise, save and reopen
 a screen without writing QML. Cancel leaves the saved project and assets unchanged.
 Unrelated conditions and scientific settings stay intact.
+
+### Phase 3 verification — December 14, 2026
+
+- Compared with `a8a5fcd` on Windows 11, Python 3.11.18 and PySide6 6.12.0.
+  The [designer](../../FRONTEND.md#visual-designer) is available from both
+  question builders, advanced tasks and editable modifier screens. The
+  [two disposable demos](../../../scripts/participant_probe/README.md#try-the-screen-designer)
+  exercise the same editor. Existing visits still use PsychoPy. Only text
+  and media edits affect the live task. Use an experimental checkout to
+  open styled projects, since older readers may reject the new field.
+- **3.1 and 3.2**. Dragged, resized, aligned, snapped, nudged, changed columns,
+  layered panels and edited styles. Checked keyboard traversal, inherited
+  fonts, undo/redo, reset, overlap recovery, ID reuse and renamed questions.
+  Confirmed that Cancel preserves project files. An accepted study picture
+  entered the project only on outer Apply and survived save and reopen.
+  Simple question edits retained the requested shared or private scope.
+- **3.3**. Reviewed the editor at 1024 × 640 and 1280 × 780, light and dark
+  palettes, and Qt scale factors 1, 1.25 and 1.5. Checked typed responses,
+  multiple choice, ratings and word and image grids. All eight factory
+  Masking Color pages fit at 800 × 500 and 960 × 600. The four color centers
+  matched the authored RGB values. A 1920 × 1080 fullscreen preview returned
+  focus to the editor on Escape. These are visible software checks, without
+  physical monitor, EEG or live visit timing evidence.
+- **Corrections**. Hide the selection warning until it is selected or needed.
+  The first 150% desktop check put Apply below the usable 1280 × 688 area.
+  Bound the initial window to the available space and verified the complete
+  1256 × 661 frame. Rapid nested Apply on the masking identification step
+  intermittently aborted while the outer save was starting. Dispose of the
+  finished designer before returning its result and preserve the existing
+  controls for styling-only edits. Seven consecutive isolated repetitions,
+  followed by the combined suite, passed including save and reopen. The
+  regression checks widget release, task content, shuffling and calibrated
+  placement. The precise native failure site was not established.
+- **Scientific and exchange parity**. At 60 Hz and seed 311, eight synthetic
+  studies covered plain images, randomized questions, word and picture
+  memory, Masking Color and Number, backward counting and attentional blink.
+  All 40 compiler records matched byte for byte before and after styling
+  25 pages (eight full plans, 16 selected plans and 16 standalone runs).
+  Across 36 repeated batches per version, median compilation took 445 ms
+  on the baseline, 447 ms unstyled and 446 ms styled, with no consistent
+  direction across runs. Each image memory compile read 12 distinct paths
+  once each. No stimulus scheduler or display preflight changes.
+- Excluded preview styles from protocol identity and Toolbox handoffs after
+  reproducing fingerprint drift and identifying strict older readers. All
+  eight protocol fingerprints and timestamp-normalized setup exports matched.
+  Verified both setup and completed config parity and design retention in
+  Studio bundles. Text and media changes still alter protocol identity.
+- **Verification**. Config check passed for 15 scopes. Repo precommit passed
+  7,072 tests and 24 subtests with 49 environment skips. Focused core passed
+  1,068 with one skip, GUI 214 and docs 13. Visible Qt passed 316 with one
+  Windows file-link skip. At each additional scale 60 passed with the same
+  skip. After the window fit correction, nine affected tests passed at all
+  three scales. Checked the source wheel for QML, font and designer modules.
+  The checks cover the source build. Installer and macOS remain unqualified.
+
+**Review checkpoint**. Stop here for approval. Phase 4 will connect the
+renderer to live task execution and compare response records. Reusable
+layout libraries and cross-project transfers remain in Phase 5.
 
 ## Phase 4 — Integrate task execution
 

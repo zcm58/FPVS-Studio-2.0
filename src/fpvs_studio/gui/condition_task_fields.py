@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fpvs_studio.core.participant_design import ScreenDesign
 from fpvs_studio.gui.components import (
     mark_destructive_action,
     mark_secondary_action,
@@ -526,6 +527,10 @@ class QuestionnaireEditor(QWidget):
     def set_questions(self, questions: list[TaskQuestionDraft]) -> None:
         self._questions = copy.deepcopy(questions)
         self._refresh_list(select_row=0 if self._questions else -1)
+
+    def set_page_designs(self, designs: dict[str, ScreenDesign]) -> None:
+        for question in self._questions:
+            question.page_design = designs.get(question.question_id)
 
     def questions(self) -> list[TaskQuestionDraft]:
         self._store_selected(emit_changed=False)

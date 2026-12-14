@@ -105,6 +105,7 @@ __all__ = [
     "SetupSourceCard",
     "StatusBadgeLabel",
     "apply_attentional_blink_stream_theme",
+    "apply_designer_theme",
     "apply_dialog_theme",
     "apply_action_palette_theme",
     "apply_experiment_designer_theme",
@@ -1607,6 +1608,32 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
 def apply_dialog_theme(widget: QWidget) -> None:
     widget.setProperty("studioDialog", "true")
     _apply_palette_stylesheet(widget, dialog_stylesheet)
+
+
+def _designer_stylesheet(palette: QPalette) -> str:
+    theme = _resolved_theme(palette)
+    return dialog_stylesheet(theme) + f"""
+    QWidget#designer_bar, QWidget#designer_layers, QWidget#designer_footer,
+    QWidget#designer_properties {{background: {theme.surface};}}
+    QWidget#designer_desk {{background: {theme.page_background};}}
+    QListWidget#layer_list {{border: none; background: {theme.surface};
+        color: {theme.text_primary}; outline: none;}}
+    QListWidget#layer_list::item {{padding: 9px 8px; border-radius: 5px;}}
+    QListWidget#layer_list::item:hover {{background: {theme.surface_elevated};}}
+    QListWidget#layer_list::item:selected {{background: {theme.surface_alt};
+        color: {theme.text_primary}; font-weight: 600;}}
+    QListWidget#layer_list::item:focus {{border: 1px solid {theme.focus_ring};}}
+    QLabel#designer_problem {{color: {theme.error_text};}}
+    QWidget#designer_properties QToolButton {{color: {theme.primary};
+        background: transparent; border: none; padding: 3px;}}
+    QWidget#designer_properties QToolButton:disabled {{color: {theme.text_muted};}}
+    QWidget#designer_properties QToolButton:focus {{border: 1px solid {theme.focus_ring};}}
+    """
+
+
+def apply_designer_theme(widget: QWidget) -> None:
+    widget.setProperty("studioDialog", "true")
+    _apply_palette_stylesheet(widget, _designer_stylesheet)
 
 
 def _library_dialog_stylesheet(palette: QPalette) -> str:

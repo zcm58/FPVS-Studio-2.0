@@ -31,7 +31,7 @@ class _Pictures(QQuickImageProvider):
         self._images = images
 
     def requestImage(self, id: str, size: QSize, requestedSize: QSize) -> QImage:  # noqa: N802
-        image = self._images[id]
+        image = self._images.get(id, QImage())
         size.setWidth(image.width())
         size.setHeight(image.height())
         return image
@@ -52,7 +52,9 @@ def _contrast(first: str, second: str) -> float:
     return (light + 0.05) / (dark + 0.05)
 
 
-def _resolve(screen: Screen, element: Element, size: QSize) -> dict[str, object]:
+def _resolve(
+    screen: Screen, element: Element, size: QSize, *, validate: bool = True,
+) -> dict[str, object]:
     """Fit design coordinates uniformly, preserving the authored aspect ratio."""
     box = element.box
     scale = min(size.width() / screen.width, size.height() / screen.height)
@@ -86,12 +88,24 @@ def _resolve(screen: Screen, element: Element, size: QSize) -> dict[str, object]
         fill = values["accent"] if kind == "submit" else "#213e51" if framed else "transparent"
     px = round(values["size"] * scale)
     pad = round(values["padding"] * scale)
-    if element.text or kind == "feedback":
+    if kind == "panel":
+        pad = 0
+        if fill == "transparent":
+            fill = "#213e51"
+    if validate and (element.text or kind == "feedback"):
         background = screen.background if fill == "transparent" else fill
         if _contrast(values["color"], background) < 3:
             raise ScreenFitError(f"{element.id}: increase text contrast against the background.")
-    if (min(width, height) <= 2 * pad or (framed and min(width, height) < 32)
-            or (kind != "image" and px < 12)):
+        if fill == "transparent":
+            for panel in screen.elements:
+                if panel.kind == "panel" and panel.box.overlaps(box):
+                    surface = panel.style.fill or screen.style.fill or "#213e51"
+                    if _contrast(values["color"], surface) < 3:
+                        raise ScreenFitError(f"{element.id}: increase contrast over {panel.id}.")
+    if validate and (
+        min(width, height) <= 2 * pad or (framed and min(width, height) < 32)
+        or (kind not in {"image", "panel"} and px < 12)
+    ):
         raise ScreenFitError(f"{element.id}: enlarge the control or use a larger display.")
     # Invert the validated text/background pair when an authored accent
     # would make an edit selection indistinguishable from the input field.
@@ -101,6 +115,7 @@ def _resolve(screen: Screen, element: Element, size: QSize) -> dict[str, object]
         **values, "fill": fill, "size": px, "padding": pad,
         "radius": min(round(values["radius"] * scale), width / 2, height / 2),
         "x": x, "y": y, "w": width, "h": height,
+        "z": element.layer + (256 if kind == "panel" else 800),
         "key": element.id, "kind": kind, "label": element.text, "alt": element.alt,
         "picture": element.image_key or "", "button": button, "enabled": element.enabled,
         "mark": "#ffffff" if _luminance(values["accent"]) < 0.18 else "#101820",
@@ -119,6 +134,14 @@ def _check_items(root: QQuickItem, screen: Screen) -> None:
         reason = item.property("fitError")
         if reason:
             raise ScreenFitError(f"{element.id}: {reason}")
+
+
+def _register_fonts(elements: list[dict[str, object]]) -> None:
+    families = set(QFontDatabase.families())
+    for family in {str(item["family"]) for item in elements} - families:
+        font = bundled_task_font_path(family)
+        if font is None or QFontDatabase.addApplicationFont(str(font)) < 0:
+            raise ScreenFitError(f"Font {family!r} is unavailable on this computer.")
 
 
 class ScreenView(QQuickView):
@@ -141,11 +164,7 @@ class ScreenView(QQuickView):
         self.form.submitted.connect(self.submitted)
         self.form.cancelled.connect(self.cancelled)
         elements = [_resolve(screen, item, viewport) for item in screen.elements]
-        families = set(QFontDatabase.families())
-        for family in {str(item["family"]) for item in elements} - families:
-            font = bundled_task_font_path(family)
-            if font is None or QFontDatabase.addApplicationFont(str(font)) < 0:
-                raise ScreenFitError(f"Font {family!r} is unavailable on this computer.")
+        _register_fonts(elements)
         pictures = {}
         for element in screen.elements:
             name = element.image_key

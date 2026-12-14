@@ -12,6 +12,8 @@ from tests.gui.test_condition_modifier_dialog import _document
 
 from fpvs_studio.core.compiler_tasks import compile_condition_tasks
 from fpvs_studio.core.condition_modifiers import assign_modifier, create_backward_counting_modifier
+from fpvs_studio.core.participant_design import ScreenDesign
+from fpvs_studio.core.participant_screen import Style
 from fpvs_studio.core.post_questions import (
     apply_post_questionnaire,
     apply_pre_questionnaire,
@@ -338,6 +340,136 @@ def test_special_before_question_bindings_stay_in_advanced_without_flattening(
     assert dialog._build_project() == before
     dialog.reject()
     assert document.project == before
+
+
+@pytest.mark.parametrize("phase", [TaskPhase.PRE_CONDITION, TaskPhase.POST_CONDITION])
+def test_edit_appearance_follows_selected_question_across_apply_and_reopen(
+    qtbot, tmp_path, monkeypatch, phase,
+):
+    document, first, _second = _document(tmp_path)
+    before = document.project.model_copy(deep=True)
+    styles = {
+        "short_text": ScreenDesign(background="#142639", style=Style(size=27)),
+        "multiple_choice": ScreenDesign(columns=2, style=Style(bold=True)),
+    }
+    calls = []
+
+    class AppearanceDialog(QDialog):
+        def __init__(self, root, step, parent, *, page, appearance_only):
+            super().__init__(parent)
+            self.result_step = step
+            calls.append((
+                root, page, appearance_only, [(q.question_id, q.kind) for q in step.questions],
+                step.screen_designs.get(page),
+            ))
+            # Even a child returning changed content must not overwrite the question.
+            step.questions[0].prompt = "Ignored"
+            step.screen_designs[page] = styles[step.questions[0].kind]
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr("fpvs_studio.gui.screen_designer.ScreenDesignerDialog", AppearanceDialog)
+    dialog = PostQuestionsDialog(
+        document.project, project_root=document.project_root, condition_id=first, phase=phase,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.appearance_button.click()
+    assert not calls and "question text" in dialog.status.text()
+    editor = dialog.editor
+    editor.question_prompt_edit.setPlainText("Ready?")
+    for kind in ("short_text", "multiple_choice"):
+        editor.add_kind_combo.setCurrentIndex(editor.add_kind_combo.findData(kind))
+        editor.add_button.click()
+        editor.question_prompt_edit.setPlainText(f"Prompt for {kind}")
+        question = editor.questions()[-1]
+        dialog.appearance_button.click()
+        assert calls[-1] == (
+            document.project_root, question.question_id, True, [(question.question_id, kind)], None,
+        )
+        assert dialog.status.isHidden()
+    styled = {q.question_id: styles[q.kind] for q in editor.questions()[1:]}
+    editor.up_button.click()
+    editor.question_prompt_edit.setPlainText("Revised multiple-choice prompt")
+    dialog.apply_button.click()
+    assert dialog.project_result is not None
+    module = dialog.project_result.task_modules[0]
+    assert module.steps[0].screen_designs == styled
+    assert [q.prompt for q in module.steps[0].questions] == [
+        "Ready?", "Revised multiple-choice prompt", "Prompt for short_text",
+    ]
+    assert document.project == before
+
+    reopened = PostQuestionsDialog(
+        dialog.project_result, project_root=document.project_root, condition_id=first,
+        task_id=module.task_id, phase=phase,
+    )
+    qtbot.addWidget(reopened)
+    reopened.editor.question_list.setCurrentRow(1)
+    reopened.appearance_button.click()
+    assert calls[-1][1] == module.steps[0].questions[1].question_id
+    assert calls[-1][-1] == styles["multiple_choice"]
+    kinds = reopened.editor.question_kind_combo
+    kinds.setCurrentIndex(kinds.findData("single_choice"))
+    changed = reopened._candidate().steps[0]
+    assert changed.questions[1].kind == TaskQuestionKind.SINGLE_CHOICE
+    assert changed.screen_designs == styled
+    reopened.editor.remove_button.click()
+    reopened.add_question()
+    reopened.editor.question_prompt_edit.setPlainText("Replacement")
+    # Reusing the removed ID for a new question must not restore its old layout.
+    retained = module.steps[0].questions[2].question_id
+    replacement = reopened._candidate().steps[0]
+    assert replacement.questions[-1].question_id == module.steps[0].questions[1].question_id
+    assert replacement.screen_designs == {retained: styles["short_text"]}
+    reopened.reject()
+    assert reopened.project_result is None
+    assert module.steps[0].screen_designs == styled
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_shared_appearance_can_be_cancelled_or_reset_without_changing_answers(
+    qtbot, tmp_path, monkeypatch, shared,
+):
+    document, first, second, source, _counting = _shared_document(tmp_path)
+    project = document.project.model_copy(deep=True)
+    module = next(m for m in project.task_modules if m.task_id == source.task_id)
+    module.steps[0].screen_designs["fearful-face"] = ScreenDesign(columns=1)
+    before = project.model_copy(deep=True)
+    results = iter((QDialog.DialogCode.Rejected, QDialog.DialogCode.Accepted))
+
+    class ResetDialog(QDialog):
+        def __init__(self, root, step, parent, *, page, appearance_only):
+            super().__init__(parent)
+            self.result_step = step
+            step.screen_designs.pop(page)
+
+        def exec(self):
+            return next(results)
+
+    monkeypatch.setattr("fpvs_studio.gui.screen_designer.ScreenDesignerDialog", ResetDialog)
+    dialog = PostQuestionsDialog(
+        project, project_root=document.project_root, condition_id=first, task_id=source.task_id,
+    )
+    qtbot.addWidget(dialog)
+    dialog.resize(1000, 680)
+    dialog.show()
+    _fit(dialog)
+    dialog.shared_checkbox.setChecked(shared)
+    dialog.appearance_button.click()
+    assert dialog._candidate() == module
+    dialog.appearance_button.click()
+    dialog.apply_button.click()
+    assert project == before
+    candidate = dialog.project_result
+    assert candidate is not None
+    tasks = {m.task_id: m for m in candidate.task_modules if m.simple_post_questions}
+    for condition in candidate.conditions:
+        task_id = next(b.task_id for b in condition.post_task_bindings if b.task_id in tasks)
+        step = tasks[task_id].steps[0]
+        assert step.questions == module.steps[0].questions
+        assert bool(step.screen_designs) == (condition.condition_id == second and not shared)
 
 
 def test_multiple_response_types_and_natural_option_edits_preserve_ids(qtbot, tmp_path):

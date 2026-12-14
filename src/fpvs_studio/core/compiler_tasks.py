@@ -719,7 +719,7 @@ def _compile_task_step(
             option.option_id for option in options
         ]
 
-    payload = step.model_dump()
+    payload = step.model_dump(exclude={"screen_designs"})
     payload.update(
         {
             "items": items,

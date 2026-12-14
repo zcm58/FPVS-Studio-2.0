@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QAbstractScrollArea,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFileDialog,
     QLabel,
     QScrollArea,
@@ -55,6 +56,7 @@ from fpvs_studio.gui.condition_task_dialog import (
     build_condition_task_models,
 )
 from fpvs_studio.gui.controller import StudioController
+from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import DocumentError
 
 
@@ -864,6 +866,102 @@ def test_condition_task_dialog_cancel_keeps_model_and_disk_unchanged(
         sorted(path.relative_to(task_assets_root) for path in task_assets_root.rglob("*"))
         == original_asset_entries
     )
+
+
+@pytest.mark.parametrize(("kind", "apply_tasks"), [("instruction", False), ("study", True)])
+def test_task_screen_designer_stages_picture_until_apply_tasks(
+    qtbot, tmp_path: Path, monkeypatch, kind: str, apply_tasks: bool,
+) -> None:
+    from fpvs_studio.gui.screen_designer import ScreenDesignerDialog
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Picture study")
+    condition_id = document.create_condition(name="Remember a picture")
+    document.save()
+    before = document.project.model_copy(deep=True)
+    root = document.project_root
+    source = tmp_path / "garden.png"
+    Image.new("RGB", (64, 48), (61, 129, 94)).save(source)
+    monkeypatch.setattr(
+        QFileDialog, "getOpenFileName", lambda *_args, **_kwargs: (str(source), "Pictures"),
+    )
+
+    def files():
+        return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    original_files = files()
+    tasks = ConditionTaskDialog(document, condition_id=condition_id)
+    qtbot.addWidget(tasks)
+    tasks.resize(1100, 720)
+    tasks.show()
+    phase = tasks.pre_editor
+    phase.add_kind_combo.setCurrentIndex(phase.add_kind_combo.findData(kind))
+    phase.add_button.click()
+    original_draft = tasks.draft()
+    assert tasks.appearance_button.isEnabled()
+    assert tasks.appearance_button.isVisible()
+
+    def edit_picture(designer: ScreenDesignerDialog, *, apply: bool) -> None:
+        try:
+            assert QApplication.activeModalWidget() is designer
+            assert designer.parentWidget() is tasks
+            assert designer.add_image.isVisible()
+            designer.add_image.click()
+            assert len(designer.board.pictures) == 1
+            designer.columns.setValue(1)
+            assert designer.apply.isEnabled(), designer.message.text()
+            (designer.apply if apply else designer.cancel).click()
+            assert not designer.isVisible(), designer.message.text()
+        finally:
+            # A failed fit assertion should never strand the nested modal loop.
+            if designer.isVisible():
+                designer.reject()
+
+    decisions = iter((False, True))
+    execute = ScreenDesignerDialog.exec
+
+    def drive_designer(designer: ScreenDesignerDialog) -> int:
+        apply = next(decisions)
+        QTimer.singleShot(0, lambda: edit_picture(designer, apply=apply))
+        return execute(designer)
+
+    monkeypatch.setattr(ScreenDesignerDialog, "exec", drive_designer)
+    tasks.appearance_button.click()
+    assert tasks.draft() == original_draft
+    assert files() == original_files
+
+    tasks.appearance_button.click()
+    staged = tasks.draft().pre_modules[0]
+    step = staged.steps[0]
+    assert step.screen_designs["step"].columns == 1
+    assert len(step.options) == 1
+    assert step.options[0].source_path == source
+    assert not step.options[0].selectable
+    assert document.project == before
+    assert files() == original_files
+
+    if not apply_tasks:
+        tasks.button_box.button(QDialogButtonBox.StandardButton.Cancel).click()
+        assert tasks.result() == QDialog.DialogCode.Rejected
+        assert document.project == before
+        assert files() == original_files
+        return
+
+    assert tasks.apply_button.isEnabled(), tasks.validation_label.text()
+    tasks.apply_button.click()
+    assert tasks.result() == QDialog.DialogCode.Accepted, tasks.validation_label.text()
+    document.save()
+    reopened = ProjectDocument.open_existing(root)
+    binding = reopened.get_condition(condition_id).pre_task_bindings[0]
+    assert binding.task_id == staged.module_id
+    saved = next(m for m in reopened.project.task_modules if m.task_id == binding.task_id).steps[0]
+    assert saved.kind.value == kind
+    assert saved.screen_designs == step.screen_designs
+    (picture,) = saved.items
+    relative = f"stimuli/task-assets/{binding.task_id}/{source.name}"
+    assert picture.image_path == relative
+    assert picture.modality == TaskItemModality.IMAGE and not picture.selectable
+    assert (root / relative).read_bytes() == source.read_bytes()
+    assert "source_path" not in saved.model_dump_json()
 
 
 def test_condition_task_dialog_applies_exact_group_repeat_and_asset_import(

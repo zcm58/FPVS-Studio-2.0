@@ -5,6 +5,9 @@ Rectangle {
     required property var elements
     required property var form
     required property string limitMessage
+    property bool designing: false
+    property string inspected: ""
+    property var drag: ({})
     readonly property var answers: form ? form.state : ({})
 
     function focusNext(index, step) {
@@ -24,7 +27,7 @@ Rectangle {
         } else return
         event.accepted = true
     }
-    Component.onCompleted: focusNext(-1, 1)
+    Component.onCompleted: if (!designing) focusNext(-1, 1)
 
     Repeater {
         id: rows
@@ -63,10 +66,12 @@ Rectangle {
                 return ""
             }
             objectName: spec.key
-            x: spec.x
-            y: spec.y
-            width: spec.w
-            height: spec.h
+            readonly property var frame: page.drag.key === spec.key ? page.drag : spec
+            x: frame.x
+            y: frame.y
+            z: spec.z
+            width: frame.w
+            height: frame.h
             color: spec.fill
             radius: spec.radius
             enabled: !!page.answers.open && spec.enabled && (kind !== "submit" || page.answers.ready)
@@ -81,9 +86,10 @@ Rectangle {
             Accessible.checkable: kind === "choice" || kind === "rating"
             Accessible.checked: picked
             Accessible.focusable: !!target
-            Accessible.onPressAction: if (spec.button && enabled) page.form.activate(spec.key)
+            Accessible.onPressAction: if (!page.designing && spec.button && enabled) page.form.activate(spec.key)
 
             Keys.onPressed: event => {
+                if (page.designing) return
                 page.navigate(event, index)
                 if (!event.accepted && spec.button && (event.key === Qt.Key_Space
                         || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
@@ -113,6 +119,7 @@ Rectangle {
                                                        : Math.round((cell.height - height) / 2)
                 text: cell.feedback ? page.limitMessage : cell.spec.label
                 visible: !cell.feedback || !!page.answers.error
+                         || (page.designing && page.inspected === cell.spec.key)
                 textFormat: Text.PlainText
                 font.family: cell.spec.family
                 font.pixelSize: cell.spec.size
@@ -125,6 +132,7 @@ Rectangle {
             Loader {
                 id: editor
                 active: cell.entry
+                enabled: !page.designing
                 x: cell.pad
                 y: cell.pad + label.height + Math.round(cell.spec.size * 0.35)
                 width: cell.width - 2 * cell.pad
@@ -179,7 +187,7 @@ Rectangle {
             }
             MouseArea {
                 id: hit
-                enabled: cell.spec.button && cell.enabled
+                enabled: !page.designing && cell.spec.button && cell.enabled
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
