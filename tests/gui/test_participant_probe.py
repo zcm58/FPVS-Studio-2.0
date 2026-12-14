@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 from PIL import ImageChops
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from scripts.participant_probe.fixture import make_cards
+from scripts.participant_probe.check_frames import validate_counts
+from scripts.participant_probe.fixture import build_stream, make_cards
+from scripts.participant_probe.run import Cancelled, Display
 from scripts.participant_probe.screens import EXPECTED, STUDY, Pages, update_mask, visual_items
 
 
@@ -133,3 +139,78 @@ def test_refresh_preserves_fast_choices_and_transition_preserves_escape(pages):
     QTest.keyClick(pages.view, Qt.Key.Key_Escape)
     pages.show(3)
     assert list(pages.actions) == ["abort"]
+
+
+def test_neutral_cover_blocks_answers_but_preserves_escape(pages):
+    for matched in (True, False):
+        pages.theme(matched)
+        pages.show(1)
+        assert pages.sheet.property("color").name() == ("#303c46" if matched else "#122333")
+        pages.cover()
+        frame = pages.view.grabWindow()
+        center = (frame.width() // 2, frame.height() // 2)
+        for x, y in ((0, 0), center, _center(pages.bounds("next"))):
+            assert frame.pixelColor(x, y).name() == "#303c46"
+        _click(pages, "next")
+        QTest.keyClick(pages.view, Qt.Key.Key_Space)
+        QTest.keyClick(pages.view, Qt.Key.Key_Escape)
+        pages.show(2)
+        assert list(pages.actions) == ["abort"]
+        pages.actions.clear()
+        _click(pages, "card7")
+        assert pages.actions.popleft() == "8"
+
+
+def test_fullscreen_fixture_preserves_stream_and_bounds_duration(tmp_path):
+    windowed = build_stream(tmp_path / "windowed")
+    full = build_stream(tmp_path / "full", fullscreen=True)
+    assert full.stimulus_sequence == windowed.stimulus_sequence
+    assert full.trigger_events == windowed.trigger_events
+    assert full.fixation.show_cross and not windowed.fixation.show_cross
+    assert full.pre_stream_fixation_frames == 120
+    assert full.display.total_frames == 100
+    assert (max(240, full.pre_stream_fixation_frames) + full.display.total_frames + 1) / 60 < 10
+
+
+def test_early_response_during_first_swap_is_discarded(pages, monkeypatch):
+    pages.show(1)
+    present = pages.present
+
+    def early_input():
+        QTest.keyClick(pages.view, Qt.Key.Key_2)
+        QTest.keyClick(pages.view, Qt.Key.Key_Escape)
+        present()
+
+    monkeypatch.setattr(pages, "present", early_input)
+    pages.show(2)
+    assert list(pages.actions) == ["abort"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows foreground handle")
+def test_playback_escape_survives_engine_queue_clears(pages):
+    # A fake event keyboard and a fake handle keep PsychoPy out of visible Qt tests.
+    engine = Mock()
+    engine._require_keyboard.return_value.getBackend.return_value = "event"
+    engine._require_window.return_value = SimpleNamespace(
+        winHandle=Mock(), fullscr=False, frameBufferSize=pages.size
+    )
+    engine._require_window.return_value.winHandle.get_location.return_value = (100, 100)
+    display = Display(pages, engine, {})
+    assert display.playback_key(32, 0) is None
+    engine.abort.assert_not_called()
+    assert display.playback_key(65307, 0)
+    engine.abort.assert_called_once_with()
+    with pytest.raises(Cancelled):
+        display.check_exit()
+
+
+def test_draw_check_rejects_missing_stimulus_and_stale_terminal_image():
+    frames = [0] * 120 + [80] * 120 + [11000] * 100 + [80]
+    assert validate_counts(frames)["draws"] == 341
+    for index, incorrect in ((0, 80), (120, 0), (240, 80), (339, 0), (340, 11000)):
+        bad = frames.copy()
+        bad[index] = incorrect
+        with pytest.raises(RuntimeError, match="pixel counts"):
+            validate_counts(bad)
+    with pytest.raises(RuntimeError, match="number of swaps"):
+        validate_counts(frames[:-1])

@@ -71,9 +71,9 @@ text entry, flexible layout and the eventual interactive designer. Keep the
 single-window probe as a comparison if fullscreen focus, pointer or blank-frame
 tests expose a problem. Do not select a second renderer automatically.
 
-**Gate.** Phase 1 is complete for windowed feasibility. Phase 2 awaits review.
-Before integrating live Qt into participant launches, test foreground recovery,
-an interrupted handoff, multi-monitor placement, DPI and fullscreen transitions.
+**Gate.** The fullscreen follow-up below supplements the windowed comparison.
+Phase 2 awaits review. Before integrating live Qt into participant launches,
+check multi-monitor placement, DPI and foreground recovery in Studio itself.
 Do not rely on the current diagnostic's single-thread event processing model
 to integrate with Studio's worker and main-thread lifecycle.
 
@@ -137,6 +137,95 @@ demonstrate live text editing inside a texture.
 No real participant data, installed application, strict timing enforcement,
 physical display onset, EEG output or macOS presentation were tested. This
 decision covers the isolated Windows probe only.
+
+### Phase 1B — Fullscreen comparison on Windows
+
+**Decision.** Keep live Qt Quick for design flexibility. Use two persistent
+fullscreen windows and change the foreground window over a shared background.
+The prepared single surface returned faster. It still needs manually mapped
+input and pre-rendered variants for every interactive state. The small delay
+with live Qt occurred outside the timed stream. Both remain isolated prototypes.
+
+[Try one condition](../../../scripts/participant_probe/README.md) with no study,
+hardware output or participant record. The 240-frame Studio warmup includes
+120 frames of fixation. The 100 stimulus frames take about 1.67 seconds at
+60 Hz. Timing from Start to the first question includes the handoff, warmup,
+stream and return. Pages awaiting an answer are self-paced.
+
+- [x] **1B.1 Preserve the stimulus sequence.** Source baseline `d2b72f5`,
+  same environment and display as above, native Windows fullscreen at
+  1920 × 1080. The new compiled plan enables the default fixation cross and
+  lead-in, retaining the seed, stimulus order and marker pairs.
+  SHA-256 `bf4631b847de328b408e91ac3cb313e62c9ef19e7b43fb4931f25bcaeaa125ae`.
+- [x] **1B.2 Check foreground and cursor.** Initially, live Qt had two slow
+  intervals at the beginning of warmup and the first page sometimes lacked a
+  pointer. Explicitly restore the pointer on pages. Allow five neutral flips
+  for the compositor before the full warmup and count them in handoff time.
+  The foreground window, coverage of the primary display and cursor state are
+  checked at the transitions. Check focus and cursor at all three null callbacks.
+- [x] **1B.3 Compare consecutive trials.** Twenty per route, ten matched and
+  ten alternating navy pages per route. The handoff itself always uses slate.
+  Automatic tokens test edits, premature submission, a fifth choice, and the
+  expected responses. The table gives median (range) in milliseconds, including
+  the first trial. Times refer to software events. No capture or pixel reads
+  ran during these benchmarks.
+
+| Measure | Live Qt | Prepared single |
+| --- | ---: | ---: |
+| Start to engine entry | 184.88 (168.11–202.07) | 0.50 (0.24–1.40) |
+| Start to frame-zero callback | 4218.06 (4201.29–4235.28) | 4035.24 (4026.77–4036.02) |
+| Last warmup flip to frame zero | 16.67 (16.62–16.71) | 16.66 (16.63–16.70) |
+| First stimulus interval | 16.66 (16.63–16.72) | 16.66 (16.62–16.80) |
+| Terminal flip to question | 52.40 (51.81–55.17) | 16.74 (16.58–16.87) |
+| Start to question | 5937.08 (5919.80–5954.13) | 5718.63 (5710.26–5719.36) |
+
+Both completed 2,000 of 2,000 stimulus frames and 60 expected null callbacks
+per route. No interval exceeded 25 ms in warmup, onset or playback. The worst
+stimulus intervals were 18.53 ms (live) and 18.29 ms (prepared). Neutral
+settling flips preceding the live warmup took up to 57.26 ms. These were
+identical solid backgrounds. All scripted answers matched, with no stray stream
+keys, foreground failures or unexpected cursor states across 400 page, boundary
+and marker records. Windows reported the pointer visible on participant pages
+and hidden at stream entry, frames 0, 40 and 90, and offset. Both launches
+exited normally.
+
+- [x] **1B.4 Interrupt and recover.** On each route a controlled loss of
+  foreground to the probe's own Qt window at the handoff and separately at
+  frame zero cancelled the attempt with exit 2. Fresh launches completed.
+  Exclude aborted trials from timing. Never resume a partially presented stream.
+  Computer Use sent Escape on instructions, during PsychoPy playback and
+  after making a selection on return. Each cancelled cleanly with exit 2.
+  The post-benchmark input changes preserve Escape when the engine clears
+  queued keys and discard answers delivered before a page's first swap.
+  Same-page edits retain rapid input. After these changes, each route repeated
+  two fullscreen trials with alternating backgrounds and one decorated trial.
+  All six completed with the expected 100 frames, correct responses, no focus
+  misses or stray stream keys and no stimulus interval above 25 ms.
+- [x] **1B.5 Check actual participant pages.** Computer Use verified the
+  instruction, four study pictures, neutral background, eight choices,
+  confidence and completion pages in the saved demo. The live windows retained
+  the same handles. A first mouse press and, separately, a first number key
+  registered on return. Both workflows completed with choices 1, 3, 6, 8 and
+  rating 4. No desktop, taskbar or title bar appeared in captured pages.
+  Fullscreen OpenGL capture could retain the initial frame. On the prepared
+  route, post-flip window titles and the recorded answers verified progression.
+  Separate `--check-draws` runs checked the central 192 × 192 pixels of each
+  back buffer on both routes. Each had 120 uniform draws, 120 fixation draws
+  (108 changed pixels), 100 shape draws (11,497–11,578 changed pixels)
+  and a final fixation draw. Exclude these checks from timing comparisons.
+
+**Definition of done.** Both probes can be replayed and the short launcher
+can be tried directly. Fourteen visible-suite tests passed with the known
+recoverable Qt COM diagnostic. Focused docs, GUI, engine and repo checks
+passed (13, 214, 657 and 90 tests). Two repo tests skipped for Windows
+symlink permissions and the optional engine in the developer environment.
+The standalone source probe uses Test Mode, ID 0, null markers, the event
+keyboard and relaxed timing checks.
+This is a source feasibility result at one display size and scale. Window
+captures and rendering checks do not establish continuous visibility or
+rule out a single-frame desktop or cursor flash. Physical display timing,
+hardware markers, installed acquisition, other displays and the Studio
+worker lifecycle remain unverified. Phase 2 still requires approval.
 
 ## Phase 2 — Build the presentation components
 

@@ -29,7 +29,7 @@ _SEED = 311
 _DPI = (FIGURE_EXPORT_DPI, FIGURE_EXPORT_DPI)
 
 
-def build_stream(root: Path) -> RunSpec:
+def build_stream(root: Path, *, fullscreen: bool = False) -> RunSpec:
     """Compile two 6 Hz cycles of four disks and a diamond, without fixation targets."""
     sets = []
     for role in ("base", "oddball"):
@@ -49,14 +49,18 @@ def build_stream(root: Path) -> RunSpec:
             resolution=ImageResolution(width_px=256, height_px=256), image_count=3,
         ))
 
+    # Fullscreen uses Studio's default cross lead-in, within the engine warmup.
+    presentation = ProjectPresentationSettings()
+    if not fullscreen:
+        presentation.pre_stream_fixation_seconds = 0
     project = ProjectFile(
         meta=ProjectMeta(project_id="probe", name="Handoff", template_id="fpvs_6hz_every5_v1"),
         settings=ProjectSettings(
             display=DisplaySettings(background_color="#303C46"),
-            presentation=ProjectPresentationSettings(pre_stream_fixation_seconds=0),
+            presentation=presentation,
             session=SessionSettings(block_count=1, session_seed=_SEED),
             fixation_task=FixationTaskSettings(
-                show_cross=False, enabled=False, accuracy_task_enabled=False,
+                show_cross=fullscreen, enabled=False, accuracy_task_enabled=False,
                 participant_tutorial_enabled=False,
             ),
         ),

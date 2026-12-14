@@ -5,7 +5,23 @@ pages around one real Studio image stream. It does not modify the app, read a
 study or create a visit. Use only synthetic inputs. See the
 [Phase 1 decision and scope](../../docs/exec-plans/active/participant-screen-designer.md).
 
-## Run
+## Try the short condition
+
+In this checkout, double-click [Try picture memory.cmd](Try%20picture%20memory.cmd)
+on the Windows test machine. Use the primary display at 100% scaling and 60 Hz.
+After startup, press Space to see four pictures and Space again to start. A
+plain background gives way to a fixation cross and a short sequence of shapes.
+Expect the first question about six seconds after Start. Human-paced pages wait
+for your input. Selecting four pictures enables Submit. Press Enter, rate your
+confidence from 1 to 5, then press Enter to finish. Escape cancels.
+
+This launcher uses **dual fullscreen**. It resolves the checkout relative to
+itself and uses its Python 3.11 engine environment, or the local developer
+environment if the engine environment is absent. It creates its test condition
+in a temporary folder each time. Closing or interrupting the demo discards the
+trial. Run it again to start fresh. No hardware output or study files are needed.
+
+## Run from source
 
 Use a visible Windows desktop at 100% scaling on the primary display. The
 comparison used Python 3.11 with Studio's engine and developer dependencies.
@@ -16,30 +32,34 @@ engine environment has an older Studio wheel. Pin imports to this checkout.
 ```powershell
 $python = '.tmp/trial/engine-311/Scripts/python.exe'
 $env:PYTHONPATH = (Resolve-Path ./src).Path
-& $python -B -m scripts.participant_probe.run dual
-& $python -B -m scripts.participant_probe.run single
+& $python -B -m scripts.participant_probe.run dual --fullscreen
+& $python -B -m scripts.participant_probe.run single --fullscreen
 ```
 
-- **dual** keeps the PsychoPy window open under the live Qt Quick window. It
-  hides Qt before playback and requests focus for Qt on return.
+- **dual** keeps both fullscreen windows open. Qt presents a solid background
+  matching the already open PsychoPy window. The probe changes the foreground
+  window and flips five neutral frames to let compositing settle before the full
+  engine warmup. After the terminal fixation it restores the matching background,
+  then raises Qt for recognition. No Qt event loop runs in the stimulus stream.
 - **single** captures QML pages and selected tile variants behind a preparation
-  cover in a visible Qt Quick window. It closes that window before the session.
+  cover in a visible Qt Quick window. It closes that window before instructions.
   PsychoPy then presents the textures and maps participant presses to the
   captured layout. Only the eight selected tiles and Submit need alternative
   textures. This tests fixed screens, not live editing or animation.
 
-Use Space or click Begin. Remember the four pictures. Start the sequence
-with Space or Start. After playback, select four pictures using clicks or
-keys 1–8. Revise a selection, submit with Enter, choose confidence 1–5,
-then finish with Enter. Escape cancels with exit code 2. An idle input wait
-times out after four minutes. Add `--small` for 800 × 500 instead of 960 × 600.
+Use the mouse or keyboard. Keys 1–8 toggle recognition choices. Escape or
+fullscreen focus loss cancels with exit code 2. An idle input wait times out
+after four minutes. Omit `--fullscreen` for the original decorated comparison
+at 960 × 600, or use `--small` for 800 × 500. That dual route hides Qt during
+playback. The windowed fixture uses 12 warmup frames and no fixation.
 
-For a balanced comparison, let each invocation finish before the next and
-keep the desktop foreground clear throughout.
+For the fullscreen comparison, keep the foreground clear. The first trial
+matches the stream background. Subsequent trials alternate the matching slate
+and contrasting navy page backgrounds, keeping the transition color constant.
 
 ```powershell
-foreach ($mode in 'dual','single','single','dual') {
-    & $python -B -m scripts.participant_probe.run $mode --auto --repeat 5
+foreach ($mode in 'dual','single') {
+    & $python -B -m scripts.participant_probe.run $mode --fullscreen --auto --alternate --repeat 20
     if ($LASTEXITCODE -ne 0) { throw "Probe failed for $mode" }
 }
 ```
@@ -47,7 +67,19 @@ foreach ($mode in 'dual','single','single','dual') {
 `--auto` supplies tokens after 80 ms per prompt. It attempts early submission,
 revises a foil and tries an extra selection. It checks the four final IDs and
 rating. It does not inject native input. Check actual clicks and key presses
-separately. To run the registered visible Qt tests without starting PsychoPy,
+separately. To interrupt at the start of the transfer or at the frame-zero
+marker, add `--interrupt handoff` or `--interrupt stream` to a single fullscreen
+`--auto` trial. The probe deliberately raises its own Qt window. Expect an
+aborted record, then run a fresh trial without interruption to verify recovery.
+Do not mix the interrupted trial with normal timing measurements.
+
+For an independent draw check, run each route once with `--fullscreen --auto
+--check-draws`. This diagnostic reads a central 192 × 192 pixel area of the
+probe's own back buffer before each swap. It checks the blank, fixation,
+stimulus and terminal fixation phases by pixel count. It cannot establish
+physical presentation. Discard these runs when comparing timing.
+
+To run the registered visible Qt tests without starting PsychoPy,
 use a fresh PowerShell session in the checkout.
 
 ```powershell
@@ -60,8 +92,9 @@ $env:QSG_RENDER_LOOP = 'basic'
 
 Only lines beginning with `PROBE` are diagnostic JSON. Each launch uses a
 temporary profile, a seeded run, Test Mode, ID 0, a foreground event keyboard,
-decorated windows and a clocked null backend. The run contains 100 frames at
-a requested 60 Hz, preceded by 12 warmup frames. No strict timing rejection,
+and a clocked null backend. Fullscreen uses 240 warmup frames, including the
+120-frame fixation lead-in, and 100 stimulus frames at a requested 60 Hz.
+That is about 5.67 seconds, plus the handoff and terminal flip. No strict timing rejection,
 physical trigger output, display calibration or installed acquisition is involved.
 The fixture uses a fixed study and recognition order to isolate presentation.
 
@@ -69,18 +102,26 @@ The fixture uses a fixed study and recognition order to isolate presentation.
   and attaching the surface including initial texture upload. They exclude
   imports, fixture generation and participant waits.
 - `enter_ms` measures release of the study page through the focus check before
-  calling the engine. `to_frame_zero_ms` starts at the same instant and includes
+  calling the engine. `settle_ms` reports individual neutral flips within that
+  time for dual fullscreen. `to_frame_zero_ms` starts at the same instant and includes
   engine preparation and warmup through the first null marker callback.
 - `offset_ms` measures from PsychoPy's terminal flip stamp through the first
   recognition presentation. `return_ms` starts later, when the engine returns.
   `edits_ms` covers each recognition redraw. Qt waits for a frame swap signal
   and PsychoPy waits for flip return. These software milestones differ and
   neither establishes when pixels became visible.
+- `total_ms` covers Start through the first presentation of recognition.
+  `onset_ms` covers the last warmup flip to frame zero. `first_ms` covers the
+  first stimulus interval. `warmup_over_25_ms` counts long warmup intervals.
 - `frames`, `hz`, `max_ms` and `over_25_ms` describe the stream. The last field
   counts intervals longer than 1.5 nominal frames. `markers` records the
   frame and code pairs received by the null backend. `focus_misses` samples
-  foreground ownership after each page and at both ends of playback. It does
-  not monitor the desktop continuously.
+  foreground ownership after each page and at both ends of playback.
+  Fullscreen also checks both active window bounds, foreground ownership at
+  the three null callbacks, and Windows cursor visibility. Expect `cursor`
+  to be true for pages, false during playback and free of mismatch entries.
+  A finished run still requires review for anomalies. These are point samples.
+  They cannot exclude a one-frame compositing artifact or establish physical timing.
 
 The prototype deliberately exercises private engine interfaces in an isolated
 script. Keep it out of participant launches and do not transfer its fixed

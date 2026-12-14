@@ -7,8 +7,8 @@ from pathlib import Path
 from time import perf_counter, sleep
 
 from PIL import Image
-from PySide6.QtCore import QPointF, QSize, QUrl
-from PySide6.QtGui import QFontDatabase, QGuiApplication, QImage
+from PySide6.QtCore import QPointF, QSize, Qt, QUrl
+from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication, QImage
 from PySide6.QtQuick import QQuickItem, QQuickView
 
 STUDY = (6, 1, 8, 3)
@@ -36,13 +36,22 @@ def visual_items(parent):
 
 
 class Pages:
-    def __init__(self, cards, size):
+    def __init__(self, cards, size, *, fullscreen=False):
         repo = Path(__file__).resolve().parents[2]
         font = repo / "src/fpvs_studio/assets/fonts/OpenSans-Regular.ttf"
         if QFontDatabase.addApplicationFont(str(font)) < 0:
             raise RuntimeError("Cannot load Studio's Open Sans font.")
         self.view = view = QQuickView()
+        self.fullscreen = fullscreen
         view.setTitle("Studio probe | Qt Quick")
+        if fullscreen:
+            view.setFlags(
+                Qt.WindowType.Window
+                | Qt.WindowType.FramelessWindowHint
+                | Qt.WindowType.WindowStaysOnTopHint
+            )
+            view.setScreen(QGuiApplication.primaryScreen())
+            view.setColor(QColor("#303c46"))
         view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
         view.setSource(QUrl.fromLocalFile(str(Path(__file__).with_name("Screen.qml").absolute())))
         if view.status() != QQuickView.Status.Ready:
@@ -58,7 +67,10 @@ class Pages:
         view.setMinimumSize(QSize(*size))
         view.setMaximumSize(QSize(*size))
         view.resize(*size)
-        view.show()
+        if fullscreen:
+            view.showFullScreen()
+        else:
+            view.show()
         wait_until(lambda: view.isExposed() and self.frames > 0)
         self.size = (view.width(), view.height())
         self.rects = {}
@@ -74,14 +86,27 @@ class Pages:
             raise RuntimeError("A memory picture failed to load.")
 
     def show(self, page, bits=0):
-        if self.root.property("page") != page:
-            self.discard_previous()
+        changed = self.root.property("page") != page or self.root.property("preparing")
         self.layout(page, bits)
         self.root.setProperty("preparing", False)
+        self.root.setProperty("covered", False)
+        self.present()
+        if changed:
+            # Native events may be dispatched while waiting for the first swap.
+            self.discard_previous()
+
+    def theme(self, matched):
+        self.root.setProperty("night", QColor("#303c46" if matched else "#122333"))
+
+    def cover(self):
+        self.root.setProperty("covered", True)
+        self.present()
+
+    def present(self):
         before = self.frames
         if not self.view.isVisible():
             self.view.show()
-        if not self.view.isActive():
+        if self.fullscreen or not self.view.isActive():
             self.view.raise_()
             self.view.requestActivate()
         self.view.update()
@@ -111,7 +136,7 @@ class Pages:
             raise RuntimeError("The captured layout has unexpected dimensions.")
         return Image.frombytes("RGBA", self.size, bytes(img.constBits())).convert("RGB")
 
-    def prepare(self):
+    def prepare(self, *, close=True):
         # One selected tile per picture, not a full screen for every selection set.
         images = {page: self.snapshot(page) for page in (0, 1, 2, 4, 3)}
         self.rects = {"score" + str(i): self.bounds("score" + str(i)) for i in range(5)}
@@ -126,8 +151,9 @@ class Pages:
             images["next"] = marked.crop(self.rects["next"])
         self.snapshot(0)
         self.rects["center"] = self.bounds("next")
-        self.view.close()
-        QGuiApplication.processEvents()
+        if close:
+            self.view.close()
+            QGuiApplication.processEvents()
         return images
 
     def hit(self, page, x, y):

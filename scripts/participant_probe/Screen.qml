@@ -16,12 +16,14 @@ Item {
     readonly property real unit: Math.min(width / 960, height / 600)
     readonly property color ink: "#f3f7f6"
     readonly property color mint: "#80e1c6"
-    readonly property color night: "#122333"
+    property color night: "#122333"
+    property bool covered: false
     readonly property color muted: "#c2d3df"
     focus: true
     Keys.onPressed: event => {
-        if (event.isAutoRepeat || preparing) return
+        if (event.isAutoRepeat) return
         if (event.key === Qt.Key_Escape) action("abort")
+        else if (preparing || covered) return
         else if (event.key === Qt.Key_Space) action("space")
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) action("return")
         else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_8)
@@ -199,9 +201,10 @@ Item {
     }
     Rectangle {
         anchors.fill: parent
-        color: root.night
-        visible: root.preparing
+        color: root.covered ? "#303c46" : root.night
+        visible: root.preparing || root.covered
         Label {
+            visible: !root.covered
             anchors.centerIn: parent
             font.pixelSize: 22 * root.unit
             text: "Preparing pictures…"
