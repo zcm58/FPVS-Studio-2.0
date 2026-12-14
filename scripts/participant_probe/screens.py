@@ -105,7 +105,10 @@ class Pages:
     def present(self):
         before = self.frames
         if not self.view.isVisible():
-            self.view.show()
+            if self.fullscreen:
+                self.view.showFullScreen()
+            else:
+                self.view.show()
         if self.fullscreen or not self.view.isActive():
             self.view.raise_()
             self.view.requestActivate()

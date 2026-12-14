@@ -214,3 +214,49 @@ def test_draw_check_rejects_missing_stimulus_and_stale_terminal_image():
             validate_counts(bad)
     with pytest.raises(RuntimeError, match="number of swaps"):
         validate_counts(frames[:-1])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows foreground handle")
+def test_instructions_are_ready_before_psychopy_window(pages, monkeypatch):
+    # Exercise fullscreen ownership with a normal test-sized visible Qt surface.
+    pages.fullscreen = True
+    engine = Mock()
+    display = Display(pages, engine, {})
+    monkeypatch.setattr(display, "focus", Mock())
+    pages.theme(True)
+    for page in (0, 1):
+        display.show(page)
+        engine.open_session.assert_not_called()
+        engine._require_window.assert_not_called()
+        assert display.handle is None and pages.view.isExposed()
+        frame = pages.view.grabWindow()
+        left, top, _, bottom = pages.bounds("next")
+        assert frame.pixelColor(left + 18, (top + bottom) // 2).name() == "#80e1c6"
+        QTest.keyClick(pages.view, Qt.Key.Key_Space)
+        assert display.receive(None) == "space"
+    display.close()
+    engine._require_window.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows foreground handle")
+def test_return_hides_playback_before_accepting_answers(pages, monkeypatch):
+    pages.fullscreen = True
+    display = Display(pages, Mock(), {})
+    monkeypatch.setattr(display, "focus", Mock())
+    handle = display.handle = Mock(visible=True)
+    seen = []
+
+    def hide(visible):
+        assert not visible
+        assert pages.view.isExposed() and pages.root.property("page") == 2
+        seen.append(pages.frames)
+        handle.visible = False
+        pages.actions.append("2")
+
+    handle.set_visible.side_effect = hide
+    display.show(2)
+    handle.set_visible.assert_called_once_with(False)
+    assert pages.frames > seen[0]
+    assert not pages.actions
+    _click(pages, "card7")
+    assert display.receive(None) == "8"

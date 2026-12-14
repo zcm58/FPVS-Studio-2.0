@@ -37,3 +37,9 @@ def check_surface(hwnd, size):
         raise RuntimeError(
             "A presentation window is minimized or does not cover the primary display."
         )
+
+
+def check_hidden(hwnd):
+    """Focus alone cannot tell us whether a competing fullscreen surface is still mapped."""
+    if ctypes.windll.user32.IsWindowVisible(wt.HWND(hwnd)):
+        raise RuntimeError("The inactive fullscreen window is still visible.")

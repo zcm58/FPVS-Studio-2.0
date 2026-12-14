@@ -11,8 +11,9 @@ In this checkout, double-click [Try picture memory.cmd](Try%20picture%20memory.c
 on the Windows test machine. Use the primary display at 100% scaling and 60 Hz.
 After startup, press Space to see four pictures and Space again to start. A
 plain background gives way to a fixation cross and a short sequence of shapes.
-Expect the first question about six seconds after Start. Human-paced pages wait
-for your input. Selecting four pictures enables Submit. Press Enter, rate your
+The first Start opens PsychoPy and took about 8.6 seconds to reach the first
+question on this machine. Repeats took about six seconds. Pages wait for your
+input. Selecting four pictures enables Submit. Press Enter, rate your
 confidence from 1 to 5, then press Enter to finish. Escape cancels.
 
 This launcher uses **dual fullscreen**. It resolves the checkout relative to
@@ -36,11 +37,11 @@ $env:PYTHONPATH = (Resolve-Path ./src).Path
 & $python -B -m scripts.participant_probe.run single --fullscreen
 ```
 
-- **dual** keeps both fullscreen windows open. Qt presents a solid background
-  matching the already open PsychoPy window. The probe changes the foreground
-  window and flips five neutral frames to let compositing settle before the full
-  engine warmup. After the terminal fixation it restores the matching background,
-  then raises Qt for recognition. No Qt event loop runs in the stimulus stream.
+- **dual** starts with only Qt visible. The first Start creates the fullscreen
+  PsychoPy window. Once its neutral background is ready, Qt hides for playback.
+  Five neutral flips precede the normal warmup. On return, Qt presents the
+  question, the probe hides PsychoPy, then Qt redraws before accepting answers.
+  The two windows are reused on repeats. No Qt event loop runs in the stream.
 - **single** captures QML pages and selected tile variants behind a preparation
   cover in a visible Qt Quick window. It closes that window before instructions.
   PsychoPy then presents the textures and maps participant presses to the
@@ -100,7 +101,11 @@ The fixture uses a fixed study and recognition order to isolate presentation.
 
 - `qml_ms`, `engine_ms`, `setup_ms` time page preparation, opening the engine,
   and attaching the surface including initial texture upload. They exclude
-  imports, fixture generation and participant waits.
+  imports, fixture generation and participant waits. When dual fullscreen defers
+  opening, `engine_ms` is null. The trial's `open_ms` reports opening and
+  attachment within `enter_ms` and `total_ms`. It is zero on repeats.
+  Interactive live pages report the page index, selection count and whether
+  the engine window has been opened.
 - `enter_ms` measures release of the study page through the focus check before
   calling the engine. `settle_ms` reports individual neutral flips within that
   time for dual fullscreen. `to_frame_zero_ms` starts at the same instant and includes
@@ -117,8 +122,9 @@ The fixture uses a fixed study and recognition order to isolate presentation.
   counts intervals longer than 1.5 nominal frames. `markers` records the
   frame and code pairs received by the null backend. `focus_misses` samples
   foreground ownership after each page and at both ends of playback.
-  Fullscreen also checks both active window bounds, foreground ownership at
-  the three null callbacks, and Windows cursor visibility. Expect `cursor`
+  Fullscreen checks active window bounds, foreground ownership at the
+  three null callbacks and Windows cursor visibility. Live fullscreen also
+  verifies that the inactive native window is hidden. Expect `cursor`
   to be true for pages, false during playback and free of mismatch entries.
   A finished run still requires review for anomalies. These are point samples.
   They cannot exclude a one-frame compositing artifact or establish physical timing.

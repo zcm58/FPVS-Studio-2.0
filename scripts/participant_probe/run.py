@@ -14,7 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter, sleep
 
-from .desktop import check_surface, cursor_visible
+from .desktop import check_hidden, check_surface, cursor_visible
 
 
 def ms(start, finish):
@@ -35,8 +35,8 @@ class Display:
     def __init__(self, pages, engine, images):
         self.pages = pages
         self.engine = engine
-        self.win = engine._require_window()
-        self.handle = self.win.winHandle
+        self.win = None
+        self.handle = None
         self.textures = {}
         self.page = None
         self.down = set()
@@ -47,6 +47,13 @@ class Display:
         self.interrupted = False
         self.foreground = ctypes.windll.user32.GetForegroundWindow
         self.foreground.restype = ctypes.c_void_p
+        if not (self.dual and pages.fullscreen):
+            self.attach_window(images)
+
+    def attach_window(self, images):
+        pages, engine = self.pages, self.engine
+        self.win = engine._require_window()
+        self.handle = self.win.winHandle
         self.handle.set_caption("Studio probe | PsychoPy")
         width, height = pages.size
         if (
@@ -130,9 +137,11 @@ class Display:
             if self.pages.fullscreen:
                 raise RuntimeError(f"Foreground check failed at {where}.")
         if self.pages.fullscreen:
-            check_surface(self.handle._hwnd, self.pages.size)
-            if self.dual:
-                check_surface(int(self.pages.view.winId()), self.pages.size)
+            check_surface(expected, self.pages.size)
+            if qt and self.handle is not None:
+                check_hidden(self.handle._hwnd)
+            if self.dual and not qt:
+                check_hidden(int(self.pages.view.winId()))
             visible = cursor_visible()
             self.cursor.setdefault(where, visible)
             if visible != where.startswith("page"):
@@ -144,7 +153,13 @@ class Display:
         self.bits = bits
         if self.dual:
             self.pages.show(page, bits)
-            if self.pages.fullscreen:
+            if self.pages.fullscreen and self.handle is not None:
+                if self.handle.visible:
+                    # Qt has swapped the next page. Retire the other native
+                    # surface, then require a fresh swap with Qt alone.
+                    self.handle.set_visible(False)
+                    self.pages.present()
+                    self.pages.discard_previous()
                 self.handle.set_mouse_platform_visible(True)
         else:
             self.handle.switch_to()
@@ -171,13 +186,16 @@ class Display:
             if self.page == 2:
                 label += f" ({self.bits.bit_count()} of 4)"
             self.handle.set_caption(f"Studio probe | PsychoPy | {label}")
+        if self.dual and scripted is None and self.pages.fullscreen:
+            record(page=self.page, selected=self.bits.bit_count(), engine_open=self.win is not None)
         start = perf_counter()
         while True:
             if self.dual:
                 QGuiApplication.processEvents()
                 if not self.pages.view.isVisible():
                     raise Cancelled
-            self.handle.dispatch_events()
+            if self.handle is not None:
+                self.handle.dispatch_events()
             self.check_exit()
             if self.pages.fullscreen:
                 wanted = int(self.pages.view.winId()) if self.dual else self.handle._hwnd
@@ -195,29 +213,40 @@ class Display:
 
     def check_exit(self):
         if "abort" in self.keys:
-            raise Cancelled("Participant page cancelled.")
+            raise Cancelled(f"Participant page {self.page} cancelled.")
         if "error" in self.keys:
             raise RuntimeError("QML failed to load an image.")
 
     def interrupt_with_own_window(self):
         # Simulate another foreground owner without switching to unrelated apps.
-        if not self.dual:
-            self.pages.root.setProperty("covered", True)
-            self.pages.view.showFullScreen()
+        self.pages.root.setProperty("covered", True)
+        self.pages.view.showFullScreen()
         self.pages.view.raise_()
         self.pages.view.requestActivate()
         self.handle.dispatch_events()
 
-    def begin_playback(self, interrupt):
+    def begin_playback(self, interrupt, options, background):
         from PySide6.QtGui import QGuiApplication
 
+        self.open_ms = 0
         if self.dual:
             if self.pages.fullscreen:
-                # Both windows stay mapped. Swap their stacking order over the same matte.
                 self.pages.cover()
-            else:
-                self.pages.view.hide()
-                QGuiApplication.processEvents()
+                self.check_exit()
+                if self.handle is None:
+                    # Keep the first two pages independent of the OpenGL window.
+                    started = perf_counter()
+                    self.engine.open_session(runtime_options=options)
+                    self.attach_window({})
+                    self.open_ms = ms(started, perf_counter())
+                else:
+                    self.handle.set_visible(True)
+                self.handle.switch_to()
+                self.win.color = background
+                self.win.clearBuffer()
+                self.win.flip()
+            self.pages.view.hide()
+            QGuiApplication.processEvents()
             self.handle.activate()
             self.handle.dispatch_events()
         self.handle.switch_to()
@@ -264,9 +293,10 @@ class Display:
         self.show(2)
 
     def close(self):
-        self.win.mouseVisible = True
+        if self.win is not None:
+            self.win.mouseVisible = True
         self.pages.view.close()
-        if self.engine._window is not None:
+        if self.handle is not None and self.engine._window is not None:
             self.handle.switch_to()
             for texture in self.textures.values():
                 texture.clearTextures()
@@ -320,7 +350,7 @@ def trial(display, root, spec, options, args, matched):
     if not scripted and display.pages.fullscreen and not display.dual:
         display.handle.set_caption("Studio probe | PsychoPy | Sequence")
     start = perf_counter()
-    display.begin_playback(interrupt)
+    display.begin_playback(interrupt, options, spec.display.background_color)
     acquired = perf_counter()
     audit = check_frames(display.win, display.pages.size) if args.check_draws else nullcontext()
     with audit as counts:
@@ -356,6 +386,7 @@ def trial(display, root, spec, options, args, matched):
         raise RuntimeError("Marker sequence changed.")
     metrics = dict(
         matched=matched,
+        open_ms=display.open_ms,
         settle_ms=display.settle_ms,
         onset_ms=display.engine.onset_ms,
         first_ms=round(intervals[0] * 1000, 3),
@@ -450,9 +481,11 @@ def execute(args, root):
     pages = None
     display = None
     try:
-        engine.open_session(runtime_options=options)
+        deferred = args.fullscreen and args.mode == "dual"
+        if not deferred:
+            engine.open_session(runtime_options=options)
         opened = perf_counter()
-        if args.fullscreen:
+        if args.fullscreen and not deferred:
             win = engine._require_window()
             check_surface(win.winHandle._hwnd, size)
             win.mouseVisible = True
@@ -482,7 +515,7 @@ def execute(args, root):
             device=screen.name(),
             plan=hashlib.sha256(spec.model_dump_json().encode()).hexdigest(),
             qml_ms=ms(opened, prepared),
-            engine_ms=ms(started, opened),
+            engine_ms=None if deferred else ms(started, opened),
             setup_ms=ms(prepared, perf_counter()),
         )
         images.clear()

@@ -140,8 +140,9 @@ decision covers the isolated Windows probe only.
 
 ### Phase 1B — Fullscreen comparison on Windows
 
-**Decision.** Keep live Qt Quick for design flexibility. Use two persistent
-fullscreen windows and change the foreground window over a shared background.
+**Revised decision.** Keep live Qt Quick. Start with Qt alone and hide the
+inactive window at each handoff. The original comparison below predates the
+[blank startup correction](#phase-1c--blank-startup-correction).
 The prepared single surface returned faster. It still needs manually mapped
 input and pre-rendered variants for every interactive state. The small delay
 with live Qt occurred outside the timed stream. Both remain isolated prototypes.
@@ -226,6 +227,33 @@ captures and rendering checks do not establish continuous visibility or
 rule out a single-frame desktop or cursor flash. Physical display timing,
 hardware markers, installed acquisition, other displays and the Studio
 worker lifecycle remain unverified. Phase 2 still requires approval.
+
+### Phase 1C — Blank startup correction
+
+**Reported on Windows at `41d19cd`.** The participant saw a blank slate
+screen until cancelling. A captured Qt window and a successful focus check
+had missed the problem. The blank matched the underlying PsychoPy surface.
+The exact cause on the physical display was not established.
+
+- [x] Create the live fullscreen PsychoPy window only after the study page's
+  Start action. The instructions and study page now have no competing window.
+- [x] Hide Qt after the neutral PsychoPy flip. On return, present the question,
+  hide PsychoPy and redraw Qt before accepting responses. Verify that the
+  inactive window is hidden and the active one covers the primary display.
+- [x] Retest the saved launcher. Computer Use, without raising either window,
+  showed the instructions, study pictures and recognition page. It listed only
+  Qt before Start, only PsychoPy during playback and only Qt after return.
+  A first click selected the sailboat. Escape closed the demo. The startup
+  log confirmed the engine window was absent on both initial pages.
+- [x] Check cold and repeated playback. Two consecutive automatic trials on
+  the same 60 Hz setup took 8.57 s and 5.92 s from Start to recognition.
+  The first includes 2.70 s of window creation. Both finished all 100 frames
+  with the expected answers, markers and cursor states and no focus misses
+  or intervals over 25 ms in warmup or playback. All 18 visible tests passed.
+
+**Gate.** The earlier 20-trial live timing table describes the superseded
+implementation. Repeat the longer comparison before integration. A person
+at the monitor still needs to confirm visibility. Phase 2 remains paused.
 
 ## Phase 2 — Build the presentation components
 
