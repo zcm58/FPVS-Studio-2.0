@@ -450,7 +450,7 @@ def test_setup_wizard_fpvs_rates_persist_and_report_exact_or_approximate_timing(
     editor.oddball_every_n_spin.setValue(6)
     assert [
         editor.refresh_hz_combo.itemData(index) for index in range(editor.refresh_hz_combo.count())
-    ] == [59.94, 60.0, 60.02, 120.0, 144.0, 240.0]
+    ] == [59.94, 60.0, 60.02, 100.0, 120.0, 144.0, 240.0]
     assert editor.refresh_is_verified() is False
     assert not editor.timing_status_label.isVisible()
     assert editor.timing_is_compatible()
@@ -474,7 +474,7 @@ def test_setup_wizard_fpvs_rates_persist_and_report_exact_or_approximate_timing(
     assert editor.timing_report().timing_is_exact is True
     assert "Windows mode 144.000 Hz (144/1)" in editor.timing_status_label.toolTip()
     assert "PsychoPy observed 143.920 Hz" in editor.timing_status_label.toolTip()
-    assert "Display verified at 144 Hz" in editor.timing_status_label.text()
+    assert "Display 1 verified at 144 Hz (measured 143.920 Hz)" in editor.timing_status_label.text()
     assert "24 frames/stimulus" in editor.timing_summary_label.text()
     assert "144 frames/oddball" in editor.timing_summary_label.text()
     assert "condition 146.0 s" in editor.timing_summary_label.text()
@@ -534,7 +534,8 @@ def test_setup_wizard_fpvs_rates_persist_and_report_exact_or_approximate_timing(
     assert window.document.project.settings.display.preferred_refresh_hz == 60.02
     assert guide.timing_refresh_hz_combo.currentData() == 60.02
     assert window.run_page.refresh_hz_combo.currentData() == 60.02
-    assert "Display verified at 60.02 Hz" in editor.timing_status_label.text()
+    status = editor.timing_status_label.text()
+    assert "Display 1 verified at 60.02 Hz (measured 60.018 Hz)" in status
     assert "Toolbox uses a 60 Hz FFT basis" in editor.timing_status_label.text()
     assert editor.timing_status_label.property("statusState") == "warning"
     assert "Windows mode 60.000 Hz (60/1)" in editor.timing_status_label.toolTip()

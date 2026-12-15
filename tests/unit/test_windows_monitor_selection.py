@@ -67,6 +67,50 @@ def test_native_monitor_list_rejects_unusable_topology(monkeypatch, failure, fla
         windows_display.query_windows_monitors()
 
 
+def test_picker_joins_rates_by_name_in_one_snapshot_and_isolates_mirrors(monkeypatch):
+    _fake_monitor_api(monkeypatch)
+    paths = [
+        windows_display._ActiveDisplayPath(r"\\.\DISPLAY1", 240, 1, False),
+        windows_display._ActiveDisplayPath(r"\\.\DISPLAY2", 100, 1, False),
+    ]
+    reads = []
+
+    def snapshot(_):
+        reads.append(1)
+        return paths
+
+    monkeypatch.setattr(windows_display, "_query_active_display_paths", snapshot)
+    second, first = windows_display.query_windows_monitor_choices()
+    assert second.mode.hz == 100 and first.mode.hz == 240 and first.primary
+    assert len(reads) == 1
+    paths.append(paths[0])
+    second, first = windows_display.query_windows_monitor_choices()
+    assert second.mode.hz == 100 and first.mode is None
+    with pytest.raises(WindowsDisplayModeError, match="multiple active"):
+        windows_display.query_windows_display_mode(first.device_name)
+
+
+@pytest.mark.parametrize("failure", [None, "unmapped", "missing", "empty"])
+def test_realized_window_uses_native_monitor_without_fallback(monkeypatch, failure):
+    def lookup(hwnd, flags):
+        assert hwnd == 123 and flags == 0
+        return 0 if failure == "unmapped" else 456
+
+    def info(handle, pointer):
+        assert handle == 456
+        pointer._obj.szDevice = "" if failure == "empty" else r"\\.\DISPLAY2"
+        return int(failure != "missing")
+
+    monkeypatch.setattr(windows_display, "_load_user32", lambda: SimpleNamespace(
+        MonitorFromWindow=lookup, GetMonitorInfoW=info,
+    ))
+    if failure:
+        with pytest.raises(WindowsDisplayModeError, match="identify"):
+            windows_display.windows_window_device_name(123)
+    else:
+        assert windows_display.windows_window_device_name(123) == r"\\.\DISPLAY2"
+
+
 def test_selected_mode_matches_device_without_using_primary(monkeypatch):
     monkeypatch.setattr(windows_display, "_load_user32", object)
     monkeypatch.setattr(windows_display, "_query_active_display_paths", lambda _: [
@@ -123,6 +167,17 @@ def test_refresh_checks_and_probes_same_monitor(monkeypatch, selection):
     assert probed[0]["display_device_name"] == r"\\.\DISPLAY2"
     assert probed[0].get("display_index") is None
     assert options.get("display_index") == (1 if selection == "index" else None)
+
+
+def test_selected_monitor_cannot_be_substituted_by_a_native_query(monkeypatch):
+    set_module_platform(monkeypatch, display_mode, "win32")
+    monkeypatch.setattr(windows_display, "query_windows_display_mode",
+                        lambda _: windows_display.WindowsDisplayMode(r"\\.\DISPLAY1", 100, 1))
+    engine = cast(PresentationEngine, SimpleNamespace(measure_refresh_hz=lambda **kw: 100))
+    with pytest.raises(display_refresh.DisplayRefreshVerificationError, match="selected display"):
+        display_refresh.verify_primary_display_refresh(
+            engine, runtime_options={"display_device_name": r"\\.\DISPLAY2"},
+        )
 
 
 def _fake_screens(monkeypatch):

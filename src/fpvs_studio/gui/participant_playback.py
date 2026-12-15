@@ -31,6 +31,7 @@ from PySide6.QtQuick import QQuickWindow
 
 from fpvs_studio.core.participant_design import ParticipantStyle
 from fpvs_studio.engines.base import ResolvedTaskStep, TaskEngineInput
+from fpvs_studio.gui.monitor_selection_dialog import windows_monitor_screen
 from fpvs_studio.gui.participant_appearance import Appearances
 from fpvs_studio.gui.participant_input import TaskView, key_name
 from fpvs_studio.gui.participant_pages import build_task_page
@@ -51,7 +52,7 @@ def _display(options: Mapping[str, object]) -> tuple[QScreen, _Viewport]:
     """Qt may report a friendly monitor model instead of the Windows device name."""
     fullscreen = bool(options.get("fullscreen", True))
     device = options.get("display_device_name")
-    screen: QScreen | None = QGuiApplication.primaryScreen()
+    screen: QScreen | None
     physical = None
     if sys.platform == "win32":
         from fpvs_studio.runtime.windows_display import query_windows_monitors
@@ -64,14 +65,10 @@ def _display(options: Mapping[str, object]) -> tuple[QScreen, _Viewport]:
         if len(targets) != 1:
             raise RuntimeError("The requested participant display is no longer available.")
         target = targets[0]
-        # On Windows Qt scales monitor sizes, but preserves native desktop origins.
-        matches = [
-            s
-            for s in QGuiApplication.screens()
-            if s.geometry().topLeft() == QPoint(target.x, target.y)
-        ]
-        screen = matches[0] if len(matches) == 1 else None
+        screen = windows_monitor_screen(target)
         physical = (target.pixel_width, target.pixel_height)
+    else:
+        screen = QGuiApplication.primaryScreen()
     if screen is None:
         raise RuntimeError("Qt could not identify the requested participant display.")
     scale = screen.devicePixelRatio()

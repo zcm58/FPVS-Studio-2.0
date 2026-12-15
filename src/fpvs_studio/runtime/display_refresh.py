@@ -162,6 +162,13 @@ def _verify_primary_display_refresh_in_process(
     except DisplayModeError as exc:
         raise DisplayRefreshVerificationError(str(exc)) from exc
     if display_mode.platform_name == "Windows":
+        if isinstance(selected_name, str) and (
+            display_mode.display_name.casefold() != selected_name.casefold()
+        ):
+            raise DisplayRefreshVerificationError(
+                f"Windows returned {display_mode.display_name} for the selected display "
+                f"{selected_name}. Check the display settings and select the monitor again."
+            )
         probe_options["display_device_name"] = display_mode.display_name
     elif display_mode.platform_name == "macOS" and display_mode.display_device_name is not None:
         probe_options["display_device_name"] = display_mode.display_device_name
@@ -220,6 +227,13 @@ def _verify_primary_display_refresh_in_process(
             display_mode.display_name,
             display_mode.hz,
             display_mode.signal_refresh_hz,
+            psychopy_measured_hz,
+        )
+    else:
+        LOGGER.info(
+            "Display refresh for %s: nominal=%.6f Hz, PsychoPy probe=%.6f Hz.",
+            display_mode.display_name,
+            display_mode.hz,
             psychopy_measured_hz,
         )
 

@@ -8,6 +8,12 @@ January 2027**. Reserve a pilot before that week. Revisit priorities if the
 display lab or the production release is delayed. Work on the detection study
 can proceed independently once its timing dependencies are defined.
 
+**Current checkpoint, December 15.** Phase 1 is complete at `65dcdbc`.
+Phase 2 is in progress on `experimental/python-3.11`. Continue with
+the image-fidelity comparison and real dual-monitor matrix below. Preserve
+the distinction between the original six-phase participant designer plan
+and this seven-phase roadmap.
+
 ## How to resume
 
 Start at the first unchecked checkpoint in the current phase. Record the
@@ -48,18 +54,18 @@ study and Review workflow to `2240a9b`. Physical acceptance remains open.
 
 ## 2. Participant display, frame timing and image fidelity (1, 3, 4, 14)
 
-- [ ] Trace Setup, launch, reruns, native mode lookup, fullscreen probe,
+- [x] Trace Setup, launch, reruns, native mode lookup, fullscreen probe,
   PsychoPy playback and Qt participant screens on both branches. Identify
   where a selection can change or a check can be bypassed.
-- [ ] Make the Windows choice clear even with equal-size monitors. Include
+- [x] Make the experimental Windows choice clear even with equal-size monitors. Include
   the current mode, retain the intended display through the workflow and
   resolve the same device at every handoff. Require a fresh choice on loss
   or ambiguity. Never silently retarget to the primary.
-- [ ] Validate the chosen display's native refresh against fullscreen measured
+- [x] On experimental validate the chosen display's native refresh against fullscreen measured
   delivery **once per experiment**, before stimulation. Preserve optional
   Setup checks and clearly separate test overrides from acquisition. Reject
   unstable delivery, variable refresh and incompatible saved targets.
-- [ ] Test primary A at 240 Hz and selected B at 100 Hz, then reverse them.
+- [x] Simulate primary A at 240 Hz and selected B at 100 Hz, then reverse them.
   Include swapped screen order, identical resolutions, disconnects, changed
   modes, mirrored outputs, mixed DPI and an unapproved rate. At 100 Hz a
   5 Hz request takes 20 frames per image. A 6 Hz request cannot divide evenly.
@@ -69,6 +75,8 @@ study and Review workflow to `2240a9b`. Physical acceptance remains open.
   framebuffer and presented detail at different scale factors. Check soft
   images independently of dropped frames. Review the 5.77 Hz citation and
   distinguish refresh arithmetic from irregular presentation.
+- [ ] Adapt the shared changes to main and repeat the source and visible
+  checks in the Python 3.10 environment before a production candidate.
 - [ ] On a real mixed-rate Windows setup collect per-display native and
   observed rates, effective stimulus rate, frame intervals, drops, marker
   order, actual window location and visible artifacts. Compare one and
@@ -78,6 +86,62 @@ study and Review workflow to `2240a9b`. Physical acceptance remains open.
 **Done when** both supported launch paths either present on the verified
 display or stop with a useful error, timing and image findings are documented,
 and physical evidence identifies which configurations are qualified.
+
+### Phase 2 evidence and next actions
+
+**Shared baseline.** Main `c3b528d` and experimental `65dcdbc` already
+looked up a named Windows output, resolved its Pyglet index and compared
+native mode and measured delivery. Neither offered 100 Hz. The picker reset
+to primary, manual Run advice and calibration could use primary, and Windows
+had no check of the actual probe window. Experimental alone already disabled
+PsychoPy constructor timing on all playback windows. Keep that behavior
+when porting. A dry run of the shared patch against main identified
+`gui/runtime_settings_page.py`, `runtime/launcher.py` and
+`tests/unit/test_psychopy_engine.py` for manual adaptation. Keep main's
+engine creation and existing UI layout. Exclude experimental participant
+presenter code. No production changes were applied.
+
+**Experimental source.** See the [selection workflow](../../GUI_WORKFLOW.md#launch)
+and [runtime policy](../../RUNTIME_EXECUTION.md#session-flow). Windows remembers
+a confirmed GDI output only in the open Studio window. The picker, import,
+preview and launch show or use its native mode and dimensions. Reconfirm a
+missing choice. A device name identifies a Windows output, not a permanent
+physical panel serial number. Recheck the layout after re-cabling.
+Acquisition verifies one fullscreen observation per launch. It checks
+the actual window on both sides of that observation and checks Windows
+metadata on playback opening. Test/Pilot retains its Windows exception.
+Use **Check refresh rate** for an explicit observation.
+
+- Simulated four-condition launches selected 100 and 240 Hz independently.
+  One measurement covered each visit. The wrong monitor, changes during
+  the probe, changed modes, incompatible targets and unstable delivery stop
+  playback. Tests cover a negative desktop origin, 150% secondary scaling,
+  reordered screens, mirrored paths, cancellation and loss of selection.
+- A synthetic NumPy viewport of 3840 × 2160 previously produced a default
+  of 1920 × 1080 in stimulus sizing. The renderer now reads the real
+  drawable dimensions. Fixed calibration and source files remain unchanged.
+  Verify the reported soft images with original examples before assigning
+  a cause. Record physical width and viewing distance as well as resolution.
+- December 15 Windows source precommit passed 7,230 tests and 24 subtests
+  with 43 skips. Focused GUI verification passed 214 tests. Visible Qt
+  checks with simulated displays passed 137 with two expected advisory
+  skips. A focused rerun after the stale-verification fix passed 38.
+  The [scientific comparison](../../../scripts/compare_scientific_environments.py)
+  against `65dcdbc` matched all 24 compiled artifacts byte for byte,
+  image outputs, participant data and normalized report contents.
+  Raw CSV and XLSX hashes include varying write timestamps.
+- **One real display only.** Display 1 at 1920 × 1080 reported 60.000 Hz
+  and PsychoPy measured 59.979061 Hz in a standalone fullscreen refresh check.
+  No participant session or EEG output was involved. No physical 100/240 Hz
+  combination, tearing, optical timing or packaged build is qualified.
+
+**Next hardware pass.** Follow the [manual checks](../../GUI_WORKFLOW.md#launch)
+with two independent outputs at 240 and 100 Hz. Check 5 Hz (20 frames at
+100 Hz, 48 at 240 Hz) and uniform continuous 6 Hz (17 frames at 100 Hz,
+40 at 240 Hz). Confirm the warning and actual event order. Swap primary,
+unplug the chosen display between attempts, and change its mode between
+preflight and the next opening. Keep project hashes and session evidence.
+Do not alter the original study or collect participant data for diagnostics.
 
 ## 3. Production quality of life and shared experiment rules (5–9, 15)
 

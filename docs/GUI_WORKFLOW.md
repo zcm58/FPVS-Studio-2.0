@@ -333,11 +333,18 @@ a custom layout.
 
 Each Windows or Mac launch from Home or Run, including an eligible interrupted-condition re-run,
 detects connected desktop monitors in a worker before participant entry. With two or
-more monitors, **Choose experiment display** offers their display numbers, pixel dimensions
-and a **Primary** marker. The operating system's current primary monitor is preselected on every
-invocation. **Continue** uses the selection for this launch; **Cancel** stops it.
-With one monitor there is no selection dialog. Detection errors block launch with
-retry guidance. The selection never changes operating-system settings or project files.
+more monitors, **Choose experiment display** shows display numbers, physical pixel
+dimensions and a **Primary** marker. Windows also shows the current native rate
+when available and labels dynamic modes. These are mode readings. The live
+fullscreen measurement happens separately.
+
+The initial choice is the operating system's primary display. Windows preselects
+the last confirmed output in this Studio window across Setup, Image Size preview,
+Home, Run and retries. **Continue** confirms it. **Cancel** keeps the prior
+choice and stops the action. If that output disappears, explicitly select a
+replacement even when only one monitor remains. Otherwise one display proceeds
+automatically. Discovery errors block the action with retry guidance.
+No selection is stored in a project or applied to Windows display settings.
 The dialog has a `520x220` minimum and a `560x240` default size.
 
 **Check refresh rate** uses the same selector to verify the intended monitor and
@@ -355,8 +362,13 @@ Setup's optional **Check refresh rate** action and automatic launch preflight us
 mode for the selected Windows/Mac monitor (otherwise the primary/default display), plus
 a temporary fullscreen PsychoPy stability
 observation. Windows recognizes a 60.02 Hz signal even when the desktop mode is
-labeled 60 Hz. The timing status shows the verified rate and its tooltip includes
-the signal and project target. KDE Linux uses KScreen's current-mode and VRR data,
+labeled 60 Hz. Windows timing status identifies the checked display, its approved
+rate and the measured rate. Changing to another display invalidates the status,
+even when both rates match. The tooltip includes the signal and project target.
+The Run page's manual preflight checks the project and offers a recommendation
+for the chosen output. Acquisition performs its own fullscreen check at launch.
+Windows Test/Pilot skips that automatic measurement. Use **Check refresh rate**
+to verify a monitor explicitly before testing. KDE Linux uses KScreen's current-mode and VRR data,
 while Linux X11 uses XRandR. Variable-refresh configurations remain blocking for
 timing-sensitive playback.
 
@@ -1148,7 +1160,7 @@ The authoring window is organized around two user-facing modes:
   - Timing and the two-column Display & Session are separate frameless steps; Image Size retains `Configure Presentation...`
     for the full draft-based presentation editor
   - Display exposes an approved monitor-refresh dropdown (`59.94`, `60`,
-    `60.02`, `120`, `144`, or `240 Hz`), optional `Check refresh rate`, and presentation background
+    `60.02`, `100`, `120`, `144`, or `240 Hz`), optional `Check refresh rate`, and presentation background
     (`Black`, `Dark Gray`, or `Neutral Gray`). Timing owns `Show an oddball every` for image
     and word experiments; rate/frame recaps are available through tooltips. Neutral Gray is
     required when any image condition uses Contrast Modulation. Timing owns
@@ -1172,8 +1184,10 @@ The authoring window is organized around two user-facing modes:
     Changing calibration never changes the authored geometry or per-condition overrides.
     The existing natural-width default remains unchanged. Controls also include
     approximate viewing distance in cm, physical screen width in cm, intended test
-    display resolution in pixels, and an optional current-primary-screen resolution
-    mode; the full-screen preview includes a side control panel for live edits to those
+    display resolution in pixels and **Use experiment display resolution**.
+    With this option the Windows guide uses the last chosen display or the primary
+    before selection. Fullscreen preview redetects the target and checks its scaled
+    dimensions. The preview includes a side control panel for live edits to those
     same values and sizing modes, and source image resolution remains independent from
     on-screen playback size; new projects default to the display geometry of 5.0 deg image
     width, 80.0 cm viewing distance, 52.0 cm screen width, and 1920 x 1080 px
@@ -1837,13 +1851,14 @@ restart discovery, template storage and image-readiness signatures reuse that ad
 Disk-full and permission errors identify the storage action needed to retry.
 Legacy relative root settings are
 discarded so the root-folder setup flow can collect an explicit location again. The
-display confirmation dialog's **Detect Primary Display** button fills the refresh and
-pixel resolution fields. Physical screen width starts from the imported value and stays
+display confirmation dialog fills the refresh and pixel resolution fields through
+**Choose display** on Windows and **Detect Primary Display** elsewhere.
+Physical screen width starts from the imported value and stays
 as entered when detection runs. Measure the lit screen width and enter it manually.
 The dialog offers `Open with Imported Values` and `Apply & Open Project`. The visual-angle
 target remains imported, and PsychoPy stays behind the engine boundary. Detected
-resolution uses physical pixels (`QScreen.geometry` multiplied by its device pixel
-ratio). The Image Size preview converts its physical dimensions to Qt logical drawing
+resolution uses native Windows physical pixels or Qt geometry multiplied by the
+device pixel ratio on other platforms. The Image Size preview converts its physical dimensions to Qt logical drawing
 coordinates so Windows scaling does not enlarge the actual-size stimulus box. Windows
 refresh detection uses native mode information. Other platforms use Qt and map the
 reported rate within the approved tolerance. Unsupported readings are shown for review.
@@ -2162,11 +2177,11 @@ Current honest behavior:
 
 - runtime launch uses normal session mode without restoring the retired runtime
   production/test Boolean gate
-- launched PsychoPy playback uses the selected Windows/Mac monitor, with the operating
-  system's current primary monitor selected by default; Mac retains its nonexclusive
+- launched PsychoPy playback uses the selected Windows/Mac monitor. The Windows picker
+  remembers the last choice in the current Studio window. Mac retains its nonexclusive
   desktop-sized presentation adapter and Linux its existing primary/default policy
-- monitor selection appears only when multiple independent Windows/Mac displays are detected;
-  fullscreen policy remains fixed
+- selection appears with multiple independent displays or a missing prior Windows
+  output. Fullscreen policy remains fixed
 - if the project uses an intended display resolution, launched playback blocks before
   stimulus presentation when PsychoPy reports a different fullscreen resolution
 - each condition waits for `Space` before playback starts
@@ -2245,12 +2260,25 @@ visible environment.
 Run display calibration smoke checks in an approved visible session.
 
 1. Open project bundle display review at `720x640` and `780x660`. Check that the
-   width starts at the imported value, edit it, and select **Detect Primary Display**.
+   width starts at the imported value, edit it, and select **Choose display** on
+   Windows or **Detect Primary Display** on other platforms.
    Verify the edit persists and that the detected resolution and refresh text fit.
    Check the review message on a display with an unsupported refresh rate.
 2. On macOS, open Test/Pilot display confirmation at `520x360` and `600x380`.
    Verify the width starts at the project value and the detected mode fits. Edit
    the width for the test and confirm that the saved project width is preserved.
+
+3. On Windows with extended displays, choose a 100 Hz secondary alongside a
+   240 Hz primary. Check the picker at `520x220` and `560x240`. Confirm the
+   display number and rates, then use **Check refresh rate** and verify the
+   measurement window and reported result. Confirm Image Size opens on the
+   same output and matches its physical pixel size at mixed scaling.
+4. From Home and Run, check that the chosen display remains selected.
+   Cancel a change, disconnect the previous display between attempts and
+   confirm that Continue requires a replacement. With a test project verify
+   Qt and PsychoPy placement on the same output. Separately verify a normal
+   launch with a matching target, then repeat with an incompatible project.
+   The latter must stop before the first stimulus.
 
 Updater visible/manual smoke (run only in an approved visible Windows session):
 

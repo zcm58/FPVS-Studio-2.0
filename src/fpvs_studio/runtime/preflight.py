@@ -36,6 +36,7 @@ from fpvs_studio.core.task_models import (
 from fpvs_studio.core.validation import validate_display_refresh
 from fpvs_studio.engines.base import PresentationEngine
 from fpvs_studio.runtime.display_refresh import (
+    DisplayRefreshVerification,
     DisplayRefreshVerificationError,
     verify_primary_display_refresh,
 )
@@ -64,9 +65,9 @@ def _verify_connected_refresh_rate(
     *,
     engine: PresentationEngine,
     runtime_options: Mapping[str, object] | None,
-) -> None:
+) -> DisplayRefreshVerification | None:
     if not run_specs or not _refresh_verification_enabled(runtime_options):
-        return
+        return None
     try:
         verification = verify_primary_display_refresh(
             engine,
@@ -102,6 +103,7 @@ def _verify_connected_refresh_rate(
             "and %.6f Hz scan timing.",
             verification.display_mode.signal_refresh_hz,
         )
+    return verification
 
 
 def _validate_display_refresh_timing(run_spec: RunSpec) -> None:
@@ -720,8 +722,8 @@ def preflight_run_spec(
     runtime_options: Mapping[str, object] | None = None,
     decode_image_assets: bool = False,
     verify_connected_refresh: bool = True,
-) -> None:
-    """Validate one run spec before execution starts."""
+) -> DisplayRefreshVerification | None:
+    """Validate one run and return its launch-only display verification, if requested."""
 
     _preflight_run_spec(
         ProjectPathResolver(project_root),
@@ -731,11 +733,12 @@ def preflight_run_spec(
         decode_image_assets=decode_image_assets,
     )
     if verify_connected_refresh:
-        _verify_connected_refresh_rate(
+        return _verify_connected_refresh_rate(
             [run_spec],
             engine=engine,
             runtime_options=runtime_options,
         )
+    return None
 
 
 def _preflight_run_spec(
@@ -803,8 +806,8 @@ def preflight_session_plan(
     engine: PresentationEngine,
     runtime_options: Mapping[str, object] | None = None,
     decode_image_assets: bool = False,
-) -> None:
-    """Validate every run in a session plan before execution starts."""
+) -> DisplayRefreshVerification | None:
+    """Validate all entries and return the single display check for this visit."""
 
     ordered_entries = session_plan.ordered_entries()
     expected_indices = list(range(len(ordered_entries)))
@@ -846,7 +849,7 @@ def preflight_session_plan(
             decode=decode_image_assets,
         )
         _validate_task_engine_support(engine, task_modules)
-    _verify_connected_refresh_rate(
+    return _verify_connected_refresh_rate(
         [entry.run_spec for entry in ordered_entries],
         engine=engine,
         runtime_options=runtime_options,

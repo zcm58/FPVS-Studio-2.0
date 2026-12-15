@@ -39,7 +39,7 @@ from fpvs_studio.core.run_spec import StimulusEvent, TriggerEvent
 from fpvs_studio.preprocessing.importer import materialize_project_assets
 
 
-@pytest.mark.parametrize("refresh_hz", [59.94, 60, 60.02, 120, 144, 240])
+@pytest.mark.parametrize("refresh_hz", [59.94, 60, 60.02, 100, 120, 144, 240])
 def test_fixation_window_compiles_within_requested_seconds_at_each_refresh(
     sample_project, sample_project_root, refresh_hz,
 ) -> None:

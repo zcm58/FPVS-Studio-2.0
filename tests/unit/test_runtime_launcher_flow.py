@@ -59,6 +59,77 @@ def _stable_native_display_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("selected_hz", "measured_hz", "compiled_hz", "failure"),
+    [
+        (100, 100.01, 100, None),
+        (240, 239.99, 240, None),
+        (100, 240, 100, "PsychoPy observed"),
+        (100, 100, 240, "compiled session expects 240 Hz"),
+    ],
+)
+def test_mixed_rate_session_probes_only_the_selected_monitor_before_all_conditions(
+    monkeypatch, multi_condition_project, sample_project_root,
+    selected_hz, measured_hz, compiled_hz, failure,
+):
+    from fpvs_studio.runtime import display_refresh, launcher
+
+    selected = r"\\.\DISPLAY2"
+    mode = NativeDisplayMode("Windows", selected, selected_hz, "QueryDisplayConfig", True)
+    native_reads = []
+    probes = []
+    captures = {"measured_refresh_hz": measured_hz}
+
+    def native(name):
+        native_reads.append(name)
+        return mode
+
+    class DisplayEngine(StubEngine):
+        @property
+        def engine_id(self):
+            return "psychopy"
+
+        def measure_refresh_hz(self, *, runtime_options=None):
+            probes.append(runtime_options["display_device_name"])
+            return super().measure_refresh_hz(runtime_options=runtime_options)
+
+    monkeypatch.setattr(display_refresh, "query_native_display_mode", native)
+    monkeypatch.setattr(display_refresh, "query_primary_native_display_mode",
+                        lambda: pytest.fail("Primary monitor queried for a secondary launch"))
+    monkeypatch.setattr(launcher, "create_engine", lambda _: DisplayEngine(captures))
+    multi_condition_project.settings.session.block_count = 1
+    multi_condition_project.settings.protocol.base_hz = 5.0
+    plan = compile_session_plan(
+        multi_condition_project, project_root=sample_project_root,
+        refresh_hz=compiled_hz, random_seed=810,
+    )
+    original = plan.model_dump_json()
+    assert all(entry.run_spec.display.frames_per_stimulus == compiled_hz // 5
+               for entry in plan.ordered_entries())
+
+    def launch():
+        launch_session(
+            sample_project_root, plan, participant_number=PARTICIPANT_NUMBER,
+            launch_settings=LaunchSettings(
+                display_device_name=selected, experiment_test_mode=True, serial_enabled=False,
+                verify_refresh_rate=True,
+            ),
+        )
+
+    if failure:
+        with pytest.raises(PreflightError, match=failure):
+            launch()
+        assert "open_count" not in captures and "run_ids" not in captures
+    else:
+        launch()
+        assert len(captures["run_ids"]) == 4
+        assert captures["runtime_options"]["display_device_name"] == selected
+        assert captures["runtime_options"]["verified_display_mode"] == mode
+    assert plan.model_dump_json() == original
+    assert native_reads == probes == [selected]
+    assert captures["refresh_measurement_count"] == 1
+
+
 def test_runtime_launcher_dispatches_runspec_to_registered_engine(
     sample_project,
     sample_project_root,

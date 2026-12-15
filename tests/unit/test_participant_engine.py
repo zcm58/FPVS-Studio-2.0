@@ -358,6 +358,7 @@ def test_selected_secondary_monitor_can_have_negative_origin(rig, monkeypatch):
         windows_display.WindowsMonitor(r"\\.\DISPLAY2", False, 1920, 1080, -1920, 0),
     ))
     monkeypatch.setattr(_Handle, "get_location", lambda self: (-1920, 0))
+    monkeypatch.setattr(windows_display, "windows_window_device_name", lambda _: r"\\.\DISPLAY2")
     options = {**_OPTIONS, "display_device_name": r"\\.\display2"}
     assert not _play(rig, options).aborted
     assert rig.windows[0].screen == 1

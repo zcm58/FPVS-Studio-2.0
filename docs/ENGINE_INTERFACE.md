@@ -43,6 +43,12 @@ as PsychoPy. Runtime owns flow and calls engines through
   it resolves the native primary monitor. Missing or ambiguous selections fail before
   PsychoPy can silently substitute screen zero. Selection remains a launch option,
   outside compiled schedules. See [runtime display policy](RUNTIME_EXECUTION.md#session-flow).
+  Windows checks the actual window handle with `MonitorFromWindow` and
+  `GetMonitorInfoW` before and after measuring and at playback opening.
+  A verified launch also compares the selected native mode at each opening.
+  Stimulus geometry and resolution checks accept NumPy drawable sizes. An
+  unusable viewport fails explicitly. Fixed physical calibration remains in
+  force unless the study uses the current display resolution.
   Mac additionally confirms actual NSWindow placement and realized backing dimensions
   before the first flip; mixed-DPI cached metadata is refreshed through the existing
   nonexclusive backend resize path and revalidated.

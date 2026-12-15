@@ -170,6 +170,19 @@ meaning while alternate displays use native identity. The selected device is car
 through refresh verification and Mac probe IPC. Selection itself does not modify
 compiled timing or calibration.
 
+On Windows the picker joins monitor geometry to the current active paths by GDI
+name. Those labels are advisory. A new native query for the chosen output and
+a single PsychoPy measurement must agree within 0.5% at verified launch.
+A 100 Hz output is supported alongside a 240 Hz primary. A 240 Hz probe result
+or a 240 Hz compiled target on that 100 Hz output blocks the launch.
+Preflight returns its verification to the launcher. For Windows PsychoPy it
+pins the resolved name, including an implicit primary, and the native mode
+snapshot in transient runtime options. The engine checks the actual window's
+monitor before and after measuring and when opening a playback window. It
+compares the current native mode at playback opening with the preflight snapshot.
+These checks perform no additional frame measurements and run outside timed
+sequences. A moved window or changed mode requires a fresh launch.
+
 The Windows GUI can separately request a refresh-rate recommendation. The runtime
 adapter compares the selected display's exact fixed 60 Hz mode with progressive
 modes the driver offers at the same resolution and color depth. It returns higher

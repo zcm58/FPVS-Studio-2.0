@@ -580,6 +580,51 @@ def test_measure_refresh_hz_probes_once_across_windows_session_reopens(monkeypat
     ]
 
 
+@pytest.mark.parametrize("case", ["probe", "move", "playback", "changed", "ok"])
+def test_realized_windows_output_must_match_probe_and_playback(monkeypatch, case):
+    from fpvs_studio.runtime import display_mode, windows_display
+
+    first, second = r"\\.\DISPLAY1", r"\\.\DISPLAY2"
+    engine = PsychoPyEngine()
+    captures = {}
+    fake = _build_fake_psychopy(captures, flip_times=[], actual_frame_rate=100.0)
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+    original = fake.visual.Window
+
+    def create(**kwargs):
+        window = original(**kwargs)
+        window.winHandle._hwnd = 123
+        return window
+
+    fake.visual.Window = create
+    devices = iter((first if case == "probe" else second,
+                    first if case == "move" else second,
+                    first if case == "playback" else second))
+    monkeypatch.setattr(windows_display, "windows_window_device_name", lambda _: next(devices))
+    mode = display_mode.NativeDisplayMode("Windows", second, 100, "QueryDisplayConfig", True)
+    current = display_mode.NativeDisplayMode(
+        "Windows", second, 240 if case == "changed" else 100, "QueryDisplayConfig", True,
+    )
+    monkeypatch.setattr(display_mode, "query_native_display_mode", lambda _: current)
+    options = {"display_device_name": second}
+    if case in {"probe", "move"}:
+        with pytest.raises(RuntimeError, match="PsychoPy opened"):
+            engine.measure_refresh_hz(runtime_options=options)
+    else:
+        assert engine.measure_refresh_hz(runtime_options=options) == 100.0
+        assert captures["window"].closed
+        options["verified_display_mode"] = mode
+        if case == "ok":
+            engine.open_session(runtime_options=options)
+            assert captures["window"].screen == 1
+            engine.close_session()
+        else:
+            with pytest.raises(RuntimeError, match="changed after|PsychoPy opened"):
+                engine.open_session(runtime_options=options)
+    assert captures["window"].closed
+    assert sum(n == "getActualFrameRate" for n, _ in _events(captures)) == (case != "probe")
+
+
 def test_measure_refresh_hz_rejects_unstable_measurement_and_closes_window(monkeypatch) -> None:
     captures: dict[str, object] = {}
     fake_psychopy = _build_fake_psychopy(
@@ -1660,6 +1705,37 @@ def test_psychopy_engine_invalidates_session_when_stimulus_construction_fails(
     assert isinstance(window, _FakeWindow)
     assert window.closed is True
     assert engine._window is None
+
+
+@pytest.mark.parametrize("current", [True, False])
+def test_image_size_uses_real_numpy_viewport_only_for_current_resolution(
+    sample_project, sample_project_root, current,
+):
+    run = _tiny_run_spec(sample_project, sample_project_root)
+    display = run.display
+    display.use_current_screen_resolution = current
+    display.screen_width_px = 1920
+    window = SimpleNamespace(size=np.array([3840, 2160]))
+    source = sample_project_root / "wide.png"
+    Image.new("RGB", (800, 400)).save(source)
+    before = source.read_bytes()
+    _, size = psychopy_stimuli_module._prepared_image_source_and_size(
+        absolute_path=source, window=window, display=display, geometry=None,
+    )
+    expected = visual_angle_width_px(
+        degrees=display.stimulus_width_degrees,
+        viewing_distance_cm=display.viewing_distance_cm,
+        screen_width_cm=display.screen_width_cm,
+        screen_width_px=3840 if current else 1920,
+    )
+    assert size == (expected, round(expected / 2))
+    assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize("size", [None, (0, 1440), (2560,), (1920, float("nan"))])
+def test_invalid_viewport_cannot_silently_substitute_full_hd(size):
+    with pytest.raises(RuntimeError, match="drawable display size"):
+        psychopy_window_module.drawable_size_px(SimpleNamespace(size=size))
 
 
 def test_psychopy_engine_sizes_images_from_visual_angle_without_changing_aspect_ratio(
