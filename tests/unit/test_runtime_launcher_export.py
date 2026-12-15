@@ -335,6 +335,66 @@ def test_weighted_rt_keeps_missing_and_nonpositive_hit_exclusions(participant_co
     assert _weighted_mean_rt_ms(rows[2:], **options) is None
 
 
+def test_image_order_records_the_frame_prefix_and_preserves_repeats(
+    multi_condition_project, multi_condition_project_root, tmp_path, monkeypatch,
+):
+    from fpvs_studio.runtime import session_export
+
+    multi_condition_project.settings.session.block_count = 2
+    plan = compile_session_plan(
+        multi_condition_project, project_root=multi_condition_project_root,
+        refresh_hz=60.0, random_seed=77,
+    )
+    first, *others = plan.ordered_entries()
+    run = first.run_spec
+    run.condition.name = "=Name, quoted"
+    events = run.stimulus_sequence
+    assert len(events) > 2 and events[1].on_frames > 1
+    result = RunExecutionSummary(
+        project_id=plan.project_id, run_id=first.run_id, condition_id=first.condition_id,
+        condition_name=first.condition_name, engine_name="stub", run_mode="test",
+        aborted=True, completed_frames=events[1].on_start_frame + 1,
+    )
+    write_run_artifacts(tmp_path / "single", run, result)
+    single = _read_csv_rows(tmp_path / "single" / "image_order.csv")
+    assert [row["frame_status"] for row in single[:3]] == ["complete", "partial", "not_reached"]
+    assert [row["completed_on_frames"] for row in single[:3]] == [
+        str(events[0].on_frames), "1", "0",
+    ]
+    assert single[0]["condition_name"] == "'=Name, quoted"
+    assert all(row["run_aborted"] == "True" for row in single)
+    assert [row["image_path"] for row in single] == [event.image_path for event in events]
+
+    result.session_id = plan.session_id
+    summary = SessionExecutionSummary(
+        project_id=plan.project_id, session_id=plan.session_id, engine_name="stub",
+        run_mode="session", run_results=[result], aborted=True,
+    )
+    write_session_artifacts(tmp_path / "session", plan, summary)
+    path = tmp_path / "session" / "image_order.csv"
+    rows = _read_csv_rows(path)
+    assert [row["run_id"] for row in rows] == [
+        entry.run_id for entry in plan.ordered_entries()
+        for event in entry.run_spec.stimulus_sequence if event.image_path
+    ]
+    assert len({entry.run_id for entry in others if entry.condition_id == first.condition_id}) > 0
+    assert all(row["frame_status"] == "no_run_result" and row["completed_on_frames"] == ""
+               for row in rows[len(single):])
+    original = path.read_bytes()
+    replace = session_export.replace_file_atomically
+
+    def deny_audit(source, destination):
+        if destination == path:
+            raise PermissionError("Audit is locked")
+        replace(source, destination)
+
+    monkeypatch.setattr(session_export, "replace_file_atomically", deny_audit)
+    with pytest.raises(PermissionError, match="Audit is locked"):
+        write_session_artifacts(tmp_path / "session", plan, summary)
+    assert path.read_bytes() == original
+    assert not list(path.parent.glob(".image_order.csv.*.tmp"))
+
+
 def test_session_export_captures_seed_and_runtime_logs(
     multi_condition_project,
     multi_condition_project_root,
@@ -403,6 +463,12 @@ def test_session_export_captures_seed_and_runtime_logs(
 
     conditions_rows = _read_csv_rows(session_output_dir / "conditions.csv")
     event_rows = _read_csv_rows(session_output_dir / "events.csv")
+    audit = _read_csv_rows(session_output_dir / "image_order.csv")
+    assert audit and all(row["frame_status"] == "complete" for row in audit)
+    identity = ("run_id", "sequence_index", "role", "image_path")
+    assert [tuple(row[key] for key in identity) for row in audit] == [
+        tuple(row[key] for key in identity) for row in event_rows if row["image_path"]
+    ]
     fixation_rows = _read_csv_rows(session_output_dir / "fixation_events.csv")
     response_rows = _read_csv_rows(session_output_dir / "responses.csv")
     trigger_rows = _read_csv_rows(session_output_dir / "trigger_log.csv")
@@ -595,6 +661,7 @@ def test_compact_session_export_updates_summary_logs_without_runs_folder(
     assert summary.output_dir is None
     assert all(run_result.output_dir is None for run_result in summary.run_results)
     assert not (multi_condition_project_root / "runs").exists()
+    assert not list(multi_condition_project_root.rglob("image_order.csv"))
     assert (multi_condition_project_root / "logs" / "session_condition_history.csv").is_file()
     assert not (multi_condition_project_root / "logs" / "participant_summary.csv").exists()
     assert (multi_condition_project_root / "logs" / "participant_summary.xlsx").is_file()

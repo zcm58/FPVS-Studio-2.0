@@ -13,6 +13,18 @@ Confirm that:
 - participant response devices are connected if fixation accuracy tracking is on
 - the project is not stored in a synced folder such as OneDrive or Dropbox
 
+### Choose the participant display
+
+On Windows, use **Check refresh rate** in Setup to choose and measure the
+participant monitor. With multiple displays, check the number, resolution and
+refresh rate before you continue. Studio remembers the choice while the project
+window stays open. Use the same screen for the full-screen Image Size preview.
+
+A normal acquisition checks refresh once before stimulation. On Windows,
+Test and Pilot skip the automatic measurement. Use the Setup check for those
+modes. If a monitor is disconnected or its mode changes, confirm the display
+again before continuing.
+
 ## Launch
 
 ### Recording Setup
@@ -127,6 +139,20 @@ The participant summary CSV and Excel workbook include both **PID** and
 Number `2`. The condition history CSV records these as `participant_number` and
 `participant_session_number` for new sessions. Compact export mode keeps the
 project-level logs and summaries without creating detailed session folders.
+
+### Check the image order
+
+Before the session, open **Settings > General > Run exports** and turn on
+**Save image order, timing and trigger CSVs**. For FPVS image studies, open
+`image_order.csv` in the session folder under `runs`. Filter by `run_id` to
+check a specific repeat. Read the rows in order to compare base and oddball
+images with their planned frame numbers.
+
+The frame status shows how much of each image's scheduled display interval the
+engine completed. If a session stops early, look for partial or unreached images.
+A missing run result leaves the completed frame count blank. Use the timing
+records to investigate dropped frames. The order file cannot tell you what
+physically appeared on the monitor.
 
 You can also create a group-level workbook from the app with:
 

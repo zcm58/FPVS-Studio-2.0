@@ -11,6 +11,13 @@ from typing import Any
 from fpvs_studio.core.serialization import replace_file_atomically
 
 
+def safe_csv_text(value: object) -> object:
+    """Preserve text when opening researcher-authored fields in spreadsheets."""
+    if not isinstance(value, str):
+        return value
+    return f"'{value}" if value.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")) else value
+
+
 def read_research_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:
     """Reject broken row boundaries before using a table as research evidence."""
     with path.open(encoding="utf-8-sig", newline="") as handle:

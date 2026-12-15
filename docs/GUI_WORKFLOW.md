@@ -982,8 +982,10 @@ sheets distinguish reserved test-participant IDs from Test Mode and Pilot Mode l
 flags. The original Participant Summary inclusion rules remain unchanged. Detailed
 interpretation and source ownership belong to [runtime exports](RUNTIME_EXECUTION.md#exports).
 
-Fresh GUI preferences use compact output. Settings can opt into detailed run folders
-and timing/trigger/event CSVs; existing saved Full preferences stay effective. Both modes
+Fresh GUI preferences use compact output. **Settings > General > Run exports**
+offers **Save image order, timing and trigger CSVs**. Existing Full preferences
+stay effective. For an FPVS image stream, open `image_order.csv` in the detailed
+session folder to check the schedule against completed frames. Both modes
 write the main workbook. Existing outputs are preserved, while the duplicate
 `participant_summary.csv` is no longer regenerated. Compact mode uses the workbook for
 question answers; explicit Rebuild responses remains available for the legacy

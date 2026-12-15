@@ -402,14 +402,14 @@ class AppSettingsDialog(QDialog):
         participant_layout.addWidget(_section_title("Participant runs", participant))
         participant_layout.addWidget(_section_title("Run exports", participant, subsection=True))
         self.detailed_run_exports_checkbox = QCheckBox(
-            "Save detailed timing and trigger CSVs",
+            "Save image order, timing and trigger CSVs",
             self,
         )
         self.detailed_run_exports_checkbox.setObjectName("detailed_run_exports_checkbox")
         self.detailed_run_exports_checkbox.setToolTip(
             "Participant results are always saved in logs/participant_summary.xlsx. "
-            "Enable this to also save detailed run folders with timing, event, "
-            "response and trigger CSVs."
+            "Detailed folders include timing, events, responses and triggers. For FPVS images, "
+            "image_order.csv compares the planned order with completed frames."
         )
         self.detailed_run_exports_checkbox.setChecked(detailed_run_exports_enabled)
         self.detailed_run_exports_checkbox.toggled.connect(

@@ -1393,6 +1393,7 @@ Per session, full export mode:
 - `conditions.csv`
   - includes the [playback cadence](#playback-cadence-reporting) columns
 - `events.csv`
+- `image_order.csv` for ordinary FPVS image streams, once per session
 - `attentional_blink_events.csv` when AB runs have execution results
 - `fixation_events.csv`
 - `responses.csv`
@@ -1412,6 +1413,7 @@ Per run, full export mode:
     exact/approximate status and realized base/oddball rates when the requested cadence
     does not divide evenly into the monitor refresh
 - `events.csv`
+- `image_order.csv` for a standalone FPVS image run outside a session
 - `attentional_blink_events.csv` for an AB run
 - `fixation_events.csv`
 - `responses.csv`
@@ -1544,6 +1546,23 @@ and RT. Incomplete responses remain unscored; study and partial selections survi
 abort checkpoints. Existing compact CSV headers are migrated before appending new
 columns. See [Condition modifiers](CONDITION_MODIFIERS.md) for the workflow and
 project/preset ownership boundaries.
+
+The optional full export writes `image_order.csv` after playback. Rows follow the
+session's ordered entries and the compiled image sequence. Use `run_id`, block,
+global order and the presentation index (when available) to distinguish repeats.
+The zero-based sequence index, role, relative image path and planned frame fields
+describe the schedule. Text resembling spreadsheet formulas receives a leading
+apostrophe in this convenience file. The original `events.csv` stays unchanged.
+
+For each image, `completed_on_frames` counts frames in the planned on-interval
+within the engine's completed stream prefix. `frame_status` is `complete`,
+`partial` or `not_reached`. A missing result produces `no_run_result` with
+empty evidence fields. `run_aborted` refers to the whole run. This is software
+evidence only. It cannot establish an optical onset or identify a dropped
+frame. Use the engine name, timing records and hardware evidence separately.
+Compact sessions, words, masking scenes and Attentional Blink keep their existing
+exports. The CSV uses the same atomic writer and access checks as other detailed
+outputs. A failed replacement surfaces an export error and preserves the old file.
 
 Run and session `events.csv` exports include neutral stimulus columns:
 `stimulus_modality`, `stimulus_id`, `stimulus_value`, `image_path`, and `text`.

@@ -1,0 +1,105 @@
+# Windows presentation and researcher setup improvements
+
+Status: Active
+
+December 15, 2026. Start from main `c3b528d`. Use the production Python 3.10
+checkout. Experimental sources `c05c82c` and `7258eee` provide the display
+changes. Keep participant design, Recording Companion and security review
+separate. No release or hardware qualification is implied by a source change.
+
+## Checkpoints
+
+- [x] Adapt output selection, 100 Hz modes, one measurement per verified visit,
+  actual window checks, current display calibration and NumPy viewport handling.
+  Preserve main's factories, Setup workflow and Mac behavior.
+- [x] Enable first-use step jumps without losing drafts, bypassing validation
+  or interrupting busy work. Support a custom size and an automatic separate
+  output directory in Image Resizer. Preview and persist custom fixation colors.
+- [x] Surface the existing detailed image order for audit. Respect permissions,
+  distinguish actual evidence from a plan and cover incomplete runs and repeats.
+- [x] Verify focused, visible desktop and precommit checks. Compare the existing
+  scientific outputs and preserve existing schedules, modulation and recording formats.
+
+## Source handoff
+
+Main now carries the production portion of Phase 2 and the independent Setup
+requests from Phase 3 (meeting items 5, 6, 8 and 9). The main Setup interface
+remains in place. Shared changes still need to be reconciled with the different
+experimental authoring interface. Keep cycle-based duration entry, contrast
+backgrounds and the nine-face explicit task on separate checkpoints. They
+change study design or rendering and need their own acceptance evidence.
+
+- [Windows presentation](../../ENGINE_INTERFACE.md) checks the actual monitor of
+  the probe and playback window. No refresh measurement runs inside a condition.
+  The automatic acquisition check happens once per experiment. Test/Pilot and
+  an optional manual Setup measurement retain separate behavior.
+- [Setup](../../GUI_WORKFLOW.md) keeps the native step bar, draft and busy-state
+  protections and final launch gate. A jump keeps skipped steps numbered.
+  Default and change colors support independent RGB choices with a preview.
+  Existing RGB tuples survive unrelated changes.
+- [Image Resizer](../../../docs-site/prepare-images.md) creates the displayed
+  sibling folder on resize. Explicit custom dimensions are 1 to 8192 px per
+  axis and use a centered crop of the source to bound memory for large aspect
+  differences. Existing square presets use the original resampling path.
+- [Image order](../../RUNTIME_EXECUTION.md#exports) uses the compiled sequence
+  and the engine's completed frame count. A single streamed CSV for a full
+  session avoids new per-frame work and duplicate condition files. Standalone
+  runs write their own copy. The previous CSV schemas and compact mode stay intact.
+  An interrupted run and a missing run result have distinct evidence states.
+
+## Timing reference
+
+The strongest match for the handwritten 5.77 Hz note is
+[Coll et al., Methods 2.2.3–2.2.5](https://pure.royalholloway.ac.uk/ws/files/33419799/FPVS_novel_emotion_paradigm_Coll_et_al_accepted.pdf#page=11).
+They report 57.7 Hz measured refresh, 5.77 Hz stimulation and a fifth-image
+oddball at 1.154 Hz. That is ten refresh frames per image. The paper also
+uses nine-face explicit trials with an optional target in position five.
+The citation is a likely match pending confirmation of the author's name.
+
+On a 100 Hz output, 5.77 Hz would require about 17.33 frames per image.
+Constant 17-frame spacing gives about 5.882 Hz. That predictable difference
+from the request is separate from irregular frame intervals or dropped frames.
+The reference does not qualify a new display mode for Studio.
+
+## Source verification
+
+- The 470 focused Windows engine and runtime checks covered the 240 Hz primary
+  with a selected 100 Hz secondary, matching refresh rates on both screens,
+  changed screen order, loss of output, mode changes and NumPy 3840 × 2160 sizing.
+- The synthetic comparison against `c3b528d` matched all 24 compiled artifacts
+  byte for byte, image results, library media, participant data and normalized
+  history and workbook contents. Raw CSV and Excel file hashes varied with
+  timestamps. Tests retain the previous CSV bytes for deterministic fields.
+- Windows Qt tests used synthetic projects on a visible desktop. The temporary
+  fixture now seeds both preferences in one atomic write. Separate batches
+  avoid long-lived Qt processes that stalled during repeated theme switches.
+  Windows on this machine reported just Display 1 at 1920 × 1080 and 60 Hz.
+  No physical second display or EEG equipment was exercised on main.
+- Python 3.10.11 Windows precommit passed 6,933 tests with 42 skips.
+  The GUI focused tier passed 210 tests. The verification configuration,
+  documentation hygiene, Windows and Darwin type checks passed.
+  Visible checks passed 265 cases in separate batches with two advisory skips.
+  In a single open synthetic project, 60 additional step jumps retained
+  every draft and kept launch blocked while the setup was incomplete.
+  The median click and event processing time was 10.8 ms, maximum 22.9 ms.
+  This sample does not qualify every machine or large study.
+  Rerun the registered monitor selection, monitor launch, experiment display,
+  recommendation and config import tests, Image Resizer, fixation, Setup shell,
+  dashboard, project details, Review, stepper, timing drafts and Settings export
+  cases in separate visible Qt processes.
+
+## Manual smoke path and remaining acceptance
+
+On Windows at minimum and default sizes, start a new project, edit and jump
+between steps, return to Review and verify an incomplete setup cannot run.
+Choose and cancel custom colors. Check the preview and reopen saved settings.
+Resize a non-square image in a new folder and check both dimensions and source
+preservation. Inspect the order of a repeated and an interrupted test run.
+
+- [ ] Follow the display checks in [GUI workflow](../../GUI_WORKFLOW.md) on two
+independent monitors at 240 and 100 Hz. Verify the measured output, placement,
+scaling, actual frames, drops and marker order.
+- [ ] Compare the reported soft images against
+the original source files, processed copies and actual display on the lab
+system. Optical and EEG claims require separate hardware evidence.
+No packaging or publication in this pass.
