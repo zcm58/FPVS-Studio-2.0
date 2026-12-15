@@ -41,7 +41,7 @@ from fpvs_studio.core.library_origin import (
     origin_for_import,
     save_library_origin,
 )
-from fpvs_studio.core.masking import condition_masking
+from fpvs_studio.core.masking import condition_masking, masking_placeholder_set_ids
 from fpvs_studio.core.models import FPVSBaseModel, ProjectFile, validate_project_relative_path
 from fpvs_studio.core.participant_portability import (
     FONT_DIGESTS,
@@ -450,7 +450,7 @@ def import_project_bundle(
         )
         project = _load_project_for_bundle(staged_project_root)
         manifest = _load_manifest_for_bundle(staged_project_root)
-        _validate_bundle_references(
+        placeholders = _validate_bundle_references(
             project, manifest, [record.path for record in bundle_manifest.files],
         )
         _notify_import_progress(progress_callback, "base")
@@ -458,20 +458,20 @@ def import_project_bundle(
         _validate_condition_role_source_dirs(
             staged_project_root,
             project=project,
-            role="base",
+            role="base", placeholders=placeholders,
         )
         _notify_import_progress(progress_callback, "oddball")
         _check_cancelled(cancel_event)
         _validate_condition_role_source_dirs(
             staged_project_root,
             project=project,
-            role="oddball",
+            role="oddball", placeholders=placeholders,
         )
         _validate_condition_role_source_dirs(
-            staged_project_root, project=project, role="t2",
+            staged_project_root, project=project, role="t2", placeholders=placeholders,
         )
         _validate_condition_role_source_dirs(
-            staged_project_root, project=project, role="isi",
+            staged_project_root, project=project, role="isi", placeholders=placeholders,
         )
         _validate_bundle_source(
             staged_project_root,
@@ -865,8 +865,9 @@ def _validate_library_inventory(
         project.task_modules, project.condition_modifiers,
     ))
     directories: set[str] = set()
+    placeholders = masking_placeholder_set_ids(project, manifest)
     for stimulus_set in project.stimulus_sets:
-        if stimulus_set.modality != StimulusModality.IMAGE:
+        if stimulus_set.set_id in placeholders or stimulus_set.modality != StimulusModality.IMAGE:
             continue
         if stimulus_set.source_dir is not None:
             directories.add(validate_project_relative_path(stimulus_set.source_dir))
@@ -1039,16 +1040,16 @@ def _validate_bundle_source(
         raise ProjectBundleError(
             "Stimulus manifest project_id does not match project.json project_id."
         )
-    for reference, is_directory in _bundle_references(project, manifest):
+    for reference, directory_set_id in _bundle_references(project, manifest):
         name = PurePosixPath(reference).name
-        if not is_directory and (name == ".DS_Store" or name.startswith("._")):
+        if directory_set_id is None and (name == ".DS_Store" or name.startswith("._")):
             candidate = _resolve_existing_relative_file(project_root, reference)
             if is_finder_metadata_file(candidate):
                 raise ProjectBundleError(
                     f"Explicit image reference identifies Finder metadata: {reference}. "
                     "Replace it with an actual image and update the reference before exporting."
                 )
-    _validate_bundle_references(
+    placeholders = _validate_bundle_references(
         project, manifest,
         payload_paths if payload_paths is not None else _bundle_export_paths(
             project, manifest, _collect_bundle_file_paths(project_root),
@@ -1056,7 +1057,7 @@ def _validate_bundle_source(
     )
     for stimulus_set in project.stimulus_sets:
         _check_cancelled(cancel_event)
-        if stimulus_set.source_dir is None:
+        if stimulus_set.source_dir is None or stimulus_set.set_id in placeholders:
             continue
         source_dir = _resolve_existing_relative_dir(project_root, stimulus_set.source_dir)
         if not any(path.is_file() for path in filesystem_path(source_dir).iterdir()):
@@ -1064,6 +1065,8 @@ def _validate_bundle_source(
                 f"Stimulus set '{stimulus_set.name}' does not contain any files."
             )
     for manifest_set in manifest.sets:
+        if manifest_set.set_id in placeholders:
+            continue
         _resolve_existing_relative_dir(project_root, manifest_set.source_dir)
         for asset in manifest_set.assets:
             _check_cancelled(cancel_event)
@@ -1106,6 +1109,7 @@ def _validate_condition_role_source_dirs(
     *,
     project: ProjectFile,
     role: Literal["base", "oddball", "t2", "isi"],
+    placeholders: set[str],
 ) -> None:
     stimulus_sets_by_id = {
         stimulus_set.set_id: stimulus_set for stimulus_set in project.stimulus_sets
@@ -1114,7 +1118,7 @@ def _validate_condition_role_source_dirs(
         getattr(condition, f"{role}_stimulus_set_id")
         for condition in project.conditions
     }
-    for set_id in sorted(set_ids - {None}):
+    for set_id in sorted(set_ids - {None} - placeholders):
         stimulus_set = stimulus_sets_by_id.get(set_id)
         if stimulus_set is None or stimulus_set.source_dir is None:
             continue
@@ -1192,17 +1196,20 @@ def _reject_bundle_source_link(path: Path, relative_path: str) -> None:
 
 def _bundle_references(
     project: ProjectFile, manifest: StimulusManifest,
-) -> list[tuple[str, bool]]:
-    references = [(entry.source_dir, True) for entry in project.stimulus_sets
-                  if entry.source_dir is not None]
-    references.extend((entry.source_dir, True) for entry in manifest.sets)
+) -> list[tuple[str, str | None]]:
+    """Pair each source folder with its set ID, and each required file with None."""
+    references: list[tuple[str, str | None]] = [
+        (entry.source_dir, entry.set_id) for entry in project.stimulus_sets
+        if entry.source_dir is not None
+    ]
+    references.extend((entry.source_dir, entry.set_id) for entry in manifest.sets)
     references.extend(
-        (path, False) for entry in manifest.sets for asset in entry.assets
+        (path, None) for entry in manifest.sets for asset in entry.assets
         for path in (
             asset.source.relative_path, *(item.relative_path for item in asset.derivatives),
         )
     )
-    references.extend((path, False) for _owner, path in owned_image_references(
+    references.extend((path, None) for _owner, path in owned_image_references(
         project.task_modules, project.condition_modifiers,
     ))
     return references
@@ -1219,7 +1226,7 @@ def _bundle_export_paths(
 
     spellings: dict[str, str] = {}
     try:
-        for reference, _is_directory in _bundle_references(project, manifest):
+        for reference, _directory_set_id in _bundle_references(project, manifest):
             validate_portable_relative_path(reference)
             prefix = PurePosixPath()
             for part in PurePosixPath(reference).parts:
@@ -1248,9 +1255,10 @@ def _bundle_export_paths(
 
 def _validate_bundle_references(
     project: ProjectFile, manifest: StimulusManifest, paths: list[str],
-) -> None:
-    """Require references to match archive spelling even on insensitive hosts."""
+) -> set[str]:
+    """Check exact archive spelling and return native-scene slots needing no files."""
 
+    placeholders = masking_placeholder_set_ids(project, manifest)
     files = set(paths)
     _validate_font_references(project, files)
     directories = {
@@ -1259,8 +1267,9 @@ def _validate_bundle_references(
     }
     aliases = {portable_path_key(path): path for path in files | directories}
     try:
-        for path, is_directory in _bundle_references(project, manifest):
+        for path, directory_set_id in _bundle_references(project, manifest):
             validate_portable_relative_path(path)
+            is_directory = directory_set_id is not None
             if path in (directories if is_directory else files):
                 continue
             alias = aliases.get(portable_path_key(path))
@@ -1274,10 +1283,13 @@ def _validate_bundle_references(
                     f"Project reference {difference} does not match its payload: {path!r}; "
                     f"stored as {alias!r}. Update the project reference to match before exporting."
                 )
+            if directory_set_id in placeholders:
+                continue
             kind = "folder" if is_directory else "file"
             raise ProjectBundleError(f"Required project {kind} is missing from bundle: {path}")
     except ValueError as error:
         raise ProjectBundleError(str(error)) from error
+    return placeholders
 
 
 def _write_bundle_archive(

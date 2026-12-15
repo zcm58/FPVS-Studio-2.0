@@ -60,6 +60,9 @@ tests/gui/test_recording_companion_dialog.py
 tests/gui/test_recording_setup.py
 tests/gui/test_refresh_recommendation_dialog.py
 tests/gui/test_report_bug_dialog.py
+tests/gui/test_review_flow.py
+tests/gui/test_review_flow_actions.py
+tests/gui/test_review_flow_model.py
 tests/gui/test_run_page_launch.py
 tests/gui/test_screen_designer.py
 tests/gui/test_settings_dialog.py

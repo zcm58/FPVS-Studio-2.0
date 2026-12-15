@@ -71,6 +71,7 @@ from fpvs_studio.gui.document_stimuli import condition_image_set_requires_normal
 from fpvs_studio.gui.image_normalization_dialog import ImageNormalizationDialog
 from fpvs_studio.gui.presentation_settings_dialog import presentation_defaults_summary
 from fpvs_studio.gui.project_overview_page import ProjectOverviewEditor
+from fpvs_studio.gui.review_flow import ReviewPane
 from fpvs_studio.gui.run_page import RunPage
 from fpvs_studio.gui.runtime_settings_page import DisplaySettingsEditor, ImageDisplaySizeEditor
 from fpvs_studio.gui.session_pages import FixationSettingsEditor, SessionStructureEditor
@@ -78,9 +79,11 @@ from fpvs_studio.gui.setup_navigation import SetupNavigation
 from fpvs_studio.gui.window_helpers import (
     LauncherReadinessReport,
     _coerce_exception,
-    _conditions_have_assigned_assets,
+    _first_missing_sources,
     _launcher_readiness_report,
+    _mixed_presentation_order,
     _show_error_dialog,
+    _source_guidance,
     _timing_template_label,
 )
 from fpvs_studio.gui.workers import BackgroundTask, ProgressTask
@@ -689,6 +692,7 @@ class SetupWizardPage(QWidget):
         self.review_step_surface = _SetupStepSurface(
             self._review_step_page(),
             object_name="setup_wizard_review_surface",
+            expand_vertical=True,
             max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             parent=self,
         )
@@ -806,7 +810,29 @@ class SetupWizardPage(QWidget):
         for column_index in range(2):
             self.review_checklist_layout.setColumnStretch(column_index, 1)
         self._review_summary_widgets: list[_ReviewSummaryWidgets] = []
-        return self.review_checklist_container
+        self.review_pane = ReviewPane(
+            self._document, self.review_checklist_container, self.condition_setup_step,
+            self.flush_pending_edits, self._review_target,
+        )
+        self.review_pane.tabs.currentChanged.connect(self._review_view_changed)
+        return self.review_pane
+
+    def _review_view_changed(self, index: int) -> None:
+        if index == 1:
+            self._refresh_review_summary()
+
+    def _review_target(self, step: str, condition_id: str) -> None:
+        """Return to a completed step. Guided projects still validate on every Next."""
+        if self._current_step_key() != "review" or self._next_navigation_busy():
+            return
+        target = self._step_index_for_key(step)
+        if step == "conditions" and condition_id:
+            if not self.condition_setup_step.select_review_condition(condition_id):
+                return
+        self._select_step(target)
+        self.refresh()
+        if step == "project":
+            self.project_overview_editor.participant_tutorial_checkbox.setFocus()
 
     def _go_back(self) -> None:
         if not self.flush_pending_edits(defer_timing=self._current_step_key() == "session"):
@@ -1113,7 +1139,7 @@ class SetupWizardPage(QWidget):
         page_layout = self.shell.page_container.layout()
         assert page_layout is not None
         page_layout.setSpacing(8)
-        if step_key == "review":
+        if step_key == "review" and self.review_pane.tabs.currentIndex() == 1:
             self._refresh_review_summary()
 
         navigation_busy = self._next_navigation_busy()
@@ -1357,6 +1383,11 @@ class SetupWizardPage(QWidget):
                 except ValueError:
                     cadence_summary = "Stream timing needs correction"
         fixation = project.settings.fixation_task
+        max_changes = (
+            fixation.target_count_max if fixation.target_count_mode == "randomized"
+            else fixation.color_changes_per_condition
+        )
+        color_changes = fixation.enabled and max_changes > 0
         default_lead_in = project.settings.presentation.pre_stream_fixation_seconds
         modes = sorted({_timing_template_label(item.duty_cycle_mode) for item in conditions})
         mode_summary = modes[0] if len(modes) == 1 else f"Mixed presentation ({len(modes)} modes)"
@@ -1395,11 +1426,15 @@ class SetupWizardPage(QWidget):
             if fixation.participant_tutorial_enabled
             else "Off"
         )
+        if masking_project:
+            tutorial = "Off (masking uses its own instructions)"
+            response = "Accuracy tracking: Off for native masking"
         condition_count = len(conditions)
         condition_label = "condition" if condition_count == 1 else "conditions"
         presentation_total = session_presentation_count(project, conditions)
         presentation_label = "presentation" if presentation_total == 1 else "presentations"
         presentation_summary = f"{presentation_total} {presentation_label}"
+        mixed_order = _mixed_presentation_order(project, presentation_total)
         block_prefix = ""
         if session.condition_ordering == "randomized_blocks":
             block_count = max(condition_presentation_counts(project).values(), default=0)
@@ -1411,6 +1446,8 @@ class SetupWizardPage(QWidget):
                 f"{session.block_count} {burst_label} per SOA · {presentation_total} total · "
                 "all shuffled together"
             )
+        elif mixed_order:
+            session_count_summary = f"{presentation_summary} · {mixed_order}"
         elif masking_project or letter_stream:
             repeat_label = "group repeat" if session.block_count == 1 else "group repeats"
             session_count_summary = f"{session.block_count} {repeat_label} · {presentation_summary}"
@@ -1498,7 +1535,7 @@ class SetupWizardPage(QWidget):
                 "Fixation and Response",
                 (
                     (
-                        f"Color changes: {'On' if fixation.enabled else 'Off'} · "
+                        f"Color changes: {'On' if color_changes else 'Off'} · "
                         f"default lead-in {default_lead_in:g} s"
                         if fixation.show_cross else
                         f"Fixation cross: Off · blank lead-in {default_lead_in:g} s"
@@ -1616,11 +1653,14 @@ class SetupWizardPage(QWidget):
         if not conditions:
             return "Add at least one condition"
         sets = {item.set_id: item for item in self._document.project.stimulus_sets}
+        missing = _first_missing_sources(self._document, conditions)
         for condition in conditions:
             if not is_guided_trigger_code(condition.trigger_code):
                 return f"Set a trigger code above 0 for {condition.name}"
             masking = condition_masking(self._document.project, condition)
             if masking is not None:
+                if condition is missing:
+                    break
                 try:
                     validate_masking_settings(
                         self._document.project, condition, masking,
@@ -1637,10 +1677,12 @@ class SetupWizardPage(QWidget):
                 if stimulus_set is not None and stimulus_set.modality == StimulusModality.WORD:
                     if not stimulus_set.word_count:
                         return f"Add {role} words to {condition.name}"
-        if not _conditions_have_assigned_assets(self._document, conditions):
-            return ("Configure the sources in each masking modifier"
-                    if any(condition_masking(self._document.project, item) for item in conditions)
-                    else "Choose the image sources for every condition")
+            if condition is missing:
+                break
+        if missing is not None:
+            return _source_guidance(
+                self._document, missing, default="Choose the image sources for every condition",
+            )
         return ""
 
     def _focus_step_blocker(self) -> None:

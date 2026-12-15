@@ -827,7 +827,15 @@ this separate from Phase 6 acquisition and timing qualification.
 
 Entry requires the integrated workflow and reproducible study fixtures.
 
-- [ ] **6.1 Compatibility.** Verify old and new studies, both export modes,
+**December 15 trial scope.** Keep the experimental branch separate from main.
+Use one GUI-authored study for instructions, four-picture recognition, counting
+and native color masking. Reopen it from disk, run all conditions in one
+non-participant visit, inspect responses and timing, and qualify the remaining
+release checks separately. Preserve native groups and ordinary ordering within
+their own blocks. Exercise missing assets, standalone reruns and portability.
+Keep the saved study and its test outputs in the private trial profile.
+
+- [x] **6.1 Compatibility (Windows source).** Verify old and new studies, both export modes,
   repeated launches, shutdown, recovery and long sessions. Check memory and
   graphics resource use across repeated transitions.
 - [ ] **6.2 Display.** Exercise Windows fullscreen on the intended acquisition
@@ -837,7 +845,7 @@ Entry requires the integrated workflow and reproducible study fixtures.
 - [ ] **6.3 Timing.** Compare baseline and candidate frame intervals, drops,
   marker order and stream boundaries. Use photodiode and EEG receiver evidence
   for physical timing claims. Record missing hardware evidence as unqualified.
-- [ ] **6.4 Sign-off.** Document supported configurations, known limits,
+- [x] **6.4 Sign-off (local review only).** Document supported configurations, known limits,
   reproducible tests and rollback. Update ownership and workflow contracts.
   Review release readiness independently of permission to publish.
 
@@ -845,3 +853,134 @@ Entry requires the integrated workflow and reproducible study fixtures.
 evidence. No unresolved regression affects the proposed scope. Verify the
 rollback procedure independently of the standard authoring workflow. Archive
 this plan when accepted. Release remains a separate decision.
+
+### Phase 6 Windows source results, December 15
+
+The comparison point is `2240a9b` on `experimental/python-3.11`. The candidate
+keeps the Phase 4 engine, renderer and once-per-visit preflight. Its new
+[mixed schedule](../../SESSION_PLAN.md#mixed-fpvs-and-masking-visits) places an
+ordinary prefix before complete native groups. A single shuffled pool would
+split the groups and invalidate their first and last screen bindings.
+Independent seed controls, saved orders and Attentional Blink are unavailable
+for a mixed visit. A separate session remains appropriate for those designs.
+
+**Manual study.** In the private Windows 3.11 trial GUI, create a blank project
+and use **Conditions** and **Participant screens** to add the following tasks.
+The saved project is named **Phase 6 Mixed Tasks**. All authoring, import,
+saving, reopening, launching and participant input used visible controls.
+The source images and visit records stay on the test workstation.
+
+| Condition | Setup | Check |
+| --- | --- | --- |
+| Simple viewing | Two object sets, 6 Hz, written instructions only | Read the custom text and press Space |
+| Picture recognition | Reverse the object sets, 6 Hz, four targets and four foils | Select the studied apple, calculator, glasses and purse. Submit enables on the fourth choice |
+| Cognitive load | Object sets, 6 Hz, subtract 13, five-second baseline once per visit | Enter a whole number after the baseline and after the stream |
+| Color masking | Native color preset, 5 Hz, 50 ms SOA, no ordinary source folders | Rate visibility, choose a color, report frequency and continue through the break |
+
+Choose one presentation each, five seconds per stream, oddball every five
+items, 60 Hz and a visible fixed cross with zero changes and scoring off.
+Enable detailed CSVs and Experiment Test Mode. Save, restart Studio, re-enable
+Test Mode, open the project and choose **All conditions**. The first launch
+found an empty image folder check during handoff. The corrected build opened
+the same saved project without a data edit. Native-only empty slots are now
+recognized in fingerprinting, bundle import/export and local Library preparation.
+Populated, shared and missing ordinary assets still undergo validation.
+
+Test ID 0, session `session-0534937629`, finished all four presentations
+in two blocks and returned to **Launch Complete**. The full output had 15
+task records including the final fixation and thanks. The baseline endpoint
+was arbitrary test input. The load response 7,576 to 7,524 gave four steps.
+Recognition scored 4/4. The five yellow target flashes, visibility 1, blue
+guess, frequency 1 and incorrect score matched the exports. New presets
+use a neutral Space prompt on the shared break. Existing authored text is
+preserved. Review now reports zero fixed changes as off. Reconstructing
+Task Answers from the captured definitions restored five missing activity
+prompts with the same answers, scores, and reaction times.
+
+After restarting with compact output and selecting only Color masking in
+Test Mode, `session-1905496459` opened directly on the color instructions.
+The rearranged yellow choice scored correctly and both ratings were 2.
+The refreshed workbook retained the first test visit and contained 23
+task rows without missing prompts. Exporting **Mixed Tasks Demo** through
+Studio produced a 256-file payload plus its manifest, with no test logs,
+cache or run folders. The saved study retains its original final break
+wording. Pressing Space there leads to fixation, thanks and Studio Home.
+
+**Timing evidence.** The diagnostic used real PsychoPy, a decorated
+1920 × 1080 window on the primary display, event keyboard, no recording,
+no marker hardware and relaxed timing. All 1,200 planned frames completed.
+The overall observed rate was 60.021 Hz. The four estimates from logged
+stream intervals ranged from 59.974 to 60.060 Hz. These are playback
+statistics, independent of preflight. Median, p99 and maximum software
+intervals were 16.663, 17.071 and 21.567 ms. None exceeded 25 ms. All
+22 planned frame, label and code combinations matched the null trigger
+log in order. Recompilation with the recorded seed produced the same
+serialized plan. All 256 exported SHA-256 digests matched the payload.
+This run cannot establish fullscreen cadence or physical input latency.
+
+**Independent fullscreen probe.** Windows reported one primary 1920 × 1080
+Dell P2422H at 100% scale. Run the source probe with
+`dual --fullscreen --auto --alternate --repeat 2 --check-draws`. Initial
+background starts failed the foreground guard at page zero. The probe now
+allows four seconds for activation before input. With the initial window
+activated through Computer Use, two successive two-trial checks passed.
+Each invocation ran one refresh check. The final one measured 59.981 Hz.
+Both 100-frame streams logged marker pairs 0/1, 40/55 and 90/55. The
+longest intervals were 16.953 and 17.091 ms. There were no warmup or
+stream intervals over 25 ms, missing draws, cursor mismatches or sampled
+focus losses. Some neutral settling flips before warmup took longer.
+Terminal flip to recognition was 75.69 and 69.75 ms in software. This is
+the standalone comparison probe with scripted responses and null markers.
+The installed acquisition path and mixed-DPI displays remain unverified.
+
+**Compatibility and recovery.** Run `scripts/fingerprint_compiler.py` on
+the same roots and interpreter for the checkpoint and candidate. All
+25 fingerprints from Masking and 13 from Cognitive Load matched byte for
+byte, as did all eight standalone and single-condition fingerprints from
+the new study. Only its combined launch changed, from rejection to a plan.
+A separate 26-plan comparison covered 295 runs and 300,960 frames with
+identical serialized results. Full and compact export tests include the
+session baseline, ordinary gate, image score, native scene log and recovery
+with and without a post-question context. An isolated ordinary rerun
+regains its own completion screen. Seeded application and local Library
+bundle round trips retained the plan with and without manifest placeholders.
+
+The [visible presenter soak](../../../scripts/participant_probe/README.md#check-repeated-windows-participant-launches)
+finished 20 fresh launches and 80 cycles with three cancellations.
+No Qt Quick window or presentation stage remained after any visit.
+Between visits 15 and 20 private memory rose from 948.51 to 948.82 MB,
+working set from 212.32 to 212.94 MB, process handles fell from 640 to
+638 and GDI/USER counts stayed at 16/21. GPU memory was not measured.
+Separately, a simulated engine completed 2,500 handoffs in 100 visits,
+125,000 frames, 5,000 matching marker records and 100 refresh probes.
+All simulated windows were collectible. A deterministic timing replay of
+12 target/catch cases before and after the renderer change matched
+1,440 frame intervals and 60 marker records. Both detected the injected
+33.333 ms interval at frame 49.
+
+**Final verification.** Repository precommit passed with 7,191 tests and
+24 subtests. The 50 skips covered platform, file-link privilege and optional
+dependencies. A prior run observed a fourth replace attempt in the Windows
+lock test. All ten serialization checks passed in isolation and the full
+rerun passed unchanged. Ruff, compilation, Windows and Darwin type checks,
+repository audits and verification configuration passed. Visible Windows
+checks passed 28 design cases, 55 timing cases, four repeats at 125% and
+18 probe cases. The four foreground-dependent probe cases required a
+foreground test runner. A six-visit repeat verified the final soak logger,
+including Escape and a clean relaunch.
+
+**Rollback and qualification limits.** Close Studio between visits. Keep
+the candidate project root, versions and results together. Use a clean
+checkout of `2240a9b` with a separate copy of the earlier project and its
+own profile. Recheck its fingerprints before launching. That version rejects
+the combined study. To return to the pre-style version `051b013`, use the
+original pre-style copy. Rehearsal confirmed that version loads the original
+and rejects the new style field. Never strip fields or replace a study in
+place. No fallback occurs during a visit.
+
+The source trial is suitable for researcher review. Keep 6.2 and physical
+6.3 open for a second display with different scaling, monitor selection,
+the approved packaged build, optical onset and a synchronized EEG receiver.
+The earlier primary-display fullscreen evidence above is separate from
+the mixed diagnostic. Darwin type checks do not qualify native macOS
+playback. Phase 5.2 still requires a second physical workstation.

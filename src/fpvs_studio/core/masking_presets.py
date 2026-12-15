@@ -61,9 +61,8 @@ def masking_instructions(variant: str, *, include_catch_trial: bool = False) -> 
     )
 
 
-MASKING_BREAK = (
-    "Take a break. As long as you need.\n\nReady for the next trial?\n\nPress space to go again\n"
-)
+# The same break also precedes the final fixation and thanks.
+MASKING_BREAK = "Take a break.\n\nPress Space to continue when you’re ready."
 
 
 def apply_masking_timing_defaults(project: ProjectFile) -> ProjectFile:

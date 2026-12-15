@@ -29,8 +29,14 @@ from fpvs_studio.core.enums import (
     StimulusVariant,
     ValidationSeverity,
 )
-from fpvs_studio.core.masking import condition_masking
-from fpvs_studio.core.models import AttentionalBlinkStreamSettings, ImageResolution
+from fpvs_studio.core.masking import MaskingSettings, condition_masking
+from fpvs_studio.core.models import (
+    AttentionalBlinkStreamSettings,
+    Condition,
+    ImageResolution,
+    ProjectFile,
+)
+from fpvs_studio.core.session_ordering import effective_condition_presentation_count
 from fpvs_studio.gui.design_system import (
     CONTENT_MAX_WIDTHS,
     elide_middle,
@@ -246,9 +252,25 @@ def _set_list_items(widget: QListWidget, lines: list[str] | tuple[str, ...]) -> 
             item.setToolTip(line)
 
 
-def _conditions_have_assigned_assets(document: ProjectDocument, ordered_conditions: list) -> bool:
-    if not ordered_conditions:
-        return False
+def _mixed_presentation_order(project: ProjectFile, total: int) -> str:
+    """Mirror the ordinary pool first, including all catches in the masking total."""
+    ordinary = sum(
+        effective_condition_presentation_count(project, condition)
+        for condition in project.conditions
+        if condition_masking(project, condition) is None
+    )
+    if not ordinary or ordinary == total:
+        return ""
+    return f"{ordinary} FPVS then {total - ordinary} masking"
+
+
+def _masking_sources_ready(masking: MaskingSettings) -> bool:
+    return bool(masking.base_visuals and masking.target_visuals and masking.mask_visuals != [])
+
+
+def _first_missing_sources(
+    document: ProjectDocument, ordered_conditions: list[Condition],
+) -> Condition | None:
     stimulus_sets_by_id = {
         stimulus_set.set_id: stimulus_set for stimulus_set in document.project.stimulus_sets
     }
@@ -266,8 +288,8 @@ def _conditions_have_assigned_assets(document: ProjectDocument, ordered_conditio
     for condition in ordered_conditions:
         masking = condition_masking(document.project, condition)
         if masking is not None:
-            if not masking.base_visuals or not masking.target_visuals or masking.mask_visuals == []:
-                return False
+            if not _masking_sources_ready(masking):
+                return condition
             continue
         if not (
             has_ready_stimuli(condition.base_stimulus_set_id)
@@ -285,8 +307,22 @@ def _conditions_have_assigned_assets(document: ProjectDocument, ordered_conditio
                 and has_ready_stimuli(condition.isi_stimulus_set_id)
             )
         ):
-            return False
-    return True
+            return condition
+    return None
+
+
+def _conditions_have_assigned_assets(
+    document: ProjectDocument, ordered_conditions: list[Condition],
+) -> bool:
+    return bool(ordered_conditions) and _first_missing_sources(document, ordered_conditions) is None
+
+
+def _source_guidance(document: ProjectDocument, condition: Condition, *, default: str) -> str:
+    if condition_masking(document.project, condition) is not None:
+        return f"Choose masking sources for {condition.name} in Participant screens."
+    if any(condition_masking(document.project, item) for item in document.project.conditions):
+        return f"Choose stimulus sources for {condition.name} in Setup → Conditions."
+    return default
 
 
 def _launcher_readiness_report(
@@ -306,7 +342,8 @@ def _launcher_readiness_report(
     blocking_issue_count = len(blocking_issues)
 
     conditions_ready = bool(ordered_conditions)
-    assets_ready = _conditions_have_assigned_assets(document, ordered_conditions)
+    missing_sources = _first_missing_sources(document, ordered_conditions)
+    assets_ready = conditions_ready and missing_sources is None
     local_display_check = (
         conditions_ready and assets_ready and bool(blocking_issues or timing_warnings)
         and document.local_display_can_resolve_validation()
@@ -333,11 +370,9 @@ def _launcher_readiness_report(
 
     if not conditions_ready:
         status_summary = "Add at least one condition."
-    elif not assets_ready:
-        status_summary = (
-            "Finish masking sources in Condition Modifiers."
-            if any(condition_masking(document.project, item) for item in ordered_conditions)
-            else "Add stimulus sources in Setup → Conditions."
+    elif missing_sources is not None:
+        status_summary = _source_guidance(
+            document, missing_sources, default="Add stimulus sources in Setup → Conditions.",
         )
     elif local_display_check:
         status_summary = "Launch to confirm the local display and validate its refresh rate."

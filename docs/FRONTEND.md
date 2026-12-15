@@ -26,7 +26,15 @@ gates input on the first active, visible frame. PsychoPy still owns timed stream
 frame-counted passive scene steps and fixation practice.
 
 Setup uses PySide6 widgets for navigation, forms and existing validation.
-`setup_navigation.py` owns the sidebar. `condition_modifier_dialog.py` hosts
+`setup_navigation.py` owns the sidebar. Review embeds the native Qt timeline
+in `review_flow.py` and `review_timeline.py`. `review_flow_model.py` projects
+the authored sequence and order rules without compiling a session or loading
+participant media. `review_flow_remove.py` stages scoped removal and protects
+Undo against intervening project edits. Studio and system motion preferences
+control the preview shuffle and insertion affordance. The Settings summary
+grid is built on first selection.
+
+`condition_modifier_dialog.py` hosts
 `participant_sequence.py` and `sequence_preview.py`. Nested `WorkspaceDialog`
 editors share a window and retain separate drafts. The stream overview loads
 without Qt Quick. Activity settings are created on first selection and image

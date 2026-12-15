@@ -857,9 +857,25 @@ def _single_occurrence_plan(plan: SessionPlan, selected: SessionEntry) -> Sessio
             "index_within_block": 0,
         },
     )
+    authored_flow = plan.authored_task_flow
+    schema = plan.schema_version
+    if authored_flow and {
+        item.run_spec.scene_stream is not None for block in plan.blocks for item in block.entries
+    } == {True, False}:
+        # A standalone ordinary rerun lacks the masking group's closing page.
+        if entry.run_spec.scene_stream is None:
+            authored_flow = None
+        # Schema 1.9 requires a post-question context on at least one task.
+        # The mixed schedule otherwise uses 1.5 or earlier, including catches.
+        if schema == "1.9.0" and not any(
+            task.post_question_context is not None for task in entry.post_tasks
+        ):
+            schema = "1.5.0"
     recovered = plan.model_copy(
         deep=True,
         update={
+            "schema_version": schema,
+            "authored_task_flow": authored_flow,
             "session_id": f"recovery-{uuid4().hex}",
             "block_count": 1,
             "total_runs": 1,

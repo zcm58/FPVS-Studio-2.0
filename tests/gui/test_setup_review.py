@@ -126,6 +126,8 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
     guide.open_wizard(step_key="review")
     QApplication.processEvents()
     assert guide.step_stack.currentWidget() is guide.review_step_surface
+    assert guide.review_pane.tabs.currentIndex() == 0
+    guide.review_pane.tabs.setCurrentIndex(1)
     window.resize(1120, 820)
     QApplication.processEvents()
     review_card = guide.review_checklist_container
@@ -235,6 +237,7 @@ def test_review_uses_singular_counts_at_setup_minimum(
     guide.setPalette(palette)
     window.resize(1120, 820)
     window.show_setup_wizard(step_key="review")
+    guide.review_pane.tabs.setCurrentIndex(1)
     QApplication.processEvents()
 
     checklist_labels = guide.review_checklist_container.findChildren(QLabel)
@@ -264,9 +267,11 @@ def test_review_aligns_summary_rows_with_session_spanning_size_and_response_at_s
     guide.setPalette(palette)
     window.resize(1120, 820)
     window.show_setup_wizard(step_key="review", allow_step_jumps=True)
+    guide.review_pane.tabs.setCurrentIndex(1)
     QApplication.processEvents()
     assert guide.review_step_surface.content.maximumWidth() == 1040
-    assert guide.review_step_surface.content is guide.review_checklist_container
+    assert guide.review_step_surface.content is guide.review_pane
+    assert guide.review_checklist_container.isVisible()
     assert not isinstance(guide.review_checklist_container, QFrame)
     assert guide.review_step_surface.content.mapTo(
         guide.review_step_surface, QPoint(0, 0),
@@ -320,6 +325,7 @@ def test_setup_review_reports_effective_tutorial_and_response_state(
     window.main_stack.setCurrentWidget(guide)
     window.resize(1120, 720)
     guide.open_wizard(step_key="review", allow_step_jumps=True)
+    guide.review_pane.tabs.setCurrentIndex(1)
     QApplication.processEvents()
     labels = guide.review_checklist_container.findChildren(QLabel)
     text = "\n".join(label.text() for label in labels)

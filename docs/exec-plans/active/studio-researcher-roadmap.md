@@ -1,0 +1,168 @@
+# Studio researcher requests and release roadmap
+
+Status: Active
+
+Agreed December 15, 2026. Phase 1 and the start of Phase 2 are authorized.
+The explicit detection study needs to be usable in the **first week of
+January 2027**. Reserve a pilot before that week. Revisit priorities if the
+display lab or the production release is delayed. Work on the detection study
+can proceed independently once its timing dependencies are defined.
+
+## How to resume
+
+Start at the first unchecked checkpoint in the current phase. Record the
+branch, changes, verification and remaining risks here after each pass.
+The numbers in parentheses refer to the original meeting notes. A checked
+source test does not qualify physical acquisition.
+
+- Keep stable Windows acquisition and installers on `main`. Start small shared
+  fixes there when independent of the new designer, then integrate them into
+  `experimental/python-3.11`. Compare both implementations before porting.
+  Keep the Qt participant designer, mixed visits, timeline and Recording
+  Companion on experimental. Keep security review isolated.
+- Use one implementation of the scheduling rules in core and test both
+  launch paths. Keep computer-specific choices out of ProjectFile, RunSpec
+  and SessionPlan. Preserve compiled plans, output meanings, seeds and
+  marker order for existing studies. Keep engine imports lazy.
+- For each delivery run focused tests and the repository precommit tier for
+  shared changes. Check GUI interactions visibly at minimum and default size,
+  update the owning contracts and document installed and hardware tests
+  separately. Keep the last qualified build available for rollback.
+
+## 1. Preserve the experimental baseline
+
+- [x] Inventory the experimental changes, including the four-task study
+  support, media portability and Review timeline. Exclude participant files,
+  local QA projects, environments and unrelated worktree edits.
+- [x] Check the verification configuration, documentation and precommit suite.
+  Retain the [designer acceptance record](participant-screen-designer.md).
+- [x] Commit the baseline separately before changing display behavior.
+
+**Done when** the experimental commit can be checked out independently,
+has recorded verification and leaves main untouched.
+
+**December 15 baseline verification.** Experimental Python 3.11 passed the
+configuration check, 13 focused documentation tests and precommit with
+7,205 passes, 43 skips and 24 passing subtests. The baseline adds the mixed
+study and Review workflow to `2240a9b`. Physical acceptance remains open.
+
+## 2. Participant display, frame timing and image fidelity (1, 3, 4, 14)
+
+- [ ] Trace Setup, launch, reruns, native mode lookup, fullscreen probe,
+  PsychoPy playback and Qt participant screens on both branches. Identify
+  where a selection can change or a check can be bypassed.
+- [ ] Make the Windows choice clear even with equal-size monitors. Include
+  the current mode, retain the intended display through the workflow and
+  resolve the same device at every handoff. Require a fresh choice on loss
+  or ambiguity. Never silently retarget to the primary.
+- [ ] Validate the chosen display's native refresh against fullscreen measured
+  delivery **once per experiment**, before stimulation. Preserve optional
+  Setup checks and clearly separate test overrides from acquisition. Reject
+  unstable delivery, variable refresh and incompatible saved targets.
+- [ ] Test primary A at 240 Hz and selected B at 100 Hz, then reverse them.
+  Include swapped screen order, identical resolutions, disconnects, changed
+  modes, mirrored outputs, mixed DPI and an unapproved rate. At 100 Hz a
+  5 Hz request takes 20 frames per image. A 6 Hz request cannot divide evenly.
+  Explain the effective cadence under the existing frame policy. Do not
+  silently modify the saved experiment.
+- [ ] Compare the source file, preprocessing output, requested pixels,
+  framebuffer and presented detail at different scale factors. Check soft
+  images independently of dropped frames. Review the 5.77 Hz citation and
+  distinguish refresh arithmetic from irregular presentation.
+- [ ] On a real mixed-rate Windows setup collect per-display native and
+  observed rates, effective stimulus rate, frame intervals, drops, marker
+  order, actual window location and visible artifacts. Compare one and
+  multiple conditions. Use photodiode and receiver evidence for optical
+  and EEG timing claims.
+
+**Done when** both supported launch paths either present on the verified
+display or stop with a useful error, timing and image findings are documented,
+and physical evidence identifies which configurations are qualified.
+
+## 3. Production quality of life and shared experiment rules (5–9, 15)
+
+- [ ] Let researchers jump directly between Setup steps on first use,
+  preserve drafts and keep final validation. Check both main's step bar and
+  experimental's sidebar. Confirm Image Resizer creates its default sibling
+  folder, expose the destination and support custom dimensions (5, 6).
+- [ ] Offer custom resting and target fixation colors with a preview (8).
+  Make pseudorandom presentation order easy to audit in a file, using
+  existing detailed events where available. Distinguish planned and observed
+  images and account for aborts, repeats and export permissions (9, starred).
+- [ ] Enter whole oddball cycles and display read-only seconds computed from
+  cycles × images per cycle × frames per image ÷ refresh Hz. Keep condition
+  repetitions separate. Preserve older time-based projects without rounding
+  their schedules on open (15).
+- [ ] Allow any background, including black, with contrast modulation (7).
+  Specify the trough, test pixel values and the waveform, retain historical
+  gray behavior, and document implications before shipping.
+- [ ] Deliver independently verified changes to main in small groups,
+  integrate into experimental and check old studies and exported results.
+
+**Done when** each delivered improvement works in its intended interface,
+old studies replay unchanged and scientific changes have explicit acceptance.
+
+## 4. Explicit detection pilot on experimental (13)
+
+- [ ] Author one condition with 40 trials of nine images. Positions 1–4 and
+  6–9 are neutral. Only position 5 can be fearful. Randomize exactly 20
+  target-present and 20 all-neutral trials with a reproducible seed. Define
+  image reuse, rate, answer keys and response deadline with the researcher.
+- [ ] Compile and present each nine-image stream with frame-locked timing.
+  Ask “Did you see fear?” after **every** stream. Record the response,
+  latency from prompt onset, target presence, images and trial identity.
+  Distinguish omissions from negative answers. Validate any required prompt
+  timing before claiming response precision.
+- [ ] Build, save, reopen and pilot from the GUI. Check 360 presentations
+  (340 neutral, 20 fearful), 40 prompts, hit, miss, false alarm and correct
+  rejection scoring, missing responses, interruption and export.
+
+**Done when** the researcher can run and audit the pilot in the first week
+of January without scripts or 40 separately authored conditions.
+
+## 5. Participant workflow and recovery (2, 11, 12)
+
+- [ ] Map a controller button to Continue independently of fixation responses.
+  Check keyboard support, held buttons and disconnects (2).
+- [ ] Edit and repeat the tutorial like a condition, with an independent
+  tutorial fixation cross that inherits experiment defaults initially (11).
+- [ ] Support explicit early stopping and linked continuation from a safe
+  boundary. If interrupted in condition 3, preserve completed 1–2, restart
+  3 and continue the frozen remaining order. Keep partial data auditable
+  and distinct from standalone reruns. Define skips and repeats explicitly (12).
+
+**Done when** the GUI and saved records explain the original and resumed
+visits, and controller/tutorial edits leave unrelated timing intact.
+
+## 6. Scientific parity, migration and beta
+
+- [ ] Compare historical projects across both branches for compiled timing,
+  randomization, fixation, triggers, answers, archives and Toolbox import.
+  Test migration on copies, including older projects and rollback.
+- [ ] Close the [participant designer](participant-screen-designer.md)
+  display and timing gates, mixed-task transfer to a second workstation,
+  packaging dependencies and supported OS checks. Separate diagnostic
+  playback, installed fullscreen and physical EEG evidence.
+- [ ] Run a limited approved beta, log issues and retest fixes. Document
+  any intentionally changed scientific output and unresolved exclusions.
+
+**Done when** regressions are resolved, beta and rollback evidence is
+available and the release decision can be made independently.
+
+## 7. Promotion decision
+
+- [ ] Review support, migration, installer, update and hardware readiness.
+  Decide whether to promote experimental as Studio 4.0 and separately
+  approve the scope of any Recording Companion release.
+- [ ] Only after approval, integrate the qualified candidate into main,
+  build through the main release workflow, verify upgrades and rollback,
+  and publish only with release authorization.
+
+**Done when** the approved build and its support limits are documented
+and the previous qualified release remains recoverable.
+
+## Separate research follow-up (10)
+
+Locate prior results with angry faces as base and neutral faces as oddball.
+Compare with neutral base and angry oddball. Report what the existing data
+support before drawing conclusions or sharing anything externally.

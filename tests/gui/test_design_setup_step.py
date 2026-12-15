@@ -116,6 +116,96 @@ def test_masking_design_routes_to_modifier_and_removal_exposes_missing_sources(
     assert not _conditions_have_assigned_assets(document, document.ordered_conditions())
 
 
+@pytest.mark.parametrize("missing_mask", [False, True])
+def test_mixed_sources_route_to_the_incomplete_condition(qtbot, tmp_path, missing_mask):
+    document = _masking_document(tmp_path)
+    ordinary = document.create_condition(name="Objects")
+    color = document.get_condition("color")
+    assert color is not None
+    if missing_mask:
+        masking = condition_masking(document.project, color)
+        assert masking is not None
+        masking.mask_visuals = []
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    wizard.resize(1120, 820)
+    wizard.show()
+    wizard.open_wizard(step_key="conditions", allow_step_jumps=True)
+    QApplication.processEvents()
+
+    message = wizard._condition_setup_blocker()
+    assert (color.name if missing_mask else "Objects") in message
+    assert ("Participant screens" if missing_mask else "Setup → Conditions") in message
+    assert _launcher_readiness_report(document, refresh_hz=60).status_summary == message
+    wizard._focus_step_blocker()
+    assert wizard.condition_setup_step.selected_condition_id() == (
+        "color" if missing_mask else ordinary
+    )
+
+
+def test_review_color_changes_follow_the_active_count_mode_without_accuracy(qtbot, tmp_path):
+    document = _document(tmp_path)
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    for enabled, mode, fixed, maximum, expected in (
+        (True, "fixed", 0, 2, "Off"),
+        (True, "fixed", 1, 2, "On"),
+        (True, "randomized", 0, 2, "On"),
+        (True, "randomized", 1, 0, "Off"),
+        (False, "fixed", 1, 2, "Off"),
+    ):
+        document.update_fixation_settings(
+            show_cross=True, enabled=enabled, accuracy_task_enabled=False,
+            participant_tutorial_enabled=False, target_count_mode=mode,
+            changes_per_sequence=fixed, target_count_min=0, target_count_max=maximum,
+            no_immediate_repeat_count=False,
+        )
+        response = next(
+            rows for key, _, rows in wizard._review_checklist_sections() if key == "response"
+        )
+        assert response[0].startswith(f"Color changes: {expected} · default lead-in")
+        assert response[1] == "Accuracy tracking: Off"
+
+
+def test_mixed_session_shows_fpvs_first_then_masking_with_shared_or_custom_counts(
+    qtbot, tmp_path,
+):
+    document = _masking_document(tmp_path)
+    ordinary = [document.create_condition(name=name) for name in ("Memory", "Load", "Objects")]
+    document.update_condition(ordinary[0], presentation_count=1)
+    catch = document.add_masking_catch_condition("color")
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    wizard.resize(1120, 820)
+    wizard.show()
+    wizard.open_wizard(step_key="timing", allow_step_jumps=True)
+    QApplication.processEvents()
+    spins = wizard.condition_timing_table.presentation_count_spins
+    assert all(spins[key].isEnabled() for key in ordinary)
+    assert not spins["color"].isEnabled() and not spins[catch].isEnabled()
+
+    wizard.open_wizard(step_key="session", allow_step_jumps=True)
+    QApplication.processEvents()
+    editor = wizard.session_structure_editor
+    assert editor.block_count_spin.isVisible()
+    assert not editor.randomization_editor.isVisible()
+    assert editor.session_layout.labelForField(editor.block_count_spin).text() == "Shared repeats"
+    for repeats, total, order in (
+        (1, 5, "3 FPVS then 2 masking"),
+        (2, 8, "5 FPVS then 3 masking"),
+    ):
+        editor.block_count_spin.setValue(repeats)
+        QApplication.processEvents()
+        assert document.project.settings.session.block_count == repeats
+        assert editor.presentation_total_label.text() == f"{total} total"
+        assert editor.seed_help_label.text() == order
+        session = next(
+            rows for key, _, rows in wizard._review_checklist_sections() if key == "session"
+        )
+        assert session[0] == f"{total} presentations · {order}"
+    assert_visible_children_within_parent(wizard.display_session_step_surface)
+
+
 def test_masking_duplicate_keeps_modifier_assignment_without_creating_image_sets(tmp_path):
     document = _masking_document(tmp_path)
     source = document.project.conditions[0]

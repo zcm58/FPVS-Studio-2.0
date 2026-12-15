@@ -603,12 +603,19 @@ def _definition(
                         return str(task.get("name") or _UNAVAILABLE), str(question.get("prompt")
                             or _UNAVAILABLE), {str(option["option_id"]): str(option["label"])
                                                   for option in question.get("options", [])}
-                return str(task.get("name") or _UNAVAILABLE), str(step.get("text")
-                    or step.get("heading") or _UNAVAILABLE), {
-                        str(item["item_id"]): str(item.get("text") or item.get("image_path")
-                                                   or item["item_id"])
-                        for item in step.get("items", [])
-                    }
+                items = step.get("items", [])
+                prompt = step.get("text") or step.get("heading")
+                # Exact-layout masking instructions store the entire message in
+                # one display item. Never infer a prompt from an answer choice.
+                if not prompt and len(items) == 1 and _response_type(response) == "Task activity":
+                    prompt = items[0].get("text")
+                options = {
+                    str(item["item_id"]): str(
+                        item.get("text") or item.get("image_path") or item["item_id"]
+                    )
+                    for item in items
+                }
+                return str(task.get("name") or _UNAVAILABLE), str(prompt or _UNAVAILABLE), options
     return _UNAVAILABLE, _UNAVAILABLE, {}
 
 

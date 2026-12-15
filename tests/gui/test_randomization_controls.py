@@ -612,6 +612,7 @@ def test_plain_language_choices_fit_session_and_review(
         wizard.open_wizard(step_key="review", allow_step_jumps=True)
         QApplication.processEvents()
         assert_visible_children_within_parent(wizard.review_step_surface)
+        wizard.review_pane.tabs.setCurrentIndex(1)
         labels = wizard.review_checklist_container.findChildren(QLabel)
         text = " ".join(label.text() for label in labels)
         for title in ("Image / word order:", "Condition order:",

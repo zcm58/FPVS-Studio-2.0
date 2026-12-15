@@ -99,12 +99,10 @@ The engine never receives `ProjectFile`. It only receives one compiled
 `RunSpec`, the project root for asset resolution, and runtime-only launch
 options.
 
-Masking sessions carry `authored_task_flow`: their explicit task modules replace
-ordinary start gates, block breaks and the final completion page. Before participant
-input, `masking_report.py` checkpoints the full compiled scene plan. Full and compact
-exports retain planned frame events, exact visual properties, responses and available
-execution evidence; unmeasured display-onset timestamps stay empty. See
-[Masking](MASKING.md) for source fidelity and the visible acceptance path.
+Masking entries use authored task modules for introductions and completion.
+A [mixed visit](#mixed-session-flow) keeps the individual start gates for ordinary
+conditions. Runtime skips generic block breaks and the extra completion page
+when the plan sets `authored_task_flow`.
 
 Modular task clocks are separate from the FPVS clock. Runtime expands module repeats
 outside step repeats, renders questionnaire questions one at a time, evaluates bounded
@@ -1269,8 +1267,10 @@ Participant results workbook:
   - `Record Type` separates question answers, other task responses and task activity;
     answers appear before instruction-keypress/duration activity, and completed
     nonresponse activity is labeled `Completed` rather than `Unanswered`
-  - historical missing prompts or labels remain explicitly unavailable; current
-    project definitions never substitute for missing original evidence
+  - for an activity without a heading or body, the text of its single saved
+    display item supplies the prompt, including masking instructions and fixation.
+    Missing historical prompts or labels remain explicitly unavailable. The
+    workbook only uses labels captured at the visit.
   - filters and frozen headers support inspection; participant IDs and other text stay
     text, while numeric accuracy and time values retain their units in headers
   - all populated cells, including headers and new results, use horizontal and vertical
@@ -1828,9 +1828,31 @@ the fixed configured frequencies. The software flip clock measures delivery in
 Studio's timebase. Qualifying the physical display rate requires measuring light
 onsets against an independently calibrated timebase.
 
+## Mixed session flow
+
+A [mixed visit](SESSION_PLAN.md#mixed-fpvs-and-masking-visits) uses one session
+and one refresh preflight. Ordinary FPVS runs come first. Runtime honors each
+entry's `show_condition_start_gate`, including instructions on a simple condition.
+A counting baseline precedes the first run when required. Study and recognition
+screens stay paired around their own stream. Masking entries use their authored
+introductions, timed fixations, questions and closing screens.
+
+Before participant input, `masking_report.py` checkpoints the compiled scene plan.
+Only runs with a `scene_stream` contribute masking trials and scene events.
+Both full and compact exports retain planned frame events, exact visual properties
+and available execution evidence. The task response log covers the whole visit.
+Unmeasured display-onset timestamps stay empty. See [Masking](MASKING.md) for
+source fidelity and the visible acceptance path.
+
+Exact single-run recovery keeps the selected run's schedule and tasks. Recovering
+an ordinary entry clears the visit's masking flow flag so the participant gets a
+completion screen. Recovering a masking entry keeps authored flow. A mixed
+`1.9.0` plan projects to `1.5.0` for a recovered entry without post-question
+context. Coverage lives in `tests/unit/test_mixed_participant_runtime.py`.
+
 ## Condition presentation identity
 
-New ordinary sessions carry chronological per-condition presentation index/count in
+New ordinary-only sessions carry chronological per-condition presentation index/count in
 SessionEntry. Full `conditions.csv` and project `session_condition_history.csv` expose
 that identity separately from block/global order and task-module repetition. Each
 presentation runs the existing task/transition flow independently; requested stream
@@ -1839,7 +1861,7 @@ total, while historical plans without those fields remain readable.
 
 ## Independent randomization provenance
 
-Ordinary compiled sessions/results preserve the overall reuse mode, optional per-category
+Ordinary-only sessions and results preserve the overall reuse mode, optional per-category
 `randomization_modes`, resolved condition-order,
 stimulus and fixation root seeds and algorithm version. Full/compact condition/history
 exports also retain `condition_order_randomization_mode`, `stimulus_randomization_mode`,

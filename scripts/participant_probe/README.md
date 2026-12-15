@@ -47,6 +47,23 @@ and visible checks, use `tests/gui/test_participant_screen.py` with the
 same Qt opt-in as the handoff tests below. The rest of this guide covers
 the separate Phase 1 handoff comparison.
 
+## Check repeated Windows participant launches
+
+On an available Windows desktop, run the following command from this checkout
+with `src` on `PYTHONPATH` and the Studio Qt environment active.
+
+```powershell
+python -B -m scripts.participant_probe.soak --visits 20 --cycles 4
+```
+
+Each visit opens a fresh Qt presenter. Each cycle advances an instruction,
+crosses both handoff covers and selects a synthetic picture. Every fifth
+visit except the last one tests Escape. The next launch must still work.
+The probe checks for leftover windows and stages after every visit. Compare
+the final warmed samples of private bytes, working set, process handles
+and GDI and USER objects in the JSON log. Initial Qt allocations will
+include caches. This check measures neither GPU memory nor stimulus timing.
+
 ## Try the short condition
 
 In this checkout, double-click [Try picture memory.cmd](Try%20picture%20memory.cmd)
@@ -105,7 +122,10 @@ at 960 × 600, or use `--small` for 800 × 500. That dual route hides Qt during
 playback. The windowed fixture skips the fullscreen refresh check and uses
 12 warmup frames with no fixation.
 
-For the fullscreen comparison, keep the foreground clear. The first trial
+For the fullscreen comparison, keep the foreground clear. If launched in
+the background, activate the Qt Quick instruction window within four seconds.
+The probe checks foreground ownership before accepting input and fails
+explicitly if the window stays inactive. The first trial
 matches the stream background. Subsequent trials alternate the matching slate
 and contrasting navy page backgrounds, keeping the transition color constant.
 

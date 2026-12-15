@@ -858,6 +858,7 @@ def test_setup_wizard_experiment_image_size_controls_update_preview_and_review(
     assert preview_captures["state"] & Qt.WindowState.WindowFullScreen
 
     guide.open_wizard(step_key="review")
+    guide.review_pane.tabs.setCurrentIndex(1)
     labels = guide.review_checklist_container.findChildren(QLabel)
     review_labels = {label.text() for label in labels}
     assert "Natural aspect, 6.5 deg wide" in review_labels

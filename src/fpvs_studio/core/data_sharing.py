@@ -25,6 +25,7 @@ from pydantic import (
 
 from fpvs_studio.core.compiler_assets import load_manifest, resolve_image_paths
 from fpvs_studio.core.execution import PARTICIPANT_HANDEDNESS_VALUES, PARTICIPANT_SEX_VALUES
+from fpvs_studio.core.masking import masking_placeholder_set_ids
 from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.paths import ProjectPathResolver
 from fpvs_studio.core.randomization import randomization_protocol_identity
@@ -381,7 +382,9 @@ def protocol_fingerprint_with_assets(
                  "saved_condition_order"):
         settings["session"].pop(name, None)
     asset_paths: set[str] = set()
-    image_set_ids = {item.set_id for item in project.stimulus_sets if item.source_dir is not None}
+    image_sets = {
+        item.set_id: item for item in project.stimulus_sets if item.source_dir is not None
+    }
     requested = {
         (set_id, condition.stimulus_variant)
         for condition in project.conditions
@@ -391,16 +394,18 @@ def protocol_fingerprint_with_assets(
             condition.t2_stimulus_set_id,
             condition.isi_stimulus_set_id,
         )
-        if set_id in image_set_ids
+        if set_id in image_sets
     }
     if requested:
         manifest = load_manifest(project_root, None)
-        sets = {item.set_id: item for item in project.stimulus_sets}
+        placeholders = masking_placeholder_set_ids(project, manifest)
         for set_id, variant in requested:
             check_cancelled()
+            if set_id in placeholders:
+                continue
             asset_paths.update(
                 resolve_image_paths(
-                    sets[set_id],
+                    image_sets[set_id],
                     variant=variant,
                     project_root=project_root,
                     manifest=manifest,

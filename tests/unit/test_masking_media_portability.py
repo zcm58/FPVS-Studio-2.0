@@ -12,11 +12,13 @@ from PIL import Image
 from pydantic import ValidationError
 
 from fpvs_studio.core import modifier_presets
+from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.condition_modifiers import assign_modifier
 from fpvs_studio.core.enums import ProjectSchemaVersion
 from fpvs_studio.core.library_publish import prepare_library_bundle
 from fpvs_studio.core.masking import MaskingCatchTrialSettings
-from fpvs_studio.core.masking_presets import create_masking_modifier
+from fpvs_studio.core.masking_presets import apply_masking_timing_defaults, create_masking_modifier
+from fpvs_studio.core.models import StimulusSet
 from fpvs_studio.core.modifier_presets import (
     ModifierPreset,
     ModifierPresetError,
@@ -42,9 +44,107 @@ from fpvs_studio.core.project_config import (
     write_project_config,
 )
 from fpvs_studio.core.scene_models import SceneVisual
-from fpvs_studio.core.serialization import save_project_file
+from fpvs_studio.core.serialization import save_project_file, write_json_file
 from fpvs_studio.core.task_assets import modifier_image_references, owned_image_references
-from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
+from fpvs_studio.preprocessing.inspection import inspect_source_directory
+from fpvs_studio.preprocessing.manifest import (
+    create_empty_manifest,
+    inspection_summary_to_manifest_set,
+    write_stimulus_manifest,
+)
+from fpvs_studio.preprocessing.models import StimulusSetManifest
+
+
+def _mixed_with_placeholders(project):
+    project.conditions.append(project.conditions[0].model_copy(deep=True, update={
+        "condition_id": "native-color", "name": "Color", "trigger_code": 2,
+        "order_index": 1, "base_stimulus_set_id": "mask-base",
+        "oddball_stimulus_set_id": "mask-odd", "instructions": "",
+    }))
+    for key in ("mask-base", "mask-odd"):
+        project.stimulus_sets.append(StimulusSet(
+            set_id=key, name=key, source_dir=f"stimuli/original-images/{key}",
+        ))
+    project = assign_modifier(project, create_masking_modifier(), ["native-color"])
+    project = apply_masking_timing_defaults(project)
+    for condition in project.conditions:
+        condition.oddball_cycle_repeats_per_sequence = 2
+    return project
+
+
+@pytest.mark.parametrize("library", [False, True])
+@pytest.mark.parametrize("empty_manifest_entries", [False, True])
+def test_masking_placeholder_bundle_roundtrip(
+    tmp_path, sample_project, sample_project_root, library, empty_manifest_entries,
+):
+    project = _mixed_with_placeholders(sample_project)
+    manifest = create_empty_manifest(project.meta.project_id)
+    if empty_manifest_entries:
+        manifest.sets = [
+            StimulusSetManifest(set_id=item.set_id, source_dir=item.source_dir)
+            for item in project.stimulus_sets[-2:]
+        ]
+    save_project_file(project, sample_project_root / "project.json")
+    write_stimulus_manifest(sample_project_root, manifest)
+    before = compile_session_plan(
+        project, project_root=sample_project_root, refresh_hz=60, random_seed=311,
+        session_id="mixed", manifest=manifest,
+    )
+    bundle = tmp_path / "study.fpvsbundle"
+    if library:
+        prepare_library_bundle(sample_project_root, bundle)
+    else:
+        export_project_bundle(sample_project_root, bundle, refresh_hz=60)
+    imported = import_project_bundle(bundle, tmp_path / "recipient", library_safe=library)
+    assert imported.project.stimulus_sets == project.stimulus_sets
+    for slot in project.stimulus_sets[-2:]:
+        assert not (imported.project_root / slot.source_dir).exists()
+    after = compile_session_plan(
+        imported.project, project_root=imported.project_root, refresh_hz=60, random_seed=311,
+        session_id="mixed",
+    )
+    assert before == after
+
+
+@pytest.mark.parametrize("case", ["shared", "unassigned", "count", "manifest"])
+def test_masking_placeholder_exception_requires_an_empty_unshared_slot(
+    tmp_path, sample_project, sample_project_root, case,
+):
+    project = _mixed_with_placeholders(sample_project)
+    manifest = create_empty_manifest(project.meta.project_id)
+    slot = project.stimulus_sets[-2]
+    if case == "shared":
+        project.conditions[0].base_stimulus_set_id = slot.set_id
+    elif case == "unassigned":
+        project.conditions[1].base_stimulus_set_id = project.conditions[0].base_stimulus_set_id
+    elif case == "count":
+        slot.image_count = 1
+    else:
+        summary = inspect_source_directory(
+            sample_project_root / project.stimulus_sets[0].source_dir,
+            relative_prefix=slot.source_dir,
+        )
+        manifest.sets.append(
+            inspection_summary_to_manifest_set(set_id=slot.set_id, summary=summary)
+        )
+    save_project_file(project, sample_project_root / "project.json")
+    write_stimulus_manifest(sample_project_root, manifest)
+    with pytest.raises(ProjectBundleError, match="folder.*mask-base"):
+        export_project_bundle(sample_project_root, tmp_path / "study.fpvsbundle", refresh_hz=60)
+
+
+def test_masking_placeholder_toolbox_config_tracks_both_conditions(
+    sample_project, sample_project_root,
+):
+    project = _mixed_with_placeholders(sample_project)
+    plan = compile_session_plan(
+        project, project_root=sample_project_root, refresh_hz=60, random_seed=311,
+    )
+    completed = sample_project_root / "runs" / plan.session_id
+    write_json_file(completed / "session_plan.json", plan)
+    config = export_project_config(project, sample_project_root, completed_session_dir=completed)
+    assert config.toolbox.event_map == {item.name: item.trigger_code for item in project.conditions}
+    assert config.completed_session.block_orders == [block.condition_order for block in plan.blocks]
 
 
 def _definition(source: Path):

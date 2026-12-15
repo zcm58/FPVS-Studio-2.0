@@ -673,7 +673,19 @@ class TaskPhaseEditor(QWidget):
         self._capture_editor()
         return copy.deepcopy(self._modules)
 
-    def _add_module(self) -> None:
+    def add_review_screen(self, template: str) -> None:
+        """Seed the normal editor with editable content and a phase-local module ID."""
+        kind = "study" if template == "words" else "instruction"
+        self.add_kind_combo.setCurrentIndex(self.add_kind_combo.findData(kind))
+        self._add_module(template=template)
+        step = self.module_editor.step_editor
+        if template == "words":
+            step.option_table.setCurrentCell(0, 1)
+            step.option_table.setFocus()
+        else:
+            step.prompt_edit.setFocus()
+
+    def _add_module(self, *, template: str = "") -> None:
         kind = str(self.add_kind_combo.currentData())
         existing = {
             *self._reserved_module_ids,
@@ -681,7 +693,7 @@ class TaskPhaseEditor(QWidget):
         }
         module_id = unique_id(
             f"{self.objectName().removeprefix('condition_task_').removesuffix('_phase_editor')}-"
-            f"{kind.replace('_', '-')}-module",
+            f"{(template or kind).replace('_', '-')}-module",
             existing,
         )
         if kind.startswith("counting:"):
@@ -698,9 +710,18 @@ class TaskPhaseEditor(QWidget):
             )
             module = module_to_draft(core_module, binding)
         else:
-            step_id = unique_id(kind.replace("_", "-"), set())
+            step_id = unique_id((template or kind).replace("_", "-"), set())
             label = next(label for label, item_kind in TASK_STEP_CHOICES if item_kind == kind)
+            label = {"words": "Study words", "break": "Break", "instruction": "Instructions"}.get(
+                template, label,
+            )
             step = new_task_step_draft(step_id=step_id, kind=kind, title=label)
+            if template == "break":
+                step.prompt = "Take a break. Press Space when you are ready to continue."
+            elif template == "words":
+                step.prompt = "Remember these words."
+                step.options = [TaskOptionDraft(option_id=f"word-{i}", selectable=False)
+                                for i in range(1, 5)]
             module = TaskModuleDraft(module_id=module_id, title=label, steps=[step])
         self._modules.append(module)
         self._refresh_list(select_row=len(self._modules) - 1)

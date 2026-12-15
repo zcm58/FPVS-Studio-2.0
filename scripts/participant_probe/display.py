@@ -112,6 +112,16 @@ class Display:
 
     def focus(self, where, qt=False):
         expected = int(self.pages.view.winId()) if qt else self.handle._hwnd
+        if qt and self.pages.fullscreen and where == "page0":
+            # Windows may activate a probe launched in the background after
+            # its first swap. Wait before the instructions, never in a stream.
+            from .screens import wait_until
+
+            wait_until(
+                lambda: self.foreground() == expected and self.pages.view.isActive(),
+                "Activate the fullscreen Qt Quick instructions before starting the probe.",
+            )
+            self.pages.discard_previous()
         if self.foreground() != expected:
             self.focus_misses.append(where)
             if self.pages.fullscreen:

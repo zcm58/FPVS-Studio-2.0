@@ -237,7 +237,7 @@ screen and only the constrained axis for natural sizing. A two-axis box represen
 an authored rectangle. Masking keeps its own geometry per activity. Response
 places the key, accuracy window and cross controls beside a shared preview. Display’s refresh
 check and Response’s key picker use the same compact height and corner radius as
-their neighboring fields. Review pairs Project
+their neighboring fields. Review opens Experiment flow. Settings summary pairs Project
 with Conditions and Timing with Display; Session spans the two rows beside Image Size
 and Fixation/Response. The shared grid aligns row edges and both column bottoms.
 Experiment/timing aliases open Timing; display/runtime/session aliases open the
@@ -1205,9 +1205,10 @@ The authoring window is organized around two user-facing modes:
     Base Images and Oddball Images buttons select folders for the highlighted
     condition without a preview. AB hides modality, ordinary
     presentation-mode choices and oddball repeat-balance controls, retaining names,
-    instructions, task bindings and appearance settings. Mixed legacy projects expose
-    an explicit separation action here and cannot advance until category conflicts
-    are resolved
+    instructions, task bindings and appearance settings. Legacy projects that mix AB
+    and FPVS expose a separation action here and cannot advance until category
+    conflicts are resolved. [FPVS and masking](#mixed-fpvs-and-masking-setup)
+    can share a visit.
   - Masking exposes **Add Catch Condition** in Conditions for a selected ordinary
     variant. It adds a real condition with its own name, ID and Trigger Code, sharing
     the native modifier sources and questions. The list identifies catch markers and
@@ -1365,7 +1366,7 @@ The authoring window is organized around two user-facing modes:
   - Response exposes accuracy tracking, response key/window, appearance, and a live
     preview on the current display background; accuracy tracking is enabled by default
     for new projects and by the one-time migration of older projects
-  - Review groups summaries with headings and dividers. `Save and Return Home` and
+  - Review opens Experiment flow beside Settings summary. `Save and Return Home` and
     `Return Home Without Saving` stay in the bottom navigation alongside Back.
     Returning without saving always asks for confirmation.
 - `View > Fixation Task Accuracy...` for FPVS / FPVS Oddball projects
@@ -2369,9 +2370,34 @@ choice, a linked memory activity and the attentional-blink recall editor. Check
 that no test answers reach the results directory. The workspace tests compare
 unchanged project bytes and a session compiled with a fixed seed.
 
-Review uses factual summaries for project, conditions/task bindings, Timing, Image Size,
+### Review experiment flow
+
+Review opens **Experiment flow**. Read each row left to right. Start shows the
+effective tutorial setting and any session counting baseline. The center shows
+the condition with its rate and duration when known. The surrounding screens
+follow their presentation rules. A grouped screen opens a choice of pages.
+Masking groups stay after ordinary conditions in a mixed project.
+
+**Shuffle preview** tries another allowed example without choosing a participant
+seed or changing saved order. Fixed sections stay put. Above 24 presentations,
+Review groups repeats by condition, showing counts instead of a trial sequence.
+The overview does not resolve a participant’s branch choices.
+
+- Select a condition or tutorial to return to the relevant completed Setup step.
+  Initial setup still validates each step on Next. Select an authored screen to
+  open its position in Participant screens.
+- Hover or focus an arrow beside an ordinary stream and press Enter or click.
+  Choose a question type, instructions, study words, a break, a custom task or an
+  activity. The side selects Before or After. Linked activities retain their own
+  phase rules. Apply the child edits and the Participant screens draft.
+- Right-click or use the keyboard context menu to see available actions. Confirm
+  removal for the selected condition. Linked activities detach as a unit.
+  Structured masking and protected tasks stay in their owning editors.
+  Undo removal is available until another project change or save.
+
+Settings summary retains project, conditions/task bindings, Timing, Image Size,
 Session, and Fixation/Response, with effective tutorial status in Project. Edit actions
-follow ready-project step-jump permissions. Review's completion actions use the shared
+on the summary follow ready-project step-jump permissions. Review's completion actions use the shared
 bottom navigation below the summaries, with Return Home Without Saving on the left and
 Back and Save and Return Home on the right. Other steps retain Return Home, Back, and
 Next in that row. Saving returns Home with the existing nonmodal status-bar confirmation;
@@ -2472,6 +2498,28 @@ With a single condition, apply four presentations and confirm Session reports fo
 both a generated order and a saved order must retain every occurrence.
 Check required focus, long condition-name tooltips, frequency confirmation alongside
 count drafts, and masking/AB managed states.
+
+### Mixed FPVS and masking setup
+
+In experimental Studio, assign masking to selected conditions in **Participant
+screens**. Choose ordinary stimuli in **Conditions** and native masking sources
+in **Participant screens**. If a source is missing, Setup names the condition and
+directs you to its editor.
+
+In **Display & Session**, set **Shared repeats** for the masking SOA passes and
+any ordinary conditions without custom counts. Set ordinary **Presentations**
+in **Timing** to override that shared value. Masking counts are read-only here.
+Each enabled catch adds one presentation per variant. Session and Review show
+the order and both totals, for example **3 FPVS then 1 masking**. The independent
+reuse choices and saved-order editor are unavailable with masking.
+
+For a short check, set shared repeats to one and use one condition each for
+instructions, recognition, backward counting and Color masking. Save, reopen
+and select all four in Experiment Test Mode. Check the baseline appears once,
+the three ordinary conditions retain their own screens, and Color finishes the
+visit with its questions and closing screen. See the
+[mixed schedule](SESSION_PLAN.md#mixed-fpvs-and-masking-visits) and
+[masking timing defaults](MASKING.md#authoring).
 
 ### Participant reuse choices and launch snapshots
 

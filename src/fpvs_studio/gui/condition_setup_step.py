@@ -52,6 +52,7 @@ from fpvs_studio.core.models import (
 )
 from fpvs_studio.core.paths import stimuli_dir
 from fpvs_studio.core.project_separation import SeparatedProjects, separate_legacy_mixed_project
+from fpvs_studio.core.task_models import TaskPhase
 from fpvs_studio.core.validation import (
     StimulusRepeatRoleGuidance,
     condition_stimulus_repeat_guidance,
@@ -79,6 +80,7 @@ from fpvs_studio.gui.designer_sources import import_designer_source
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import StimulusTypeChangeRequiresConfirmation
 from fpvs_studio.gui.participant_instructions import ParticipantInstructionsDialog
+from fpvs_studio.gui.participant_sequence import SequencePage
 from fpvs_studio.gui.presentation_settings_dialog import (
     PresentationSettingsDialog,
     condition_presentation_summary,
@@ -93,6 +95,7 @@ from fpvs_studio.gui.setup_outline import (
 from fpvs_studio.gui.window_helpers import (
     DebouncedTextCommitter,
     _coerce_exception,
+    _masking_sources_ready,
     _resolution_text,
     _show_error_dialog,
     _sync_text_editor_contents,
@@ -944,7 +947,12 @@ class ConditionSetupStep(QWidget):
                 self._select_condition(condition.condition_id)
                 self.trigger_code_spin.setFocus()
                 return
-            if condition_masking(self._document.project, condition) is not None:
+            masking = condition_masking(self._document.project, condition)
+            if masking is not None:
+                if not _masking_sources_ready(masking):
+                    self._select_condition(condition.condition_id)
+                    self.task_button.setFocus()
+                    return
                 continue
             for role in ("base", "oddball"):
                 stimulus_set = self._document.get_stimulus_set(
@@ -1020,7 +1028,7 @@ class ConditionSetupStep(QWidget):
         if not is_guided_trigger_code(condition.trigger_code):
             return "Needs trigger"
         if masking is not None:
-            return ("Masking configured" if masking.base_visuals and masking.target_visuals
+            return ("Masking configured" if _masking_sources_ready(masking)
                     else "Configure masking sources")
         base_set = stimulus_sets.get(condition.base_stimulus_set_id)
         oddball_set = stimulus_sets.get(condition.oddball_stimulus_set_id)
@@ -1519,7 +1527,23 @@ class ConditionSetupStep(QWidget):
 
     def _open_task_settings(self) -> None:
         condition_id = self.selected_condition_id()
-        if condition_id is None or self.is_busy():
+        if condition_id is not None:
+            self.open_review_screen(condition_id)
+
+    def select_review_condition(self, condition_id: str) -> bool:
+        """Select by saved identity, retaining any active search filter."""
+        if self.is_busy() or self._document.get_condition(condition_id) is None:
+            return False
+        self.flush_pending_edits()
+        self._select_condition(condition_id)
+        return self.selected_condition_id() == condition_id
+
+    def open_review_screen(
+        self, condition_id: str, *, page: SequencePage | None = None,
+        phase: TaskPhase | None = None, action: str = "screen",
+    ) -> None:
+        """Use the same detached workspace from Conditions and Review."""
+        if self.is_busy() or self._document.get_condition(condition_id) is None:
             return
         self.flush_pending_edits()
         dialog = ConditionModifierDialog(
@@ -1530,6 +1554,8 @@ class ConditionSetupStep(QWidget):
             parent=self,
         )
         try:
+            if page is not None or action != "screen":
+                dialog.prepare_review(page=page, phase=phase, action=action)
             dialog.exec()
         finally:
             dialog.deleteLater()

@@ -13,6 +13,7 @@ from fpvs_studio.core.trigger_codes import validate_oddball_trigger_code_policy
 
 if TYPE_CHECKING:
     from fpvs_studio.core.models import Condition, ProjectFile
+    from fpvs_studio.preprocessing.models import StimulusManifest
 
 
 class MaskingCatchTrialSettings(TaskBaseModel):
@@ -105,6 +106,33 @@ def condition_masking(project: ProjectFile, condition: Condition) -> MaskingSett
         if modifier.masking is not None and bound.intersection(modifier.pre_task_ids):
             return modifier.masking
     return None
+
+
+def masking_placeholder_set_ids(
+    project: ProjectFile, manifest: StimulusManifest | None = None,
+) -> set[str]:
+    """Empty image slots used only by native scenes need no source files."""
+    candidates = {
+        item.set_id for item in project.stimulus_sets
+        if item.source_dir is not None and item.image_count == 0
+    }
+    if not candidates:
+        return set()
+    if manifest is not None:
+        candidates.difference_update(item.set_id for item in manifest.sets if item.assets)
+    used_by_masking: set[str] = set()
+    for condition in project.conditions:
+        referenced = candidates.intersection((
+            condition.base_stimulus_set_id, condition.oddball_stimulus_set_id,
+            condition.t2_stimulus_set_id, condition.isi_stimulus_set_id,
+        ))
+        if not referenced:
+            continue
+        if condition_masking(project, condition) is None:
+            candidates.difference_update(referenced)
+        else:
+            used_by_masking.update(referenced)
+    return candidates & used_by_masking
 
 
 def is_masking_project(project: ProjectFile) -> bool:

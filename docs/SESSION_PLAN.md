@@ -1,12 +1,13 @@
 # SessionPlan Contract
 
 `SessionPlan` is the compiled multi-condition session contract for FPVS Studio.
-Explicit randomized-block FPVS sessions use schema `1.10.0`. Ordinary projects
-without that opt-in retain schema `1.7.0` with independent randomization
-provenance and pooled non-adjacent presentation ordering. Schema `1.6.0` retains
-the preceding pooled-order-only contract. Historical `1.2.0` sessions remain readable; masking sessions use `1.3.0` with an
-explicit authored task flow and variant-group ordering. See [Masking](MASKING.md)
-for its `RunSpec`/project versions and first/last stream-group task scopes.
+Ordinary FPVS selections with explicit randomized blocks use schema `1.10.0`.
+Pooled ordinary selections use `1.7.0` with independent randomization provenance,
+`1.8.0` for a saved arrangement or `1.9.0` with post-question context. Schema
+`1.6.0` retains the preceding pooled-order-only contract. Historical `1.2.0` sessions
+remain readable. Selections including masking use authored task flow and variant
+groups from `1.3.0` onward. See [Masking](MASKING.md) for `RunSpec` and project
+versions and first/last stream-group task scopes.
 The original embedded `RunSpec` retains its
 independent `1.1.0` timed-presentation contract. Legacy editable projects without
 newer features retain ProjectFile schema `1.3.0`; explicit block designs use `1.17.0`. Schema `1.0.0`, `1.1.0`, and `1.2.0` projects are migrated in memory before
@@ -123,8 +124,8 @@ Represents one randomized block in the session:
 - compiled `entries`
 
 Ordinary FPVS sessions resolve each optional `Condition.presentation_count` or inherit
-`SessionSettings.block_count` as a total (never as another multiplier). Core pools
-all occurrences into one compiled block and uses a deterministic constrained order
+`SessionSettings.block_count` as a total (never as another multiplier). Under the
+pooled design, core places all occurrences in one block and uses a constrained order
 with no adjacent equal condition IDs when the selected pool has two or more conditions.
 A pool containing one condition retains every requested presentation consecutively,
 including when compilation selects only that condition from a larger project. Counts
@@ -140,6 +141,37 @@ unsupported authored presentation-count overrides. New AB burst studies use this
 **Bursts per SOA**, while the compiled plan's `block_count` is one. Each entry
 is one five-second burst, and `global_order_index + 1` identifies its chronological
 burst number. Saved sessions default this additive setting to false.
+
+### Mixed FPVS and masking visits
+
+In experimental Studio, the selected conditions determine the schedule. Selecting
+only ordinary FPVS or only masking in Test Mode uses that selection's existing
+contract. When both are selected, core builds one visit in this order.
+
+1. Compile ordinary presentations first, using the project's pooled order or
+   explicit randomized blocks. Validate adjacency and block feasibility using
+   only these conditions. Masking trials cannot separate ordinary repetitions.
+   Each condition retains its own timing, count, start gate and task occurrences.
+   If counting requires a baseline, it runs once before the first entry.
+2. Append one contiguous block per masking variant in randomized order. Each
+   variant gets one shuffled SOA pass per shared repetition and at most one catch.
+   Both explicit and automatic catches count toward workload limits. Relocate
+   timed fixation lead-ins only within their own block.
+
+The ordinary and masking schedules use separate random generators initialized
+from the same session seed. Ordinary ordering and prior fixation counts do
+not affect the masking draws. The compiled block count includes both parts,
+and global run indices span the whole visit. The plan uses
+`authored_task_flow=true` and the masking schema
+(`1.3.0`, `1.4.0` with catches, `1.5.0` for aligned task text, or `1.9.0` for
+post-question context). It stores the concrete order and runs without an
+`ordering_policy`, independent seed triplet or optional entry presentation fields.
+Saved arrangements, explicit independent randomization and Attentional Blink
+remain incompatible with a mixed launch.
+
+See [runtime execution](RUNTIME_EXECUTION.md#mixed-session-flow) for gates,
+exports and single-run recovery. Compiler coverage lives in
+`tests/unit/test_mixed_participant_session.py`.
 
 ### `SessionPlan`
 
@@ -293,11 +325,11 @@ experiment design in Project `1.17.0`. Historical configs introduced it in `1.15
 current configs retain it in the shared revision-2 format. Absence preserves the legacy
 pooled design and is omitted during serialization. Existing `block_count` remains the
 fallback total for conditions without an authored `presentation_count`; it is never
-multiplied into explicit totals. Native AB rejects this ordinary-FPVS setting. Masking
-retains its specialized grouping: an existing ordinary block setting remains dormant
-after a masking modifier is assigned, survives interchange, and becomes applicable
-again only to an ordinary selection. Existing saved ordinary arrangements and explicit
-independent-randomization controls retain their masking restrictions.
+multiplied into explicit totals. Native AB rejects this ordinary-FPVS setting. The
+setting survives interchange and applies only to ordinary conditions, including
+those at the start of a [mixed visit](#mixed-fpvs-and-masking-visits). Masking
+variants retain their own grouping. The following policy and provenance fields
+apply to ordinary-only selections.
 
 Block k contains each selected condition whose presentation total is at least k,
 exactly once. Unequal totals therefore produce smaller later blocks. Compilation

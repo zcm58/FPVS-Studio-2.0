@@ -275,15 +275,14 @@ class ConditionTimingTable(QWidget):
             count_spin.setKeyboardTracking(False)
             count_spin.setToolTip(
                 "Total separate presentations, including the first. "
-                "For example, 3 presents this complete stream three times. "
-                "All presentations are shuffled together without adjacent identical conditions.",
+                "A custom count replaces shared repeats for this condition.",
             )
             count_spin.setValue(effective_condition_presentation_count(project, condition))
             if condition_masking(project, condition) is not None:
                 count_spin.setEnabled(False)
                 count_spin.setToolTip(
                     "Masking presentation counts follow the existing variant and catch grouping. "
-                    "Independent presentation counts are available for ordinary FPVS conditions.",
+                    "Set repeats in Display & Session. Each catch runs once per variant.",
                 )
             count_spin.valueChanged.connect(
                 lambda value, key=condition.condition_id:

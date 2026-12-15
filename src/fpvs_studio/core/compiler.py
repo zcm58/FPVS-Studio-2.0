@@ -550,22 +550,30 @@ def _compile_session_plan(
     repetition_count = project.settings.session.block_count
     shuffle_all = project.settings.session.randomize_across_blocks
     compiled_block_count = 1 if shuffle_all else repetition_count
-    if pooled_ordering:
-        compiled_block_count = 1
-    masking_groups = all(
-        condition_masking(project, item) is not None for item in selected_conditions
-    )
+    # Keep each masking variant contiguous. Its introduction, timed lead-ins
+    # and closing screen belong only to that group, even in a mixed visit.
+    grouped: dict[str, list[Condition]] = {}
+    standard: dict[str, Condition] = {}
+    for item in selected_conditions:
+        settings = condition_masking(project, item)
+        if settings is None:
+            standard[item.condition_id] = item
+        else:
+            grouped.setdefault(settings.variant, []).append(item)
+    masking_groups = bool(grouped)
+    mixed = masking_groups and bool(standard)
     group_conditions: list[list[tuple[Condition, bool, Condition | None]]] = []
     if masking_groups:
         try:
             validate_masking_catch_trials(project, selected_conditions, refresh_hz=refresh_hz)
+            if mixed:
+                if any(item.attentional_blink is not None for item in selected_conditions):
+                    raise CompileError("Attentional Blink cannot share a visit with masking.")
+                if project.settings.session.saved_condition_order is not None:
+                    raise CompileError("Saved condition order is unavailable with masking groups.")
+                validate_condition_presentation_counts(project, list(standard.values()))
         except ValueError as exc:
             raise CompileError(str(exc)) from exc
-        grouped: dict[str, list[Condition]] = {}
-        for item in selected_conditions:
-            settings = condition_masking(project, item)
-            assert settings is not None
-            grouped.setdefault(settings.variant, []).append(item)
         for pool in grouped.values():
             ordinary = [condition for condition in pool if not condition.masking_catch]
             catches = [condition for condition in pool if condition.masking_catch]
@@ -597,46 +605,43 @@ def _compile_session_plan(
                 )
             group_conditions.append(ordered)
         session_rng.shuffle(group_conditions)
-        compiled_block_count = len(group_conditions)
-    elif any(condition_masking(project, item) is not None for item in selected_conditions):
-        raise CompileError(
-            "Run masking variants separately from conditions without masking modifiers."
-        )
     previous_masking_base: dict[str, str] = {}
     masking_occurrence_counts = Counter(
         condition.condition_id for group in group_conditions for condition, _, _ in group
     )
-    pooled_trials: list[tuple[Condition, bool, Condition | None]] = []
-    blocked_trials: list[list[tuple[Condition, bool, Condition | None]]] = []
-    if blocked_ordering:
-        by_id = {condition.condition_id: condition for condition in selected_conditions}
-        try:
-            block_orders = (condition_order_blocks(saved_order, presentation_counts)
-                            if saved_order is not None else randomized_condition_blocks(
-                                presentation_counts, seed=random_seed,
-                            ))
-        except ValueError as exc:
-            raise CompileError(str(exc)) from exc
-        blocked_trials = [[(by_id[identity], False, None) for identity in block]
-                          for block in block_orders]
-        compiled_block_count = len(blocked_trials)
-    elif pooled_ordering:
-        by_id = {condition.condition_id: condition for condition in selected_conditions}
-        condition_order = (saved_order if saved_order is not None else
-                           constrained_condition_order(presentation_counts, rng=session_rng))
-        pooled_trials = [
-            (by_id[condition_id], False, None)
-            for condition_id in condition_order
-        ]
+    # An ordinary prefix must not advance the masking variant's random
+    # stream. Keep the same seed for its own pool and per-run choices.
+    standard_rng = random.Random(random_seed) if mixed else session_rng
+    standard_blocks: list[list[tuple[Condition, bool, Condition | None]]] = []
+    if pooled_ordering or mixed:
+        counts = {key: presentation_counts[key] for key in standard}
+        if project.settings.session.condition_ordering == "randomized_blocks":
+            try:
+                orders = (condition_order_blocks(saved_order, counts)
+                          if saved_order is not None else randomized_condition_blocks(
+                              counts, seed=random_seed,
+                          ))
+            except ValueError as exc:
+                raise CompileError(str(exc)) from exc
+        else:
+            orders = [saved_order if saved_order is not None else
+                      constrained_condition_order(counts, rng=standard_rng)]
+        standard_blocks = [[(standard[key], False, None) for key in order] for order in orders]
+    if pooled_ordering or masking_groups:
+        compiled_block_count = len(standard_blocks) + len(group_conditions)
     occurrences: dict[str, int] = {}
     for block_index in range(compiled_block_count):
         check_compilation_cancelled()
-        if masking_groups:
-            block_trials = group_conditions[block_index]
-        elif blocked_ordering:
-            block_trials = blocked_trials[block_index]
-        elif pooled_ordering:
-            block_trials = pooled_trials
+        masking_block = block_index >= len(standard_blocks) and masking_groups
+        if mixed and block_index == len(standard_blocks):
+            # Native scenes have their own fixation. An ordinary count must
+            # not restrict the first masking draw or shift later scene seeds.
+            previous_realized_target_count = None
+        block_rng = session_rng if masking_block else standard_rng
+        if masking_block:
+            block_trials = group_conditions[block_index - len(standard_blocks)]
+        elif standard_blocks:
+            block_trials = standard_blocks[block_index]
         else:
             block_conditions = list(selected_conditions)
             if shuffle_all:
@@ -653,7 +658,7 @@ def _compile_session_plan(
             occurrences[condition.condition_id] = occurrence_index + 1
             condition_occurrence_count = (
                 masking_occurrence_counts[condition.condition_id] if masking else
-                presentation_counts[condition.condition_id] if pooled_ordering else repetition_count
+                presentation_counts[condition.condition_id]
             )
             run_id = make_session_run_id(
                 global_order_index=global_order_index,
@@ -666,7 +671,7 @@ def _compile_session_plan(
                 ) if seed_snapshot is not None else None
             )
             run_random_seed = (randomization.stimulus_order_seed if randomization is not None
-                               else session_rng.randrange(RANDOM_SEED_UPPER_BOUND))
+                               else block_rng.randrange(RANDOM_SEED_UPPER_BOUND))
             condition_total_frames = condition_timings[condition.condition_id].total_frames
             max_supported_count = max_supported_color_changes(
                 response_window_frames=scored_window,
@@ -678,7 +683,7 @@ def _compile_session_plan(
                 realized_target_count = resolve_realized_target_count(
                     fixation_settings,
                     rng=(random.Random(randomization.fixation_count_seed)
-                         if randomization is not None else session_rng),
+                         if randomization is not None else block_rng),
                     previous_count=(None if randomization is not None
                                     else previous_realized_target_count),
                     max_supported_count=max_supported_count,
@@ -770,7 +775,7 @@ def _compile_session_plan(
                 previous_realized_target_count = realized_target_count
             global_order_index += 1
 
-        if masking_groups:
+        if masking_block:
             relocate_masking_lead_ins(entries)
         blocks.append(
             SessionBlock(

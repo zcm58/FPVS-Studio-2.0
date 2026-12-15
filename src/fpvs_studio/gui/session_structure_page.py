@@ -26,6 +26,7 @@ from fpvs_studio.gui.components import NonHomePageShell, SectionCard, configure_
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.randomization_editor import RandomizationEditor
 from fpvs_studio.gui.window_helpers import (
+    _mixed_presentation_order,
     _prefixed_object_name,
     _set_form_row_visible,
     _show_error_dialog,
@@ -165,25 +166,33 @@ class SessionStructureEditor(QWidget):
         ab = project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
         masking = any(condition_masking(project, condition) is not None
                       for condition in project.conditions)
+        total = session_presentation_count(project)
+        mixed_order = _mixed_presentation_order(project, total) if masking else ""
         count_label = self.session_layout.labelForField(self.block_count_spin)
         assert isinstance(count_label, QLabel)
         count_label.setText(
-            "Bursts per SOA" if ab else "Repeats per condition"
+            "Bursts per SOA" if ab else "Shared repeats" if mixed_order else "Repeats per condition"
+        )
+        self.block_count_spin.setToolTip(
+            "Each masking condition and each FPVS condition without a custom count uses this "
+            "value. Catch trials run once per variant." if mixed_order else ""
         )
         self.seed_help_label.setText(
-            "All bursts shuffled together" if ab else "Variant groups shuffled" if masking else
+            "All bursts shuffled together" if ab else mixed_order if mixed_order else
+            "Variant groups shuffled" if masking else
             "Randomized blocks" if session.condition_ordering == "randomized_blocks" else
             "Pooled shuffle · no adjacent same condition"
         )
         self.seed_help_label.setToolTip(
             "A new burst order is generated for each launch." if ab else
+            "FPVS runs first. Masking follows in shuffled variant groups with any catch trials."
+            if mixed_order else
             "Masking keeps its existing variant groups and catch presentations." if masking else
             "Each block contains each remaining condition once." if
             session.condition_ordering == "randomized_blocks" else
             "All requested presentations are pooled. The same condition cannot appear twice "
             "in a row. Edit each condition's total presentations in the table above.",
         )
-        total = session_presentation_count(project)
         if session.condition_ordering == "randomized_blocks" and not (ab or masking):
             blocks = max(condition_presentation_counts(project).values(), default=0)
             block_label = "block" if blocks == 1 else "blocks"

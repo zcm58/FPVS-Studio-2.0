@@ -23,11 +23,16 @@ positions. **Design preview** on a frame-timed page affects its preview only.
 Use **Edit screen** for task content, calibrated placement and response rules.
 In Color, editing a native target color also updates its matching answer swatch.
 
-The explicit masking timing action sets a 5 Hz item rate, every-fifth-item target,
-40 cycles per run, and three repetitions. It affects project timing and clearly
-describes that scope. Merely opening the editor does not change those values.
-Native sources belong to the modifier; ordinary Base/Oddball folders are inactive
-while it is assigned. Removing it restores ordinary source validation. Shared edits,
+**Use source experiment timing…** sets the shared frequency to 5 Hz, the target
+interval to five items and the shared repeat count to three. It turns off the
+project fixation task, including its tutorial and scoring, and sets masking runs
+to one continuous sequence of 40 cycles. Existing custom frequencies, durations
+and ordinary presentation counts still take priority. Review these shared changes
+before choosing **Apply**. Opening the editor alone leaves timing unchanged.
+Native sources belong to the modifier. Empty Base and Oddball slots used only
+for masking need no folders at launch or during bundle transfer. Studio still
+checks populated sets and sets shared with ordinary FPVS conditions. Removing
+the modifier restores ordinary source validation. Shared edits,
 **Make independent**, Cancel and presets follow the [activity rules](CONDITION_MODIFIERS.md).
 
 All selected masking conditions run in variant groups, with randomized group order.
@@ -40,11 +45,22 @@ passes and the catch finish before moving to the next variant. The delivered
 Masking 1.3.0 project has twelve actual conditions: nine ordinary SOA conditions,
 each repeated three times, and Color/Faces/Number catch conditions, each presented
 once. It therefore retains three blocks of ten trials, or 30 trials total.
-The first block can be Color, Faces or Number; chance repeats across launches remain
-possible. Mixed launches with ordinary non-masking
-conditions are rejected explicitly. The group's introduction runs once, questions
-after every stream, and thanks once after the final break/fixation. Authored task flow
-suppresses Studio's additional start gates, block breaks and completion page.
+The first masking block can be Color, Faces or Number. The same order can recur
+across launches. Each group shows its introduction once, asks questions after
+every stream and shows its closing screen after the final break and fixation.
+New masking presets prompt participants to press Space to continue at each break.
+Existing studies keep their authored instructions, including any reference
+to another trial on the last break. Edit the break screen to change that wording.
+
+Experimental Studio can run ordinary FPVS and masking conditions in one visit.
+For example, with **Shared repeats** set to one and no custom counts or catches,
+a recognition condition, a backward-counting condition and a simple instruction
+condition run in randomized order before a Color masking condition. The counting
+baseline runs once at the start of the visit. Ordinary instructions and linked
+tasks stay with their streams. Each masking variant then runs as a complete group.
+Studio adds no block break or second completion screen. See
+[Mixed FPVS and masking visits](SESSION_PLAN.md#mixed-fpvs-and-masking-visits)
+for ordering, Test Mode selection and restrictions.
 
 Select an ordinary Masking condition in **Setup > Conditions**, then choose **Add Catch
 Condition**. This creates a real condition with its own stable ID, name and editable
@@ -212,20 +228,21 @@ establish optical equivalence on an unmeasured monitor.
 - Runtime owns task input, scoring and durable scene/task provenance. Planned event
   timestamps must never be reported as observed display times.
 
-Masking without catches retains project schema 1.7.0, RunSpec 1.4.0 and
-SessionPlan 1.3.0. Legacy automatic catches use project **1.8.0**. Explicit
-`Condition.masking_catch` flags and non-centered task text require project
-**1.9.0**. Current configs share [format revision 2](PROJECT_CONFIG.md); historical
+A masking-only project without catches or newer features uses project schema
+1.7.0, RunSpec 1.4.0 and SessionPlan 1.3.0. Legacy automatic catches use project
+**1.8.0**. Explicit `Condition.masking_catch` flags and non-centered task text
+require project **1.9.0**. Current configs share [format revision 2](PROJECT_CONFIG.md); historical
 configs introduced these three capabilities in 1.5.0, 1.6.0 and 1.7.0 respectively.
 False condition flags and default-centered text alignment are omitted
 from legacy payloads. Projects saved at a newer supported schema retain that version.
 
 Both catch representations compile to the existing **RunSpec 1.5.0** catch scene;
-ordinary runs retain 1.4.0. Sessions with catches but no non-centered task text use
-**SessionPlan 1.4.0**. Compiled non-centered task text requires **SessionPlan 1.5.0**.
-Modifier presets containing it require **1.2.0**; centered Masking presets, including
-legacy automatic catches, retain 1.1.0. Strict schema/settings guards reject unsupported
-behavior in older readers instead of silently dropping it.
+non-catch masking runs retain 1.4.0. Catch trials require at least **SessionPlan
+1.4.0**. Non-centered task text requires at least **SessionPlan 1.5.0**. A mixed
+visit with post-question context uses **SessionPlan 1.9.0**.
+Modifier presets with non-centered text require **1.2.0**. Centered masking presets
+including legacy automatic catches retain 1.1.0. Older readers reject unsupported
+settings explicitly.
 
 Opt-in `event_triggers` requires project **1.10.0** and modifier preset
 **1.3.0**. Generic compiled trigger events need no new RunSpec or SessionPlan schema.

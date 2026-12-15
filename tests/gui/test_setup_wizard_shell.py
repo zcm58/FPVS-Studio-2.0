@@ -177,6 +177,8 @@ def test_setup_cards_follow_application_theme_after_creation(
                 ).name() == expected
             wizard.open_wizard(step_key="review", allow_step_jumps=True)
             QApplication.processEvents()
+            wizard.review_pane.tabs.setCurrentIndex(1)
+            QApplication.processEvents()
             panel = wizard._review_summary_widgets[0].section
             assert wizard._current_step_key() == "review"
             assert panel.isVisible()
@@ -496,7 +498,9 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
         assert not isinstance(wizard.step_workspace, QFrame)
         _assert_setup_wizard_vertical_scrolling_disabled(wizard)
         assert wizard.shell.page_container.scroll_area.verticalScrollBar().maximum() == 0
-        _assert_visible_children_within_parent(wizard.step_stack.currentWidget())
+        _assert_visible_children_within_parent(
+            wizard.step_stack.currentWidget(), allow_scroll_content=step_key == "review",
+        )
         _assert_balanced_setup_stepper(wizard)
         _assert_visible_children_within_parent(wizard.progress_steps)
         for title, label, item in zip(
@@ -629,13 +633,16 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             assert response_action.height() < wizard.setup_wizard_next_button.height()
         surface = wizard.step_stack.currentWidget()
         if step_key == "review":
+            wizard.review_pane.tabs.setCurrentIndex(1)
+            QApplication.processEvents()
+            _assert_visible_children_within_parent(wizard.review_step_surface)
             for section in wizard._review_summary_widgets:
                 for button in (section.fixation_edit_button, section.edit_button):
                     if button.isVisible():
                         assert button.height() < wizard.review_save_button.height()
                         assert button.width() >= button.sizeHint().width()
-            first_panel = next(item.section for item in wizard._review_summary_widgets
-                               if item.section.isVisible())
+            assert any(item.section.isVisible() for item in wizard._review_summary_widgets)
+            first_panel = wizard.review_pane
         else:
             first_panel = {
                 "project": wizard.project_overview_editor.project_workspace,

@@ -80,19 +80,14 @@ def validate_compilation_workload(
         )
     repetitions = project.settings.session.block_count
     masking = {item.condition_id: condition_masking(project, item) for item in conditions}
-    all_masking = bool(conditions) and all(value is not None for value in masking.values())
     occurrences = {
-        item.condition_id: (
-            1 if all_masking and item.masking_catch
-            else effective_condition_presentation_count(project, item)
-        )
+        item.condition_id: effective_condition_presentation_count(project, item)
         for item in conditions
     }
     groups: dict[str, list[Condition]] = {}
-    if all_masking:
-        for item in conditions:
-            settings = masking[item.condition_id]
-            assert settings is not None
+    for item in conditions:
+        settings = masking[item.condition_id]
+        if settings is not None:
             groups.setdefault(settings.variant, []).append(item)
     automatic_catches = [
         group for group in groups.values()
@@ -103,7 +98,7 @@ def validate_compilation_workload(
     entries = sum(occurrences.values()) + len(automatic_catches)
     _require_budget("session entries", entries, limits.max_session_entries)
     # Even a selected catch-only masking group iterates the configured repetitions.
-    if all_masking:
+    if groups:
         _require_budget("session repetitions", repetitions, limits.max_session_entries)
 
     fixation = project.settings.fixation_task

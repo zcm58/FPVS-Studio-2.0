@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from PIL import Image
 from pydantic import ValidationError
-from PySide6.QtCore import QSignalBlocker, QSize, Qt
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -1044,20 +1044,58 @@ class ConditionModifierDialog(WorkspaceDialog):
 
     def _refresh_list(
         self, selected_id: str | None = None, *, question_id: str | None = None,
-        question_task_id: str | None = None,
+        selected_task_id: str | None = None,
     ) -> None:
         pages = self._sequence()
         previous = self._page
-        if question_id and question_task_id:
+        if selected_task_id:
             previous = next(
                 (p for p in pages if p.key == selected_id and p.module is not None
-                 and p.module.task_id == question_task_id and p.page_id == question_id),
+                 and p.module.task_id == selected_task_id
+                 and (not question_id or p.page_id == question_id)),
                 previous,
             )
         with QSignalBlocker(self.modifier_list):
             self.modifier_list.populate(pages, selected_id, previous)
         self._selected_id = None
         self._select_item(self.modifier_list.currentItem(), None)
+
+    def prepare_review(
+        self, *, page: SequencePage | None, phase: TaskPhase | None, action: str,
+    ) -> None:
+        """Resolve the clicked screen against this new draft before opening any child."""
+        if action == "screen":
+            if page is None:
+                return
+            for row in range(self.modifier_list.count()):
+                item = self.modifier_list.item(row)
+                candidate = item.data(PAGE)
+                if isinstance(candidate, SequencePage) and candidate.identity == page.identity:
+                    self.modifier_list.setCurrentItem(item)
+                    return
+            self._set_status("This screen has changed. Select a screen in the current sequence.")
+            return
+
+        def begin() -> None:
+            if not self.isVisible():
+                return
+            kinds = {
+                "yes_no": "yes_no", "text": "short_text", "choice": "multiple_choice",
+                "single_choice": "single_choice", "rating": "rating",
+            }
+            if action == "instructions":
+                self._edit_condition_instructions()
+            elif action == "library":
+                self._open_library()
+            elif phase is not None and action in kinds:
+                self._edit_questions(phase, add_question=True, kind=kinds[action])
+            elif phase is not None and action in {"instruction", "words", "break", "custom"}:
+                self._open_advanced(phase=phase, template=action)
+            else:
+                self._set_status("Choose Before or After to add a screen.")
+
+        # The workspace must own the nested editor, including its cancel and focus paths.
+        QTimer.singleShot(0, self, begin)
 
     def select_recall_question(self) -> None:
         """Focus the first post-stream question when entering from the AB stream editor."""
@@ -1573,9 +1611,9 @@ class ConditionModifierDialog(WorkspaceDialog):
             return
         answer = QMessageBox.question(
             self, "Use source experiment timing",
-            "Set this experiment to 5 Hz with a target every five items, 40 cycles per "
-            "Masking run, three repetitions of each configured SOA, and steady fixation? "
-            "The 5 Hz cadence is project-wide; ordinary conditions keep their own run counts. "
+            "Set shared timing to 5 Hz, a target every five items and three repeats? "
+            "This disables fixation changes across the project. Masking runs use 40 cycles. "
+            "Custom frequencies, durations and presentation counts still take priority. "
             "These changes remain pending until Apply.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -1796,7 +1834,9 @@ class ConditionModifierDialog(WorkspaceDialog):
             compatible.append(module)
         return compatible
 
-    def _edit_questions(self, phase: TaskPhase, *, add_question: bool = False) -> None:
+    def _edit_questions(
+        self, phase: TaskPhase, *, add_question: bool = False, kind: str = "yes_no",
+    ) -> None:
         if not self._save_fields():
             return
         tasks = self._question_tasks(phase)
@@ -1826,8 +1866,8 @@ class ConditionModifierDialog(WorkspaceDialog):
             page.page_id if not add_question and page and page.question and page.module
             and page.phase == phase and page.module.task_id == task_id else None,
         )
-        if add_question and task_id is not None:
-            dialog.add_question()
+        if add_question and (task_id is not None or kind != "yes_no"):
+            dialog.add_question(kind, replace_initial=task_id is None)
         try:
             if dialog.exec() != QDialog.DialogCode.Accepted or dialog.project_result is None:
                 return
@@ -1842,7 +1882,7 @@ class ConditionModifierDialog(WorkspaceDialog):
             dialog.deleteLater()
         self._refresh_list(
             _PRE_QUESTIONS_KEY if phase == TaskPhase.PRE_CONDITION else _QUESTIONS_KEY,
-            question_id=question_id, question_task_id=question_task_id,
+            question_id=question_id, selected_task_id=question_task_id,
         )
         self._set_status("")
 
@@ -2266,7 +2306,7 @@ class ConditionModifierDialog(WorkspaceDialog):
         finally:
             dialog.deleteLater()
 
-    def _open_advanced(self) -> None:
+    def _open_advanced(self, *, phase: TaskPhase | None = None, template: str = "") -> None:
         if not self._save_fields():
             return
         owned = {
@@ -2356,7 +2396,14 @@ class ConditionModifierDialog(WorkspaceDialog):
         editor_dialog = dialog
         dialog._validate_draft()
         page = self._page if self._page and self._page.key == CUSTOM else None
-        if page and page.module:
+        selected_task_id = None
+        if phase is not None:
+            dialog.prepare_embedded(phase)
+            if template != "custom":
+                editor = (dialog.pre_editor if phase == TaskPhase.PRE_CONDITION
+                          else dialog.post_editor)
+                editor.add_review_screen(template)
+        elif page and page.module:
             dialog.prepare_embedded(
                 page.phase, page.module.task_id, page.step.step_id if page.step else None,
                 page.page_id if page.question else None,
@@ -2367,6 +2414,12 @@ class ConditionModifierDialog(WorkspaceDialog):
             if dialog.exec() != QDialog.DialogCode.Accepted or dialog.staged_result is None:
                 return
             modules, pre, post, copies = dialog.staged_result
+            if phase is not None:
+                current = (dialog.post_editor if dialog.phase_tabs.currentIndex()
+                           else dialog.pre_editor)
+                selected = current.module_list.currentItem()
+                if selected:
+                    selected_task_id = selected.data(Qt.ItemDataRole.UserRole)
             shared_edit = dialog.update_shared_checkbox.isChecked()
             changed = {task.task_id for task in modules if task != baseline.get(task.task_id)}
             remap = {
@@ -2446,7 +2499,7 @@ class ConditionModifierDialog(WorkspaceDialog):
         })
         self._asset_sources.update({target: source for source, target in copies})
         self._question_affected = changed_task_conditions(self._document.project, self._project)
-        self._refresh_list(CUSTOM)
+        self._refresh_list(CUSTOM, selected_task_id=selected_task_id)
         self._set_status("")
 
     def _edit_modifier_screens(self) -> None:

@@ -20,12 +20,12 @@ def update_mask(bits: int, index: int) -> int:
     return candidate if candidate.bit_count() <= 4 else bits
 
 
-def wait_until(ready):
+def wait_until(ready, failure="Qt Quick did not finish rendering in four seconds."):
     deadline = perf_counter() + 4
     while not ready():
         QGuiApplication.processEvents()
         if perf_counter() >= deadline:
-            raise RuntimeError("Qt Quick did not finish rendering in four seconds.")
+            raise RuntimeError(failure)
         sleep(0.001)
 
 

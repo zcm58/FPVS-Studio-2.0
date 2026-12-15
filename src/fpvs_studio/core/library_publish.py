@@ -21,6 +21,7 @@ from fpvs_studio import __version__
 from fpvs_studio.core.compiler_assets import resolve_image_paths
 from fpvs_studio.core.condition_modifiers import modifier_task_ids
 from fpvs_studio.core.enums import StimulusModality, StimulusVariant
+from fpvs_studio.core.masking import masking_placeholder_set_ids
 from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.paths import (
     filesystem_path,
@@ -180,8 +181,9 @@ def _clean_inventory(
     clean_manifest = manifest.model_copy(deep=True)
     clean_manifest.sets = [item for item in clean_manifest.sets if item.set_id in referenced_sets]
     paths: set[str] = set()
+    placeholders = masking_placeholder_set_ids(clean, clean_manifest)
     for stimulus_set in clean.stimulus_sets:
-        if stimulus_set.modality != StimulusModality.IMAGE:
+        if stimulus_set.set_id in placeholders or stimulus_set.modality != StimulusModality.IMAGE:
             continue
         condition_variants = {
             condition.stimulus_variant

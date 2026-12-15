@@ -405,9 +405,12 @@ class PostQuestionsDialog(WorkspaceDialog):
     def _validate_module(self, module: TaskModule) -> None:
         validate_question_editor_module(self._project, module, self._phase)
 
-    def add_question(self) -> None:
-        """Start another blank Yes/No question when opened from the Add action."""
-        self.editor.add_kind_combo.setCurrentIndex(0)
+    def add_question(self, kind: str = "yes_no", *, replace_initial: bool = False) -> None:
+        """Use the selected starter for an empty set or append it to an existing set."""
+        if replace_initial and not self._existing:
+            self.editor.set_questions([])
+            self._sync_question_ids()
+        self.editor.add_kind_combo.setCurrentIndex(self.editor.add_kind_combo.findData(kind))
         self.editor.add_button.click()
         self.editor.question_prompt_edit.setFocus()
 

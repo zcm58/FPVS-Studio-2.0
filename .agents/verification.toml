@@ -127,6 +127,7 @@ tests = [
   "tests/unit/test_masking_catch_conditions.py",
   "tests/unit/test_compiler_preparation.py",
   "tests/unit/test_compiler.py",
+  "tests/unit/test_compiler_mixed_session.py",
   "tests/unit/test_compiler_fixation.py",
   "tests/unit/test_attentional_blink_compiler.py",
   "tests/unit/test_attentional_blink_stream_core.py",
@@ -328,6 +329,7 @@ tests = [
   "tests/unit/test_attentional_blink_stream_runtime.py",
   "tests/unit/test_windows_image_paths.py",
   "tests/unit/test_runtime_tasks.py",
+  "tests/unit/test_runtime_mixed_session.py",
   "tests/unit/test_backward_counting_runtime.py",
   "tests/unit/test_memory_modifier_runtime.py",
 ]
