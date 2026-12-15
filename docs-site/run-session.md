@@ -96,7 +96,7 @@ confirmation does not start a session.
 
 ## During Playback
 
-Playback opens fullscreen on the default display.
+Playback opens fullscreen on the selected participant display.
 
 Use:
 
@@ -107,9 +107,8 @@ Use:
 If the participant tutorial is enabled, FPVS Studio shows a short fixation
 practice before the first condition.
 
-Condition order is randomized automatically for each launch. Participant screens
-use generic condition numbers, while the real condition names are saved in the
-run files.
+Studio follows the project's condition order settings. Participant screens
+use generic condition numbers. The output files retain the condition names.
 
 ## Outputs
 
@@ -122,53 +121,52 @@ runs\
   P1_session02\
 ```
 
-Project-level history and summaries are saved under:
+Studio keeps project summaries in `logs` even when detailed exports are off.
 
-```text
-logs\
-```
-
-Useful summary files include:
-
-- `logs\session_condition_history.csv`
-- `logs\participant_summary.xlsx`
-- `logs\participant_summary.csv`
-
-The participant summary CSV and Excel workbook include both **PID** and
-**Session Number**. Use the pair to identify a visit, for example PID `1`, Session
-Number `2`. The condition history CSV records these as `participant_number` and
-`participant_session_number` for new sessions. Compact export mode keeps the
-project-level logs and summaries without creating detailed session folders.
+- `participant_summary.xlsx` identifies visits by **PID** and **Session Number**.
+- `session_condition_history.csv` records the same pair as `participant_number`
+  and `participant_session_number`.
+- `image_order.csv` compares FPVS image runs across visits, including tests.
 
 ### Check the image order
 
-1. Open the project and choose **Diagnostics > Image Order...**.
-2. Before the first visit you want to check, turn on **Save image order, timing
-   and trigger CSVs for all projects**. This is the same preference as
-   **Settings > General > Run exports**. New installations default to compact output.
-3. After the session, return to **Diagnostics > Image Order...**. Select the
-   participant's visit and choose **Open CSV**. **Open Folder** shows the other
-   files saved for that visit.
+After an FPVS image session, choose **Diagnostics > Open Image Order CSV**.
+Studio automatically updates one file, `logs/image_order.csv`, for the project.
+This works in **Experiment Test Mode** and compact mode. You can leave detailed
+timing and trigger exports off.
 
-The list puts the most recently modified file first. Check the folder name.
-For example, participant 7's second visit uses `runs/P7_session02/image_order.csv`.
-Only ordinary FPVS image streams generate this file. You can still open existing
-files with saving turned off. Earlier compact sessions have no CSV to recover.
+To check a repeatable order before a study, open **Display & Session**. Set
+**Image / word display order** to **Pseudorandom — same for every participant**.
+Under **Settings > General**, turn on **Enable experiment test mode**. Launch
+the same condition twice without changing its images or timing. With
+**Randomized**, differences between launches are expected.
 
-Filter by `run_id` to check a specific repeat. Read the rows in order to compare
-base and oddball images with their planned frame numbers.
+Each row is one presentation of a condition. Read **comparison** first.
 
-The frame status shows how much of each image's scheduled display interval the
-engine completed. If a session stops early, look for partial or unreached images.
-A missing run result leaves the completed frame count blank. Use the timing
-records to investigate dropped frames. The order file cannot tell you what
-physically appeared on the monitor.
+| Result | Meaning |
+| --- | --- |
+| REFERENCE | First complete run of that condition and repeat in this mode. |
+| MATCH | Every image path and base or oddball role matches the reference in order. |
+| DIFFERENT | Check `first_difference`, `reference_image` and `run_image`. Positions start at 1. |
+| INCOMPLETE | Playback stopped, ended early or has no result. The run cannot verify a match. |
 
-You can also create a group-level workbook from the app with:
+For example, compare `P0_session01` and `P0_session02` to check two Test Mode
+visits. Studio compares the first presentation of a condition with the first
+presentation on other visits, even if condition order changed. Test, pilot and
+participant visits have separate references. To compare any two complete runs
+directly, check whether their **order_group** numbers match within the file.
+Scroll right to inspect `image_1`, `image_2` and the remaining planned images.
 
-```text
-File > Export > Group Summary...
-```
+The report checks the recorded schedule and software completion. Use timing
+records for dropped frames. If your spreadsheet app locks the CSV, close it
+and open it again from Diagnostics. Studio merges any pending visits.
+Keep the original CSV unchanged. If an edit prevents updates, restore the
+original and reopen it from Diagnostics.
+Older compact sessions without recorded image orders cannot be reconstructed.
+
+### Group results
+
+Use **File > Export > Group Summary...** to create a group workbook.
 
 Keep the whole project folder, including `runs\` and `logs\`, when archiving or
 transferring study data.

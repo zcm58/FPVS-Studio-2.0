@@ -983,10 +983,10 @@ flags. The original Participant Summary inclusion rules remain unchanged. Detail
 interpretation and source ownership belong to [runtime exports](RUNTIME_EXECUTION.md#exports).
 
 Fresh GUI preferences use compact output. **Settings > General > Run exports**
-offers **Save image order, timing and trigger CSVs**. Existing Full preferences
-stay effective. For an FPVS image stream, open `image_order.csv` in the detailed
-session folder to check the schedule against completed frames. Both modes
-write the main workbook. Existing outputs are preserved, while the duplicate
+offers **Save detailed timing, event and trigger CSVs**. Existing Full preferences
+stay effective. Both modes write the main workbook and automatically update
+[image order diagnostics](#image-order-diagnostics) for FPVS image streams.
+Existing outputs are preserved, while the duplicate
 `participant_summary.csv` is no longer regenerated. Compact mode uses the workbook for
 question answers; explicit Rebuild responses remains available for the legacy
 post-condition CSV.
@@ -1002,24 +1002,21 @@ Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
 ### Image order diagnostics
 
-In an open project, choose **Diagnostics > Image Order...** or search Find
-Action for `image_order.csv`. Check **Save image order, timing and trigger CSVs
-for all projects** before a visit to enable full exports. The checkbox shares
-the existing Settings preference. A change applies to future launches. It
-cannot recover a CSV for an earlier compact session.
+Choose **Diagnostics > Open Image Order CSV** or search Find Action for
+`image_order.csv`. A worker checks the open project's [single comparison
+report](RUNTIME_EXECUTION.md#image-order-comparison) in `logs` before the desktop
+opens it. The command works with detailed exports disabled. If the report is
+missing, Studio checks for previous detailed image orders and explains when
+none are available. A spreadsheet lock during a visit leaves a retry message
+in the launch summary. Close the spreadsheet and reopen the report from
+Diagnostics to include saved visits. Errors that prevent saving the order
+itself produce a separate warning. They do not invalidate playback.
 
-The picker lists this project's [saved image orders](RUNTIME_EXECUTION.md#exports)
-by folder and file modification time. The first row is the newest file. Verify
-the participant and session in the folder name before choosing **Open CSV** or
-**Open Folder**. A later visit may have no order file. The selected file's full
-path is available on hover. Press Enter on a row to open it. **Refresh** scans
-again after a change or access error.
-
-For a visible check, open a synthetic project in both themes at 760×520 and
-1120×720. Check the empty state, toggle saving and confirm the same choice in
-Settings. Reopen with two exports, verify the list and full path at 520×320
-and 640×400, and select the older visit. Check CSV and folder destinations,
-a missing CSV, a failed desktop association and closing during lookup.
+Visible check at 760×520 and 1120×720 in both themes. Verify the command fits,
+then try a new project without data. Launch the same selected image condition
+twice in Test Mode, once through Home and once through Run. Confirm that the
+same file lists both test visits, with a reference then a comparison.
+Check the unavailable application, locked file and window handoff cases.
 
 ### Attentional Blink accuracy
 
@@ -1383,8 +1380,8 @@ The authoring window is organized around two user-facing modes:
 - `View > Open Participant Results Workbook`
   - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
-- `Diagnostics > Image Order...`
-  - opens [saved image orders](#image-order-diagnostics) for the current project
+- `Diagnostics > Open Image Order CSV`
+  - opens the [image order comparison](#image-order-diagnostics) for the current project
 - `Tools > Image Resizer`
   - in-window utility for optimizing an arbitrary folder of source images
   - primary action is `Resize Images`
@@ -1758,8 +1755,9 @@ explicit acknowledgement and a `Condition to run` selector. The selector default
 condition passes its stable condition ID only to that accepted launch. The selection is
 not saved in app settings or the project, and no dedicated selector field is added to
 compiled contracts; the resulting ordinary `SessionPlan` contains only the compiled
-condition entries. A selected condition still runs once per configured block with its
-ordinary pre/post tasks, timing, preflight, and output behavior. Test mode uses reserved
+condition entries. A selected condition uses its saved presentation count, or the
+legacy block count when no override applies. Its ordinary tasks, timing,
+preflight and output behavior still apply. Test mode uses reserved
 participant ID `0`, skips manual-electrode
 project updates, suppresses the Recording Reminder gate, uses logged null-trigger output,
 and disables connected-display refresh verification. Fullscreen playback, frame

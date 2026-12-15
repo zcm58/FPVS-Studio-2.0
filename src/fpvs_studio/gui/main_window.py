@@ -69,7 +69,7 @@ from fpvs_studio.gui.processing_page import (
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
-from fpvs_studio.gui.run_exports import ImageOrderDialog
+from fpvs_studio.gui.run_exports import image_order_notice
 from fpvs_studio.gui.run_page import (
     TEST_MODE_PARTICIPANT_NUMBER,
     BioSemiRecordingConfirmationDialog,
@@ -97,7 +97,7 @@ from fpvs_studio.runtime.condition_recovery import (
     build_recovery_session_plan,
     build_replacement_session_plan,
 )
-from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
+from fpvs_studio.runtime.image_order_exports import IMAGE_ORDER_FILENAME, project_image_order
 from fpvs_studio.runtime.session_export import (
     GROUP_SUMMARY_XLSX_FILENAME,
     ensure_participant_summary,
@@ -163,7 +163,6 @@ class StudioMainWindow(QMainWindow):
         on_request_import_project_config: Callable[[], None],
         on_request_import_project_bundle: Callable[[], None],
         on_request_settings: Callable[[], None],
-        on_detailed_run_exports_changed: Callable[[bool], None] | None = None,
         on_request_recording_settings: Callable[[], None] | None = None,
         on_load_fpvs_root_dir: Callable[[], Path | None] | None = None,
         on_request_library: Callable[[], None] | None = None,
@@ -187,7 +186,6 @@ class StudioMainWindow(QMainWindow):
         self._on_request_import_project_config = on_request_import_project_config
         self._on_request_import_project_bundle = on_request_import_project_bundle
         self._on_request_settings = on_request_settings
-        self._on_detailed_run_exports_changed = on_detailed_run_exports_changed
         self._on_request_recording_settings = on_request_recording_settings or on_request_settings
         self._on_request_library = on_request_library
         self._on_request_library_publish = on_request_library_publish
@@ -202,6 +200,7 @@ class StudioMainWindow(QMainWindow):
         self._auto_workspace_size: tuple[int, int] | None = None
         self._active_bundle_export_task: BackgroundTask | None = None
         self._participant_results_task: BackgroundTask | None = None
+        self._image_order_task: BackgroundTask | None = None
         self._participant_results_notice: QMessageBox | None = None
         self._bundle_export_previous_widget: QWidget | None = None
         self._bundle_export_progress_bridge: ProgressSignalBridge | None = None
@@ -782,7 +781,7 @@ class StudioMainWindow(QMainWindow):
             "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
         )
         self.participant_results_action.triggered.connect(self.open_participant_results)
-        self.image_order_action = QAction("Image Order...", self)
+        self.image_order_action = QAction("Open Image Order CSV", self)
         self.image_order_action.setObjectName("image_order_action")
         self.image_order_action.triggered.connect(self.show_image_order)
         self.home_action = QAction("Home", self)
@@ -969,15 +968,58 @@ class StudioMainWindow(QMainWindow):
             self.show_fixation_cross_data()
 
     def show_image_order(self) -> None:
+        """Open one project report, consolidating earlier visit files in a worker."""
         if self.is_launch_busy() or self._launch_after_session_seed_ready:
             self.statusBar().showMessage("Finish the launch before opening Image Order.", 4000)
             return
-        dialog = ImageOrderDialog(
-            self.document.project_root, self.document.session_export_mode == EXPORT_MODE_FULL,
-            self._on_detailed_run_exports_changed, self,
+        if self._image_order_task is not None:
+            return
+        root = self.document.project_root
+        task = BackgroundTask(parent_widget=self, callback=lambda: project_image_order(root))
+        self._image_order_task = task
+        self.image_order_action.setEnabled(False)
+        task.succeeded.connect(self._on_image_order_ready)
+        task.failed.connect(self._on_image_order_failed)
+        task.finished.connect(self._on_image_order_finished)
+        task.start()
+
+    @Slot(object)
+    def _on_image_order_ready(self, path: object) -> None:
+        if not self.isVisible() or update_lifecycle().is_shutting_down:
+            return
+        if path is None:
+            self._show_participant_results_notice(
+                "Image Order",
+                "No image orders recorded yet. Run an FPVS image session in Test Mode "
+                "or with a participant. Studio saves the comparison automatically.",
+            )
+            return
+        if path != logs_dir(self.document.project_root) / IMAGE_ORDER_FILENAME:
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            self._show_participant_results_notice(
+                "Image Order", f"Open this file with a spreadsheet app.\n\n{path}",
+                warning=True,
+            )
+
+    @Slot(object)
+    def _on_image_order_failed(self, error: object) -> None:
+        if not self.isVisible() or update_lifecycle().is_shutting_down:
+            return
+        LOGGER.warning("Image order report unavailable (%s)", type(error).__name__)
+        self._show_participant_results_notice(
+            "Image Order",
+            "Could not read the image order report. Close the CSV, check access to the "
+            "project folder and try again.",
+            warning=True, details=str(error),
         )
-        dialog.open()
-        dialog.refresh()
+
+    @Slot()
+    def _on_image_order_finished(self) -> None:
+        self._image_order_task = None
+        self.image_order_action.setEnabled(
+            self._active_bundle_export_task is None and not self._bundle_import_processing_active
+        )
 
     def open_participant_results(self) -> None:
         """Check the project workbook away from the GUI thread, then open it."""
@@ -1588,6 +1630,7 @@ class StudioMainWindow(QMainWindow):
         result: LaunchTaskResult,
     ) -> None:
         summary = result.summary
+        pending = image_order_notice(summary.warnings)
         output_line = (
             f"Output Dir: {summary.output_dir}"
             if summary.output_dir
@@ -1609,7 +1652,8 @@ class StudioMainWindow(QMainWindow):
                 "Completed Conditions: "
                 f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
                 f"{output_line}\n\n"
-                + "Review saved results with View > Open Participant Results Workbook.",
+                + "Review saved results with View > Open Participant Results Workbook."
+                + pending,
             )
             self.statusBar().showMessage(
                 (
@@ -1625,7 +1669,7 @@ class StudioMainWindow(QMainWindow):
             "Launch Complete",
             session_line + "The experiment finished. "
             "Choose View > Open Participant Results Workbook for demographics, "
-            "fixation accuracy, reaction times and task answers.",
+            "fixation accuracy, reaction times and task answers." + pending,
         )
         self.statusBar().showMessage(
             (

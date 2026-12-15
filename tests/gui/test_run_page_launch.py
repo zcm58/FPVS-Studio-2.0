@@ -863,6 +863,8 @@ def test_run_page_test_mode_skips_participant_collection_and_uses_reserved_id(
     monkeypatch,
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Test Mode Launch")
+    # Allow the queued project handoff to register the window with the launch gate.
+    qtbot.waitUntil(lambda: not controller.welcome_window.isVisible())
     _prepare_compile_ready_project(window, tmp_path / "test-mode-launch-first")
     _prepare_compile_ready_project(window, tmp_path / "test-mode-launch-second")
     selected_condition_id = window.document.ordered_conditions()[1].condition_id
@@ -908,12 +910,16 @@ def test_run_page_test_mode_skips_participant_collection_and_uses_reserved_id(
     monkeypatch.setattr(window.document, "launch_compiled_session", _capture_launch)
 
     window.run_page.launch_session()
+    qtbot.waitUntil(lambda: "participant_number" in captures)
 
     assert captures["participant_number"] == TEST_MODE_PARTICIPANT_NUMBER
     assert captures["participant_metadata"] is None
     session_plan = captures["session_plan"]
     assert isinstance(session_plan, SessionPlan)
-    assert session_plan.total_runs == window.document.project.settings.session.block_count
+    # The fixture explicitly requests one presentation per condition. The legacy
+    # block count is only a fallback when no individual count was saved.
+    selected = window.document.ordered_conditions()[1]
+    assert session_plan.total_runs == selected.presentation_count == 1
     assert {
         entry.condition_id for entry in session_plan.ordered_entries()
     } == {selected_condition_id}

@@ -1336,8 +1336,9 @@ Run export modes:
   - does not automatically generate `post_condition_responses.csv`; retained original
     contexts/journals and the explicit Rebuild responses action remain available
 
-Ordinary compact sessions therefore maintain two shared CSV/Excel files, or three
-when tasks collect answers (the raw task CSV is research evidence). Category-specific
+Both modes update [one image order report](#image-order-comparison) for ordinary
+FPVS images, including in Test Mode. Compact sessions still keep the workbook,
+condition history and any task answers in separate research files. Category-specific
 AB/Masking reports remain separate. Full diagnostics retain their detailed CSV formats
 and legacy automatic post-condition CSV projection. The standalone runtime launch
 API keeps its existing full-output default. Changing preferences does not delete or
@@ -1393,7 +1394,6 @@ Per session, full export mode:
 - `conditions.csv`
   - includes the [playback cadence](#playback-cadence-reporting) columns
 - `events.csv`
-- `image_order.csv` for ordinary FPVS image streams, once per session
 - `attentional_blink_events.csv` when AB runs have execution results
 - `fixation_events.csv`
 - `responses.csv`
@@ -1413,7 +1413,6 @@ Per run, full export mode:
     exact/approximate status and realized base/oddball rates when the requested cadence
     does not divide evenly into the monitor refresh
 - `events.csv`
-- `image_order.csv` for a standalone FPVS image run outside a session
 - `attentional_blink_events.csv` for an AB run
 - `fixation_events.csv`
 - `responses.csv`
@@ -1547,29 +1546,44 @@ abort checkpoints. Existing compact CSV headers are migrated before appending ne
 columns. See [Condition modifiers](CONDITION_MODIFIERS.md) for the workflow and
 project/preset ownership boundaries.
 
-The optional full export writes `image_order.csv` after playback.
-[Image order diagnostics](GUI_WORKFLOW.md#image-order-diagnostics) checks only
-`runs/<visit-or-run>/image_order.csv` in the open project. Discovery sorts
-by file modification time, reads no CSV contents and skips redirected paths.
-A worker rechecks the chosen file before handing it to the desktop. Missing
-files are never created by browsing.
+### Image order comparison
 
-Rows follow the ordered session entries and compiled image sequence.
-Use `run_id`, block,
-global order and the presentation index (when available) to distinguish repeats.
-The zero-based sequence index, role, relative image path and planned frame fields
-describe the schedule. Text resembling spreadsheet formulas receives a leading
-apostrophe in this convenience file. The original `events.csv` stays unchanged.
+After playback, ordinary FPVS image runs update one local
+`logs/image_order.csv` per project. Compact, full, Test Mode and standalone
+launches use the same report. No per-run or per-session order CSV is emitted.
+Words, masking scenes and Attentional Blink keep their existing outputs.
+[Diagnostics](GUI_WORKFLOW.md#image-order-diagnostics) opens the file.
 
-For each image, `completed_on_frames` counts frames in the planned on-interval
-within the engine's completed stream prefix. `frame_status` is `complete`,
-`partial` or `not_reached`. A missing result produces `no_run_result` with
-empty evidence fields. `run_aborted` refers to the whole run. This is software
-evidence only. It cannot establish an optical onset or identify a dropped
-frame. Use the engine name, timing records and hardware evidence separately.
-Compact sessions, words, masking scenes and Attentional Blink keep their existing
-exports. The CSV uses the same atomic writer and access checks as other detailed
-outputs. A failed replacement surfaces an export error and preserves the old file.
+- A row identifies the visit and run. A numbered visit retains the participant
+  digits and session number. Standalone launches include the execution ID.
+  Repeating a write for the same visit and run replaces that row.
+- The reference is the first complete run per stable condition ID, occurrence
+  and launch mode. Use the compiled presentation index, falling back to the
+  chronological occurrence within that condition. Shuffling the condition
+  positions does not realign different repeats. Tests and pilots have their
+  own references.
+- Compare all nonblank image roles and relative paths in sequence, including
+  duplicates. `DIFFERENT` reports the first one-based difference, including
+  the end of a shorter sequence. `order_group` groups complete sequences across
+  all modes and repeats within this report. `order_id` is the SHA-256 of the
+  NUL-separated UTF-8 image cells. A cell contains the role, a space, a vertical
+  bar, a space and the path. Compare sequences directly for the match result.
+- `image_1` onward lists the planned order. `completed_images` counts whole
+  on-intervals in the software frame prefix. `partial_frames` gives the frames
+  completed in an unfinished interval. Aborted runs, short prefixes and
+  missing results cannot match or serve as references. A missing result leaves
+  completion blank. This comparison cannot verify image bytes, physical
+  display timing or dropped frames.
+- The project reporting lock serializes updates. Replacement is atomic.
+  A blocked or damaged CSV leaves a private pending checkpoint. Studio retries
+  it at the next image visit or Diagnostics request. A report error cannot
+  change committed acquisition status. If the checkpoint itself cannot be saved,
+  the launch warning says the image order was not saved.
+- The first consolidation imports previous `runs/<visit>/image_order.csv` files
+  as Legacy and preserves them. Earlier compact sessions without a saved order
+  are unavailable.
+
+### Event files
 
 Run and session `events.csv` exports include neutral stimulus columns:
 `stimulus_modality`, `stimulus_id`, `stimulus_value`, `image_path`, and `text`.

@@ -35,6 +35,7 @@ from fpvs_studio.runtime.condition_recovery import ConditionRecoveryRecorder
 from fpvs_studio.runtime.data_sharing import SharingCapture
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
 from fpvs_studio.runtime.fixation import build_fixation_task_summary, score_fixation_responses
+from fpvs_studio.runtime.image_order_exports import record_session_orders, record_standalone_order
 from fpvs_studio.runtime.masking_report import write_masking_plan_checkpoint
 from fpvs_studio.runtime.participant_results import capture_participant_results
 from fpvs_studio.runtime.post_condition_responses import PostConditionResponseRecorder
@@ -279,6 +280,10 @@ class RuntimeWorker:
             if trigger_error is not None:
                 raise trigger_error from exc
             raise
+        if acquisition.evidence is not None:
+            record_standalone_order(
+                project_root, run_spec, run_summary, acquisition.evidence.execution_id,
+            )
         return run_summary
 
     def execute_session(
@@ -1009,6 +1014,9 @@ class RuntimeWorker:
             if trigger_error is not None:
                 raise trigger_error from export_error
             raise
+
+        # A diagnostic failure must not change an already committed acquisition.
+        record_session_orders(project_root, session_plan, session_summary, recovery.execution_id)
         if execution_error is not None:
             raise execution_error
         if trigger_error is not None:

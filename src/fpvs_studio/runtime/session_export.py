@@ -12,7 +12,6 @@ import json
 import os
 from collections.abc import Iterable
 from datetime import datetime, timezone
-from itertools import chain
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -52,7 +51,6 @@ from fpvs_studio.core.serialization import (
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskResponseRecord
 from fpvs_studio.core.validation import validate_display_refresh
-from fpvs_studio.runtime.image_order_exports import IMAGE_ORDER_FILENAME
 from fpvs_studio.runtime.masking_report import (
     MASKING_SCENE_EVENTS_FILENAME,
     MASKING_SCENE_EVENTS_HEADER,
@@ -70,7 +68,6 @@ from fpvs_studio.runtime.participant_history import (
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 from fpvs_studio.runtime.research_io import (
     read_research_csv,
-    safe_csv_text,
     save_workbook_atomically,
 )
 from fpvs_studio.runtime.workbook_layout import autofit_workbook, autofit_worksheet
@@ -646,58 +643,6 @@ def _append_compact_task_responses_unlocked(
     return path
 
 
-def _image_order_rows(
-    run: RunSpec, result: RunExecutionSummary | None, *, entry: SessionEntry | None = None,
-) -> Iterable[tuple[object, ...]]:
-    """Relate the compiled order to the executed frame prefix without inferring onset times."""
-    if run.attentional_blink is not None or run.scene_stream is not None:
-        return
-    repeat = entry.condition_presentation_index if entry else (
-        run.randomization.condition_presentation_index if run.randomization else None
-    )
-    prefix = (
-        entry.global_order_index if entry else None, entry.block_index if entry else None,
-        safe_csv_text(run.condition.name), repeat, safe_csv_text(run.run_id),
-        safe_csv_text(result.engine_name) if result else None,
-        result.aborted if result else None,
-    )
-    for event in run.stimulus_sequence:
-        if event.image_path is None or event.is_blank:
-            continue
-        completed = None
-        if result is None:
-            status = "no_run_result"
-        else:
-            remaining = result.completed_frames - event.on_start_frame
-            completed = max(0, min(remaining, event.on_frames))
-            if completed == 0:
-                status = "not_reached"
-            elif completed < event.on_frames:
-                status = "partial"
-            else:
-                status = "complete"
-        yield (
-            *prefix, event.sequence_index, event.role, safe_csv_text(event.image_path),
-            event.on_start_frame, event.on_frames, completed, status,
-        )
-
-
-def _write_image_order(output_dir: Path, rows: Iterable[tuple[object, ...]]) -> None:
-    iterator = iter(rows)
-    first = next(iterator, None)
-    if first is None:
-        return
-    _write_csv(
-        output_dir / IMAGE_ORDER_FILENAME,
-        [
-            "global_order_index", "block_index", "condition_name", "condition_presentation_index",
-            "run_id", "engine", "run_aborted", "sequence_index", "role", "image_path",
-            "planned_start_frame", "planned_on_frames", "completed_on_frames", "frame_status",
-        ],
-        chain((first,), iterator),
-    )
-
-
 def _event_row(event: StimulusEvent) -> tuple[object, ...]:
     return (
         event.sequence_index,
@@ -802,8 +747,6 @@ def write_run_artifacts(output_dir: Path, run_spec: RunSpec, summary: RunExecuti
         _EVENTS_HEADER,
         [_event_row(event) for event in run_spec.stimulus_sequence],
     )
-    if summary.session_id is None:
-        _write_image_order(output_dir, _image_order_rows(run_spec, summary))
     _write_csv(
         output_dir / "fixation_events.csv",
         _FIXATION_EVENTS_HEADER,
@@ -960,15 +903,6 @@ def write_session_artifacts(
             for entry in ordered_entries
             for event in entry.run_spec.stimulus_sequence
         ],
-    )
-    _write_image_order(
-        output_dir,
-        (
-            row for entry in ordered_entries
-            for row in _image_order_rows(
-                entry.run_spec, run_results.get(entry.run_id), entry=entry,
-            )
-        ),
     )
     _write_csv(
         output_dir / "fixation_events.csv",

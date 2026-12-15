@@ -560,11 +560,15 @@ def test_home_test_mode_launch_compiles_only_the_selected_condition(
     monkeypatch.setattr(window.document, "launch_compiled_session", _fake_launch)
 
     window.launch_session()
+    qtbot.waitUntil(lambda: "session_plan" in captures)
 
     session_plan = captures["session_plan"]
     assert isinstance(session_plan, SessionPlan)
     assert captures["participant_number"] == TEST_MODE_PARTICIPANT_NUMBER
-    assert session_plan.total_runs == window.document.project.settings.session.block_count
+    # The fixture explicitly requests one presentation per condition. The legacy
+    # block count is only a fallback when no individual count was saved.
+    selected = window.document.ordered_conditions()[1]
+    assert session_plan.total_runs == selected.presentation_count == 1
     assert {
         entry.condition_id for entry in session_plan.ordered_entries()
     } == {selected_condition_id}

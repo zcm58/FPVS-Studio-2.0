@@ -20,7 +20,58 @@ separate. No release or hardware qualification is implied by a source change.
 - [x] Verify focused, visible desktop and precommit checks. Compare the existing
   scientific outputs and preserve existing schedules, modulation and recording formats.
 
-## Image order access on main
+## One project comparison CSV
+
+- [x] Replace the visit picker and per-visit image order files with one
+  `logs/image_order.csv` for the open project. Keep other detailed CSVs optional.
+  Preserve previous visit files and include their recorded orders when available.
+- [x] Compare condition ID and repeat across visits using the entire sequence of
+  roles and relative image paths. State the first differing position and prevent
+  incomplete runs or missing evidence from counting as matches.
+- [x] Verify compact, full, standalone, interrupted and shuffled runs, repeated
+  writes, legacy data, failure handling and direct Diagnostics access. Keep
+  comparisons outside playback, protect prior records and update user guidance.
+
+### Comparison verification
+
+- On Windows with Python 3.10, the real compiler and launcher plus a simulated
+  engine produced one report from three compact Test Mode visits. The 24 rows
+  included eight references, 15 matches and the one intentional path swap.
+  The differing position was 1. Two standalone tests matched the same first
+  presentation and kept distinct visits. The full session test compared each
+  sequence with its event log.
+- A separate mixed project confirmed that Test, Experiment and Pilot have
+  independent references. The second Test and Experiment visits matched their
+  respective first visits. Equal sequences shared one group across all modes.
+- Holding the CSV open across another visit kept the original intact. After
+  closing it, Diagnostics merged the fourth visit. A bad header initially
+  marked an already completed visit interrupted. Moving report finalization
+  outside the acquisition commit fixed this. The fifth visit remained completed
+  and the restored report contained all 40 rows after retry.
+- The 130 focused runtime tests passed with one Windows symlink skip. Coverage
+  includes blocked or damaged reports and checkpoints, legacy import, partial
+  playback, changed lengths, roles and shuffled condition positions.
+- The [visible smoke path](../../GUI_WORKFLOW.md#image-order-diagnostics) uses
+  isolated settings, test projects, a simulated engine and a stub for the
+  desktop CSV association. All 43 focused Qt checks passed. The Pseudorandom
+  image order choice produced REFERENCE and MATCH for 730 images when only
+  Condition 2 was selected in a two-condition project. The Home and Run notices
+  also surfaced the lock and retry cases. No physical playback or external
+  spreadsheet was involved.
+- A synthetic scale check used eight runs of 730 images per visit. Finalizing
+  visits 1, 10 and 100 took 23, 87 and 834 ms for the report on this machine.
+  Existing report lookup averaged 1.5 to 2.7 ms over ten requests per size.
+  File replacement streams older visits once to check their order digests,
+  accommodate wider sequences and prevent duplicate retries. It avoids per-frame
+  writes or a second permanent archive. Lookup leaves the report unmodified.
+- The first complete check after adding the damaged-report regression saw
+  one extra file replacement retry in the existing Windows project save test.
+  Its saved data was correct. All ten serialization tests passed on three
+  isolated reruns without code or test changes. The repeat precommit
+  run passed 6,944 tests with 42 skips. Both type checks, the 210 focused
+  GUI support checks and the 13 documentation checks passed.
+
+## Initial image order access on main (superseded by the project comparison)
 
 - [x] Add **Diagnostics > Image Order...** to the project menu and Find Action.
   List saved exports by folder and modification time, newest first. Let the
@@ -75,11 +126,11 @@ change study design or rendering and need their own acceptance evidence.
   sibling folder on resize. Explicit custom dimensions are 1 to 8192 px per
   axis and use a centered crop of the source to bound memory for large aspect
   differences. Existing square presets use the original resampling path.
-- [Image order](../../RUNTIME_EXECUTION.md#exports) uses the compiled sequence
-  and the engine's completed frame count. A single streamed CSV for a full
-  session avoids new per-frame work and duplicate condition files. Standalone
-  runs write their own copy. The previous CSV schemas and compact mode stay intact.
-  An interrupted run and a missing run result have distinct evidence states.
+- [Image order](../../RUNTIME_EXECUTION.md#image-order-comparison) uses the
+  compiled sequence and completed frames. One comparison at finalization
+  keeps file work outside the frame loop. The same project report covers
+  Test Mode, pilot, participant and standalone launches. The optional detailed
+  setting controls extra timing, event and trigger exports.
 
 ## Timing reference
 

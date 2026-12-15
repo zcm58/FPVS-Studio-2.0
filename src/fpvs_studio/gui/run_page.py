@@ -59,6 +59,7 @@ from fpvs_studio.gui.monitor_selection_dialog import (
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
+from fpvs_studio.gui.run_exports import image_order_notice
 from fpvs_studio.gui.runtime_settings_page import DisplaySettingsEditor
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.window_helpers import (
@@ -1151,6 +1152,7 @@ class RunPage(QWidget):
         participant_number: str,
         summary: LaunchSummary,
     ) -> None:
+        pending = image_order_notice(summary.warnings)
         output_line = (
             f"Output Dir: {summary.output_dir}"
             if summary.output_dir
@@ -1191,7 +1193,8 @@ class RunPage(QWidget):
                 "Completed Conditions: "
                 f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
                 f"{output_line}\n\n"
-                + "Review saved results with View > Open Participant Results Workbook.",
+                + "Review saved results with View > Open Participant Results Workbook."
+                + pending,
             )
             return
         extra_lines = [
@@ -1206,7 +1209,7 @@ class RunPage(QWidget):
             "Launch Complete",
             "The experiment finished. "
             "Choose View > Open Participant Results Workbook for demographics, "
-            "fixation accuracy, reaction times and task answers.",
+            "fixation accuracy, reaction times and task answers." + pending,
         )
 
     def _prompt_participant_number(self) -> str | ParticipantLaunchDetails | None:

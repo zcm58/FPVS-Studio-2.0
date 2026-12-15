@@ -1279,7 +1279,6 @@ class StudioController(QObject):
             on_request_import_project_config=self.show_import_project_config_dialog,
             on_request_import_project_bundle=self.show_import_project_bundle_dialog,
             on_request_settings=self.show_settings_dialog,
-            on_detailed_run_exports_changed=self.set_detailed_run_exports_enabled,
             on_request_recording_settings=lambda: self.show_settings_dialog(
                 initial_category="Recording",
             ),

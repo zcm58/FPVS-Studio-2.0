@@ -1430,7 +1430,7 @@ def test_settings_dialog_detailed_run_exports_checkbox_triggers_callback(
 
     checkbox = dialog.findChild(QCheckBox, "detailed_run_exports_checkbox")
     assert checkbox is not None
-    assert checkbox.text() == "Save image order, timing and trigger CSVs"
+    assert checkbox.text() == "Save detailed timing, event and trigger CSVs"
     assert "image_order.csv" in checkbox.toolTip()
     assert checkbox.isChecked() is False
 
