@@ -7,7 +7,8 @@ import sys
 from collections.abc import Callable
 from typing import TypedDict
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QGuiApplication, QScreen
 from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
@@ -16,9 +17,14 @@ from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
 from fpvs_studio.gui.workers import BackgroundTask
 from fpvs_studio.runtime.macos_display import MacOSMonitor, query_macos_monitors
-from fpvs_studio.runtime.windows_display import WindowsMonitor, query_windows_monitors
+from fpvs_studio.runtime.windows_display import (
+    WindowsMonitor,
+    query_windows_monitor_choices,
+    windows_60_hz_refresh_label,
+)
 
 _PENDING_PROPERTY = "experimentDisplaySelectionPending"
+_CHOICE_PROPERTY = "lastWindowsExperimentDisplay"
 ConnectedMonitor = WindowsMonitor | MacOSMonitor
 
 
@@ -37,16 +43,53 @@ def windows_display_label(device_name: str) -> str | None:
     return f"Display {match.group(1)}" if match is not None else None
 
 
+def selected_windows_monitor(widget: QWidget) -> WindowsMonitor | None:
+    """Read the last Windows choice for this Studio window and its child dialogs."""
+    owner = widget.window()
+    while True:
+        monitor = owner.property(_CHOICE_PROPERTY)
+        if isinstance(monitor, WindowsMonitor):
+            return monitor
+        parent = owner.parentWidget()
+        if parent is None:
+            return None
+        owner = parent.window()
+
+
+def windows_monitor_screen(monitor: WindowsMonitor) -> QScreen:
+    """Qt can show a model name and scaled dimensions, but retains the native origin."""
+    matches = [
+        screen for screen in QGuiApplication.screens()
+        if screen.geometry().topLeft() == QPoint(monitor.x, monitor.y)
+    ]
+    if len(matches) != 1:
+        raise RuntimeError("Qt could not identify the requested participant display.")
+    return matches[0]
+
+
 def _monitor_label(monitor: ConnectedMonitor, position: int) -> str:
     display = windows_display_label(monitor.device_name) or f"Display {position + 1}"
     primary = " (Primary)" if monitor.primary else ""
-    return f"{display} · {monitor.pixel_width} × {monitor.pixel_height}{primary}"
+    label = f"{display} · {monitor.pixel_width} × {monitor.pixel_height}"
+    if isinstance(monitor, WindowsMonitor):
+        mode = monitor.mode
+        if mode is None:
+            label += " · Rate unavailable"
+        else:
+            hz = windows_60_hz_refresh_label(mode.hz, mode.signal_refresh_hz) or mode.hz
+            label += f" · {hz:.6g} Hz"
+            if mode.dynamic_refresh_enabled:
+                label += " dynamic"
+    return label + primary
 
 
 class MonitorSelectionDialog(QDialog):
-    """Transient display choice, reset to the operating system's primary each time."""
+    """Confirm the current output by identity even if Windows reorders the list."""
 
-    def __init__(self, monitors: tuple[ConnectedMonitor, ...], parent: QWidget) -> None:
+    def __init__(
+        self, monitors: tuple[ConnectedMonitor, ...], parent: QWidget,
+        *, previous_device: str | None = None,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Experiment display")
         self.setObjectName("monitor_selection_dialog")
@@ -64,11 +107,15 @@ class MonitorSelectionDialog(QDialog):
         for index, monitor in enumerate(monitors):
             self.monitor_combo.addItem(_monitor_label(monitor, index), monitor.device_name)
             self.monitor_combo.setItemData(index, monitor.device_name, Qt.ItemDataRole.ToolTipRole)
-        self.monitor_combo.setCurrentIndex(next(
-            index for index, monitor in enumerate(monitors) if monitor.primary
-        ))
-        self.monitor_combo.currentIndexChanged.connect(self._update_tooltip)
-        self._update_tooltip()
+        if previous_device is None:
+            selected = next(index for index, monitor in enumerate(monitors) if monitor.primary)
+        else:
+            selected = next((
+                index for index, monitor in enumerate(monitors)
+                if monitor.device_name.casefold() == previous_device.casefold()
+            ), -1)
+        self.monitor_combo.setPlaceholderText("Previous display unavailable. Choose a display.")
+        self.monitor_combo.setCurrentIndex(selected)
         layout.addWidget(self.monitor_combo)
         layout.addStretch()
         buttons = QDialogButtonBox(
@@ -76,6 +123,8 @@ class MonitorSelectionDialog(QDialog):
         )
         self.continue_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
         self.continue_button.setText("Continue")
+        self.monitor_combo.currentIndexChanged.connect(self._update_selection)
+        self._update_selection()
         mark_primary_action(self.continue_button)
         self.cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
@@ -86,16 +135,19 @@ class MonitorSelectionDialog(QDialog):
 
     @property
     def selected_device_name(self) -> str:
-        return str(self.monitor_combo.currentData())
+        return str(self.monitor_combo.currentData() or "")
 
-    def _update_tooltip(self) -> None:
-        self.monitor_combo.setToolTip(self.selected_device_name)
+    def _update_selection(self) -> None:
+        self.continue_button.setEnabled(bool(self.selected_device_name))
+        self.monitor_combo.setToolTip(
+            self.selected_device_name or self.monitor_combo.placeholderText()
+        )
 
 
 def choose_experiment_display(
     parent: QWidget, proceed: Callable[[str | None], None],
 ) -> None:
-    """Discover displays off the GUI thread and prompt only for multiple monitors."""
+    """Rediscover displays off the GUI thread and confirm a choice if needed."""
     if sys.platform not in {"win32", "darwin"}:
         proceed(None)
         return
@@ -103,7 +155,7 @@ def choose_experiment_display(
     platform_label = "macOS" if is_macos else "Windows"
     monitor_type = MacOSMonitor if is_macos else WindowsMonitor
     query_monitors: Callable[[], tuple[ConnectedMonitor, ...]] = (
-        query_macos_monitors if is_macos else query_windows_monitors
+        query_macos_monitors if is_macos else query_windows_monitor_choices
     )
     owner = parent.window()
     if owner.property(_PENDING_PROPERTY) or owner.property("windowsRefreshRecommendationPending"):
@@ -138,7 +190,10 @@ def choose_experiment_display(
         if not isValid(owner):
             return
         owner.setProperty(_PENDING_PROPERTY, False)
-        if device_name is not None and can_continue():
+        if device_name and can_continue():
+            if not is_macos:
+                choice = next(m for m in monitors if m.device_name == device_name)
+                owner.setProperty(_CHOICE_PROPERTY, choice)
             proceed(device_name)
 
     def finish() -> None:
@@ -158,10 +213,14 @@ def choose_experiment_display(
                 f"connections and {settings}, then try again.",
             )
             return
-        if len(monitors) == 1:
+        remembered = None if is_macos else selected_windows_monitor(owner)
+        previous = remembered.device_name if remembered else None
+        if len(monitors) == 1 and (
+            not previous or previous.casefold() == monitors[0].device_name.casefold()
+        ):
             resume(monitors[0].device_name)
             return
-        dialog = MonitorSelectionDialog(monitors, parent)
+        dialog = MonitorSelectionDialog(monitors, parent, previous_device=previous)
         dialog.finished.connect(lambda code: resume(
             dialog.selected_device_name if code == QDialog.DialogCode.Accepted else None,
         ))

@@ -29,6 +29,7 @@ from fpvs_studio.core.run_spec import (
     TextPresentationSpec,
     event_presentation,
 )
+from fpvs_studio.engines.psychopy_window import drawable_size_px
 
 LOGGER = logging.getLogger(__name__)
 _PSYCHOPY_TEXTURE_ID_ATTRIBUTES = (
@@ -642,14 +643,7 @@ def _signed_degrees_to_pixels(
 def _screen_width_px(*, window: Any, display: DisplayRunSpec) -> int:
     if not display.use_current_screen_resolution:
         return display.screen_width_px
-    return _window_size_px(window)[0]
-
-
-def _window_size_px(window: Any) -> tuple[int, int]:
-    size = getattr(window, "size", None)
-    if isinstance(size, (list, tuple)) and len(size) >= 2:
-        return (max(1, int(size[0])), max(1, int(size[1])))
-    return (1920, 1080)
+    return drawable_size_px(window)[0]
 
 
 def _word_position_px(
@@ -661,7 +655,7 @@ def _word_position_px(
     if spec is None:
         return (0, 0)
     if spec.position_unit == PresentationUnit.WINDOW_HEIGHT_FRACTION:
-        window_height_px = _window_size_px(window)[1]
+        window_height_px = drawable_size_px(window)[1]
         return (
             round(spec.position_x * window_height_px),
             round(spec.position_y * window_height_px),
@@ -694,7 +688,7 @@ def _word_text_height_px(
         )
         return max(1, round(stimulus_width_px * WORD_TEXT_HEIGHT_TO_STIMULUS_WIDTH_RATIO))
     if spec.height_unit == PresentationUnit.WINDOW_HEIGHT_FRACTION:
-        return max(1, round(value * _window_size_px(window)[1]))
+        return max(1, round(value * drawable_size_px(window)[1]))
     return _degrees_to_pixels(
         geometry_degrees=value,
         window=window,

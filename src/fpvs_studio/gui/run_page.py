@@ -889,7 +889,12 @@ class RunPage(QWidget):
 
     def preflight_session(self) -> None:
         if not self.is_launch_busy():
-            check_windows_refresh(self, self._preflight_after_refresh_check)
+            choose_experiment_display(self, self._check_preflight_display_refresh)
+
+    def _check_preflight_display_refresh(self, display_device_name: str | None) -> None:
+        check_windows_refresh(
+            self, self._preflight_after_refresh_check, display_device_name=display_device_name,
+        )
 
     def _preflight_after_refresh_check(self) -> None:
         try:
@@ -897,10 +902,12 @@ class RunPage(QWidget):
         except Exception as error:
             _show_runtime_error_dialog(self, "Preflight Error", error)
             return
-        self._set_summary(
-            session_plan,
-            extra_lines=["Status: launch checks passed."],
+        status = (
+            "Project checks passed. Local testing skips refresh verification."
+            if sys.platform == "win32" and self._document.local_testing_enabled
+            else "Project checks passed. Display timing is checked at launch."
         )
+        self._set_summary(session_plan, extra_lines=[status])
 
     def launch_session(self) -> None:
         if self.is_launch_busy():

@@ -5,6 +5,10 @@ from __future__ import annotations
 import sys
 from dataclasses import dataclass
 from math import isfinite
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from fpvs_studio.runtime.windows_display import WindowsDisplayMode
 
 
 class DisplayModeError(RuntimeError):
@@ -64,6 +68,23 @@ class NativeDisplayMode:
         return f"{self.refresh_hz:.3f} Hz ({details})"
 
 
+def native_windows_mode(windows_mode: WindowsDisplayMode) -> NativeDisplayMode:
+    """Use identical native timing metadata for the picker and the live verification."""
+    return NativeDisplayMode(
+        platform_name="Windows",
+        display_name=windows_mode.display_device_name,
+        refresh_hz=windows_mode.hz,
+        source_name="QueryDisplayConfig",
+        exact_refresh=True,
+        mode_reference=windows_mode.fraction_text,
+        variable_refresh_enabled=windows_mode.dynamic_refresh_enabled,
+        variable_refresh_label=(
+            "Dynamic Refresh Rate" if windows_mode.dynamic_refresh_enabled else None
+        ),
+        signal_refresh_hz=windows_mode.signal_refresh_hz,
+    )
+
+
 def query_primary_native_display_mode() -> NativeDisplayMode:
     """Return the native mode for the primary/default fullscreen display."""
 
@@ -83,19 +104,7 @@ def query_native_display_mode(display_device_name: str | None = None) -> NativeD
             windows_mode = query_windows_display_mode(display_device_name)
         except WindowsDisplayModeError as exc:
             raise DisplayModeError(f"Exact Windows display mode could not be read: {exc}") from exc
-        return NativeDisplayMode(
-            platform_name="Windows",
-            display_name=windows_mode.display_device_name,
-            refresh_hz=windows_mode.hz,
-            source_name="QueryDisplayConfig",
-            exact_refresh=True,
-            mode_reference=windows_mode.fraction_text,
-            variable_refresh_enabled=windows_mode.dynamic_refresh_enabled,
-            variable_refresh_label=(
-                "Dynamic Refresh Rate" if windows_mode.dynamic_refresh_enabled else None
-            ),
-            signal_refresh_hz=windows_mode.signal_refresh_hz,
-        )
+        return native_windows_mode(windows_mode)
 
     if sys.platform == "darwin":
         from fpvs_studio.runtime.macos_display import (

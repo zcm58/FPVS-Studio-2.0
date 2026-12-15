@@ -92,6 +92,23 @@ def test_monitor_choice_precedes_participant_entry_and_reaches_runtime(
     assert launcher.call_count == int(accepted)
 
 
+def test_run_page_manual_preflight_advisory_uses_selected_monitor(
+    qtbot, controller, tmp_path, monkeypatch,
+):
+    _, window = open_created_project(controller, qtbot, tmp_path, "Monitor preflight")
+    page = window.run_page
+    proceed = Mock()
+    monkeypatch.setattr(page, "_preflight_after_refresh_check", proceed)
+    monkeypatch.setattr(
+        run_page, "choose_experiment_display", lambda _, done: done(SELECTED_DISPLAY),
+    )
+    advisory = Mock(side_effect=lambda _parent, done, **_kwargs: done())
+    monkeypatch.setattr(run_page, "check_windows_refresh", advisory)
+    page.preflight_session()
+    advisory.assert_called_once_with(page, proceed, display_device_name=SELECTED_DISPLAY)
+    proceed.assert_called_once_with()
+
+
 def test_refresh_check_measures_the_selected_monitor(qtbot, controller, tmp_path, monkeypatch):
     set_module_platform(monkeypatch, runtime_settings_page, "win32")
     document, window = open_created_project(controller, qtbot, tmp_path, "Monitor refresh")
@@ -121,6 +138,22 @@ def test_refresh_check_measures_the_selected_monitor(qtbot, controller, tmp_path
     assert editor.refresh_is_verified()
     assert document.project.settings.display.preferred_refresh_hz == 120.0
     assert editor._refresh_verification.display_mode.display_name == SELECTED_DISPLAY
+    assert "Display 2 verified at 120 Hz (measured 120.000 Hz)" in editor.timing_status_label.text()
+
+    # A different monitor at the same rate cannot inherit the previous check.
+    from fpvs_studio.runtime.windows_display import WindowsDisplayMode, WindowsMonitor
+
+    previous = WindowsMonitor(SELECTED_DISPLAY, False, 1920, 1080,
+                              mode=WindowsDisplayMode(SELECTED_DISPLAY, 240, 1))
+    other = WindowsMonitor(r"\\.\DISPLAY1", True, 1920, 1080,
+                           mode=WindowsDisplayMode(r"\\.\DISPLAY1", 120, 1))
+    for target in (previous, other):
+        monkeypatch.setattr(
+            runtime_settings_page, "selected_windows_monitor", Mock(return_value=target),
+        )
+        assert not editor.refresh_is_verified()
+        editor.refresh()
+        assert "verified at" not in editor.timing_status_label.text()
 
 
 def test_mac_refresh_check_passes_selection_to_bounded_probe(

@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import isclose
 from typing import Any
 
@@ -241,6 +241,25 @@ class WindowsMonitor:
     pixel_height: int
     x: int = 0
     y: int = 0
+    mode: WindowsDisplayMode | None = None
+
+
+def windows_window_device_name(hwnd: int) -> str:
+    """Read the actual desktop output under a native window, with no nearest fallback."""
+    user32 = _load_user32()
+    user32.MonitorFromWindow.argtypes = [ctypes.c_void_p, _UINT32]
+    user32.MonitorFromWindow.restype = ctypes.c_void_p
+    user32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(_MonitorInfoExW)]
+    user32.GetMonitorInfoW.restype = _BOOL
+    handle = user32.MonitorFromWindow(hwnd, 0)  # MONITOR_DEFAULTTONULL
+    info = _MonitorInfoExW()
+    info.cbSize = ctypes.sizeof(info)
+    if not handle or not user32.GetMonitorInfoW(handle, ctypes.byref(info)) or not info.szDevice:
+        raise WindowsDisplayModeError(
+            "Windows could not identify the presentation window's display. "
+            "Check the monitor connections and select the experiment display again."
+        )
+    return str(info.szDevice)
 
 
 def query_windows_monitors() -> tuple[WindowsMonitor, ...]:
@@ -656,6 +675,26 @@ def _select_primary_display_mode(
         dynamic_refresh_enabled=selected_path.dynamic_refresh_enabled,
         signal_refresh_hz=selected_path.signal_refresh_hz,
     )
+
+
+def query_windows_monitor_choices() -> tuple[WindowsMonitor, ...]:
+    """Annotate the picker from one native snapshot, without probing any window."""
+    monitors = query_windows_monitors()
+    try:
+        paths = _query_active_display_paths(_load_user32())
+    except WindowsDisplayModeError:
+        # The picker is advisory. The selected output still requires fresh verification.
+        return monitors
+
+    choices = []
+    for monitor in monitors:
+        try:
+            mode = _select_primary_display_mode(monitor.device_name, paths, selected=True)
+        except WindowsDisplayModeError:
+            # A mirrored or changing output must not hide the other usable monitors.
+            mode = None
+        choices.append(replace(monitor, mode=mode))
+    return tuple(choices)
 
 
 def query_primary_windows_display_mode() -> WindowsDisplayMode:

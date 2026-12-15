@@ -94,6 +94,32 @@ def _resolve_display_index(runtime_options: Mapping[str, object]) -> int:
         raise RuntimeError(f"Could not select the presentation monitor: {exc}") from exc
 
 
+def confirm_windows_window_display(window: Any, options: Mapping[str, object]) -> None:
+    """Check the realized HWND, not the screen index requested from Pyglet."""
+    from fpvs_studio.runtime.display_mode import query_native_display_mode
+    from fpvs_studio.runtime.windows_display import windows_window_device_name
+
+    expected = options.get("display_device_name")
+    if not isinstance(expected, str):
+        return
+    hwnd = getattr(getattr(window, "winHandle", None), "_hwnd", None)
+    if not hwnd:
+        raise RuntimeError("PsychoPy did not expose the Windows presentation window.")
+    actual = windows_window_device_name(hwnd)
+    if actual.casefold() != expected.casefold():
+        raise RuntimeError(
+            f"PsychoPy opened on {actual} instead of {expected}. "
+            "Check the Windows display layout and select the experiment display again."
+        )
+    verified = options.get("verified_display_mode")
+    # Reading Windows metadata at the handoff does not draw or time any frames.
+    if verified is not None and query_native_display_mode(expected) != verified:
+        raise RuntimeError(
+            f"The mode on {expected} changed after refresh verification. "
+            "Check Windows display settings and restart the experiment."
+        )
+
+
 def create_presentation_window(visual: Any, kwargs: Mapping[str, object]) -> Any:
     """Keep partial native resources out of a constructor error sent to another thread."""
     try:
@@ -120,6 +146,18 @@ def close_presentation_window(window: Any) -> None:
     window.close()
     if cursor_error is not None:
         raise cursor_error
+
+
+def drawable_size_px(window: Any) -> tuple[int, int]:
+    """Accept PsychoPy's two-element NumPy viewport as well as sequence sizes."""
+    try:
+        width, height = window.size
+        pixels = int(width), int(height)
+    except (AttributeError, TypeError, ValueError, OverflowError) as error:
+        raise RuntimeError("PsychoPy could not report the drawable display size.") from error
+    if min(pixels) <= 0:
+        raise RuntimeError("PsychoPy reported a non-positive drawable display size.")
+    return pixels
 
 
 def _detect_fullscreen_size_px(display_index: int) -> tuple[int, int] | None:
@@ -158,7 +196,8 @@ def build_window_kwargs(runtime_options: Mapping[str, object]) -> dict[str, obje
     }
     if sys.platform == "win32":
         # Monitor identities were resolved against Pyglet's current screen list.
-        window_kwargs["winType"] = "pyglet"
+        # The visit's explicit fullscreen preflight owns the timing check.
+        window_kwargs.update({"winType": "pyglet", "checkTiming": False})
     if sys.platform == "darwin":
         # Runtime already requires a bounded native/fullscreen verification. The
         # constructor's extra getActualFrameRate loop cannot be canceled or timed.

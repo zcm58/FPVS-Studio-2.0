@@ -90,8 +90,25 @@ def test_refresh_validation_accepts_6002hz_with_realized_rate_warning() -> None:
     assert "Approximate frame timing" in report.warnings[0]
 
 
+def test_100hz_stream_distinguishes_whole_frame_timing_from_drops() -> None:
+    exact = validate_display_refresh(100, base_hz=5, oddball_every_n=5)
+    assert exact.compatible and exact.timing_is_exact
+    assert exact.frames_per_cycle == 20
+    assert exact.realized_oddball_hz == 1
+    assert not exact.warnings
+
+    rounded = validate_display_refresh(100, base_hz=6, oddball_every_n=5)
+    assert rounded.compatible and not rounded.timing_is_exact
+    assert rounded.frames_per_cycle == 17
+    assert rounded.realized_base_hz == pytest.approx(100 / 17)
+    assert rounded.realized_oddball_hz == pytest.approx(100 / 85)
+    assert "17 whole frames" in rounded.warnings[0]
+    blank = validate_display_refresh(100, base_hz=6, duty_cycle_mode=DutyCycleMode.BLANK_50)
+    assert not blank.compatible and "even number" in blank.errors[0]
+
+
 def test_approved_monitor_refresh_rates_are_canonical() -> None:
-    assert APPROVED_MONITOR_REFRESH_RATES_HZ == (59.94, 60.0, 60.02, 120.0, 144.0, 240.0)
+    assert APPROVED_MONITOR_REFRESH_RATES_HZ == (59.94, 60.0, 60.02, 100.0, 120.0, 144.0, 240.0)
     assert approved_monitor_refresh_rate(60.0) == 60.0
     assert approved_monitor_refresh_rate(60.02) == 60.02
     assert approved_monitor_refresh_rate(144.0) == 144.0

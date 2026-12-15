@@ -271,7 +271,7 @@ def test_full_preflight_rejects_role_source_resolution_mismatch(
         )
 
 
-@pytest.mark.parametrize("refresh_hz", [59.94, 60.0, 120.0, 144.0, 240.0])
+@pytest.mark.parametrize("refresh_hz", [59.94, 60.0, 60.02, 100.0, 120.0, 144.0, 240.0])
 def test_preflight_accepts_refresh_rates_compatible_with_6hz(
     sample_project,
     sample_project_root,

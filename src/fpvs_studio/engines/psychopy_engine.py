@@ -86,8 +86,10 @@ from fpvs_studio.engines.psychopy_window import (
     build_refresh_probe_window_kwargs,
     build_window_kwargs,
     close_presentation_window,
+    confirm_windows_window_display,
     create_fixation_stim,
     create_presentation_window,
+    drawable_size_px,
     selected_macos_display_id,
     validate_macos_framebuffer,
 )
@@ -179,12 +181,17 @@ class PsychoPyEngine(PresentationEngine):
                 confirm_macos_window_display(
                     probe_window, selected_macos_display_id(runtime_options or {}),
                 )
+            elif sys.platform == "win32":
+                confirm_windows_window_display(probe_window, runtime_options or {})
             guard_macos_display_link(probe_window)
             use_macos_framebuffer_pixels(probe_window)
             if presentation is not None:
                 activate_presentation()
             graphics_lifetime = GraphicsLifetime(probe_window)
-            return measure_window_refresh_hz(probe_window)
+            measured = measure_window_refresh_hz(probe_window)
+            if sys.platform == "win32":
+                confirm_windows_window_display(probe_window, runtime_options or {})
+            return measured
         finally:
             try:
                 if graphics_lifetime is not None:
@@ -235,6 +242,8 @@ class PsychoPyEngine(PresentationEngine):
                 confirm_macos_window_display(
                     self._window, selected_macos_display_id(self._runtime_options),
                 )
+            elif sys.platform == "win32":
+                confirm_windows_window_display(self._window, self._runtime_options)
             guard_macos_display_link(self._window)
             use_macos_framebuffer_pixels(self._window)
             if presentation is not None:
@@ -261,16 +270,7 @@ class PsychoPyEngine(PresentationEngine):
             # Report the realized backing pixels for the runtime mismatch guard.
             size = window.frameBufferSize
             return (int(size[0]), int(size[1]))
-        size = getattr(window, "size", None)
-        # PsychoPy's viewport is a NumPy array on Windows/Linux as well. Avoid a
-        # container-type check that silently bypasses runtime's resolution gate.
-        if size is None:
-            return None
-        try:
-            width, height = size
-            return (max(1, int(width)), max(1, int(height)))
-        except (TypeError, ValueError, OverflowError):
-            return None
+        return drawable_size_px(window)
 
     def show_transition_screen(
         self,

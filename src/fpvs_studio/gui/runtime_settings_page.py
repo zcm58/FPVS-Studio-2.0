@@ -8,7 +8,7 @@ from collections.abc import Callable
 from threading import Event
 
 from PySide6.QtCore import QObject, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QShowEvent
+from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QScreen, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -71,6 +71,9 @@ from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.monitor_selection_dialog import (
     choose_experiment_display,
     selected_display_options,
+    selected_windows_monitor,
+    windows_display_label,
+    windows_monitor_screen,
 )
 from fpvs_studio.gui.presentation_settings_dialog import (
     PresentationSettingsDialog,
@@ -416,6 +419,18 @@ class DisplaySettingsEditor(QWidget):
 
         if self._refresh_verification is None:
             return False
+        verified = self._refresh_verification.display_mode
+        if verified.platform_name == "Windows":
+            selected = selected_windows_monitor(self)
+            if selected is not None:
+                if selected.device_name.casefold() != verified.display_name.casefold():
+                    return False
+                mode = selected.mode
+                if mode is not None and (
+                    mode.dynamic_refresh_enabled or mode.hz != verified.hz
+                    or mode.signal_refresh_hz != verified.signal_refresh_hz
+                ):
+                    return False
         return self._refresh_verification.compatible_with(self.current_refresh_hz())
 
     def timing_blocker(self) -> str:
@@ -617,6 +632,13 @@ class DisplaySettingsEditor(QWidget):
             f"project target {self.current_refresh_hz():g} Hz. "
             "Runtime QC reports dropped or late frames separately."
         )
+        if display_mode.platform_name == "Windows":
+            display = windows_display_label(display_mode.display_name)
+            if display:
+                return (
+                    f"{display} verified at {verification.approved_hz:g} Hz "
+                    f"(measured {verification.psychopy_measured_hz:.3f} Hz). "
+                )
         return f"Display verified at {verification.approved_hz:g} Hz. "
 
     def _sync_refresh_combo(self, preferred_refresh: float | None) -> None:
@@ -845,7 +867,7 @@ class ImageSizePreview(QWidget):
             width_degrees = height_degrees or display.stimulus_width_degrees
         if height_degrees is None:
             height_degrees = width_degrees
-        screen_width_px = _display_screen_width_px(display)
+        screen_width_px = _display_screen_width_px(display, self)
         self._preview_width_px = visual_angle_width_px(
             degrees=width_degrees,
             viewing_distance_cm=display.viewing_distance_cm,
@@ -951,7 +973,7 @@ class _ImageSizeControls:
             suffix=" cm",
         )
         self.use_current_resolution_checkbox = QCheckBox(
-            "Use current primary screen resolution", parent,
+            "Use experiment display resolution", parent,
         )
         self.use_current_resolution_checkbox.setObjectName(
             f"{object_name_prefix}use_current_screen_resolution_checkbox"
@@ -1165,7 +1187,7 @@ class ImageSizePreviewDialog(QDialog):
             degrees=reference_degrees,
             viewing_distance_cm=display.viewing_distance_cm,
         )
-        screen_width_px = _display_screen_width_px(display)
+        screen_width_px = _display_screen_width_px(display, self)
         preview_width_px = visual_angle_width_px(
             degrees=reference_degrees,
             viewing_distance_cm=display.viewing_distance_cm,
@@ -1354,7 +1376,7 @@ class ImageDisplaySizeEditor(QWidget):
             degrees=display.stimulus_width_degrees,
             viewing_distance_cm=display.viewing_distance_cm,
         )
-        screen_width_px = _display_screen_width_px(display)
+        screen_width_px = _display_screen_width_px(display, self)
         preview_width_px = visual_angle_width_px(
             degrees=display.stimulus_width_degrees,
             viewing_distance_cm=display.viewing_distance_cm,
@@ -1385,9 +1407,35 @@ class ImageDisplaySizeEditor(QWidget):
         self._image_size_controls.apply(self.sender())
 
     def _show_full_screen_preview(self) -> None:
+        if sys.platform == "win32":
+            choose_experiment_display(self, self._preview_on_display)
+        else:
+            self._preview_on_display(None)
+
+    def _preview_on_display(self, device_name: str | None) -> None:
+        screen: QScreen | None
+        if device_name is not None:
+            try:
+                target = selected_windows_monitor(self)
+                if target is None or target.device_name != device_name:
+                    raise RuntimeError("Choose the experiment display again.")
+                screen = windows_monitor_screen(target)
+                ratio = screen.devicePixelRatio()
+                if (
+                    abs(round(screen.size().width() * ratio) - target.pixel_width) > 1
+                    or abs(round(screen.size().height() * ratio) - target.pixel_height) > 1
+                ):
+                    raise RuntimeError("Display scaling changed. Choose the display again.")
+            except RuntimeError as error:
+                _show_error_dialog(self, "Image Size Preview", error)
+                return
+            self.refresh()
+        else:
+            screen = QApplication.primaryScreen()
         dialog = ImageSizePreviewDialog(self._document, self)
-        screen = QApplication.primaryScreen()
         if screen is not None:
+            if device_name is not None:
+                dialog.setScreen(screen)
             dialog.setGeometry(screen.geometry())
         dialog.setWindowState(dialog.windowState() | Qt.WindowState.WindowFullScreen)
         dialog.exec()
@@ -1405,7 +1453,8 @@ def _primary_screen_width_px() -> int:
     return max(1, round(screen.geometry().width() * screen.devicePixelRatio()))
 
 
-def _display_screen_width_px(display: object) -> int:
+def _display_screen_width_px(display: object, owner: QWidget) -> int:
     if bool(getattr(display, "use_current_screen_resolution", False)):
-        return _primary_screen_width_px()
+        target = selected_windows_monitor(owner)
+        return target.pixel_width if target is not None else _primary_screen_width_px()
     return max(1, int(getattr(display, "screen_width_px", 1920)))

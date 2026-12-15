@@ -24,6 +24,7 @@ from fpvs_studio.core.recording_hardware import inactive_ttl_fields
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.engines.registry import create_engine
+from fpvs_studio.runtime.display_refresh import DisplayRefreshVerification
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL, VALID_EXPORT_MODES
 from fpvs_studio.runtime.participant_sessions import reserve_participant_session
 from fpvs_studio.runtime.preflight import preflight_run_spec, preflight_session_plan
@@ -296,6 +297,19 @@ def _launch_runtime_options(settings: LaunchSettings) -> dict[str, object]:
     return options
 
 
+def _bind_verified_display(
+    options: dict[str, object], verification: DisplayRefreshVerification | None,
+) -> None:
+    """Carry the preflight output into PsychoPy, even for an implicit primary choice."""
+    if verification is None or options["engine_name"] != EngineName.PSYCHOPY.value:
+        return
+    mode = verification.display_mode
+    if mode.platform_name == "Windows":
+        options["display_device_name"] = mode.display_name
+        options["display_index"] = None
+        options["verified_display_mode"] = mode
+
+
 def _check_recorder_before_launch(settings: LaunchSettings) -> None:
     """Check live Recorder state outside the GUI thread before presentation.
 
@@ -362,7 +376,10 @@ def launch_run(
     output_dir = runs_dir(project_root) / run_spec.run_id
     relative_output_dir = to_project_relative_posix(project_root, output_dir)
     engine = create_engine(settings.engine_name)
-    preflight_run_spec(project_root, run_spec, engine=engine, runtime_options=runtime_options)
+    verification = preflight_run_spec(
+        project_root, run_spec, engine=engine, runtime_options=runtime_options,
+    )
+    _bind_verified_display(runtime_options, verification)
     worker = RuntimeWorker(engine)
     return worker.execute(
         project_root,
@@ -397,12 +414,13 @@ def launch_session(
     cleaned_participant_number = _validate_participant_number(participant_number)
     cleaned_participant_metadata = _validate_participant_metadata(participant_metadata)
     engine = create_engine(settings.engine_name)
-    preflight_session_plan(
+    verification = preflight_session_plan(
         project_root,
         session_plan,
         engine=engine,
         runtime_options=runtime_options,
     )
+    _bind_verified_display(runtime_options, verification)
     reservation = reserve_participant_session(
         project_root,
         cleaned_participant_number,

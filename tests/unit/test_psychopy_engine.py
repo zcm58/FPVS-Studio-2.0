@@ -177,6 +177,7 @@ class _FakeWindow:
         self._call_on_flip.clear()
 
     def getActualFrameRate(self, **kwargs) -> float | None:  # noqa: N802
+        self.events.append(("getActualFrameRate", kwargs))
         self.actual_frame_rate_kwargs = kwargs
         return self.actual_frame_rate
 
@@ -564,6 +565,133 @@ def test_measure_refresh_hz_uses_fullscreen_psychopy_probe_and_closes_window(mon
     assert window.closed is True
 
 
+@pytest.mark.parametrize("secondary_hz", [100, 240])
+def test_secondary_probe_and_image_size_follow_the_same_output_after_reordering(
+    monkeypatch, sample_project, sample_project_root, secondary_hz,
+):
+    """Use the real launch, preflight and engine with synthetic Windows and Pyglet outputs."""
+    from fpvs_studio.runtime import display_mode, display_refresh, launcher, windows_display
+
+    for module in (display_mode, display_refresh, launcher):
+        set_module_platform(monkeypatch, module, "win32")
+    primary, selected = r"\\.\DISPLAY1", r"\\.\DISPLAY2"
+    rates = {primary: 240, selected: secondary_hz}
+    screens = [
+        SimpleNamespace(get_device_name=lambda: primary, width=1920, height=1080),
+        SimpleNamespace(get_device_name=lambda: selected, width=3840, height=2160),
+    ]
+    engine = PsychoPyEngine()
+    captures = {}
+    fake = _build_fake_psychopy(
+        captures, flip_times=[i / secondary_hz for i in range(1, 501)],
+    )
+    detect_size = psychopy_window_module._detect_fullscreen_size_px
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+    monkeypatch.setattr(psychopy_window_module, "_detect_fullscreen_size_px", detect_size)
+    monkeypatch.setattr(psychopy_window_module, "_pyglet_screens", lambda: screens)
+    monkeypatch.setattr(launcher, "create_engine", lambda _: engine)
+    monkeypatch.setattr(engine, "_show_text_screen", lambda **_: False)
+    monkeypatch.setattr(windows_display, "_load_user32", object)
+    monkeypatch.setattr(windows_display, "_query_active_display_paths", lambda _: [
+        windows_display._ActiveDisplayPath(name, hz, 1, False) for name, hz in rates.items()
+    ])
+    monkeypatch.setattr(windows_display, "query_primary_windows_display_mode",
+                        lambda: pytest.fail("A selected output must bypass primary-mode lookup"))
+
+    windows = []
+    measured = []
+    create = fake.visual.Window
+
+    def open_window(**kwargs):
+        window = create(**kwargs)
+        window.size = np.asarray(kwargs["size"])
+        window.frameBufferSize = window.size
+        window.winHandle._hwnd = len(windows) + 1
+        window.device = screens[window.screen].get_device_name()
+        windows.append(window)
+        return window
+
+    def measure(window, **kwargs):
+        measured.append(window.device)
+        screens.reverse()  # The subsequent playback window must resolve the name again.
+        return rates[window.device]
+
+    fake.visual.Window = open_window
+    monkeypatch.setattr(_FakeWindow, "getActualFrameRate", measure)
+    monkeypatch.setattr(windows_display, "windows_window_device_name",
+                        lambda hwnd: windows[hwnd - 1].device)
+    sample_project.settings.protocol.base_hz = 5.0
+    sample_project.settings.display.use_current_screen_resolution = True
+    sample_project.settings.fixation_task.enabled = False
+    sample_project.conditions[0].oddball_cycle_repeats_per_sequence = 1
+    run = compile_run_spec(sample_project, project_root=sample_project_root,
+                           refresh_hz=secondary_hz, random_seed=317)
+    result = launcher.launch_run(
+        sample_project_root, run, participant_number="0",
+        launch_settings=launcher.LaunchSettings(
+            display_device_name=selected, experiment_test_mode=True, serial_enabled=False,
+            verify_refresh_rate=True, verify_graphics_memory=False, timing_warmup_frames=0,
+        ),
+    )
+
+    assert not result.aborted and result.completed_frames == run.display.total_frames
+    assert measured == [selected]
+    assert [(w.screen, w.device) for w in windows] == [(1, selected), (0, selected)]
+    assert all(w.kwargs["fullscr"] and not w.kwargs["checkTiming"] and w.closed for w in windows)
+    expected = visual_angle_width_px(
+        degrees=run.display.stimulus_width_degrees,
+        viewing_distance_cm=run.display.viewing_distance_cm,
+        screen_width_cm=run.display.screen_width_cm,
+        screen_width_px=3840,
+    )
+    assert {stim.size for stim in _image_stims(captures)} == {(expected, expected)}
+
+
+@pytest.mark.parametrize("case", ["probe", "move", "playback", "changed", "ok"])
+def test_realized_windows_output_must_match_probe_and_playback(monkeypatch, case):
+    from fpvs_studio.runtime import display_mode, windows_display
+
+    first, second = r"\\.\DISPLAY1", r"\\.\DISPLAY2"
+    engine = PsychoPyEngine()
+    captures = {}
+    fake = _build_fake_psychopy(captures, flip_times=[], actual_frame_rate=100.0)
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+    original = fake.visual.Window
+
+    def create(**kwargs):
+        window = original(**kwargs)
+        window.winHandle._hwnd = 123
+        return window
+
+    fake.visual.Window = create
+    devices = iter((first if case == "probe" else second,
+                    first if case == "move" else second,
+                    first if case == "playback" else second))
+    monkeypatch.setattr(windows_display, "windows_window_device_name", lambda _: next(devices))
+    mode = display_mode.NativeDisplayMode("Windows", second, 100, "QueryDisplayConfig", True)
+    current = display_mode.NativeDisplayMode(
+        "Windows", second, 240 if case == "changed" else 100, "QueryDisplayConfig", True,
+    )
+    monkeypatch.setattr(display_mode, "query_native_display_mode", lambda _: current)
+    options = {"display_device_name": second}
+    if case in {"probe", "move"}:
+        with pytest.raises(RuntimeError, match="PsychoPy opened"):
+            engine.measure_refresh_hz(runtime_options=options)
+    else:
+        assert engine.measure_refresh_hz(runtime_options=options) == 100.0
+        assert captures["window"].closed
+        options["verified_display_mode"] = mode
+        if case == "ok":
+            engine.open_session(runtime_options=options)
+            assert captures["window"].screen == 1
+            engine.close_session()
+        else:
+            with pytest.raises(RuntimeError, match="changed after|PsychoPy opened"):
+                engine.open_session(runtime_options=options)
+    assert captures["window"].closed
+    assert sum(n == "getActualFrameRate" for n, _ in _events(captures)) == (case != "probe")
+
+
 def test_measure_refresh_hz_rejects_unstable_measurement_and_closes_window(monkeypatch) -> None:
     captures: dict[str, object] = {}
     fake_psychopy = _build_fake_psychopy(
@@ -881,6 +1009,7 @@ def test_psychopy_engine_opens_fullscreen_window_for_launched_session(monkeypatc
         "color": "black",
         "units": "pix",
         "winType": "pyglet",
+        "checkTiming": False,
         "size": [1920, 1080],
     }
 
@@ -910,6 +1039,7 @@ def test_psychopy_engine_preserves_windowed_session_size(monkeypatch) -> None:
         "color": "black",
         "units": "pix",
         "winType": "pyglet",
+        "checkTiming": False,
         "size": [1280, 720],
     }
 
@@ -1642,6 +1772,37 @@ def test_psychopy_engine_invalidates_session_when_stimulus_construction_fails(
     assert isinstance(window, _FakeWindow)
     assert window.closed is True
     assert engine._window is None
+
+
+@pytest.mark.parametrize("current", [True, False])
+def test_image_size_uses_real_numpy_viewport_only_for_current_resolution(
+    sample_project, sample_project_root, current,
+):
+    run = _tiny_run_spec(sample_project, sample_project_root)
+    display = run.display
+    display.use_current_screen_resolution = current
+    display.screen_width_px = 1920
+    window = SimpleNamespace(size=np.array([3840, 2160]))
+    source = sample_project_root / "wide.png"
+    Image.new("RGB", (800, 400)).save(source)
+    before = source.read_bytes()
+    _, size = psychopy_stimuli_module._prepared_image_source_and_size(
+        absolute_path=source, window=window, display=display, geometry=None,
+    )
+    expected = visual_angle_width_px(
+        degrees=display.stimulus_width_degrees,
+        viewing_distance_cm=display.viewing_distance_cm,
+        screen_width_cm=display.screen_width_cm,
+        screen_width_px=3840 if current else 1920,
+    )
+    assert size == (expected, round(expected / 2))
+    assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize("size", [None, (0, 1440), (2560,), (1920, float("nan"))])
+def test_invalid_viewport_cannot_silently_substitute_full_hd(size):
+    with pytest.raises(RuntimeError, match="drawable display size"):
+        psychopy_window_module.drawable_size_px(SimpleNamespace(size=size))
 
 
 def test_psychopy_engine_sizes_images_from_visual_angle_without_changing_aspect_ratio(

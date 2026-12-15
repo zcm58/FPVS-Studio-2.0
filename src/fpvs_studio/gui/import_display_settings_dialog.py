@@ -31,9 +31,15 @@ from fpvs_studio.gui.components import (
 from fpvs_studio.gui.components import (
     create_resolution_spin_box as _display_resolution_spin_box,
 )
+from fpvs_studio.gui.monitor_selection_dialog import (
+    choose_experiment_display,
+    selected_windows_monitor,
+    windows_display_label,
+)
 from fpvs_studio.runtime.display_mode import (
     DisplayModeError,
     NativeDisplayMode,
+    native_windows_mode,
     query_primary_native_display_mode,
 )
 from fpvs_studio.runtime.display_refresh import approved_refresh_for_native_mode
@@ -41,7 +47,7 @@ from fpvs_studio.runtime.display_refresh import approved_refresh_for_native_mode
 
 @dataclass(frozen=True)
 class DetectedDisplaySettings:
-    """Best-effort refresh information and physical pixels of the primary screen."""
+    """Best-effort refresh information and physical pixels of the chosen screen."""
 
     refresh_hz: float | None = None
     screen_width_px: int | None = None
@@ -82,13 +88,13 @@ class ImportDisplaySettingsDialog(QDialog):
         comparison_layout.setVerticalSpacing(10)
         imported_header = QLabel("Imported settings", self)
         imported_header.setProperty("importDisplayRole", "columnHeader")
-        detected_header = QLabel("Detected on this computer", self)
-        detected_header.setProperty("importDisplayRole", "columnHeader")
+        self.detected_header = QLabel("Detected on this computer", self)
+        self.detected_header.setProperty("importDisplayRole", "columnHeader")
         self.detected_badge = StatusBadgeLabel(parent=self)
         self.detected_badge.setObjectName("import_display_detected_badge")
         self.detected_badge.set_state("info", "Not detected")
         comparison_layout.addWidget(imported_header, 0, 1)
-        comparison_layout.addWidget(detected_header, 0, 2)
+        comparison_layout.addWidget(self.detected_header, 0, 2)
         comparison_layout.addWidget(self.detected_badge, 0, 3)
 
         imported_values = (
@@ -162,14 +168,16 @@ class ImportDisplaySettingsDialog(QDialog):
         )
         self.screen_height_px_spin.setValue(display.screen_height_px)
 
-        self.detect_button = QPushButton("Detect Primary Display", self)
+        self.detect_button = QPushButton(
+            "Choose display" if sys.platform == "win32" else "Detect Primary Display", self,
+        )
         self.detect_button.setObjectName("import_display_detect_button")
         self.detect_button.setToolTip(
-            "Detect the primary display's native Windows refresh rate and resolution."
+            "Read the selected display's native Windows refresh rate and resolution."
             if sys.platform == "win32"
             else "Detect the primary display's refresh rate and resolution."
         )
-        self.detect_button.clicked.connect(self.apply_detected_primary_display)
+        self.detect_button.clicked.connect(self._choose_display)
         mark_secondary_action(self.detect_button)
 
         comparison_layout.addWidget(self.detect_button, 3, 2, 1, 2, Qt.AlignmentFlag.AlignRight)
@@ -259,10 +267,35 @@ class ImportDisplaySettingsDialog(QDialog):
             "use_current_screen_resolution": False,
         }
 
+    def _choose_display(self) -> None:
+        if sys.platform == "win32":
+            choose_experiment_display(self, self._apply_chosen_display)
+        else:
+            self.apply_detected_primary_display()
+
+    def _apply_chosen_display(self, name: str | None) -> None:
+        if name is None:
+            self.apply_detected_primary_display()
+            return
+        monitor = selected_windows_monitor(self)
+        if monitor is None or monitor.device_name != name:
+            self.detected_badge.set_state("warning", "Choose again")
+            return
+        self.detected_header.setText(windows_display_label(name) or "Selected display")
+        mode = native_windows_mode(monitor.mode) if monitor.mode is not None else None
+        self._apply_detected(DetectedDisplaySettings(
+            refresh_hz=(mode.signal_refresh_hz or mode.hz) if mode else None,
+            screen_width_px=monitor.pixel_width,
+            screen_height_px=monitor.pixel_height,
+            native_mode=mode,
+            native_refresh_unavailable=mode is None,
+        ))
+
     def apply_detected_primary_display(self) -> None:
         """Fill supported refresh and pixel values from the primary display."""
+        self._apply_detected(detect_primary_display_settings())
 
-        detected = detect_primary_display_settings()
+    def _apply_detected(self, detected: DetectedDisplaySettings) -> None:
         mode = detected.native_mode
         approved_refresh_hz = None
         if detected.refresh_hz is None:

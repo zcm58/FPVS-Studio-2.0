@@ -85,7 +85,11 @@ single-run/subset compilation from a mixed-rate project. Uniform image rates and
 word-only projects retain the approximation policy above. Incompatible mixed image
 rates are rejected with condition-specific guidance, without adjusting authored rates.
 
-The approved authored monitor rates are 59.94, 60, 60.02, 120, 144, and 240 Hz.
+The approved authored monitor rates are 59.94, 60, 60.02, 100, 120, 144, and 240 Hz.
+At 100 Hz a 5 Hz stream uses exactly 20 frames per image. For a uniform
+continuous 6 Hz request the nearest cadence uses 17 frames per image and
+realizes about 5.88235 Hz. A 50% blank cycle cannot split 17 frames evenly.
+The display target and the requested frequency remain separate.
 At 60.02 Hz, a requested 6 Hz base with an oddball every fifth image compiles to
 10 frames per image and 50 per oddball. Those counts imply 6.002 Hz and 1.2004 Hz,
 and 144 oddball cycles span approximately 119.960013 seconds. Connected-display

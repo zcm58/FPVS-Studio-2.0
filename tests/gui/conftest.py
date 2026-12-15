@@ -9,6 +9,7 @@ from PySide6.QtCore import QObject, QSettings, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 from tests.platform_adapters import set_module_platform
 
+from fpvs_studio.core.models import ProjectRecordingSettings
 from fpvs_studio.gui import biosemi_port_selector as biosemi_port_module
 from fpvs_studio.gui import controller as controller_module
 from fpvs_studio.gui import monitor_selection_dialog, refresh_recommendation_dialog
@@ -61,8 +62,14 @@ def controller(qtbot, qapp, tmp_path: Path) -> StudioController:
     controller.startup_update_checks_enabled = False
     fpvs_root_dir = tmp_path / "fpvs-root"
     fpvs_root_dir.mkdir(parents=True, exist_ok=True)
+    # Seed the two synthetic preferences in a single atomic INI write. Replacing
+    # the same file twice back-to-back can hit a Windows sharing violation.
+    recording = ProjectRecordingSettings.model_validate({"recording_backend": "serial"})
+    controller._settings.setValue(
+        controller_module._DEFAULT_RECORDING_CONFIGURATION_KEY, recording.model_dump_json(),
+    )
     controller.save_fpvs_root_dir(fpvs_root_dir)
-    controller.save_default_recording_configuration({"recording_backend": "serial"})
+    assert controller.load_default_recording_configuration() == recording.model_dump(mode="json")
     controller.show_welcome()
     assert controller.welcome_window is not None
     qtbot.addWidget(controller.welcome_window)
