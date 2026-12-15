@@ -7,6 +7,7 @@ from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -147,15 +148,37 @@ def _color_combo(*, object_name: str, tooltip: str, parent: QWidget) -> QComboBo
 
 
 def _populate_color_combo(combo: QComboBox, options: tuple[tuple[str, str], ...]) -> None:
+    combo.setProperty("presetCount", len(options))
     for label, color in options:
         combo.addItem(label, userData=color)
+        combo.setItemData(combo.count() - 1, QColor(color), Qt.ItemDataRole.DecorationRole)
+    combo.addItem("Custom…")
 
 
-def _select_color_combo_value(combo: QComboBox, color: str, *, fallback: str) -> None:
-    index = combo.findData(color)
-    if index < 0:
-        index = combo.findData(fallback)
-    combo.setCurrentIndex(max(0, index))
+def _color_text(value: str | tuple[int, int, int]) -> str:
+    return value if isinstance(value, str) else QColor(*value).name().upper()
+
+
+def _select_color_combo_value(combo: QComboBox, color: str) -> None:
+    with QSignalBlocker(combo):
+        index = combo.findData(color)
+        if index < 0:
+            # Keep a single custom value, including imported colors, before Custom.
+            index = int(combo.property("presetCount"))
+            if combo.count() == index + 1:
+                combo.insertItem(index, color, userData=color)
+            else:
+                combo.setItemText(index, color)
+                combo.setItemData(index, color)
+            combo.setItemData(index, QColor(color), Qt.ItemDataRole.DecorationRole)
+        combo.setCurrentIndex(index)
+
+
+def _selected_color(
+    combo: QComboBox, previous: str | tuple[int, int, int],
+) -> str | tuple[int, int, int]:
+    value = str(combo.currentData())
+    return previous if value == _color_text(previous) else value
 
 
 def _fixation_settings_error_message(error: Exception) -> str | None:
@@ -437,7 +460,9 @@ class FixationSettingsEditor(QWidget):
             parent=self,
         )
         _populate_color_combo(self.base_color_combo, _BASE_COLOR_OPTIONS)
-        self.base_color_combo.currentIndexChanged.connect(self._apply_fixation_settings)
+        self.base_color_combo.currentIndexChanged.connect(
+            lambda: self._change_color(self.base_color_combo)
+        )
 
         self.target_color_combo = _color_combo(
             object_name="fixation_target_color_combo",
@@ -445,7 +470,9 @@ class FixationSettingsEditor(QWidget):
             parent=self,
         )
         _populate_color_combo(self.target_color_combo, _TARGET_COLOR_OPTIONS)
-        self.target_color_combo.currentIndexChanged.connect(self._apply_fixation_settings)
+        self.target_color_combo.currentIndexChanged.connect(
+            lambda: self._change_color(self.target_color_combo)
+        )
 
         self.response_key_edit = QLineEdit(self)
         self.response_key_edit.setObjectName("response_key_edit")
@@ -797,18 +824,8 @@ class FixationSettingsEditor(QWidget):
             )
         with QSignalBlocker(self.max_gap_spin):
             self.max_gap_spin.setValue(fixation.max_gap_ms)
-        with QSignalBlocker(self.base_color_combo):
-            _select_color_combo_value(
-                self.base_color_combo,
-                str(fixation.base_color),
-                fallback=_DEFAULT_BASE_COLOR,
-            )
-        with QSignalBlocker(self.target_color_combo):
-            _select_color_combo_value(
-                self.target_color_combo,
-                str(fixation.target_color),
-                fallback=_DEFAULT_TARGET_COLOR,
-            )
+        _select_color_combo_value(self.base_color_combo, _color_text(fixation.base_color))
+        _select_color_combo_value(self.target_color_combo, _color_text(fixation.target_color))
         with QSignalBlocker(self.response_key_edit):
             self.response_key_edit.setText(fixation.response_key)
         with QSignalBlocker(self.response_window_spin):
@@ -1017,6 +1034,22 @@ class FixationSettingsEditor(QWidget):
         self.fixation_adjustment_label.setText(message)
         self.fixation_adjustment_label.setVisible(self._section_mode in {"all", "fixation"})
 
+    def _change_color(self, combo: QComboBox) -> None:
+        if combo.currentData() is None:
+            fixation = self._document.project.settings.fixation_task
+            base = combo is self.base_color_combo
+            previous = _color_text(fixation.base_color if base else fixation.target_color)
+            # Restore before entering the modal loop so cancel preserves the draft.
+            _select_color_combo_value(combo, previous)
+            color = QColorDialog.getColor(
+                QColor(previous), self, "Default color" if base else "Change color",
+                QColorDialog.ColorDialogOption.DontUseNativeDialog,
+            )
+            if not color.isValid() or color == QColor(previous):
+                return
+            _select_color_combo_value(combo, color.name().upper())
+        self._apply_fixation_settings()
+
     def _refresh_preview(self) -> None:
         if self.preview_widget is None:
             return
@@ -1027,8 +1060,8 @@ class FixationSettingsEditor(QWidget):
         canonical_background = _canonical_runtime_background_hex(background_color) or "#000000"
         self.preview_widget.set_preview_settings(
             background_color=canonical_background,
-            base_color=str(fixation.base_color),
-            target_color=str(fixation.target_color),
+            base_color=_color_text(fixation.base_color),
+            target_color=_color_text(fixation.target_color),
             cross_size_px=fixation.cross_size_px,
             line_width_px=fixation.line_width_px,
             show_cross=fixation.show_cross,
@@ -1087,6 +1120,7 @@ class FixationSettingsEditor(QWidget):
 
     def _apply_fixation_settings(self) -> None:
         try:
+            fixation = self._document.project.settings.fixation_task
             response_key = self.response_key_edit.text().strip().lower() or "space"
             target_count_min, target_count_max, no_immediate_repeat = (
                 self._normalized_target_count_values()
@@ -1105,8 +1139,8 @@ class FixationSettingsEditor(QWidget):
                 target_duration_ms=self.target_duration_spin.value(),
                 min_gap_ms=self.min_gap_spin.value(),
                 max_gap_ms=self._document.project.settings.fixation_task.max_gap_ms,
-                base_color=str(self.base_color_combo.currentData()),
-                target_color=str(self.target_color_combo.currentData()),
+                base_color=_selected_color(self.base_color_combo, fixation.base_color),
+                target_color=_selected_color(self.target_color_combo, fixation.target_color),
                 response_key=response_key,
                 response_window_seconds=self.response_window_spin.value(),
                 response_keys=[response_key],

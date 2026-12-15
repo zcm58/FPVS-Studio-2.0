@@ -150,8 +150,8 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
         for label in review_card.findChildren(QLabel)
         if label.property("reviewCheckIcon") == "true"
     ]
-    assert not any(item.edit_button.isVisible() for item in guide._review_summary_widgets)
-    assert not any(item.fixation_edit_button.isVisible() for item in guide._review_summary_widgets)
+    assert any(item.edit_button.isVisible() for item in guide._review_summary_widgets)
+    assert any(item.fixation_edit_button.isVisible() for item in guide._review_summary_widgets)
     assert_visible_children_within_parent(review_card)
 
     window.document.update_display_settings(preferred_refresh_hz=120)
@@ -475,10 +475,12 @@ def test_setup_wizard_ready_project_returns_home_without_confirmation(
     def _unexpected_prompt(*_args, **_kwargs):
         raise AssertionError("Ready setup should not ask before returning Home.")
 
-    monkeypatch.setattr(
-        "fpvs_studio.gui.setup_wizard_page.QMessageBox.question",
-        _unexpected_prompt,
-    )
-    qtbot.mouseClick(guide.setup_wizard_return_home_button, Qt.MouseButton.LeftButton)
+    # The assertion covers returning Home. Closing Studio has its own save prompt.
+    with monkeypatch.context() as prompt_check:
+        prompt_check.setattr(
+            "fpvs_studio.gui.setup_wizard_page.QMessageBox.question",
+            _unexpected_prompt,
+        )
+        qtbot.mouseClick(guide.setup_wizard_return_home_button, Qt.MouseButton.LeftButton)
 
     assert window.main_stack.currentWidget() is window.home_page

@@ -555,6 +555,35 @@ def test_same_image_with_two_valid_extensions_retains_both_pool_entries(tmp_path
     assert _file_contents(source) == original
 
 
+@pytest.mark.parametrize("size", [(0, 256), (256, 8193), (True, 10), (128,)])
+def test_folder_optimizer_rejects_invalid_custom_size_before_creating_output(tmp_path, size):
+    with pytest.raises(ImageNormalizationError, match="width and height"):
+        optimize_image_folder_for_fpvs(
+            input_dir=tmp_path / "source", output_dir=tmp_path / "output", target_size=size,
+        )
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("size", [(180, 260), (360, 180), (29, 29)])
+def test_custom_resize_crops_centrally_and_preserves_source(tmp_path, size):
+    source = tmp_path / "source"
+    source.mkdir()
+    image = Image.new("RGB", (240, 60), "red")
+    image.paste("blue", (56, 0, 184, 60))
+    path = source / "stimulus.png"
+    image.save(path)
+    original = path.read_bytes()
+    result = optimize_image_folder_for_fpvs(
+        input_dir=source, output_dir=tmp_path / "output", target_size=size,
+    )
+    assert result.processed_count == 1
+    assert result.target_size == size
+    with Image.open(result.output_files[0]) as resized:
+        assert resized.size == size
+        assert resized.getpixel((2, 2)) == (0, 0, 255)
+    assert path.read_bytes() == original
+
+
 def test_folder_optimizer_rejects_missing_empty_and_same_output_folders(
     tmp_path: Path,
 ) -> None:

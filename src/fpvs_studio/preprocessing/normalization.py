@@ -36,6 +36,7 @@ from fpvs_studio.preprocessing.source_files import generated_png_name, source_im
 NORMALIZATION_INPUT_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"})
 COMPILER_READY_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
 SUPPORTED_NORMALIZATION_SIZES = (256, 512, 1024)
+MAX_RESIZER_DIMENSION = 8192
 _LOGGER = logging.getLogger(__name__)
 _LOCK_CONTENTION_ERRORS = frozenset({errno.EACCES, errno.EAGAIN, errno.EDEADLK})
 
@@ -135,7 +136,7 @@ class ImageFolderOptimizationResult:
 
     input_dir: Path
     output_dir: Path
-    target_size: int
+    target_size: int | tuple[int, int]
     processed_count: int
     skipped_files: tuple[ImageFolderOptimizationIssue, ...] = ()
     failed_files: tuple[ImageFolderOptimizationIssue, ...] = ()
@@ -385,12 +386,23 @@ def optimize_image_folder_for_fpvs(
     *,
     input_dir: Path,
     output_dir: Path,
-    target_size: int = 512,
+    target_size: int | tuple[int, int] = 512,
     cancel_flag: Callable[[], bool] | None = None,
 ) -> ImageFolderOptimizationResult:
-    """Create square PNG copies of supported images in one folder."""
+    """Create center-cropped PNG copies without changing in-project normalization."""
 
-    _validate_target_size(target_size)
+    if isinstance(target_size, tuple):
+        if len(target_size) != 2 or any(
+            type(value) is not int or not 1 <= value <= MAX_RESIZER_DIMENSION
+            for value in target_size
+        ):
+            raise ImageNormalizationError(
+                f"Choose a width and height from 1 to {MAX_RESIZER_DIMENSION} pixels."
+            )
+        width, height = target_size
+    else:
+        _validate_target_size(target_size)
+        width = height = target_size
     source_dir = input_dir.expanduser()
     destination_dir = output_dir.expanduser()
     if not source_dir.exists() or not source_dir.is_dir():
@@ -442,8 +454,9 @@ def optimize_image_folder_for_fpvs(
             _resize_center_crop_png(
                 path,
                 destination_path,
-                target_width=target_size,
-                target_height=target_size,
+                target_width=width,
+                target_height=height,
+                custom_size=isinstance(target_size, tuple),
             )
         except Exception as error:  # pragma: no cover - covered by integration paths
             failed_files.append(
@@ -529,6 +542,7 @@ def _resize_center_crop_png(
     target_width: int,
     target_height: int,
     destination_prepared: bool = False,
+    custom_size: bool = False,
 ) -> None:
     if not destination_prepared:
         destination_path.parent.mkdir(parents=True, exist_ok=True)
@@ -536,6 +550,13 @@ def _resize_center_crop_png(
         ImageOps.exif_transpose(image, in_place=True)
         if image.mode != "RGB":
             image = image.convert("RGB")
+        if custom_size:
+            # Crop in source coordinates to avoid huge intermediates for wide/tall boxes.
+            fitted = ImageOps.fit(
+                image, (target_width, target_height), method=Image.Resampling.LANCZOS,
+            )
+            fitted.save(destination_path, format="PNG")
+            return
         original_width, original_height = image.size
         scale = max(target_width / original_width, target_height / original_height)
         resized_size = (round(original_width * scale), round(original_height * scale))

@@ -403,7 +403,7 @@ class StudioMainWindow(QMainWindow):
         self,
         *,
         step_key: str | None = None,
-        allow_step_jumps: bool = False,
+        allow_step_jumps: bool = True,
         first_incomplete: bool = False,
     ) -> None:
         if self._project_update_reload_failed:

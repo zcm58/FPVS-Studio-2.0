@@ -118,7 +118,7 @@ def test_next_keeps_timing_drafts_until_display_choices_are_accepted(
 ):
     start_index = [key for key, _ in wizard_steps].index(start_key)
     wizard = SimpleNamespace(
-        _active_step_index=start_index, _next_navigation_busy=lambda: False,
+        _active_step_index=start_index, _completed_steps=set(), _next_navigation_busy=lambda: False,
         _document=SimpleNamespace(project=SimpleNamespace(settings=SimpleNamespace(
             display=SimpleNamespace(preferred_refresh_hz=60.0),
         ))),
@@ -132,6 +132,7 @@ def test_next_keeps_timing_drafts_until_display_choices_are_accepted(
     )
     wizard._go_next()
     assert wizard._active_step_index == start_index + 1
+    assert wizard._completed_steps == {start_index}
     wizard.flush_pending_edits.assert_called_once_with(defer_timing=deferred)
 
 

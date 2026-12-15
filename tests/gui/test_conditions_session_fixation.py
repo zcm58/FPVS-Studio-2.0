@@ -132,7 +132,7 @@ def test_contrast_modulation_and_neutral_background_round_trip(
     reopened.show_setup_wizard(step_key="conditions")
     reopened_step = reopened.setup_wizard_page.condition_setup_step
     assert reopened_step.timing_template_combo.currentData() == DutyCycleMode.SINUSOIDAL
-    reopened.show_setup_wizard(step_key="experiment")
+    reopened.show_setup_wizard(step_key="display")
     reopened_editor = reopened.setup_wizard_page.runtime_settings_editor
     assert reopened_editor.runtime_background_color_combo.currentData() == "#808080"
     assert reopened_editor.contrast_background_note_label.isVisible()
@@ -230,6 +230,46 @@ def test_session_and_fixation_settings_round_trip(
     assert fixation.response_keys == ["f"]
     assert fixation.cross_size_px == 52
     assert fixation.line_width_px == 6
+
+
+@pytest.mark.parametrize("size", [(1120, 820), (1180, 860)])
+def test_custom_fixation_colors_preview_cancel_and_reopen(
+    qtbot, controller, tmp_path, monkeypatch, size,
+):
+    _, window = _open_created_project(controller, qtbot, tmp_path, "Custom fixation")
+    window.show_setup_wizard(step_key="response")
+    window.resize(*size)
+    page = window.setup_wizard_page.fixation_response_editor
+    window.document.update_fixation_settings(base_color=(13, 39, 80), target_color="#F0C23F")
+    page.refresh()
+    page.line_width_spin.setValue(4)
+    assert window.document.project.settings.fixation_task.base_color == (13, 39, 80)
+    assert page.preview_widget.preview_state()[1:3] == ("#0D2750", "#F0C23F")
+
+    choices = iter([QColor(), QColor("#008675"), QColor("#B42F90")])
+    monkeypatch.setattr(
+        "fpvs_studio.gui.fixation_settings_page.QColorDialog.getColor",
+        lambda *_args: next(choices),
+    )
+    base, target = page.base_color_combo, page.target_color_combo
+    base.setCurrentIndex(base.findText("Custom…"))
+    assert base.currentData() == "#0D2750"
+    assert window.document.project.settings.fixation_task.base_color == (13, 39, 80)
+    for combo in (base, target):
+        combo.setCurrentIndex(combo.findText("Custom…"))
+        assert combo.currentText() == combo.currentData()
+        assert combo.isVisible()
+        assert combo.width() >= combo.fontMetrics().horizontalAdvance(combo.currentText()) + 46
+    assert page.preview_widget.preview_state()[1:3] == ("#008675", "#B42F90")
+    assert window.save_project()
+    saved = load_project_file(window.document.project_file_path).settings.fixation_task
+    assert (saved.base_color, saved.target_color) == ("#008675", "#B42F90")
+    controller.open_project(window.document.project_root)
+    reopened = controller.main_window
+    qtbot.addWidget(reopened)
+    reopened.show_setup_wizard(step_key="response")
+    after = reopened.setup_wizard_page.fixation_response_editor
+    assert after.preview_widget.preview_state()[1:3] == ("#008675", "#B42F90")
 
 
 def test_fixation_cross_settings_page_maps_fixed_target_count_mode_to_backend(
@@ -680,7 +720,7 @@ def test_fixation_feasibility_shows_single_value_for_uniform_condition_lengths(
     guidance = page.fixation_feasibility_label.text()
     assert "Effective maximum changes per condition:" in guidance
     assert "varies by condition" not in guidance
-    assert "\n" not in guidance
+    assert "Limited by Condition 1 (+1 more)" in guidance
 
 
 def test_save_preserves_different_condition_stream_durations(
@@ -735,7 +775,7 @@ def test_compile_accepts_different_condition_stream_durations(
     })
     plan = window.document.compile_session(refresh_hz=60)
     durations = {
-        entry.condition_id: entry.run_spec.total_frames / 60
+        entry.condition_id: entry.run_spec.display.total_frames / entry.run_spec.display.refresh_hz
         for entry in plan.ordered_entries()
     }
     assert durations == {

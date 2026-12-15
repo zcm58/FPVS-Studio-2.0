@@ -1116,9 +1116,11 @@ The authoring window is organized around two user-facing modes:
     gates remain active
   - the top progress indicator is a compact connected numbered stepper with
     completed/current/upcoming states, without redundant complete-state status bars
-  - when a user opens setup from a ready project's `Edit Setup` action, the numbered
-    stepper is clickable and can jump directly to any setup step; first-time setup
-    still advances through the gated `Next` flow
+  - the numbered steps are clickable on first use, when resuming and in
+    **Edit Setup**. Jumps flush pending edits and pause during background work.
+    Skipped steps keep their numbers. **Next** retains step validation.
+    Visiting Review never makes an incomplete
+    project ready to launch.
   - the wizard enforces its documented `1120x820` minimum and default size, keeping
     guided steps free of Advanced buttons and vertical scrolling
   - all guided steps use the shared frameless shell, left-aligned task heading,
@@ -1330,6 +1332,9 @@ The authoring window is organized around two user-facing modes:
     timing, and the fixation-only lead-in shown after Space but before condition onset;
     new projects default to randomized 8–13 color changes per condition, a 300 ms color
     change duration, and a two-second lead-in, while migrated legacy projects retain zero
+  - **Default color** and **Change color** each offer presets and **Custom…**.
+    Pick an opaque RGB color or enter a hex value. Cancel keeps the previous
+    selection. Compare both swatches against the study background in the preview.
   - Response exposes accuracy tracking, response key/window, appearance, and a live
     preview on the current display background; accuracy tracking is enabled by default
     for new projects and by the one-time migration of older projects
@@ -1359,8 +1364,13 @@ The authoring window is organized around two user-facing modes:
   - in-window utility for optimizing an arbitrary folder of source images
   - primary action is `Resize Images`
   - outputs center-cropped PNG copies at `512x512` by default, with secondary
-    `256x256` and `1024x1024` choices
-  - suggests a sibling output folder named `<source-folder>-fpvs-optimized`
+    `256x256` and `1024x1024` choices. **Custom** exposes width and height in
+    pixels (1 to 8192) with aspect-preserving center crop. In-project
+    normalization keeps its original presets and pixel calculations.
+  - automatically creates the displayed sibling folder named
+    `<source-folder>-fpvs-optimized` on resize. Custom dimensions append
+    `-<width>x<height>`. An explicitly chosen destination takes precedence.
+    Existing files are skipped. Changing dimensions clears stale results.
   - explains why optimization is unavailable when required folders are missing or
     invalid
   - after a successful batch, exposes `Open Folder` and `Copy Folder Path`. A short
@@ -2332,7 +2342,7 @@ Native dropdown/spinner affordances and system file pickers remain available.
 
 Review uses factual summaries for project, conditions/task bindings, Timing, Image Size,
 Session, and Fixation/Response, with effective tutorial status in Project. Edit actions
-follow ready-project step-jump permissions. Review's completion actions use the shared
+are available on first use and when editing a saved project. Review's completion actions use the shared
 bottom navigation below the summaries, with Return Home Without Saving on the left and
 Back and Save and Return Home on the right. Other steps retain Return Home, Back, and
 Next in that row. Saving returns Home with the existing nonmodal status-bar confirmation;

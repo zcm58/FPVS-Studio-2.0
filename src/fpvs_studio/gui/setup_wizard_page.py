@@ -219,8 +219,9 @@ class SetupWizardPage(QWidget):
         self._on_return_home = on_return_home
         self._on_save_project = on_save_project
         self._active_step_index = 0
+        self._completed_steps: set[int] = set()
         self._readiness_cache: tuple[tuple[int, float, bool], LauncherReadinessReport] | None = None
-        self._step_jump_enabled = False
+        self._step_jump_enabled = True
         self._active_image_readiness_task: ProgressTask | None = None
         self._active_image_prescan_task: BackgroundTask | None = None
         self._active_image_prescan_key: tuple[object, ...] | None = None
@@ -576,6 +577,7 @@ class SetupWizardPage(QWidget):
         return True
 
     def _select_step(self, index: int) -> None:
+        self._completed_steps.discard(index)
         self._active_step_index = index
 
     def schedule_refresh(self) -> None:
@@ -844,16 +846,20 @@ class SetupWizardPage(QWidget):
         self._focus_step_blocker()
 
     def _advance_to_next_step(self) -> None:
+        self._completed_steps.add(self._active_step_index)
         self._select_step(self._active_step_index + 1)
         self.refresh()
 
     def _go_to_step_from_progress(self, step_index: int) -> None:
-        if not self._step_jump_enabled or self._condition_image_task_active():
+        if not self._step_jump_enabled or self._next_navigation_busy():
             return
         if not self.flush_pending_edits(
             defer_timing=step_index == self._step_index_for_key("display"),
         ):
             return
+        # Mark just the step we left, never the steps we jumped over.
+        if step_index > self._active_step_index and self._current_step_valid():
+            self._completed_steps.add(self._active_step_index)
         self._select_step(max(0, min(step_index, len(_WIZARD_STEPS) - 1)))
         self.refresh()
 
@@ -1666,7 +1672,7 @@ class SetupWizardPage(QWidget):
         self.progress_steps.set_navigation_enabled(
             self._step_jump_enabled and not self._next_navigation_busy()
         )
-        self.progress_steps.set_active_index(current)
+        self.progress_steps.set_active_index(current, completed_steps=self._completed_steps)
 
     def _step_index_for_key(self, step_key: str) -> int:
         aliases = {
