@@ -1547,8 +1547,15 @@ abort checkpoints. Existing compact CSV headers are migrated before appending ne
 columns. See [Condition modifiers](CONDITION_MODIFIERS.md) for the workflow and
 project/preset ownership boundaries.
 
-The optional full export writes `image_order.csv` after playback. Rows follow the
-session's ordered entries and the compiled image sequence. Use `run_id`, block,
+The optional full export writes `image_order.csv` after playback.
+[Image order diagnostics](GUI_WORKFLOW.md#image-order-diagnostics) checks only
+`runs/<visit-or-run>/image_order.csv` in the open project. Discovery sorts
+by file modification time, reads no CSV contents and skips redirected paths.
+A worker rechecks the chosen file before handing it to the desktop. Missing
+files are never created by browsing.
+
+Rows follow the ordered session entries and compiled image sequence.
+Use `run_id`, block,
 global order and the presentation index (when available) to distinguish repeats.
 The zero-based sequence index, role, relative image path and planned frame fields
 describe the schedule. Text resembling spreadsheet formulas receives a leading

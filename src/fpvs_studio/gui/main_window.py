@@ -69,6 +69,7 @@ from fpvs_studio.gui.processing_page import (
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
+from fpvs_studio.gui.run_exports import ImageOrderDialog
 from fpvs_studio.gui.run_page import (
     TEST_MODE_PARTICIPANT_NUMBER,
     BioSemiRecordingConfirmationDialog,
@@ -96,6 +97,7 @@ from fpvs_studio.runtime.condition_recovery import (
     build_recovery_session_plan,
     build_replacement_session_plan,
 )
+from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
 from fpvs_studio.runtime.session_export import (
     GROUP_SUMMARY_XLSX_FILENAME,
     ensure_participant_summary,
@@ -161,6 +163,7 @@ class StudioMainWindow(QMainWindow):
         on_request_import_project_config: Callable[[], None],
         on_request_import_project_bundle: Callable[[], None],
         on_request_settings: Callable[[], None],
+        on_detailed_run_exports_changed: Callable[[bool], None] | None = None,
         on_request_recording_settings: Callable[[], None] | None = None,
         on_load_fpvs_root_dir: Callable[[], Path | None] | None = None,
         on_request_library: Callable[[], None] | None = None,
@@ -184,6 +187,7 @@ class StudioMainWindow(QMainWindow):
         self._on_request_import_project_config = on_request_import_project_config
         self._on_request_import_project_bundle = on_request_import_project_bundle
         self._on_request_settings = on_request_settings
+        self._on_detailed_run_exports_changed = on_detailed_run_exports_changed
         self._on_request_recording_settings = on_request_recording_settings or on_request_settings
         self._on_request_library = on_request_library
         self._on_request_library_publish = on_request_library_publish
@@ -778,6 +782,9 @@ class StudioMainWindow(QMainWindow):
             "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
         )
         self.participant_results_action.triggered.connect(self.open_participant_results)
+        self.image_order_action = QAction("Image Order...", self)
+        self.image_order_action.setObjectName("image_order_action")
+        self.image_order_action.triggered.connect(self.show_image_order)
         self.home_action = QAction("Home", self)
         self.home_action.triggered.connect(self._return_home_from_palette)
         self.setup_action = QAction("Complete Setup", self)
@@ -833,6 +840,9 @@ class StudioMainWindow(QMainWindow):
                 "recording eeg brainvision biosemi egi din ant eego mylab ttl",
             ),
             ActionEntry(self.condition_figure_action, "Tools", "fpvs sequence image 600 dpi png"),
+            ActionEntry(
+                self.image_order_action, "Diagnostics", "image_order.csv sequence run exports",
+            ),
             ActionEntry(self.check_updates_action, "Help", "software version update"),
             ActionEntry(self.tutorials_action, "Help", "help tutorials getting started"),
             ActionEntry(self.report_bug_action, "Help", "help bug support issue"),
@@ -889,6 +899,7 @@ class StudioMainWindow(QMainWindow):
         self.file_menu = self.menuBar().addMenu("File")
         self.view_menu = self.menuBar().addMenu("View")
         self.tools_menu = self.menuBar().addMenu("Tools")
+        self.diagnostics_menu = self.menuBar().addMenu("Diagnostics")
         self.help_menu = self.menuBar().addMenu("Help")
         self.menuBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.file_menu.addAction(self.manage_projects_action)
@@ -942,6 +953,7 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.image_equalizer_action)
         self.tools_menu.addAction(self.trigger_tester_action)
         self.tools_menu.addAction(self.condition_figure_action)
+        self.diagnostics_menu.addAction(self.image_order_action)
 
         # Native menus collapse neighboring separators around hidden actions.
         for menu in (
@@ -955,6 +967,17 @@ class StudioMainWindow(QMainWindow):
             self.show_attentional_blink_data()
         else:
             self.show_fixation_cross_data()
+
+    def show_image_order(self) -> None:
+        if self.is_launch_busy() or self._launch_after_session_seed_ready:
+            self.statusBar().showMessage("Finish the launch before opening Image Order.", 4000)
+            return
+        dialog = ImageOrderDialog(
+            self.document.project_root, self.document.session_export_mode == EXPORT_MODE_FULL,
+            self._on_detailed_run_exports_changed, self,
+        )
+        dialog.open()
+        dialog.refresh()
 
     def open_participant_results(self) -> None:
         """Check the project workbook away from the GUI thread, then open it."""
@@ -1787,6 +1810,7 @@ class StudioMainWindow(QMainWindow):
             self.project_update_action,
             self.fixation_cross_data_action,
             self.participant_results_action,
+            self.image_order_action,
             self.interrupted_sessions_action,
             self.data_sharing_action,
             self.image_resizer_action,

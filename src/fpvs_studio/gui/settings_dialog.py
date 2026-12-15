@@ -47,6 +47,7 @@ from fpvs_studio.gui.recording_dialog import (
     RecordingSetupEditor,
     recording_preference_summary,
 )
+from fpvs_studio.gui.run_exports import run_export_checkbox
 from fpvs_studio.gui.window_helpers import _show_error_dialog
 
 _LOGGER = logging.getLogger(__name__)
@@ -280,7 +281,6 @@ class AppSettingsDialog(QDialog):
         self._on_developer_mode_changed = on_developer_mode_changed
         self._on_show_root_folder_setup = on_show_root_folder_setup
         self._on_show_library = on_show_library
-        self._on_detailed_run_exports_changed = on_detailed_run_exports_changed
         self._on_biosemi_recording_confirmation_required_changed = (
             on_biosemi_recording_confirmation_required_changed
         )
@@ -401,19 +401,8 @@ class AppSettingsDialog(QDialog):
         participant_layout.setSpacing(8)
         participant_layout.addWidget(_section_title("Participant runs", participant))
         participant_layout.addWidget(_section_title("Run exports", participant, subsection=True))
-        self.detailed_run_exports_checkbox = QCheckBox(
-            "Save image order, timing and trigger CSVs",
-            self,
-        )
-        self.detailed_run_exports_checkbox.setObjectName("detailed_run_exports_checkbox")
-        self.detailed_run_exports_checkbox.setToolTip(
-            "Participant results are always saved in logs/participant_summary.xlsx. "
-            "Detailed folders include timing, events, responses and triggers. For FPVS images, "
-            "image_order.csv compares the planned order with completed frames."
-        )
-        self.detailed_run_exports_checkbox.setChecked(detailed_run_exports_enabled)
-        self.detailed_run_exports_checkbox.toggled.connect(
-            self._set_detailed_run_exports_enabled
+        self.detailed_run_exports_checkbox = run_export_checkbox(
+            self, detailed_run_exports_enabled, on_detailed_run_exports_changed,
         )
         participant_layout.addWidget(self.detailed_run_exports_checkbox)
         participant_layout.addSpacing(4)
@@ -1078,11 +1067,6 @@ class AppSettingsDialog(QDialog):
         if self._on_show_library is not None:
             self.accept()
             self._on_show_library()
-
-    def _set_detailed_run_exports_enabled(self, checked: bool) -> None:
-        if self._on_detailed_run_exports_changed is None:
-            return
-        self._on_detailed_run_exports_changed(bool(checked))
 
     def _set_biosemi_recording_confirmation_required(self, checked: bool) -> None:
         self.sophia_mode_ticker_checkbox.setEnabled(bool(checked))

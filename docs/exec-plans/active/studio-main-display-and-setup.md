@@ -20,6 +20,40 @@ separate. No release or hardware qualification is implied by a source change.
 - [x] Verify focused, visible desktop and precommit checks. Compare the existing
   scientific outputs and preserve existing schedules, modulation and recording formats.
 
+## Image order access on main
+
+- [x] Add **Diagnostics > Image Order...** to the project menu and Find Action.
+  List saved exports by folder and modification time, newest first. Let the
+  researcher open a CSV or its folder and change the existing global preference
+  for future sessions. Keep compact mode as the default.
+- [x] Discover only the active project's direct run folders when requested.
+  Keep file work off the GUI thread, never infer a missing export and recheck
+  the selection before opening it. Leave acquisition and file contents unchanged.
+- [x] Verify synthetic missing, multiple, changed and inaccessible files, failed
+  desktop opens, settings persistence, window closure and both Home sizes.
+  Run the repository checks and document the route in the session guide.
+
+### Diagnostics checks
+
+- On the Windows desktop at 100% scaling, 44 focused Qt cases passed with
+  isolated settings, synthetic data and stubbed desktop opens. Home fit
+  760×520 and 1120×720. The picker fit 520×320 and 640×400 in light and
+  dark themes. Long folder names and paths expose their full values. See
+  [the visible check](../../GUI_WORKFLOW.md#image-order-diagnostics).
+- A separate 125% Qt check passed with 1,000 synthetic visit folders.
+  The dialog appeared in 17–18 ms and the first and second lists were ready
+  in 281 and 277 ms on this machine during the repository checks. The longest
+  observed gap between timer ticks was 57 ms. Only opening or refreshing
+  Diagnostics scans the folders. Loading file metadata keeps the cost
+  independent of the number of rows inside a CSV.
+- Discovery found one file for a full synthetic session and none for compact.
+  All 5,840 image rows across eight runs matched the event log by run, index,
+  role and image path. Browsing preserved file sizes and modification times.
+  No physical playback or external spreadsheet application was required.
+- The 210 focused GUI checks, 13 documentation checks and configuration check
+  passed. Windows and macOS type checks passed. The Python 3.10.11 repository
+  precommit run passed 6,938 tests with 42 skips.
+
 ## Source handoff
 
 Main now carries the production portion of Phase 2 and the independent Setup
@@ -95,6 +129,9 @@ between steps, return to Review and verify an incomplete setup cannot run.
 Choose and cancel custom colors. Check the preview and reopen saved settings.
 Resize a non-square image in a new folder and check both dimensions and source
 preservation. Inspect the order of a repeated and an interrupted test run.
+
+The researcher deferred the physical display and soft-image checks. The cause
+of the reported softness remains unverified.
 
 - [ ] Follow the display checks in [GUI workflow](../../GUI_WORKFLOW.md) on two
 independent monitors at 240 and 100 Hz. Verify the measured output, placement,

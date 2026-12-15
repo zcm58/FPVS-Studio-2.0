@@ -52,6 +52,7 @@ from fpvs_studio.core.serialization import (
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskResponseRecord
 from fpvs_studio.core.validation import validate_display_refresh
+from fpvs_studio.runtime.image_order_exports import IMAGE_ORDER_FILENAME
 from fpvs_studio.runtime.masking_report import (
     MASKING_SCENE_EVENTS_FILENAME,
     MASKING_SCENE_EVENTS_HEADER,
@@ -687,7 +688,7 @@ def _write_image_order(output_dir: Path, rows: Iterable[tuple[object, ...]]) -> 
     if first is None:
         return
     _write_csv(
-        output_dir / "image_order.csv",
+        output_dir / IMAGE_ORDER_FILENAME,
         [
             "global_order_index", "block_index", "condition_name", "condition_presentation_index",
             "run_id", "engine", "run_aborted", "sequence_index", "role", "image_path",

@@ -142,11 +142,21 @@ project-level logs and summaries without creating detailed session folders.
 
 ### Check the image order
 
-Before the session, open **Settings > General > Run exports** and turn on
-**Save image order, timing and trigger CSVs**. For FPVS image studies, open
-`image_order.csv` in the session folder under `runs`. Filter by `run_id` to
-check a specific repeat. Read the rows in order to compare base and oddball
-images with their planned frame numbers.
+1. Open the project and choose **Diagnostics > Image Order...**.
+2. Before the first visit you want to check, turn on **Save image order, timing
+   and trigger CSVs for all projects**. This is the same preference as
+   **Settings > General > Run exports**. New installations default to compact output.
+3. After the session, return to **Diagnostics > Image Order...**. Select the
+   participant's visit and choose **Open CSV**. **Open Folder** shows the other
+   files saved for that visit.
+
+The list puts the most recently modified file first. Check the folder name.
+For example, participant 7's second visit uses `runs/P7_session02/image_order.csv`.
+Only ordinary FPVS image streams generate this file. You can still open existing
+files with saving turned off. Earlier compact sessions have no CSV to recover.
+
+Filter by `run_id` to check a specific repeat. Read the rows in order to compare
+base and oddball images with their planned frame numbers.
 
 The frame status shows how much of each image's scheduled display interval the
 engine completed. If a session stops early, look for partial or unreached images.

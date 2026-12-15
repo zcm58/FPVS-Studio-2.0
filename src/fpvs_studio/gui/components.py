@@ -2373,6 +2373,7 @@ def studio_theme_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         font-weight: 600;
     }}
     QTableWidget#assets_table,
+    QTableWidget#image_order_table,
     QTableWidget#fixation_cross_data_table {{
         border: 1px solid {theme.control_border};
         border-radius: {CARD_CORNER_RADIUS}px;
@@ -2383,10 +2384,12 @@ def studio_theme_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         outline: none;
     }}
     QTableWidget#assets_table:focus,
+    QTableWidget#image_order_table:focus,
     QTableWidget#fixation_cross_data_table:focus {{
         border-color: {theme.focus_ring};
     }}
     QTableWidget#assets_table QHeaderView::section,
+    QTableWidget#image_order_table QHeaderView::section,
     QTableWidget#fixation_cross_data_table QHeaderView::section {{
         background-color: {color_surface_alt};
         border: none;
@@ -2397,14 +2400,17 @@ def studio_theme_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         font-weight: 700;
     }}
     QTableWidget#assets_table::item,
+    QTableWidget#image_order_table::item,
     QTableWidget#fixation_cross_data_table::item {{
         padding: 4px 8px;
     }}
     QTableWidget#assets_table::item:hover,
+    QTableWidget#image_order_table::item:hover,
     QTableWidget#fixation_cross_data_table::item:hover {{
         background-color: {color_surface_alt};
     }}
     QTableWidget#assets_table::item:selected,
+    QTableWidget#image_order_table::item:selected,
     QTableWidget#fixation_cross_data_table::item:selected {{
         background-color: {color_primary};
         color: {theme.selected_text};

@@ -79,6 +79,7 @@ def test_tools_menu_exposes_in_window_image_resizer(
         "File",
         "View",
         "Tools",
+        "Diagnostics",
         "Help",
     ]
     assert [

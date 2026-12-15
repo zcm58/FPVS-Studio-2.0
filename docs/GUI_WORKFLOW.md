@@ -1000,6 +1000,27 @@ test project's workbook out of its logs folder and confirm the command recreates
 Verify the no-data, stale workbook, Excel-lock retry and open failure states.
 Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
+### Image order diagnostics
+
+In an open project, choose **Diagnostics > Image Order...** or search Find
+Action for `image_order.csv`. Check **Save image order, timing and trigger CSVs
+for all projects** before a visit to enable full exports. The checkbox shares
+the existing Settings preference. A change applies to future launches. It
+cannot recover a CSV for an earlier compact session.
+
+The picker lists this project's [saved image orders](RUNTIME_EXECUTION.md#exports)
+by folder and file modification time. The first row is the newest file. Verify
+the participant and session in the folder name before choosing **Open CSV** or
+**Open Folder**. A later visit may have no order file. The selected file's full
+path is available on hover. Press Enter on a row to open it. **Refresh** scans
+again after a change or access error.
+
+For a visible check, open a synthetic project in both themes at 760×520 and
+1120×720. Check the empty state, toggle saving and confirm the same choice in
+Settings. Reopen with two exports, verify the list and full path at 520×320
+and 640×400, and select the older visit. Check CSV and folder destinations,
+a missing CSV, a failed desktop association and closing during lookup.
+
 ### Attentional Blink accuracy
 
 **View > T1 and T2 Accuracy...** loads the active AB project's saved burst
@@ -1079,7 +1100,7 @@ The authoring window is organized around two user-facing modes:
 
 - `Home`
   - daily-use launch surface for ready projects
-  - keeps the main `File`, `View`, and `Tools` menus available in that order while
+  - keeps `File`, `View`, `Tools`, `Diagnostics` and `Help` available in that order while
     preserving the same centered launch-card placement used by the menu-free home
     surface
   - a centered project card with project title, description, inline launch readiness, condition count, block
@@ -1362,6 +1383,8 @@ The authoring window is organized around two user-facing modes:
 - `View > Open Participant Results Workbook`
   - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
+- `Diagnostics > Image Order...`
+  - opens [saved image orders](#image-order-diagnostics) for the current project
 - `Tools > Image Resizer`
   - in-window utility for optimizing an arbitrary folder of source images
   - primary action is `Resize Images`
@@ -1766,12 +1789,12 @@ sizes are `860x680` / `940x760`. Both source and standard packaged builds includ
 feature. See [developer publishing](EXPERIMENT_LIBRARY.md#developer-publishing-in-studio)
 for authorization, cancellation and recovery.
 
-The top-level menu order is `File`, `View`, `Tools`. The `File` menu groups
-manage-projects, `Import` and `Export` submenus, settings, and help/update actions with
-native separators. `View` starts with `Experiment Library...`, then a separator and
+The top-level menu order is `File`, `View`, `Tools`, `Diagnostics`, `Help`. The
+`File` menu groups project management, `Import`, `Export`, Find Action and Settings.
+`View` starts with `Experiment Library...`, the participant workbook and
 `T1 and T2 Accuracy...` for Attentional Blink or `Fixation Task Accuracy...` for other
-categories. These actions are disabled
-with other project actions during bundle processing. `Import > Project Bundle...` first
+categories. These actions and Image Order are disabled with other project
+actions during bundle processing. `Import > Project Bundle...` first
 shows a review dialog with bundle identity, manifest file count/size, the receiving
 project path, collision-safe naming guidance, and included/excluded content. Confirming
 the review imports a
