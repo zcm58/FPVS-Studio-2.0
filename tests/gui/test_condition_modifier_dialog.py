@@ -17,26 +17,37 @@ from fpvs_studio.core.backward_counting import (
     create_backward_counting_report_task,
     create_backward_counting_start_task,
 )
+from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.condition_modifiers import (
     assign_modifier,
     create_backward_counting_modifier,
     create_image_memory_modifier,
     modifier_condition_ids,
 )
+from fpvs_studio.core.enums import ExperimentCategory, ProjectSchemaVersion
 from fpvs_studio.core.modifier_presets import list_modifier_presets
-from fpvs_studio.core.task_models import TaskBinding, TaskFontFamily, TaskOccurrence
+from fpvs_studio.core.task_models import (
+    TaskBinding,
+    TaskFontFamily,
+    TaskModule,
+    TaskOccurrence,
+    TaskStep,
+    TaskStepKind,
+)
 from fpvs_studio.gui.components import SectionCard
 from fpvs_studio.gui.condition_modifier_dialog import (
     ConditionModifierDialog,
     _read_preview_thumbnails,
 )
 from fpvs_studio.gui.condition_task_dialog import ConditionTaskDialog
+from fpvs_studio.gui.condition_task_drafts import TaskModuleDraft, TaskOptionDraft, TaskStepDraft
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.modifier_library_dialog import (
     ModifierLibraryDialog,
     ModifierScopeDialog,
     SaveModifierPresetDialog,
 )
+from fpvs_studio.gui.participant_sequence import PAGE, STREAM, SequencePage
 
 
 def _document(tmp_path: Path) -> tuple[ProjectDocument, str, str]:
@@ -44,6 +55,13 @@ def _document(tmp_path: Path) -> tuple[ProjectDocument, str, str]:
     first = document.create_condition(name="Familiar objects — cognitive load")
     second = document.create_condition(name="Novel objects — cognitive load")
     return document, first, second
+
+
+def _screens(dialog: ConditionModifierDialog) -> list[SequencePage]:
+    return [
+        page for row in range(dialog.modifier_list.count())
+        if (page := dialog.modifier_list.item(row).data(PAGE)) is not None
+    ]
 
 
 def _wait(dialog: ConditionModifierDialog, qtbot) -> None:
@@ -109,11 +127,12 @@ def test_counting_tabs_fit_and_preserve_baseline_fields(qtbot, tmp_path: Path, s
     for section in sections:
         text_color = section.title_label.palette().color(QPalette.ColorRole.WindowText)
         assert (text_color.lightness() > 128) is dark
-    for index in range(3):
+    for index in (0, 1, 2, 4):
         dialog.tabs.setCurrentIndex(index)
         _fit(dialog, size=size)
         if size == (1100, 720):
             _capture(dialog, f"counting-{'dark' if dark else 'light'}-{index}")
+    dialog.tabs.setCurrentIndex(2)
     for phase in range(4):
         dialog.preview_phase.setCurrentIndex(phase)
         _fit(dialog, size=size)
@@ -193,7 +212,7 @@ def test_remove_and_replace_modifier_only_on_selected_condition(
 
     qtbot.mouseClick(dialog.remove_button, Qt.MouseButton.LeftButton)
 
-    assert dialog.modifier_list.count() == 0
+    assert [page.key for page in _screens(dialog)] == [STREAM]
     assert not dialog.remove_button.isEnabled()
     assert dialog.apply_button.text() == "Apply to 1 condition"
     assert document.project.model_dump() == original
@@ -202,7 +221,7 @@ def test_remove_and_replace_modifier_only_on_selected_condition(
             modifier_id="replacement", subtraction_step=7
         )
         dialog._add_definition(replacement)
-        assert dialog.modifier_list.count() == 1
+        assert len([page for page in _screens(dialog) if page.key != STREAM]) == 5
         assert dialog._scopes["replacement"] == [current_id]
         assert dialog.apply_button.text() == "Apply to 1 condition"
     _fit(dialog)
@@ -220,7 +239,7 @@ def test_remove_and_replace_modifier_only_on_selected_condition(
     for condition_id, expected in ((current_id, int(replace)), (other_id, 1)):
         reopened = ConditionModifierDialog(document, condition_id=condition_id)
         qtbot.addWidget(reopened)
-        assert reopened.modifier_list.count() == expected
+        assert len([page for page in _screens(reopened) if page.key != STREAM]) == 5 * expected
         reopened.reject()
 
 
@@ -248,10 +267,10 @@ def test_add_and_remove_independent_modifiers_per_condition(qtbot, tmp_path: Pat
     original_first = document.get_condition(first).model_copy(deep=True)
     dialog = ConditionModifierDialog(document, condition_id=second)
     qtbot.addWidget(dialog)
-    assert dialog.modifier_list.count() == 0
+    assert [page.key for page in _screens(dialog)] == [STREAM]
     dialog._add_definition(create_backward_counting_modifier(modifier_id="second-counting"))
     assert dialog._scopes["second-counting"] == [second]
-    assert dialog.modifier_list.count() == 1
+    assert len([page for page in _screens(dialog) if page.key != STREAM]) == 5
     dialog.accept()
     _wait(dialog, qtbot)
     assert dialog.result() == QDialog.DialogCode.Accepted
@@ -259,7 +278,7 @@ def test_add_and_remove_independent_modifiers_per_condition(qtbot, tmp_path: Pat
 
     reopened = ConditionModifierDialog(document, condition_id=second)
     qtbot.addWidget(reopened)
-    assert reopened.modifier_list.count() == 1
+    assert len([page for page in _screens(reopened) if page.key != STREAM]) == 5
     assert reopened._selected_id == "second-counting"
     reopened._remove_selected()
     reopened.accept()
@@ -356,6 +375,18 @@ def test_memory_file_draft_preview_and_custom_layout_survive_name_edit(
     assert document.project.condition_modifiers
     assert len(list((document.project_root / "stimuli" / "task-assets").rglob("*.png"))) == 12
 
+    def invalid_media(*_args):
+        raise ValueError("Cannot read this study image")
+
+    monkeypatch.setattr("fpvs_studio.gui.sequence_preview.load_pictures", invalid_media)
+    reopened = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(reopened)
+    reopened.show()
+    _wait(reopened, qtbot)
+    assert "Could not load" in reopened.desk.message.text()
+    assert not reopened.try_button.isEnabled()
+    assert "Cannot read this study image" in reopened.status.toolTip()
+
 
 def test_library_and_scope_fit_empty_and_conflicting_states(qtbot, tmp_path: Path) -> None:
     document, first, second = _document(tmp_path)
@@ -437,7 +468,7 @@ def test_failed_background_apply_keeps_dialog_and_live_document(qtbot, tmp_path:
     assert "selected image is missing" in dialog.status.text()
     assert dialog.apply_button.isEnabled()
     assert document.project.model_dump() == original
-    _fit(dialog, size=(1120, 760))
+    _fit(dialog, size=dialog.size().toTuple())
 
 
 @pytest.mark.parametrize("size", [(1100, 720), (1120, 760)])
@@ -484,6 +515,263 @@ def test_long_modifier_description_keeps_full_value_accessible(qtbot, tmp_path: 
     dialog.show()
     assert dialog.description_label.toolTip() == description
     assert dialog.description_label.text().endswith("…")
-    for tab in range(3):
+    for tab in (0, 1, 2, 4):
         dialog.tabs.setCurrentIndex(tab)
         _fit(dialog, size=(1100, 720))
+
+
+@pytest.mark.parametrize("size", [(1100, 720), (1360, 840)])
+def test_sequence_opens_current_page_and_exposes_linked_counting_timing(
+    qtbot, tmp_path: Path, size: tuple[int, int],
+) -> None:
+    document, first, second = _document(tmp_path)
+    definition = create_backward_counting_modifier()
+    document.apply_condition_modifier_project(
+        assign_modifier(document.project, definition, [first, second]),
+    )
+    saved = document.project.model_dump_json()
+    dialog = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(dialog)
+    dialog.resize(*size)
+    dialog.show()
+    pages = _screens(dialog)
+    assert [page.title for page in pages] == [
+        "Baseline instructions", "Baseline", "Baseline answer", "Starting number",
+        "Stimulus stream", "Answer",
+    ]
+    assert [page.timing for page in pages[:3]] == ["Once per session"] * 3
+    assert "Press Space" in dialog.rule_label.text()
+    assert "is preview only" in dialog.rule_label.text()
+    assert "Up to 3 attempts" in pages[2].rules
+    assert dialog.condition_label.toolTip() == document.get_condition(first).name
+    assert document.get_condition(second).name in dialog.scope_label.toolTip()
+    assert dialog.desk.board.isVisible()
+    assert dialog.desk.board.canvas.isHidden()
+    assert dialog.tabs.currentIndex() == 0
+    dialog.modifier_list.setFocus()
+    qtbot.keyClick(dialog.modifier_list, Qt.Key.Key_Down)
+    assert dialog._page.title == "Baseline"
+    assert "Auto-advance after" in dialog.rule_label.text()
+    assert "is preview only" in dialog.rule_label.text()
+    assert dialog.edit_questions_button.text() == "Edit instructions"
+    _fit(dialog, size=size)
+    for row in range(dialog.modifier_list.count()):
+        item = dialog.modifier_list.item(row)
+        if item.data(Qt.ItemDataRole.UserRole) == STREAM:
+            dialog.modifier_list.setCurrentItem(item)
+            break
+    assert dialog.desk.return_button.isVisible()
+    assert not dialog.remove_button.isEnabled()
+    _fit(dialog, size=size)
+    dialog.reject()
+    assert document.project.model_dump_json() == saved
+
+
+@pytest.mark.parametrize("mode", ["unchanged", "shared", "declined", "remove"])
+def test_recall_edit_keeps_scoring_ids_and_requires_explicit_consent(
+    qtbot, tmp_path, monkeypatch, mode,
+):
+    document = ProjectDocument.create_new(
+        parent_dir=tmp_path, project_name="Recall",
+        experiment_category=ExperimentCategory.ATTENTIONAL_BLINK,
+    )
+    selected = document.project.conditions[0]
+    original = document.project.model_copy(deep=True)
+    parent = ConditionModifierDialog(document, condition_id=selected.condition_id)
+    qtbot.addWidget(parent)
+    parent.show()
+    parent.modifier_list.setCurrentRow(1)
+    parent.select_recall_question()
+    assert parent._page.question.question_id == "t1-recall"
+    warnings = []
+
+    def warning(*args):
+        warnings.append(args[2])
+        return (QMessageBox.StandardButton.Yes if mode == "remove"
+                else QMessageBox.StandardButton.No)
+
+    def edit(dialog):
+        assert not dialog.update_shared_checkbox.isHidden()
+        assert not dialog.update_shared_checkbox.isChecked()
+        assert dialog.phase_tabs.currentIndex() == 1
+        controls = dialog.post_editor.module_editor
+        assert controls.module_id_edit.text() == "ab-recall"
+        if mode == "shared":
+            controls.step_editor.questionnaire_editor.question_prompt_edit.setPlainText(
+                "Which green number did you see?"
+            )
+            dialog._validate_draft()
+            assert not dialog.apply_button.isEnabled()
+            assert "scoring" in dialog.validation_label.toolTip()
+            dialog.update_shared_checkbox.setChecked(True)
+        elif mode in {"declined", "remove"}:
+            dialog.post_editor.set_modules([])
+        dialog.accept()
+        assert dialog.staged_result is not None
+        return dialog.result()
+
+    monkeypatch.setattr(ConditionTaskDialog, "exec", edit)
+    monkeypatch.setattr(QMessageBox, "warning", warning)
+    parent._open_advanced()
+    assert bool(warnings) == (mode in {"declined", "remove"})
+    draft = parent._build_project()
+    if mode == "shared":
+        assert draft.conditions == original.conditions
+        assert [task.task_id for task in draft.task_modules] == ["ab-recall"]
+        questions = [q for step in draft.task_modules[0].steps for q in step.questions]
+        assert [q.question_id for q in questions] == ["t1-recall", "t2-recall"]
+        assert questions[0].prompt == "Which green number did you see?"
+        assert parent.apply_button.text() == f"Apply to {len(draft.conditions)} conditions"
+        parent.accept()
+        _wait(parent, qtbot)
+        assert document.project.task_modules == draft.task_modules
+        assert document.project.conditions == draft.conditions
+        document.save()
+        restored = ProjectDocument.open_existing(document.project_root)
+        assert restored.project.task_modules == draft.task_modules
+        plan = compile_session_plan(
+            restored.project, refresh_hz=60, random_seed=311, project_root=restored.project_root,
+        )
+        entries = plan.ordered_entries()
+        assert {entry.condition_id for entry in entries} == {
+            condition.condition_id for condition in draft.conditions
+        }
+        for entry in entries:
+            assert entry.show_condition_start_gate
+            module = next(m for m in entry.post_tasks if m.task_id == "ab-recall")
+            answers = {q.question_id: q.correct_text for s in module.steps for q in s.questions}
+            expected = {
+                f"{event.phase}-recall": event.text for event in entry.run_spec.stimulus_sequence
+                if event.phase in {"t1", "t2"}
+            }
+            assert len(answers) == 2 and answers == expected
+        return
+    if mode == "remove":
+        assert not draft.conditions[0].post_task_bindings
+        assert draft.conditions[1:] == original.conditions[1:]
+    else:
+        assert draft == original
+    parent.reject()
+    assert document.project == original
+
+
+@pytest.mark.parametrize("mode", ["unchanged", "private", "shared"])
+def test_custom_edit_preserves_other_modules_bindings_and_interleaved_activity(
+    qtbot, tmp_path, monkeypatch, mode,
+):
+    document, first, second = _document(tmp_path)
+    project = assign_modifier(document.project, create_backward_counting_modifier(), [first])
+    tasks = [TaskModule(
+        task_id=key, name=key, steps=[TaskStep(
+            step_id="instruction", kind=TaskStepKind.INSTRUCTION, text=key, continue_key="space",
+        )],
+    ) for key in ("intro", "extra")]
+    project.task_modules = [tasks[0], *project.task_modules, tasks[1]]
+    for condition in project.conditions:
+        condition.pre_task_bindings.insert(0, TaskBinding(
+            task_id="intro", occurrence=TaskOccurrence.FIRST_OCCURRENCE,
+        ))
+        condition.pre_task_bindings.append(TaskBinding(task_id="extra"))
+    document.apply_condition_modifier_project(project)
+    original = document.project.model_copy(deep=True)
+    parent = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(parent)
+    parent.show()
+
+    def edit(dialog):
+        assert not dialog.update_shared_checkbox.isHidden()
+        if mode != "unchanged":
+            dialog.pre_editor.module_editor.module_title_edit.setText("Edited intro")
+        if mode == "shared":
+            dialog.update_shared_checkbox.setChecked(True)
+        dialog.accept()
+        assert dialog.staged_result is not None
+        return dialog.result()
+
+    monkeypatch.setattr(ConditionTaskDialog, "exec", edit)
+    parent._open_advanced()
+    draft = parent._build_project()
+    if mode == "unchanged":
+        assert draft == original
+    bindings = draft.conditions[0].pre_task_bindings
+    assert bindings[1:] == original.conditions[0].pre_task_bindings[1:]
+    assert bindings[0].occurrence == TaskOccurrence.FIRST_OCCURRENCE
+    assert draft.conditions[1] == original.conditions[1]
+    assert draft.conditions[1].condition_id == second
+    assert (bindings[0].task_id != "intro") == (mode == "private")
+    modules = {task.task_id: task for task in draft.task_modules}
+    assert modules["extra"] == tasks[1]
+    if mode != "unchanged":
+        assert modules[bindings[0].task_id].name == "Edited intro"
+        assert parent.apply_button.text() == (
+            "Apply to 2 conditions" if mode == "shared" else "Apply to 1 condition"
+        )
+    parent.reject()
+    assert document.project == original
+
+
+def test_occupied_condition_does_not_silently_discard_new_activity(qtbot, tmp_path):
+    document, first, _second = _document(tmp_path)
+    initial = assign_modifier(document.project, create_backward_counting_modifier(), [first])
+    document.apply_condition_modifier_project(initial)
+    parent = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(parent)
+    parent.show()
+    parent._add_definition(create_backward_counting_modifier(modifier_id="extra-counting"))
+    parent.accept()
+    assert parent._active_task is None
+    assert parent._selected_id == "extra-counting"
+    assert "Assignments" in parent.status.toolTip()
+    assert parent.scope_button.isVisible()
+    parent._remove_selected()
+    assert parent._build_project() == initial
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (ProjectSchemaVersion.V1_4, ProjectSchemaVersion.V1_9),
+        (ProjectSchemaVersion.V1_5, ProjectSchemaVersion.V1_9),
+        (ProjectSchemaVersion.V1_10, ProjectSchemaVersion.V1_10),
+        (ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_17),
+    ],
+)
+def test_custom_alignment_keeps_the_required_or_newer_project_schema(
+    qtbot, tmp_path, monkeypatch, source, expected,
+):
+    if source == ProjectSchemaVersion.V1_5:
+        document = ProjectDocument.create_new(
+            parent_dir=tmp_path, project_name="Recall instructions",
+            experiment_category=ExperimentCategory.ATTENTIONAL_BLINK,
+        )
+    else:
+        document, _, _ = _document(tmp_path)
+        document.project.schema_version = source
+    condition = document.project.conditions[0]
+    original = document.project.model_copy(deep=True)
+    parent = ConditionModifierDialog(document, condition_id=condition.condition_id)
+    qtbot.addWidget(parent)
+    parent.show()
+
+    def edit(dialog):
+        dialog.pre_editor.set_modules([TaskModuleDraft(
+            module_id="intro", title="Intro", steps=[TaskStepDraft(
+                step_id="ready", prompt="Read the instruction.", options=[TaskOptionDraft(
+                    option_id="instruction", label="Press Space.", selectable=False,
+                    text_alignment="left",
+                )],
+            )],
+        )])
+        dialog.accept()
+        assert dialog.staged_result is not None, dialog.validation_label.toolTip()
+        return dialog.result()
+
+    monkeypatch.setattr(ConditionTaskDialog, "exec", edit)
+    parent._open_advanced()
+    draft = parent._build_project()
+    assert document.project == original
+    assert draft.schema_version == expected
+    assert draft.conditions[0].post_task_bindings == condition.post_task_bindings
+    intro = next(task for task in draft.task_modules if task.task_id == "intro")
+    assert intro.steps[0].items[0].text_alignment == "left"
+    parent.reject()

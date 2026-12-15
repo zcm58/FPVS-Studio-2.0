@@ -888,10 +888,12 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
         page = wizard.fixation_response_editor
         panels = (page.fixation_response_panel, page.fixation_appearance_panel, page.preview_panel)
         assert all(panel is not None and panel.isVisible() for panel in panels)
-        assert len({panel.geometry().top() for panel in panels}) == 1
-        assert len({panel.geometry().bottom() for panel in panels}) == 1
-        assert all(left.geometry().right() < right.geometry().left()
-                   for left, right in zip(panels, panels[1:], strict=False))
+        response, appearance, preview = (panel.geometry() for panel in panels)
+        assert response.top() == preview.top()
+        assert appearance.bottom() == preview.bottom()
+        assert response.bottom() < appearance.top()
+        assert response.left() == appearance.left()
+        assert response.right() == appearance.right() < preview.left()
         assert page.preview_panel.width() < wizard.response_step_surface.width() // 2
         assert page.preview_widget.show_cross == show_cross
         assert page.response_key_edit.width() <= 120

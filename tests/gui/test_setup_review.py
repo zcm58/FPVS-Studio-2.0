@@ -270,7 +270,7 @@ def test_review_aligns_summary_rows_with_session_spanning_size_and_response_at_s
     assert not isinstance(guide.review_checklist_container, QFrame)
     assert guide.review_step_surface.content.mapTo(
         guide.review_step_surface, QPoint(0, 0),
-    ).y() == 24
+    ).y() == 8
     sections = {str(widgets.edit_button.property("reviewStepKey")): widgets.section
                 for widgets in guide._review_summary_widgets}
     assert set(sections) == {

@@ -64,13 +64,16 @@ def _assert_fit(qtbot, window, step):
         assert button.width() >= button.fontMetrics().horizontalAdvance(button.text()) + 16
         bounds.append(button.rect().translated(button.mapTo(step, button.rect().topLeft())))
     add_bounds, duplicate_bounds, catch_bounds, remove_bounds = bounds
-    assert add_bounds.top() == duplicate_bounds.top()
-    assert catch_bounds.top() == remove_bounds.top()
+    assert add_bounds.bottom() < catch_bounds.top()
+    assert catch_bounds.bottom() < duplicate_bounds.top()
     assert len({button.height() for button in action_buttons}) == 1
-    assert catch_bounds.top() > add_bounds.bottom()
-    assert catch_bounds.right() < remove_bounds.left()
-    assert catch_bounds.left() == add_bounds.left()
-    assert remove_bounds.right() == duplicate_bounds.right()
+    assert duplicate_bounds.top() == remove_bounds.top()
+    assert duplicate_bounds.right() < remove_bounds.left()
+    assert add_bounds.left() == catch_bounds.left() == duplicate_bounds.left()
+    assert add_bounds.right() == catch_bounds.right() == remove_bounds.right()
+    assert step.stream_summary.isVisible()
+    assert not step.sources_row.isVisible()
+    assert not step.instructions_button.isVisible()
     assert_visible_children_within_parent(step)
     assert_visible_children_within_parent(step.condition_details_section)
     for label in (step.condition_list_hint, step.catch_schedule_summary):

@@ -171,20 +171,21 @@ and the HTTP contract. Qt jobs remain app-owned and never block the GUI thread.
 
 ## Frameless Setup layout and copy
 
-The nine-step wizard uses one task heading and a shared top anchor. Content starts
-24 px below the stepper and retains a 24 px bottom inset. Project, Demographics, Conditions,
-ordinary Timing, Display & Session, ordinary image geometry, Fixation, Response and
-Review use a workspace capped at 1040 px. Native AB Timing remains 880 px and Character
-Size remains 760 px. Conditions and the ordinary timing table use the available height;
-forms and summary columns stay aligned at the top without required page scrolling.
-Cards that share a row have matching top and bottom edges. Keep their headings and
-controls at the top inside the frame; do not distribute spare height between fields.
-Frameless wrappers add no vertical padding above the first visible card. Fixation's
-feasibility and adjustment guidance follows its aligned card row.
+Setup uses a persistent sidebar with nine numbered steps and a shortcut to
+**Participant screens** for the selected condition. The sidebar groups Project
+and Demographics under Experiment, Conditions and Timing under Design, and
+display, sizing, fixation and response under Presentation. Review stays at the
+bottom. The highlighted number identifies the current step. Jumping across steps
+does not imply that intermediate settings have been validated.
 
-When the active Setup step changes, the progress connectors fill or retract in up
-to 150 ms. The form and active step label update immediately. Connectors update
-instantly when Windows Animation effects are off or macOS Reduce motion is on.
+The common heading shows the active step and, outside Project, the study name.
+The main content uses an 8 px vertical inset and up to 1040 px of width. Native
+AB Timing uses 880 px and Character Size uses 760 px. The action row stays at the
+bottom, separate from independently scrolling lists and tables. The normal
+1120 × 820 window uses a shorter layout on scaled desktops down to a 640 px
+client height. The two-column Response layout keeps its preview beside both
+settings groups. The Fixation condition comparison shows the same guidance as
+the project limit and cannot change a setting.
 
 The guided Conditions editor refreshes its list from document changes. Timing
 retains drafts and validates them between steps, with table rows refreshed when
@@ -199,16 +200,23 @@ frameless workspace. Their top/bottom edges and title baselines align, with 16 p
 internal padding and a 24 px gutter. Bold card titles sit above the field labels;
 content stays at the top and the row uses the taller card's natural height. Name, optional multiline
 description and folder sit on the left. Category and participant settings sit on the right. Folder paths elide to the available pixel width, with the
-full path in the tooltip and accessible description. Conditions keeps its navigator beside
-the **This condition** fields, followed by left-aligned image source cards or expanding
-word editors. The list and word editors use the available height below the heading.
+full path in the tooltip and accessible description.
+
+Conditions places a searchable organizer beside the selected condition. The editor
+shows its position in the authored order, with its name, EEG trigger and stimulus type
+above the paired image folders or word lists. The lower section groups presentation,
+appearance, participant screens and instructions. The list and word editors grow
+with the window. At smaller heights, spacing tightens to keep the controls in view.
 
 Timing owns the FPVS frequency, duration and presentation table plus oddball cadence.
 For FPVS and masking, refresh, **Shared stimulus frequency** and **Show an oddball every**
-share one toolbar above the expanding condition table. Labels sit above aligned fields;
-Compact Discard and Apply actions sit beside the fields. The Timing table reserves
-column widths for the numeric editors and **Use shared**, with the remaining width
-available for condition names. Long names retain their full text on hover.
+share one toolbar above the expanding condition table. **Discard** and **Apply timing**
+sit beside the fields. The table reserves room for condition names, numeric editors,
+total stimulation and **Use shared**. **Source** identifies whether the frequency
+is shared or custom. Long names retain their full text on hover. Frequency and
+duration omit trailing zeros while retaining their original editing precision.
+Masking timing and RGB fields use the same compact display, preserving nine
+decimal places and the system decimal separator.
 Cadence keeps its existing document binding and persists immediately; changing its
 placement does not change stimulus scheduling or pending frequency drafts. AB retains
 its existing cadence/summary surface outside the hidden FPVS table. Visible acceptance:
@@ -224,8 +232,10 @@ Display & Session has soft-framed Display and Session columns with shared sectio
 headings and 16 px internal padding. Reuse choices use compact semibold field labels.
 Session owns participant reuse, condition order, totals, managed AB/masking repeats
 and the fixed start key. Image geometry pairs **Stimulus size** (or **Viewing geometry**
-for masking) with **Display calibration** in two cards. Response places response
-controls, cross appearance and preview in three aligned columns. Display’s refresh
+for masking) with **Display calibration**. The scaled diagram shows the calibrated
+screen and only the constrained axis for natural sizing. A two-axis box represents
+an authored rectangle. Masking keeps its own geometry per activity. Response
+places the key, accuracy window and cross controls beside a shared preview. Display’s refresh
 check and Response’s key picker use the same compact height and corner radius as
 their neighboring fields. Review pairs Project
 with Conditions and Timing with Display; Session spans the two rows beside Image Size
@@ -279,8 +289,11 @@ Duplicate or delete the selected question. Drag questions in the outline or use
 **Move up** and **Move down** to set their order in Participant Information.
 The moved question stays selected in its new position and uses the shared
 [row reorder feedback](#choose-and-save-condition-order).
-**Preview** opens the same questionnaire controls used at launch. It checks answers
-without recording them. Use **Discard draft** to recover from unfinished edits.
+The organizer shows each question’s response type and required status.
+**Participant preview** shows the selected question with its launch controls.
+Try an answer while editing. Switching questions or leaving this step clears
+the preview. **Preview questionnaire** checks the entire form without recording
+answers. Use **Discard draft** to recover from unfinished edits.
 An empty questionnaire leaves participant number and electrode review. **Restore
 defaults** replaces the draft with the original four questions in Studio order.
 Save Setup to persist the list in `project.json`.
@@ -290,8 +303,10 @@ In an approved visible session, open Setup at `1120x820` and use Next from Proje
 to reach Demographics. Add a long multiple-choice question, edit its choices, enable
 Other, duplicate the question, and drag it above a default. In Light and Dark,
 check that **Move up**, **Move down**, **Add option**, and **Remove Other**
-share a row. Fill the choice list to its limit and check that it scrolls while
-the actions stay visible. Check that invalid choices keep the draft open. At `600x360`, preview a mix of types
+share a row. Fill the choice list to its limit and check that both the editor
+and the preview scroll while actions stay visible. Try an answer, switch to a
+different question and return to confirm the answer cleared. Check that invalid
+choices keep the draft open. At `600x360`, preview a mix of types
 with an optional blank and a missing required answer. Save and reopen, then check
 that Participant Information from Home and Run shows the same order and controls.
 Check the empty and restored questionnaires. Complete a compact session with a
@@ -1016,9 +1031,9 @@ Open an AB project, trigger the T1 and T2 Accuracy View item, and confirm its
 three SOA rows and codes. Open an Oddball project and confirm the same View menu
 position opens Fixation Task Accuracy. Check all seven summary columns at both sizes.
 
-For image experiments, Setup > **Conditions** shows simple **Base Images** and
-**Oddball Images** folder buttons for the highlighted condition. Each source card exposes its folder,
-image count, resolution and full-path details with Copy path. There are no image
+For image experiments, Setup > **Conditions** shows **Choose base images…** and
+**Choose oddball images…** for the selected condition. Each source shows its image
+count and resolution. The information button opens full-path details with Copy path. There are no image
 thumbnails, cycle canvas or image-preview controls in this Setup step.
 There is no guided Design section. Saved native AB settings remain unchanged, and
 its character/SOA editor source is retained outside Setup. Image pairs and the ISI
@@ -1102,16 +1117,12 @@ The authoring window is organized around two user-facing modes:
   - image import, normalization and display verification still disable `Next` while
     busy and show separate concise status; existing validation and image-readiness
     gates remain active
-  - the top progress indicator is a compact connected numbered stepper with
-    completed/current/upcoming states, without redundant complete-state status bars
-  - when a user opens setup from a ready project's `Edit Setup` action, the numbered
-    stepper is clickable and can jump directly to any setup step; first-time setup
-    still advances through the gated `Next` flow
-  - the wizard enforces its documented `1120x820` minimum and default size, keeping
-    guided steps free of Advanced buttons and vertical scrolling
-  - all guided steps use the shared frameless shell, left-aligned task heading,
-    step count, and stable progress/navigation positions; content is top-aligned with
-    24 px vertical insets and bounded workspace widths. Bottom navigation has no divider
+  - **Edit Setup** permits direct jumps after flushing pending edits. Initial
+    setup uses Back and Next. The participant shortcut becomes available in
+    Conditions and shares the selected condition, busy guards and draft handling
+    of its local button. With no selection, choose or add a condition first.
+  - the sidebar, title and footer stay in place while the form changes. Setup
+    normally opens at `1120x820` with extra height recovered on short desktops.
   - all nine setup steps must fit inside the compact `1120x820` setup window
     without bottom clipping, visible child widgets outside their parent bounds,
     or required vertical scrolling
@@ -1166,20 +1177,15 @@ The authoring window is organized around two user-facing modes:
     counts stay on Timing. Condition names remain internal during participant
     transition screens; fixed/new seed policy and exact saved arrangements retain their
     existing behavior
-  - the Conditions step uses compact condition rows showing each condition's current
-    timing template and a combined condition
-    setup surface for condition list actions, name, trigger code, participant
-    instructions, Base/Oddball image-folder selection, modality, and word-list authoring; its frameless two-column
-    workspace separates an `All conditions` repeat target beneath the list from the
-    `This condition` editor, uses one
-    responsive field column whose minimum width is set by the Advanced Timing selector,
-    places oddball repeat guidance behind a compact lower-right information action.
-    Conditions fills the available height with a 16-pixel inset above and below.
-    The condition list and word editors grow with the window. Edit Instructions opens
-    a modal text editor with Save/Cancel; empty Save clears the text and Cancel keeps
-    the saved value. Ready
-    conditions omit the list hint so the navigator search and editor share the same top edge;
-    incomplete and legacy-repair guidance remains visible when needed.
+  - Conditions lists each name and EEG trigger with its current source state
+    and timing. The organizer groups Add, Duplicate and Remove beneath the list.
+    **Target repeats** applies to all ordinary FPVS conditions. Its information
+    button opens the repeat calculator for the selected condition. Masking and
+    native character streams show their saved stream settings in place of folder
+    pickers. **Participant screens…** opens the before and after sequence for the
+    selection. **Edit instructions…** opens a modal text editor. Saving an empty
+    value clears the instructions. Cancel keeps the saved value. Incomplete and
+    legacy-repair guidance remains visible when needed.
     Visible acceptance: use six populated conditions at 1120x820, then enlarge to
     1120x960 and 1448x1086. Check aligned navigator/editor tops, growing text editors,
     the three image-mode labels and two word-mode labels, and no page scrolling.
@@ -1207,29 +1213,29 @@ The authoring window is organized around two user-facing modes:
     action for inherited condition and role settings; AB shares its target appearance
     overrides between T1 and T2. The draft-based dialog supports
     reset-to-inherited controls and a live representative-stimulus preview
-  - each selected condition exposes `FPVS Condition Modifiers` with a saved-flow
-    summary. The primary before/after question actions open the simple builder
-    directly with one blank Yes/No question; Edit on the existing list adds nothing.
-    Repeated Add Question and numbered-list Up/Down controls set each phase's
-    independent question order, preserved on save and compilation without Advanced.
-    Phase remains visible; condition assignment stays in the parent modifier dialog.
-    Optional repeated header/footer help uses tooltips, and a valid Preview clears
-    stale validation errors. Collapsible Advanced modifiers holds
-    Counting, Memory, Masking, Library/presets and custom task tools. Existing modifiers retain
-    their Overview, Settings, Participant preview and explicit assignments. Questions
-    use a simple ordered editor and a non-recording preview. Before questions use
-    compatible ordinary pre tasks ahead of protected counting/memory starts; their
-    answers retain ordinary task exports. After questions retain the readable root CSV. Open
-    Responses Folder and worker-backed Rebuild responses use the active project in
-    either export mode; these footer controls appear only while Advanced is expanded.
-    The folder button's tooltip exposes the full CSV path without a clipped filename
-    label. Local preset saves and project Apply remain separate actions.
-    See [Condition modifiers](CONDITION_MODIFIERS.md) and
-    [Post-condition Questions](POST_CONDITION_QUESTIONS.md).
-  - In the experimental source build, choose **Edit appearance…** for a before
-    or after question. For Masking or image memory, use **Edit modifier screens…**,
-    select the step, then **Edit appearance…**. Custom steps use **Advanced steps…**.
-    The [screen designer](FRONTEND.md#visual-designer) opens at 1280 × 780
+  - **Participant screens** opens the selected condition's sequence. Choose
+    **Add question** before or after the stream for a new Yes/No item, or
+    select a listed screen and use **Edit screen** to change an existing one.
+    The question order, live preview and response settings share one workspace.
+    Reorder, duplicate or remove questions independently in each phase. Use
+    **Choose conditions** to assign a set and **Test answers** to check rules
+    without recording a response. The stream entry shows the condition sources
+    and timing. **Edit instructions…** uses the same condition start text as
+    Conditions. Inside the sequence, **Back to sequence** stages the edit and
+    **Cancel** in the outer window still discards it. Returning to Conditions
+    without an edit leaves the document and the session plan unchanged.
+  - **Add activity** offers linked tasks and saved presets. Use **Custom tasks**
+    for advanced rules and **Responses** for project exports and rebuilding.
+    Existing protected start gates, branching, response scoring and catch trials
+    stay attached to their activities. Presets, applying the draft to the project
+    and saving the project are separate operations.
+    See [Participant screens](CONDITION_MODIFIERS.md) and
+    [before and after questions](POST_CONDITION_QUESTIONS.md).
+  - For simple questions, choose **Edit appearance…**. For Masking or image
+    memory, select a screen and choose **Design layout**. Custom tasks expose
+    **Edit appearance…** for the selected step. Nested editors replace the
+    current view inside the same window. The standalone
+    [screen designer](FRONTEND.md#visual-designer) opens at 1280 × 780
     with a 1024 × 640 minimum. Change screen defaults or select a layer, drag
     or resize it and fine-tune its position in reference pixels. Alt bypasses
     snapping. Arrows move one pixel and Shift moves ten. Tab visits layers,
@@ -1240,8 +1246,9 @@ The authoring window is organized around two user-facing modes:
     save the project to keep the design. Cancel discards pending edits.
     Simple questions keep content editing in the question builder. Advanced
     text and picture edits change the task itself. Layout and style changes
-    are visible only in the designer and its preview until runtime integration.
-  - The modifier dialog fits a `1100x720` minimum and `1120x760` default. The existing
+    appear in Setup previews only until runtime integration.
+  - Participant Screens normally opens at `1360x840` with a `1100x720` minimum.
+    The available work area limits the initial height on scaled desktops. The
     advanced task editor remains available for custom pre/post steps. Its modules
     stay on the left, selected step occupies the center, and preview stays on the
     right. Empty phases explain how to add a module. **Module settings** opens
@@ -1298,7 +1305,7 @@ The authoring window is organized around two user-facing modes:
   - word editors save only non-empty lines while preserving the focused editor's
     in-progress blank line during debounce/refresh, so pressing Enter keeps the cursor
     on the new line
-  - FPVS Oddball Paradigm Conditions shows project-wide Target Stimulus Repeats and per-condition base/oddball
+  - FPVS Oddball Paradigm Conditions shows project-wide **Target repeats** and per-condition base/oddball
     repeat-balance guidance; repeat-balance issues are warnings and do not block save
     or launch
   - raw image-folder import is permissive; folders with mixed or rectangular image
@@ -1981,7 +1988,7 @@ preprocessing services but must not silently mutate the active project.
   Welcome places Open Project first, styles it as the primary teal action,
   and gives it initial focus/default Enter activation. Create, Import and Root Folder
   remain secondary; compact layouts preserve the same order.
-- Shared Setup Wizard presentation components include the connected progress stepper,
+- Shared Setup Wizard presentation components include the numbered sidebar,
   shared setup step surface, metric strips, and source cards used by compact guided
   pages.
 - Raw color, spacing, width, and text-elision tokens live in
@@ -2284,7 +2291,8 @@ Setup from search while already editing leaves the current step intact. Launch,
 bundle transfer/result, stimulus processing and image-resizer work block the palette
 with a nonmodal status message. The guard is checked again before dispatch.
 
-Conditions has an inline name/trigger-code filter with a native clear button.
+The Conditions search field filters names and EEG trigger codes. Clear the field
+with its native clear button to restore the full list.
 Filtering preserves authored order and selected condition identity. A selected
 nonmatching condition remains visible, with explicit match feedback, so the visible
 editor never silently refers to a hidden row. Choosing a matching condition uses the
@@ -2324,8 +2332,18 @@ validation text, dialog headers, and button roles. Shared cards and fixation-edi
 styles follow application palette changes in place. Settings hierarchy, theme behavior,
 size budgets and acceptance are defined in
 [Settings appearance and layout](#settings-appearance-and-layout).
-Presentation (`900x600` minimum) and FPVS Condition Modifiers retain staged Apply/Cancel behavior.
+Presentation (`900x600` minimum) and Participant Screens retain staged Apply/Cancel behavior.
 Native dropdown/spinner affordances and system file pickers remain available.
+
+For an integrated smoke pass, first check that a new project cannot skip to Timing.
+Open a prepared copy via Edit Setup. Use the sidebar and the Conditions action to
+open the same participant sequence. Add text before the stream and multiple choice
+after it, test answers and return to the sequence. Close an inner editor without
+applying and check the parent draft. Apply to the working project, save at Review
+and reopen to check both phases and their assignments. Repeat with a masking
+choice, a linked memory activity and the attentional-blink recall editor. Check
+that no test answers reach the results directory. The workspace tests compare
+unchanged project bytes and a session compiled with a fixed seed.
 
 Review uses factual summaries for project, conditions/task bindings, Timing, Image Size,
 Session, and Fixation/Response, with effective tutorial status in Project. Edit actions
@@ -2339,7 +2357,7 @@ condition's fields. Edit Instructions opens its own Save/Cancel text dialog.
 `ParticipantInstructionsDialog` has a `520x360` minimum and `640x460` default size,
 shows the condition name and uses a plain text editor.
 Next validates Conditions before the existing image-readiness and normalization
-handoff. Setup has no Design section or pending AB-editor draft. Saved native AB
+handoff. Setup has no separate Design step or pending AB-editor draft. Saved native AB
 settings remain unchanged. See [Visual Experiment Designer](VISUAL_EXPERIMENT_DESIGNER.md)
 for the retained editors outside guided Setup.
 Fixation displays the effective smallest count limit, identifies the limiting condition,
@@ -2355,7 +2373,7 @@ and instruction Save/Cancel/clear at both dialog sizes. Use Next and Back, then 
 between steps in Edit Setup. Check that the connectors settle at the selected step
 after rapid reversals and update instantly with the OS animation preference off.
 Confirm saved AB settings are unchanged through all nine steps. Inspect
-Presentation and FPVS Condition Modifiers at their documented sizes; check keyboard
+Presentation and Participant Screens at their documented sizes; check keyboard
 focus and popup controls. Save/reopen to verify persistence, and confirm Cancel leaves
 staged dialogs unchanged. The implementation's registered Qt coverage is separate from
 this manual review and is not run by ordinary local verification.

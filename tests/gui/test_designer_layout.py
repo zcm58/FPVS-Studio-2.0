@@ -159,6 +159,29 @@ def _image(path: Path, color: str) -> None:
     assert image.save(str(path))
 
 
+def test_draft_picture_cache_tracks_changes_and_releases_previous_pages(tmp_path: Path) -> None:
+    source = tmp_path / "other.png"
+    _image(source, "#125879")
+    draft = TaskStepDraft(
+        "study", kind="study", options=[TaskOptionDraft("sample", "Scene", source_path=source)],
+    )
+    cache = {}
+    first = next(iter(load_pictures(tmp_path, draft, cache=cache).values()))
+    draft.prompt = "Remember this scene."
+    same = next(iter(load_pictures(tmp_path, draft, cache=cache).values()))
+    assert first.cacheKey() == same.cacheKey()
+    image = QImage(15, 10, QImage.Format.Format_RGB32)
+    image.fill(QColor("#ac362a"))
+    assert image.save(str(source))
+    changed = next(iter(load_pictures(tmp_path, draft, cache=cache).values()))
+    assert changed.size() == image.size()
+    assert changed.pixelColor(0, 0).name() == "#ac362a"
+    assert len(cache) == 1
+    draft.options.clear()
+    assert load_pictures(tmp_path, draft, cache=cache) == {}
+    assert cache == {}
+
+
 def test_pictures_are_page_scoped_and_pending_images_stay_outside_project(tmp_path: Path) -> None:
     root = tmp_path / "project"
     saved = "stimuli/task-assets/memory/a.png"

@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 from fpvs_studio.core.masking import MaskingSettings
 from fpvs_studio.core.scene_models import SceneVisual
 from fpvs_studio.gui.components import (
+    CompactDecimalSpinBox,
     DialogHeader,
     apply_condition_modifier_theme,
     mark_error_text,
@@ -120,7 +121,7 @@ class MaskingSourceDialog(QDialog):
 
     @staticmethod
     def _spin(parent: QWidget, minimum: float, maximum: float) -> QDoubleSpinBox:
-        spin = QDoubleSpinBox(parent)
+        spin = CompactDecimalSpinBox(parent)
         spin.setDecimals(9)
         spin.setRange(minimum, maximum)
         return spin

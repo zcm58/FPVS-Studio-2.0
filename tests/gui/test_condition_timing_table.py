@@ -35,6 +35,32 @@ def _document(tmp_path):
     return document, first, second
 
 
+def test_timing_compact_display_preserves_frequency_and_duration_precision(qtbot, tmp_path):
+    document, first, _ = _document(tmp_path)
+    before = document.project.model_dump()
+    editor = ConditionTimingTable(document)
+    qtbot.addWidget(editor)
+    editor.resize(870, 480)
+    editor.show()
+    QApplication.processEvents()
+
+    frequency = editor.frequency_spins[first]
+    duration = editor.duration_spins[first]
+    assert frequency.cleanText() == "6"
+    assert duration.cleanText() == "10"
+    frequency.setValue(5.1234)
+    duration.setValue(9.123456789)
+    for spin, digits in ((frequency, 4), (duration, 9)):
+        assert spin.decimals() == digits
+        assert spin.cleanText() == spin.locale().toString(spin.value(), "f", digits)
+        assert spin.valueFromText(spin.text()) == spin.value()
+    assert editor.has_pending_edits()
+    assert document.project.model_dump() == before
+    editor.discard_pending_edits()
+    assert not editor.has_pending_edits()
+    assert document.project.model_dump() == before
+
+
 def test_guided_timing_refreshes_on_entry_and_preserves_hidden_drafts(
     qtbot, monkeypatch, tmp_path,
 ):
@@ -444,7 +470,7 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
     assert table.table.columnCount() == 7
     assert not wizard.session_structure_editor.block_count_spin.isVisible()
     assert table.table.horizontalScrollBar().maximum() == 0
-    for column in range(1, table.table.columnCount()):
+    for column in range(table.table.columnCount()):
         text = table.table.horizontalHeaderItem(column).text()
         assert table.table.columnWidth(column) >= table.fontMetrics().horizontalAdvance(text) + 8
     for spin in table.presentation_count_spins.values():
@@ -539,6 +565,8 @@ def test_populated_timing_rows_fit_on_first_themed_show(
     table = timing.table
     assert wizard.size().toTuple() == (1120, 820)
     assert table.rowCount() == row_count
+    assert not table.wordWrap()
+    assert table.columnWidth(0) >= table.fontMetrics().horizontalAdvance("Natural scenes") + 16
     assert table.verticalScrollBar().maximum() == 0
     assert table.horizontalScrollBar().maximum() == 0
     for row, condition in enumerate(document.ordered_conditions()):

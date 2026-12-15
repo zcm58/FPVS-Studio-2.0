@@ -3,10 +3,9 @@
 ## Author a new cognitive-load study
 
 Choose **Create manually > FPVS-Oddball** and set up the image or word conditions.
-Add a condition pre-task to each load condition. For backward counting, open
-**FPVS Condition Modifiers** from **Setup > Conditions**, expand **Advanced modifiers**,
-and assign **Backward counting** to the load conditions. The modifier includes the
-start prompt, endpoint question, and optional session baseline.
+Select a load condition and open **Participant Screens > Add activity >
+Backward counting**. Use **Assignments** to include additional load conditions.
+The sequence shows the start prompt, endpoint question and optional session baseline.
 
 ## Existing Cognitive Load FPVS projects
 
@@ -52,10 +51,11 @@ The compiler resolves the optional onset window to concrete frame events; see
 
 ## Reusable condition modifiers
 
-Open **FPVS Condition Modifiers** from Setup > Conditions. **Backward counting**
-keeps the baseline, start instruction, and endpoint question together. Edit the
-subtraction step, number range, optional baseline duration, participant wording, and
-condition assignments in one place. New defaults remain subtract 13, 120 seconds,
+In **Participant Screens**, select a counting page. Use **Activity settings**
+for the subtraction step, number range and optional baseline duration. Use
+**Edit instructions** to change participant wording. **Try activity** shows
+an example starting number and accepts a sample endpoint without creating a
+participant record. New defaults remain subtract 13, 120 seconds,
 and an inclusive starting range of 1000–9999. Existing saved settings are retained.
 
 The original scaffold assigned counting to the three load variants. Its requested baseline
@@ -114,8 +114,8 @@ Visible acceptance in a safe Windows session:
    cards. Create an FPVS-Oddball with load and no-load conditions. Assign **Backward counting**
    to the load condition and check that saving retains the assignment.
 2. Open an existing scaffold at Setup 1120×820 and inspect its six conditions, shared
-   initial sources, 90-second durations and fixation defaults. Open FPVS Condition
-   Modifiers at its documented minimum size and check the longest labels, settings, and
+   initial sources, 90-second durations and fixation defaults. Open Participant
+   Screens at its documented minimum size and check the longest labels, settings, and
    assignment scope for clipping.
 3. Shorten baseline and image duration in a disposable copy. Run a hardware-free test
    through baseline and both variants. Check Space gates, timed baseline offset,

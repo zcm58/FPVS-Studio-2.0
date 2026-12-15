@@ -12,8 +12,8 @@ triggers; normal Windows/Linux launches retain hardware and display preflight.
 Mac tests retain refresh verification and transient calibration; EEG is excluded.
 Test Mode starts disabled.
 
-Setup activates pages and retains Timing drafts. Core defines demographics.
-Setup and launch share the participant form. See
+Setup retains Timing drafts. `gui/participant_sequence.py` organizes screens.
+Setup and launch share Core demographics. See
 [Setup workflow](docs/GUI_WORKFLOW.md#frameless-setup-layout-and-copy).
 
 Core owns randomized block membership and occurrence identity; see the

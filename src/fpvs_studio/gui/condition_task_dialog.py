@@ -11,7 +11,6 @@ from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -40,6 +39,7 @@ from fpvs_studio.core.task_models import (
     TaskBinding,
     TaskModule,
     TaskOccurrence,
+    TaskPhase,
 )
 from fpvs_studio.gui.components import (
     DialogHeader,
@@ -75,6 +75,9 @@ from fpvs_studio.gui.condition_task_step_editor import (
     TaskOptionTable,
     TaskStepEditor,
 )
+from fpvs_studio.gui.design_system import WORKSPACE_FOREGROUND
+from fpvs_studio.gui.workspace_dialog import WorkspaceDialog
+from fpvs_studio.gui.workspace_icons import workspace_icon
 from fpvs_studio.support.error_explanations import describe_error
 
 if TYPE_CHECKING:
@@ -615,9 +618,12 @@ class TaskPhaseEditor(QWidget):
         actions.addWidget(self.down_button, 3, 1)
 
         list_panel = QWidget(self)
-        list_panel.setFixedWidth(200)
+        list_panel.setObjectName("task_modules_rail")
+        list_panel.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        list_panel.setFixedWidth(218)
+        self.add_button.setIcon(workspace_icon("plus", WORKSPACE_FOREGROUND))
         list_layout = QVBoxLayout(list_panel)
-        list_layout.setContentsMargins(0, 0, 0, 0)
+        list_layout.setContentsMargins(10, 12, 10, 12)
         list_layout.setSpacing(6)
         module_heading = QLabel("Modules", list_panel)
         module_heading.setProperty("settingsSectionTitle", "true")
@@ -653,8 +659,9 @@ class TaskPhaseEditor(QWidget):
         self.editor_pages.addWidget(self.module_editor)
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, 0, 8, 0)
+        layout.setSpacing(10)
+        self.editor_pages.setContentsMargins(0, 8, 0, 8)
         layout.addWidget(list_panel)
         layout.addWidget(self.editor_pages, 1)
 
@@ -800,7 +807,7 @@ class TaskPhaseEditor(QWidget):
         self.changed.emit()
 
 
-class ConditionTaskDialog(QDialog):
+class ConditionTaskDialog(WorkspaceDialog):
     """Reusable pre/post task authoring dialog for one selected condition."""
 
     def __init__(
@@ -849,7 +856,7 @@ class ConditionTaskDialog(QDialog):
 
         self.header = DialogHeader(
             "Participant tasks",
-            f"{condition.name} · Arrange what participants see before or after this condition.",
+            condition.name,
             parent=self,
         )
         self.header.title_label.setObjectName("condition_task_dialog_header")
@@ -880,9 +887,10 @@ class ConditionTaskDialog(QDialog):
 
         preview_group = QWidget(self)
         preview_group.setObjectName("condition_task_preview_group")
+        preview_group.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         preview_group.setFixedWidth(280)
         preview_layout = QVBoxLayout(preview_group)
-        preview_layout.setContentsMargins(8, 8, 8, 8)
+        preview_layout.setContentsMargins(12, 12, 12, 12)
         preview_layout.setSpacing(6)
         self.preview = TaskParticipantPreview(document.project_root, preview_group)
         self.preview_summary = QLabel(
@@ -905,7 +913,7 @@ class ConditionTaskDialog(QDialog):
 
         content = QHBoxLayout()
         content.setContentsMargins(0, 0, 0, 0)
-        content.setSpacing(16)
+        content.setSpacing(8)
         content.addWidget(self.phase_tabs, 1)
         content.addWidget(preview_group)
 
@@ -927,30 +935,61 @@ class ConditionTaskDialog(QDialog):
         # not emit accepted(). Connect the authored Apply action directly.
         self.apply_button.clicked.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
-        footer = QHBoxLayout()
-        footer_hint = QLabel("Changes are kept only when you select Apply Tasks.", self)
+        bar = QWidget(self)
+        bar.setObjectName("task_toolbar")
+        bar_layout = QHBoxLayout(bar)
+        bar_layout.setContentsMargins(16, 8, 16, 8)
+        bar_layout.addWidget(self.header, 1)
+        bar_layout.addWidget(self.update_shared_checkbox)
+        actions = QWidget(self)
+        actions.setObjectName("task_footer")
+        footer = QHBoxLayout(actions)
+        footer_hint = QLabel("Changes are kept only when you select Apply Tasks.", actions)
         footer_hint.setProperty("dialogHelp", "true")
-        footer.setContentsMargins(0, 0, 0, 0)
+        footer.setContentsMargins(16, 8, 16, 8)
         footer.addWidget(footer_hint, 1)
         footer.addWidget(self.button_box)
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(14)
-        layout.addWidget(self.header)
+        layout = self.workspace_layout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(bar)
         layout.addLayout(content, 1)
-        layout.addWidget(self.update_shared_checkbox)
+        self.validation_label.setContentsMargins(16, 6, 16, 6)
         layout.addWidget(self.validation_label)
-        layout.addLayout(footer)
+        layout.addWidget(actions)
 
         for editor in (self.pre_editor, self.post_editor):
             editor.selection_changed.connect(self._refresh_preview)
+            questions = editor.module_editor.step_editor.questionnaire_editor.question_list
+            questions.currentRowChanged.connect(self._refresh_active_preview)
             editor.changed.connect(self._validate_draft)
         self.update_shared_checkbox.toggled.connect(self._validate_draft)
         self.phase_tabs.currentChanged.connect(self._refresh_active_preview)
         apply_dialog_theme(self)
         self._refresh_active_preview()
         self._validate_draft()
+
+    def prepare_embedded(
+        self, phase: TaskPhase | None = None, task_id: str | None = None,
+        step_id: str | None = None, question_id: str | None = None,
+    ) -> None:
+        """Open at the screen selected in the condition sequence, using stable IDs."""
+        if phase is not None:
+            self.phase_tabs.setCurrentIndex(int(phase == TaskPhase.POST_CONDITION))
+        editor = self.post_editor if self.phase_tabs.currentIndex() else self.pre_editor
+
+        def select(items: QListWidget, key: str | None) -> None:
+            if key:
+                for row in range(items.count()):
+                    if items.item(row).data(Qt.ItemDataRole.UserRole) == key:
+                        items.setCurrentRow(row)
+                        return
+
+        select(editor.module_list, task_id)
+        select(editor.module_editor.step_list, step_id)
+        select(editor.module_editor.step_editor.questionnaire_editor.question_list, question_id)
+        self._refresh_active_preview()
 
     def draft(self) -> ConditionTaskFlowDraft:
         """Return the current detached editor state."""
@@ -1023,7 +1062,7 @@ class ConditionTaskDialog(QDialog):
         try:
             from fpvs_studio.gui.screen_designer import edit_screen
 
-            result = edit_screen(self._document.project_root, step, self)
+            result = edit_screen(self._document.project_root, step, self, page=self._page(step))
         except (ImportError, OSError, ValueError, RuntimeError) as error:
             self.preview_summary.setText(str(error))
             return
@@ -1040,8 +1079,16 @@ class ConditionTaskDialog(QDialog):
                 step = module.steps[row]
         self._refresh_preview(step)
 
+    def _page(self, step: TaskStepDraft | None) -> str | None:
+        if step is None or step.kind != "questionnaire":
+            return None
+        editor = self.pre_editor if self.phase_tabs.currentIndex() == 0 else self.post_editor
+        row = editor.module_editor.step_editor.questionnaire_editor.question_list.currentRow()
+        return step.questions[row].question_id if 0 <= row < len(step.questions) else None
+
     def _refresh_preview(self, step: TaskStepDraft | None) -> None:
-        self.preview.set_step(step)
+        page = self._page(step)
+        self.preview.set_step(step, page=page)
         self.appearance_button.setEnabled(step is not None and not step.validation_error)
         if step is None:
             editor = self.pre_editor if self.phase_tabs.currentIndex() == 0 else self.post_editor
@@ -1064,6 +1111,6 @@ class ConditionTaskDialog(QDialog):
         elif step.kind == "questionnaire":
             count = len(step.questions)
             details.append(f"{count} {'question' if count == 1 else 'questions'}")
-        if step.screen_designs:
-            details.append("Custom preview in Edit appearance")
+        if (page or "step") in step.screen_designs:
+            details.append("Custom layout · preview only")
         self.preview_summary.setText(" · ".join(details))

@@ -21,6 +21,9 @@ for OpenFPVS desktop decisions.
   imports use workers and block navigation/disposal during mutation; normalization runs
   on leaving Conditions. There is no guided Design step or image preview. Instructions
   use Save/Cancel; empty Save clears, Cancel preserves. Keep core's nonempty name rule.
+- `setup_navigation.py` routes through Setup's existing edit gates. Participant Screens
+  uses `condition_modifier_dialog.py`, `participant_sequence.py` and `workspace_dialog.py`
+  for a single staged workflow. Keep QML previews separate from timed playback.
 - `condition_task_dialog.py` arranges modules and phases. `condition_task_drafts.py` stages
   edits and media copies, `condition_task_step_editor.py` edits each step, and
   `condition_task_fields.py` and `condition_task_preview.py` supply shared controls and previews.

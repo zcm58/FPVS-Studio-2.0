@@ -342,9 +342,7 @@ def test_preview_preserves_symbol_error_priority_over_condition_timing(qtbot, st
     editor.base_edit.setText("A")
     symbol_error = "The base stream needs at least two different single letters or digits."
     assert editor.validation_label.toolTip() == symbol_error
-    assert editor.validation_label.text() == (
-        symbol_error + "\n\nCheck the item or setting described above, then try again."
-    )
+    assert editor.validation_label.text() == symbol_error
     assert editor.validation_label.text() == editor.validation_message()
     assert editor.condition_table.item(0, 2).text() == "—"
     editor.base_edit.setText("ABCD")
@@ -597,20 +595,19 @@ def test_preview_draws_new_cycles_without_adjacent_digit_repeats(qtbot, stream_d
     assert stream_document.project.model_dump(mode="json") == before
 
 
-def test_question_button_reuses_condition_tasks(qtbot, monkeypatch, stream_document):
+def test_question_button_opens_participant_screens_at_recall(qtbot, monkeypatch, stream_document):
     from fpvs_studio.gui import attentional_blink_stream_designer as module
 
     _step, editor = _editor(qtbot, stream_document)
     opened = []
 
-    class FakeTaskDialog:
-        def __init__(self, document, *, condition_id, parent):
-            opened.append((document, condition_id, parent))
+    def inspect(dialog):
+        opened.append((dialog._document, dialog._condition_id, dialog.parentWidget()))
+        assert dialog._page.question is not None
+        assert dialog._page.phase.value == "post_condition"
+        return 0
 
-        def exec(self):
-            return 0
-
-    monkeypatch.setattr(module, "ConditionTaskDialog", FakeTaskDialog)
+    monkeypatch.setattr(module.ConditionModifierDialog, "exec", inspect)
     editor.condition_table.selectRow(1)
     editor.question_button.click()
     assert opened == [
@@ -833,7 +830,7 @@ def test_all_stream_setup_steps_fit_default_window(
         content = surface.content
         assert abs(content.mapTo(surface, content.rect().center()).x()
                    - surface.rect().center().x()) <= 2, step_key
-        assert content.mapTo(surface, content.rect().topLeft()).y() == 24, step_key
+        assert content.mapTo(surface, content.rect().topLeft()).y() == 8, step_key
         scroll = wizard.shell.page_container.scroll_area
         assert scroll.verticalScrollBar().maximum() == 0, step_key
         assert scroll.horizontalScrollBar().maximum() == 0, step_key

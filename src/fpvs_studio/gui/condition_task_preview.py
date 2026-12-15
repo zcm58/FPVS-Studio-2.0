@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QFontDatabase,
@@ -26,6 +28,10 @@ from fpvs_studio.gui.condition_task_drafts import (
     format_keys,
 )
 from fpvs_studio.gui.preview_cache import PreviewPixmapCache
+
+if TYPE_CHECKING:
+    from fpvs_studio.gui.designer_board import DesignerBoard
+    from fpvs_studio.gui.designer_media import PictureCache
 
 _REGISTERED_QT_TASK_FONTS: set[str] = set()
 
@@ -53,26 +59,92 @@ class TaskParticipantPreview(QWidget):
         self._source_option_pixmaps: dict[int, QPixmap] = {}
         self._scaled_option_pixmaps: dict[int, QPixmap] = {}
         self._scaled_option_keys: dict[int, tuple[int, int, int]] = {}
-        self.setMinimumSize(250, 300)
+        self.setMinimumSize(250, 260)
+        self.board: DesignerBoard | None = None
+        self._last_page: tuple[str, str] | None = None
+        self._designed_images: PictureCache = {}
+        self._page = "step"
+        self._error = ""
+        self._refresh = QTimer(self)
+        self._refresh.setSingleShot(True)
+        self._refresh.setInterval(90)
+        self._refresh.timeout.connect(self._render_design)
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(300, 400)
 
-    def set_step(self, step: TaskStepDraft | None) -> None:
+    def set_step(self, step: TaskStepDraft | None, *, page: str | None = None) -> None:
         self._step = copy.deepcopy(step)
+        self._page = page or "step"
+        self._error = ""
+        self._refresh.stop()
+        if step is not None and self._page in step.screen_designs:
+            if self.board is not None and self._last_page != (step.step_id, self._page):
+                self.board.hide()
+            self._last_page = (step.step_id, self._page)
+            self._refresh.start()
+            self.update()
+            return
+        if self.board is not None:
+            self.board.hide()
+            self.board.pictures.clear()
+        self._designed_images.clear()
+        self._last_page = None
         if step is not None:
             _register_qt_task_font(step.font_family)
         self._reload_preview_images()
         self.update()
 
+    def _render_design(self) -> None:
+        """Render only the authored page. Coalesce control changes while the draft settles."""
+        step = self._step
+        if step is None or self._page not in step.screen_designs:
+            return
+        try:
+            from fpvs_studio.gui.designer_board import DesignerBoard
+            from fpvs_studio.gui.designer_layout import default_design, layout, load_pictures
+
+            if self.board is None:
+                self.board = DesignerBoard(self)
+                self.board.canvas.hide()
+                self.board.setGeometry(self.rect())
+            if step.kind == "questionnaire":
+                step = replace(step, questions=[
+                    q for q in step.questions if q.question_id == self._page
+                ])
+            design = default_design(step, step.screen_designs[self._page])
+            elements = layout(step, self._page, design)
+            self.board.pictures.clear()
+            self.board.pictures.update(
+                load_pictures(self._project_root, step, cache=self._designed_images)
+            )
+            self.board.show_page(design, elements, None)
+            self.board.show()
+        except (ImportError, RuntimeError, OSError, ValueError) as error:
+            if self.board is not None:
+                self.board.hide()
+            self._error = str(error)
+            self.update()
+
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
+        if self.board is not None:
+            self.board.setGeometry(self.rect())
         self._rescale_preview_images()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self._step is not None and self._page in self._step.screen_designs:
+            painter.fillRect(self.rect(), self.palette().window())
+            painter.setPen(self.palette().windowText().color())
+            if self._error:
+                painter.drawText(
+                    self.rect().adjusted(8, 0, -8, 0),
+                    Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, self._error,
+                )
+            return
         painter.fillRect(self.rect(), QColor("#111111"))
         painter.setPen(QColor("#f4f4f4"))
         step = self._step

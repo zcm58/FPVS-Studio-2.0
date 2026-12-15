@@ -37,7 +37,7 @@ from fpvs_studio.gui.components import (
     mark_error_text,
     mark_secondary_action,
 )
-from fpvs_studio.gui.condition_task_dialog import ConditionTaskDialog
+from fpvs_studio.gui.condition_modifier_dialog import ConditionModifierDialog
 from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.support.error_explanations import describe_error
@@ -738,10 +738,14 @@ class AttentionalBlinkStreamDesigner(QWidget):
 
     def _edit_question(self) -> None:
         self._stop_preview()
-        dialog = ConditionTaskDialog(
+        dialog = ConditionModifierDialog(
             self._document, condition_id=self._selected_id, parent=self,
         )
-        dialog.exec()
+        try:
+            dialog.select_recall_question()
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
         # Qt can hide the native widget after its Python attributes are released.

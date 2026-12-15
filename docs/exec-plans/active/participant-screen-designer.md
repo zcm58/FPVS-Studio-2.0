@@ -511,7 +511,23 @@ through **Edit appearance…**. The next checkpoint replaces that navigation.
 
 ## Phase 3B — Participant Screens in Setup
 
-**Proposed workflow.** Open **Participant Screens** directly from Setup or
+**Implementation brief, December 14, 2026.** The user approved a complete
+Setup redesign on `experimental/python-3.11` from `66ec575`. Preserve the
+nine steps, initial navigation gates, direct editing of ready projects,
+category-specific tooling, scientific values, staging and final review.
+The surface is an Operate workspace for lab researchers preparing studies on
+Windows monitors in both bright offices and dim acquisition rooms. A permanent
+ink sidebar groups the work. A neutral light or dark work area gives priority
+to the current content. Teal marks focus, selection and the next action.
+Use the existing application type scale, original line icons and slim separators.
+
+- [x] Check every step with representative content at 1120 × 820 and a larger
+  working size, including first-time setup, edit mode and both palettes.
+- [x] Verify transitions into and out of participant editing with real drafts,
+  pre/post questions, activity settings, images and word conditions.
+- [x] Run focused and shared regression checks and capture native screenshots.
+
+**Workflow.** Open **Participant Screens** directly from Setup or
 from a selected condition. Both routes lead to the same workspace with the
 current condition selected. Show the participant's sequence in order, with a
 clear boundary between **Before**, **Stimulus stream** and **After**. Selecting
@@ -520,26 +536,26 @@ the stream leads to the existing condition settings for sources and timing.
 A researcher can add a single question using defaults without creating a
 modifier or editing a layout. Allow a condition with no extra screens.
 
-- [ ] **3B.1 Establish the workflow.** Map the existing [modifier](../../CONDITION_MODIFIERS.md)
+- [x] **3B.1 Establish the workflow.** Map the existing [modifier](../../CONDITION_MODIFIERS.md)
   and [question](../../POST_CONDITION_QUESTIONS.md) actions to the workspace.
   Test the shortest path from a blank condition to a typed question, a
   multiple-choice question and a working preview. Include add, reorder,
   duplicate, remove and edit. Show when a screen runs, including once per
   group, once per session and on a branch, where supported.
-- [ ] **3B.2 Keep activities connected.** Offer built-in and saved presets
+- [x] **3B.2 Keep activities connected.** Offer built-in and saved presets
   alongside individual screens. Show how study and recognition share targets
   and foils, counting uses a session baseline, and masking links target
   answers to the stream. Expose those settings in context. Preserve custom
   tasks, catch trials, activation limits, branching and scoring. Explain
   conflicts before moving or deleting a required screen. Keep rendering,
   task rules and the timed stimulus engine separate.
-- [ ] **3B.3 Preserve assignments and edits.** Show affected conditions and
+- [x] **3B.3 Preserve assignments and edits.** Show affected conditions and
   offer a shared edit, an independent copy or removal from this condition.
   Retain existing order, identifiers, calibrated coordinates and media.
   Stage edits and assets together with one Apply/Cancel boundary. Keep
   project Save separate. Preview with synthetic answers and a separate seed.
   Retain access to response exports and rebuilding from the saved records.
-- [ ] **3B.4 Replace the old entry points.** Check existing study fixtures
+- [x] **3B.4 Replace the old entry points.** Check existing study fixtures
   through open, preview, edit, cancel, save and reopen. Compare unchanged
   project bytes and seeded plans. Verify linked presets, custom questions,
   shared edits, private copies, keyboard access and both desktop themes.
@@ -552,6 +568,63 @@ sequence and revise any supported screen without leaving the workspace for
 another participant editor. Opening a saved study never silently changes its
 protocol. Review this workflow before Phase 4. Live presentation remains
 unchanged at this checkpoint.
+
+### Phase 3B verification — December 14, 2026
+
+Setup uses the existing document, validation, navigation and save paths.
+Both entry points open the current condition at the stimulus stream. Nested
+question, instruction, custom task and layout pages use one native window.
+Returning from an inner editor updates the pending draft. Apply publishes to
+the working project and the normal Save or Review action persists it.
+
+- Checked first-time gates, keyboard activation, ready-project jumps, pending
+  text and timing edits, background imports and the final review. Focusing a
+  name and returning from an unchanged sequence preserve a clean document.
+- Exercised shared and independent edits, including two question sets with
+  identical question IDs. Verified save and reopen, staged assets, aborting an
+  inner edit and cancelling the complete draft. Checked ordinary questions,
+  typed answers, masking color choices, memory, counting and custom tasks.
+  Attentional-blink recall retained its two scoring IDs and compiled answers
+  after a shared edit and reopen.
+- Compared the same prepared project on Windows with the source at
+  `66ec575` in alternating order. First opening Setup took 383–398 ms
+  compared with 427–431 ms. Opening the sequence overview took 43–46 ms
+  compared with 74–84 ms for the older list. In the new workspace the first
+  selected question renders a live Qt Quick preview. From Conditions to the
+  editable layout, including the intervening question preview, took 425–429 ms
+  on first use and 344–360 ms on repeat visits, compared with 548–578 ms and
+  363–383 ms. The entire repeated path including dismissal took 403–417 ms
+  compared with 396–416 ms. Five cycles left no closed participant workspaces
+  under Setup. These are local UI observations, separate from acquisition.
+- Repository precommit passed 7,072 tests and 24 subtests with 49 skips.
+  The focused GUI checks passed 214 cases, the documentation checks passed
+  13 and the verification configuration passed all 15 scopes. Ruff and
+  the Windows type check passed. A temporary settings write failed during
+  an early concurrent GUI pass. The isolated GUI run passed. One simultaneous
+  precommit run missed a synthetic Companion shared-folder response. Three
+  isolated reruns and the final precommit run passed without Companion edits.
+- The visible Setup suite passed 835 tests with one file-link skip. A
+  198-test follow-up passed after compacting the numeric fields. It includes
+  two new cases for lazy masking controls and nine-place decimal entry
+  using both comma and point separators. The suites overlap.
+- Verified all nine Setup pages and nested editors on the Windows desktop
+  in light and dark palettes. Sizes included 1120 × 820 and 1320 × 862 at
+  100%, 1120 × 782 at 125% and 1120 × 644 at 150%. Verified that scrolling
+  reaches the last layout property at the two higher scales. Captured 18
+  distinct views in each theme using isolated settings and synthetic data.
+- Ran `scripts/fingerprint_compiler.py` against the same two project roots
+  on both revisions. All 20 full session, selected session and standalone
+  run outputs matched byte for byte across 120 Hz and 60 Hz fixtures.
+- The overview avoids eager creation of inactive settings. Editor pages
+  inherit the host stylesheet and are built directly in their destination
+  instead of transferring a populated layout and restyling every field.
+
+**Review gate.** The selected-page preview and answer tests do not simulate
+a complete randomized session. The layouts are saved for authoring and
+preview. Live visits still use the current playback engine. Acquisition
+timing, physical EEG output, other platforms and installer behavior were
+outside this source check. Retain `66ec575` as the pre-redesign comparison
+point and review the workspace before starting Phase 4.
 
 ## Phase 4 — Integrate task execution
 

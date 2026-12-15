@@ -7,20 +7,25 @@ letter-stream compiler.
 
 ## Authoring
 
-Open Setup > Conditions > FPVS Condition Modifiers > Add modifier and choose
-Masking: Color, Faces or Number. Settings exposes SOA, target/base/mask duration,
-background RGB, optional event markers, and native source editing. Faces requires real
-base and target images; each target must be mapped to an identification answer.
-Source images are staged until Apply and become project-owned media. Edit the pre/post
-screens through the existing task editor. Defaults are a source-based starting point,
-not a hidden import routine.
+Select a condition in Setup and open **Participant Screens > Add activity >
+Masking**. Choose **Color**, **Faces** or **Number**. Select a masking page and
+open **Activity settings** for SOA, target/base/mask duration, background RGB,
+optional event markers and native sources. Faces requires real base and target
+images. Map each target to an identification answer. Studio stages source images
+until Apply makes them project-owned media.
+
+The sequence identifies group introductions, the timed stream, repeated questions
+and the final completion screen. Select **Target identification** to inspect the
+answer layout. **Design layout** changes only the experimental preview. Use
+**Edit screen** for task content, calibrated placement and response rules.
+In Color, editing a native target color also updates its matching answer swatch.
 
 The explicit masking timing action sets a 5 Hz item rate, every-fifth-item target,
 40 cycles per run, and three repetitions. It affects project timing and clearly
 describes that scope. Merely opening the editor does not change those values.
 Native sources belong to the modifier; ordinary Base/Oddball folders are inactive
 while it is assigned. Removing it restores ordinary source validation. Shared edits,
-copy-for-condition, Cancel, and preset behavior follow the existing modifier rules.
+**Make independent**, Cancel and presets follow the [activity rules](CONDITION_MODIFIERS.md).
 
 All selected masking conditions run in variant groups, with randomized group order.
 Each group contains one independently shuffled pass through its SOAs
@@ -64,8 +69,9 @@ Catch sequences omit every target flash while preserving the base/mask stream,
 overlays, static fixation and total duration. They carry no target identity. The four
 identification choices remain available, but catch identity accuracy is unscored.
 PAS measures perceived presence: **No experience** is a correct rejection on a fully
-presented catch; a higher PAS rating is a false alarm. Edit modifier screens to explain
-possible absence before using catches. Adding a catch does not rewrite custom
+presented catch. A higher PAS rating is a false alarm. In Participant Screens,
+select **Instructions** and **Edit screen** to explain possible absence before
+using catches. Adding a catch does not rewrite custom
 instructions. The delivered project explicitly explains possible absence, honest
 visibility ratings, guessing on the separate identity question, and blinking/resting
 during breaks.
@@ -152,7 +158,7 @@ uses the existing project `oddball_trigger_code` (55 by default, with its existi
 explicit nonstandard-code policy). Codes must be distinct from each other and from
 condition/automatic-catch start codes. Omitting the object preserves legacy behavior.
 
-In **Advanced modifiers > Masking > Settings**, enable the variant's **event markers**,
+On a masking page, open **Activity settings** and enable the variant's **event markers**,
 then set **Mask onset** and **Catch slot** EEG codes. Saved settings populate these controls;
 projects without event markers open with the checkbox cleared and codes 56/57 ready
 to enable. Clearing it removes the optional object on Apply. Target onset continues
@@ -272,12 +278,12 @@ Task text tests cover alignment propagation, centered-payload compatibility, nat
 constructor arguments and project/preset/session schema guards.
 
 Registered GUI tests require a user-approved visible environment. Check both themes
-at the modifier dialog's 1100x720 minimum, source editor's documented minimum and
+at the Participant Screens 1100×720 minimum, source editor's documented minimum and
 Setup's 1120x820: all three presets, long image paths, source/answer editing, Apply,
 Cancel, shared assignment, copy, preset reload and modifier removal. At both 1100x720
-and 1120x760, inspect all four Masking tabs and the Catch trials enabled/disabled states,
+and 1360×840, inspect all five activity tabs and the Catch trials enabled/disabled states,
 trigger persistence, matching-SOA guidance and participant-instruction reminder.
-In Settings, check variant event markers enabled/disabled states, saved 56/57 and custom
+In Activity settings, check variant event markers enabled/disabled states, saved 56/57 and custom
 codes, Apply/save/reopen, Cancel, and clear validation for duplicate or conflicting codes.
 With distinct modifiers for several SOAs and a catch, check that one marker edit updates
 the whole variant while preserving other variants and all non-marker settings.

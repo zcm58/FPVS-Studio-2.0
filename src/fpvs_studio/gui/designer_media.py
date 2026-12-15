@@ -83,7 +83,13 @@ def _circle(option: TaskOptionDraft) -> QImage:
     return image
 
 
-def _load_picture(paths: ProjectPathResolver, option: TaskOptionDraft) -> QImage:
+PictureCache = dict[tuple[Path, int, int, int], QImage]
+
+
+def _load_picture(
+    paths: ProjectPathResolver, option: TaskOptionDraft,
+    previous: PictureCache | None, current: PictureCache,
+) -> QImage:
     if option.shape == "circle":
         return _circle(option)
     # A pending selection is a local file explicitly picked by the author.
@@ -101,25 +107,40 @@ def _load_picture(paths: ProjectPathResolver, option: TaskOptionDraft) -> QImage
                 raise ValueError("A linked task picture leaves its task folder.")
         if not source.is_file() or source.suffix.lower() not in TASK_IMAGE_SUFFIXES:
             raise ValueError("Choose an existing PNG or JPEG file.")
+        # Validate the current path first, even when reusing a previous decode.
+        if previous is not None:
+            info = source.stat()
+            stamp = (source, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            if stamp in previous:
+                current[stamp] = previous[stamp]
+                return current[stamp]
         reader = QImageReader(str(source), b"png" if source.suffix.lower() == ".png" else b"jpeg")
         reader.setAutoDetectImageFormat(False)
         image = reader.read()
         if image.isNull():
             raise ValueError(f"Cannot decode {source.name!r}.")
+        if previous is not None:
+            current[stamp] = image
         return image
     except (OSError, RuntimeError, ValueError) as exc:
         raise ValueError(f"Task picture {option.option_id!r}: {exc}") from exc
 
 
-def load_pictures(project_root: Path, step: TaskStepDraft) -> dict[str, QImage]:
+def load_pictures(
+    project_root: Path, step: TaskStepDraft, *, cache: PictureCache | None = None,
+) -> dict[str, QImage]:
     """Read only assets used by this draft, with distinct keys across question pages."""
     paths = ProjectPathResolver(project_root)
     pictures: dict[str, QImage] = {}
+    current: PictureCache = {}
     for page, question in task_pages(step).items():
         for option in question.options if question else step.options:
             key = picture_key(page, option)
             if key is not None:
                 if key in pictures:
                     raise ValueError(f"Duplicate picture option ID {option.option_id!r}.")
-                pictures[key] = _load_picture(paths, option)
+                pictures[key] = _load_picture(paths, option, cache, current)
+    if cache is not None:
+        cache.clear()
+        cache.update(current)
     return pictures

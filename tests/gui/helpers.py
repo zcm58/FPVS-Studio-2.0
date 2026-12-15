@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from PIL import Image
-from PySide6.QtCore import QObject, QPoint, Qt, Signal
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtWidgets import QApplication, QListWidget, QMessageBox, QScrollArea, QWidget
 
 from fpvs_studio.core.enums import RunMode
@@ -116,28 +116,25 @@ def record_setup_validation_dialogs(monkeypatch: Any) -> list[tuple[str, str]]:
 
 
 def assert_balanced_setup_stepper(wizard: Any) -> None:
-    assert wizard.progress_panel.maximumWidth() == 1400
-    assert wizard.progress_panel.width() <= min(1400, wizard.width())
-    circle_centers: list[int] = []
-    for circle, label in zip(
-        wizard.progress_steps.step_circles,
-        wizard.progress_steps.step_labels,
-        strict=True,
+    rail = wizard.progress_steps
+    assert rail.width() <= wizard.width() // 4
+    assert rail.height() == wizard.height()
+    previous_bottom = 0
+    for item, number, label in zip(
+        rail.step_items, rail.step_circles, rail.step_labels, strict=True,
     ):
-        circle_center = circle.mapTo(
-            wizard.progress_steps,
-            QPoint(circle.width() // 2, 0),
-        ).x()
-        label_center = label.mapTo(
-            wizard.progress_steps,
-            QPoint(label.width() // 2, 0),
-        ).x()
-        circle_centers.append(circle_center)
-        assert abs(label_center - circle_center) <= 2
-    center_gaps = [
-        right - left for left, right in zip(circle_centers, circle_centers[1:], strict=False)
-    ]
-    assert max(center_gaps) - min(center_gaps) <= 2
+        assert item.height() >= 34
+        assert item.y() >= previous_bottom
+        assert item.x() + item.width() <= rail.width()
+        previous_bottom = item.y() + item.height()
+        number_center = number.mapTo(rail, number.rect().center())
+        label_center = label.mapTo(rail, label.rect().center())
+        assert abs(label_center.y() - number_center.y()) <= 2
+        assert label_center.x() < number_center.x()
+    assert previous_bottom <= rail.height()
+    screens = rail.screens
+    assert rail.step_items[2].geometry().bottom() < screens.y()
+    assert screens.geometry().bottom() < rail.step_items[3].y()
 
 
 def assert_setup_wizard_vertical_scrolling_disabled(wizard: Any) -> None:

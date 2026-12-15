@@ -23,6 +23,17 @@ In the experimental Python 3.11 source build, **Edit appearance…** opens the
 use `gui.participant_screen.ScreenView`. The two modes change only the window
 title. The existing Studio task runner still draws live visits in PsychoPy.
 
+Setup uses PySide6 widgets for navigation, forms and existing validation.
+`setup_navigation.py` owns the sidebar. `condition_modifier_dialog.py` hosts
+`participant_sequence.py` and `sequence_preview.py`. Nested `WorkspaceDialog`
+editors share a window and retain separate drafts. The stream overview loads
+without Qt Quick. Activity settings are created on first selection and image
+thumbnails load when needed. `participant_instructions.py` owns the ordinary
+start text editor shared with Conditions. The shared Qt Quick board
+renders the selected page on the sequence, question and layout surfaces.
+**Test answers** checks response rules independently of layout preview.
+Style overrides are saved for subsequent authoring and preview.
+
 - `core.participant_screen.Screen` version 1 describes a reference canvas
   and ordered elements. Keep this model separate from `ProjectFile`, `RunSpec`
   and `SessionPlan`. IDs are unique. Element order determines keyboard traversal
@@ -60,7 +71,7 @@ title. The existing Studio task runner still draws live visits in PsychoPy.
 ### Visual designer
 
 Open the [disposable sample](../scripts/participant_probe/README.md#try-the-screen-designer)
-or use [condition modifiers](GUI_WORKFLOW.md). The editor changes a private copy
+or select a page in [Participant Screens](CONDITION_MODIFIERS.md). The editor changes a private copy
 of the existing task draft. Apply passes it back to the enclosing editor. The
 outer transaction stages media and controls project writes. Styling alone cannot
 change task answers, geometry in degrees, order, scoring, or session timing.
@@ -196,15 +207,14 @@ one of those groups.
   with `Ctrl+F`. Conditions has a name/trigger filter that retains the selected
   editor context. Interaction and sizing contracts live in
   [GUI workflow](GUI_WORKFLOW.md#action-discovery-and-condition-search).
-- Setup Wizard enforces `1120x820` as its minimum and default size. Its nine steps are
-  Project, Demographics, Conditions, Timing, Display & Session, Image Size (Character
-  Size for native AB), Fixation, Response, and Review. All steps share the frameless
-  shell, left-aligned task heading, step count, and stable progress
-  stepper. Bottom navigation remains at the window edge with no divider. Forms retain
-  bounded readable widths. Content is top-aligned at a shared 24 px inset beneath
-  the stepper, with a 24 px bottom inset. All steps must fit without clipping or
-  required scrolling; the page layout map lives in
-  [GUI workflow](GUI_WORKFLOW.md#frameless-setup-layout-and-copy).
+- Setup normally uses `1120x820`. Its persistent sidebar groups Project,
+  Demographics, Conditions, Timing, Display & Session, Image Size (Display
+  Geometry for masking or Character Size for native AB), Fixation, Response and
+  Review. The active step has a title and step count. A single footer owns
+  navigation. Bounded, top-aligned editors use an 8 px vertical inset. On short
+  desktops, Setup can recover space down to a 640 px client height. Test both
+  themes, representative long values and a scaled desktop. See the
+  [layout map](GUI_WORKFLOW.md#frameless-setup-layout-and-copy).
 - Keep field-level actions compact and reserve the larger action size for
   Setup navigation. Check the populated Timing table, including disabled and
   active frequency resets, in Light and Dark. On Character Size, verify that
@@ -240,21 +250,17 @@ one of those groups.
   dimensions within a set are handled by the guided normalization flow when advancing
   from Conditions. Image normalization/materialization remain image-only paths. Existing
   conditions retain their variants and runtime transforms. A
-  condition-level `FPVS Condition Modifiers` dialog makes simple before/after
-  questions the primary actions, opening a blank Yes/No builder directly. Existing
-  questions remain editable from the dialog's list. Add Question and numbered-list
-  Up/Down controls support multiple questions and independent before/after display
-  order, preserved on save and compilation. Counting, Memory, Masking, presets and
-  custom tasks live in collapsible Advanced modifiers; response-folder/rebuild
-  controls are shown only while it is expanded, with the full CSV path in the folder
-  button's tooltip. Question assignment stays in the parent modifier dialog, optional
-  help uses tooltips, and a valid preview clears any stale validation error. Assignments and
-  detached Apply/Cancel behavior are preserved within the nine-step wizard;
+  single Participant Screens workspace is available here and from the sidebar.
+  The sequence separates before and after pages around the stimulus stream.
+  The editor for a selected page, response rules, appearance and test answers
+  all use the same window. Add a question, choose a preset or build a custom
+  task. **Responses** exposes the existing exports and rebuild actions.
+  Assignments and detached Apply/Cancel behavior are preserved within the nine-step wizard;
   task media is staged until Apply and stored beneath the active project's
   `stimuli/task-assets/<task-id>/`. Before answers use ordinary task exports; the
   readable root CSV remains after-only. See `CONDITION_MODIFIERS.md` and
   `POST_CONDITION_QUESTIONS.md`.
-- Setup has no Design section. Timing retains frequency edits. Saved AB
+- Setup has no separate Design step. Timing retains frequency edits. Saved AB
   settings are preserved; the retained native AB editor and standalone image visual
   editor remain outside the guided workflow.
 - Fixation and Response are split guided setup areas: Fixation handles color-change
@@ -279,7 +285,7 @@ one of those groups.
   Auto follows the OS theme. Existing root/template, run export, Recording Reminder,
   Test/Pilot, recording, developer and diagnostics workflows retain their eligibility
   and callbacks. App preferences remain outside project files. Shared dialog headers
-  and form-control styles also cover the staged Presentation and Condition Modifiers
+  and form-control styles also cover the staged Presentation and Participant Screens
   editors. Exact layout, persistence/error behavior and sizing acceptance live in
   [Settings appearance and layout](GUI_WORKFLOW.md#settings-appearance-and-layout).
 - The current Setup Wizard does not expose Advanced buttons; dense/internal support
@@ -328,7 +334,7 @@ one of those groups.
 Apply the [shared text hierarchy](#shared-text-hierarchy) throughout Setup. Preserve
 participant-authored instructions and information needed for the current decision.
 
-Use one task heading per step. Top-aligned content shares a 24 px inset and uses
+Use one task heading per step. Top-aligned content shares an 8 px inset and uses
 bounded workspaces. Project, Review and ordinary image geometry use the same 1040 px
 cap as the wider setup pages. Field labels belong close
 to their controls: Project and Timing use stacked labels, while denser forms align
@@ -347,7 +353,7 @@ Timing keeps shared refresh/frequency/cadence controls in one toolbar above a ta
 that uses the remaining height; native AB retains its dedicated timing surface.
 Display & Session has two soft-framed columns with shared section headings; the three
 reuse choices use compact semibold field labels. Image geometry uses two cards for
-stimulus size and calibration, Response uses three columns for response/appearance/preview,
+stimulus size and calibration, Response pairs its controls with a cross preview,
 and Review uses an aligned summary grid with Session spanning two rows. Side-by-side
 cards share top and bottom edges, with content anchored at the top. Timing retains the `experiment` key
 and timing aliases; display/runtime/session open the combined step. Show a concise verification

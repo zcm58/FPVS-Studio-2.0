@@ -180,13 +180,13 @@ def test_setup_cards_follow_application_theme_after_creation(
             panel = wizard._review_summary_widgets[0].section
             assert wizard._current_step_key() == "review"
             assert panel.isVisible()
-            # The frameless summary uses the page background under its top divider.
+            # Review uses the same working surface as the editing panels.
             point = panel.mapTo(wizard, QPoint(5, 4))
             image = wizard.grab().toImage()
             scale = image.devicePixelRatio()
             assert image.pixelColor(
                 round(point.x() * scale), round(point.y() * scale),
-            ).name() == theme.page_background
+            ).name() == theme.surface
     finally:
         qapp.setPalette(original_palette)
         QApplication.processEvents()
@@ -397,7 +397,7 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
         assert heading.contentsRect().width() >= heading.fontMetrics().horizontalAdvance(title)
         _assert_visible_children_within_parent(wizard.step_stack.currentWidget())
         surface = wizard.step_stack.currentWidget()
-        assert surface.content.mapTo(surface, QPoint(0, 0)).y() == 24
+        assert surface.content.mapTo(surface, QPoint(0, 0)).y() == 8
         for label in surface.findChildren(QLabel):
             if not label.isVisible() or not label.text():
                 continue
@@ -422,17 +422,14 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.step_count_label.text() == "Step 1 of 9"
     assert "QFrame#non_home_shell_content_frame" in wizard.styleSheet()
     assert "QWidget#page_container_scroll_content" in wizard.styleSheet()
-    assert wizard.step_workspace.isAncestorOf(wizard.progress_panel_shell)
+    assert wizard.progress_steps.parentWidget() is wizard
     assert wizard.step_workspace.isAncestorOf(wizard.step_content_anchor)
     assert wizard.step_content_anchor.isAncestorOf(wizard.content_stack)
     assert wizard.step_workspace.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Expanding
     assert wizard.step_workspace.maximumHeight() <= wizard.shell.page_container.scroll_area.height()
-    assert wizard.progress_panel_shell.sizePolicy().verticalPolicy() == (QSizePolicy.Policy.Fixed)
-    progress_top = wizard.progress_panel_shell.mapTo(
-        wizard.step_workspace,
-        wizard.progress_panel_shell.rect().topLeft(),
-    ).y()
-    assert progress_top <= 12
+    assert wizard.progress_steps.sizePolicy().verticalPolicy() == QSizePolicy.Policy.Expanding
+    assert wizard.progress_steps.geometry().right() < wizard.shell.x()
+    assert wizard.progress_steps.y() == 0
     assert window.conditions_page.shell is None
     assert window.assets_page.shell.footer_strip.isVisible() is False
     assert window.run_page.shell.footer_strip.isVisible() is False
@@ -652,18 +649,13 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             }[step_key]
         assert first_panel.isVisible()
         panel_top = first_panel.mapTo(surface, first_panel.rect().topLeft()).y()
-        assert panel_top == 24, step_key
+        assert panel_top == 8, step_key
         first_visible_tops.append(first_panel.mapTo(wizard, first_panel.rect().topLeft()).y())
-        assert surface.layout().contentsMargins().top() == 24
-        assert surface.layout().contentsMargins().bottom() == 24
+        assert surface.layout().contentsMargins().top() == 8
+        assert surface.layout().contentsMargins().bottom() == 8
         workspace_heights.append(wizard.step_workspace.height())
         workspace_tops.append(wizard.step_workspace.mapTo(wizard, QPoint()).y())
-        progress_tops.append(
-            wizard.progress_panel_shell.mapTo(
-                wizard.step_workspace,
-                wizard.progress_panel_shell.rect().topLeft(),
-            ).y()
-        )
+        progress_tops.append(wizard.progress_steps.mapTo(wizard, QPoint()).y())
         if step_key != "review":
             back_button_lefts.append(
                 wizard.setup_wizard_back_button.mapTo(
@@ -712,9 +704,7 @@ def test_major_tabs_share_page_container_width_presets(
     assert window.setup_wizard_page.step_workspace.sizePolicy().verticalPolicy() == (
         QSizePolicy.Policy.Expanding
     )
-    assert window.setup_wizard_page.step_workspace.isAncestorOf(
-        window.setup_wizard_page.progress_panel_shell
-    )
+    assert window.setup_wizard_page.progress_steps.parentWidget() is window.setup_wizard_page
     assert window.conditions_page.embedded is True
     assert window.conditions_page.shell is None
     assert window.assets_page.shell.page_container.width_preset == "full"

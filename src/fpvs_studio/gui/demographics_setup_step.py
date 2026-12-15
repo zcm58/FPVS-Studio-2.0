@@ -7,8 +7,8 @@ from html import escape
 from uuid import uuid4
 
 from pydantic import ValidationError
-from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QDropEvent
+from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QDropEvent, QHideEvent, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QStackedWidget,
     QVBoxLayout,
@@ -40,12 +41,15 @@ from fpvs_studio.core.demographics import (
 from fpvs_studio.gui.components import (
     MoveFeedbackList,
     mark_compact_action,
-    mark_error_text,
+    mark_destructive_action,
     mark_primary_action,
     mark_secondary_action,
+    mark_text_role,
 )
+from fpvs_studio.gui.demographics_form import DemographicsForm
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.run_page import ParticipantNumberDialog
+from fpvs_studio.gui.setup_outline import NAME_ROLE, SUMMARY_ROLE, OutlineDelegate
 from fpvs_studio.gui.window_layout import SectionCard
 
 _RESPONSE_TYPES: dict[DemographicsQuestionKind, str] = {
@@ -91,6 +95,105 @@ class _QuestionDraft:
         )
 
 
+class _AnswerPreview(QFrame):
+    """Use launch controls for exactly one draft. Never read or store their values."""
+
+    def __init__(self, parent: QWidget, error_label: QLabel) -> None:
+        super().__init__(parent)
+        self.setObjectName("demographics_preview")
+        self.setMinimumWidth(244)
+        self._draft: _QuestionDraft | None = None
+        self.form: DemographicsForm | None = None
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self.refresh)
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(16, 14, 16, 16)
+        self._layout.setSpacing(12)
+        title = QLabel("Participant preview", self)
+        title.setObjectName("demographics_preview_title")
+        mark_text_role(title, "sectionTitle")
+        self._layout.addWidget(title)
+        self.message = QLabel(self)
+        self.message.hide()
+        self.message.setWordWrap(True)
+        self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.message.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        mark_text_role(self.message, "supporting")
+        self._layout.addWidget(self.message, 1)
+        self._layout.addWidget(error_label, 1, Qt.AlignmentFlag.AlignTop)
+        self._error_label = error_label
+        self.note = QLabel("Preview answers are never saved.", self)
+        self.note.setWordWrap(True)
+        mark_text_role(self.note, "metadata")
+        self._layout.addWidget(self.note)
+
+    def select(self, draft: _QuestionDraft | None) -> None:
+        self._draft = draft
+        self.setVisible(draft is not None)
+        self._timer.stop()
+        if self.isVisible():
+            self.refresh()
+
+    def schedule_update(self) -> None:
+        # Coalesce typing without queuing work while a different step is open.
+        if self.isVisible():
+            self._timer.start(90)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self._timer.start(0)
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._timer.stop()
+        self._clear()
+        super().hideEvent(event)
+
+    def _clear(self) -> None:
+        if self.form is not None:
+            self._layout.removeWidget(self.form)
+            self.form.hide()
+            self.form.deleteLater()
+            self.form = None
+
+    def refresh(self) -> None:
+        self._timer.stop()
+        self._clear()
+        if self._draft is None or not self.isVisible():
+            return
+        try:
+            question = self._draft.validate()
+        except ValidationError as error:
+            message, _ = _draft_error(self._draft, error)
+            self.message.setText(message)
+            self.message.setVisible(self._error_label.isHidden())
+            self.note.hide()
+            return
+        self.message.hide()
+        self.form = DemographicsForm([question], self, prompt_width=None)
+        self._layout.insertWidget(1, self.form, 1)
+        self.note.show()
+
+
+def _draft_error(
+    draft: _QuestionDraft, error: ValidationError,
+) -> tuple[str, tuple[str | int, ...]]:
+    issue = error.errors()[0]
+    location = issue["loc"]
+    message = issue["msg"].removeprefix("Value error, ")
+    if location and location[0] == "prompt":
+        if not draft.prompt.strip():
+            message = "Enter the question wording."
+        elif len(draft.prompt.strip()) > DEMOGRAPHICS_PROMPT_LIMIT:
+            message = f"Keep questions to {DEMOGRAPHICS_PROMPT_LIMIT} characters."
+    elif location and location[0] == "options" and len(location) > 1:
+        message = f"Option {int(location[1]) + 1}. {message}"
+    elif not location and draft.kind in DEMOGRAPHICS_OPTION_KINDS:
+        location = ("options",)
+    return message, location
+
+
 class _QuestionOutline(MoveFeedbackList):
     order_changed = Signal(object)
 
@@ -108,11 +211,12 @@ class _QuestionEditor(SectionCard):
         super().__init__(
             title="Question", object_name="setup_demographics_editor", framed=False, parent=parent,
         )
-        self.card_layout.setContentsMargins(0, 0, 0, 0)
+        self.card_layout.setContentsMargins(16, 14, 16, 14)
+        self.body_layout.setSpacing(10)
+        mark_text_role(self.title_label, "sectionTitle")
         self._draft: _QuestionDraft | None = None
         self._option_edits: list[QLineEdit] = []
 
-        prompt_row = QHBoxLayout()
         self.prompt_edit = QLineEdit(self)
         self.prompt_edit.setPlaceholderText("Enter a question")
         self.prompt_edit.setAccessibleName("Question wording")
@@ -124,15 +228,28 @@ class _QuestionEditor(SectionCard):
         self.kind_combo.currentIndexChanged.connect(self._kind_changed)
         self.required_checkbox = QCheckBox("Required", self)
         self.required_checkbox.toggled.connect(lambda value: self._set_value("required", value))
-        prompt_row.addWidget(self.prompt_edit, 1)
-        prompt_row.addWidget(self.kind_combo)
-        prompt_row.addWidget(self.required_checkbox)
-        self.body_layout.addLayout(prompt_row)
+        self.body_layout.addWidget(self.prompt_edit)
+        response = QLabel("Response type", self)
+        response.setBuddy(self.kind_combo)
+        mark_text_role(response, "subsectionTitle")
+        self.body_layout.addWidget(response)
+        response_row = QHBoxLayout()
+        response_row.setSpacing(12)
+        response_row.addWidget(self.kind_combo, 1)
+        response_row.addWidget(self.required_checkbox)
+        self.body_layout.addLayout(response_row)
+        self.fixation_note = QLabel("A Yes answer selects accessible fixation colors.", self)
+        self.fixation_note.setWordWrap(True)
+        mark_text_role(self.fixation_note, "supporting")
+        self.body_layout.addWidget(self.fixation_note)
 
         self.options_panel = QWidget(self)
         option_layout = QVBoxLayout(self.options_panel)
         option_layout.setContentsMargins(0, 0, 0, 0)
         option_layout.setSpacing(6)
+        options_title = QLabel("Answer options", self.options_panel)
+        mark_text_role(options_title, "subsectionTitle")
+        option_layout.addWidget(options_title)
         self.options_scroll = QScrollArea(self.options_panel)
         self.options_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self.options_scroll.setWidgetResizable(True)
@@ -140,6 +257,7 @@ class _QuestionEditor(SectionCard):
         self.options_scroll.setAccessibleName("Answer options")
         self.options_scroll.setMinimumHeight(70)
         self.options_content = QWidget(self.options_scroll)
+        self.options_content.setObjectName("demographics_options")
         self.option_rows = QVBoxLayout(self.options_content)
         self.option_rows.setContentsMargins(0, 0, 0, 0)
         self.option_rows.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -162,6 +280,7 @@ class _QuestionEditor(SectionCard):
         )
         self.scale_min_title = QLabel("Minimum", self.range_panel)
         self.scale_min_title.setBuddy(self.scale_min_combo)
+        mark_text_role(self.scale_min_title, "supporting")
         range_row.addWidget(self.scale_min_title)
         range_row.addWidget(self.scale_min_combo)
         self.scale_max_spin = QSpinBox(self.range_panel)
@@ -170,6 +289,7 @@ class _QuestionEditor(SectionCard):
         self.scale_max_spin.valueChanged.connect(lambda value: self._set_value("scale_max", value))
         maximum_title = QLabel("Maximum", self.range_panel)
         maximum_title.setBuddy(self.scale_max_spin)
+        mark_text_role(maximum_title, "supporting")
         range_row.addWidget(maximum_title)
         range_row.addWidget(self.scale_max_spin)
         range_row.addStretch(1)
@@ -198,12 +318,13 @@ class _QuestionEditor(SectionCard):
         self.error_label.setWordWrap(True)
         self.error_label.setTextFormat(Qt.TextFormat.PlainText)
         self.error_label.hide()
-        mark_error_text(self.error_label)
-        self.body_layout.addWidget(self.error_label)
+        self.error_label.setObjectName("demographics_error")
+        mark_text_role(self.error_label, "body")
+        self.error_label.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
 
         self.action_bar = QWidget(parent)
         actions_layout = QHBoxLayout(self.action_bar)
-        actions_layout.setContentsMargins(0, 0, 0, 0)
+        actions_layout.setContentsMargins(16, 10, 14, 10)
         actions_layout.setSpacing(8)
         self.add_option_button = QPushButton("Add option", self.action_bar)
         self.add_option_button.clicked.connect(self._add_option)
@@ -217,6 +338,7 @@ class _QuestionEditor(SectionCard):
             mark_secondary_action(button)
             mark_compact_action(button)
             actions_layout.addWidget(button)
+        mark_destructive_action(self.remove_button)
         actions_layout.insertStretch(2, 1)
 
     def set_draft(self, draft: _QuestionDraft) -> None:
@@ -305,7 +427,9 @@ class _QuestionEditor(SectionCard):
             row = QWidget(self.options_content)
             layout = QHBoxLayout(row)
             layout.setContentsMargins(0, 0, 0, 0)
-            layout.addWidget(QLabel(marker, row))
+            icon = QLabel(marker, row)
+            mark_text_role(icon, "supporting")
+            layout.addWidget(icon)
             edit = QLineEdit(value, row)
             edit.setPlaceholderText(f"Option {index + 1}")
             edit.setAccessibleName(f"Option {index + 1}")
@@ -326,7 +450,9 @@ class _QuestionEditor(SectionCard):
         QWidget.setTabOrder(previous_control, self.add_option_button)
         other_enabled = self._draft.allow_other and self._draft.kind in DEMOGRAPHICS_OTHER_KINDS
         if other_enabled:
-            self.option_rows.addWidget(QLabel(f"{marker}  Other (free text)", self.options_content))
+            other = QLabel(f"{marker}  Other (free text)", self.options_content)
+            mark_text_role(other, "supporting")
+            self.option_rows.addWidget(other)
         self.other_button.setText("Remove Other" if other_enabled else "Add Other")
         self.add_option_button.setEnabled(
             len(self._draft.options) < DEMOGRAPHICS_OPTION_COUNT_LIMIT,
@@ -380,10 +506,18 @@ class DemographicsSetupStep(QWidget):
         self._committed: list[_QuestionDraft] = []
         self._draft: list[_QuestionDraft] = []
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(12)
-        toolbar = QHBoxLayout()
+        self.setObjectName("demographics_workspace")
+        workspace = QGridLayout(self)
+        workspace.setContentsMargins(0, 0, 0, 0)
+        workspace.setSpacing(0)
+        workspace.setColumnStretch(0, 25)
+        workspace.setColumnStretch(1, 44)
+        workspace.setColumnStretch(2, 31)
+        workspace.setRowStretch(1, 1)
+        tools = QFrame(self)
+        tools.setObjectName("demographics_toolbar")
+        toolbar = QHBoxLayout(tools)
+        toolbar.setContentsMargins(14, 10, 14, 10)
         toolbar.setSpacing(8)
         self.add_button = QPushButton("Add question", self)
         mark_primary_action(self.add_button)
@@ -395,7 +529,7 @@ class DemographicsSetupStep(QWidget):
         self.discard_button.setToolTip("Revert unapplied questionnaire edits.")
         self.restore_defaults_button = QPushButton("Restore defaults", self)
         self.restore_defaults_button.setToolTip("Replace all questions with the Studio defaults.")
-        self.preview_button = QPushButton("Preview", self)
+        self.preview_button = QPushButton("Preview questionnaire", self)
         self.preview_button.setToolTip("Try the participant questionnaire.")
         for button in (self.discard_button, self.restore_defaults_button, self.preview_button):
             mark_secondary_action(button)
@@ -404,17 +538,22 @@ class DemographicsSetupStep(QWidget):
         self.discard_button.clicked.connect(self._discard_draft)
         self.restore_defaults_button.clicked.connect(self._restore_defaults)
         self.preview_button.clicked.connect(self._preview)
-        layout.addLayout(toolbar)
+        workspace.addWidget(tools, 0, 0, 1, 3)
 
-        workspace = QGridLayout()
-        workspace.setHorizontalSpacing(16)
-        workspace.setVerticalSpacing(8)
-        workspace.setColumnStretch(1, 1)
-        workspace.setRowStretch(0, 1)
-        outline = SectionCard(title="Questions", framed=False, parent=self)
-        outline.setMaximumWidth(265)
-        outline.card_layout.setContentsMargins(0, 0, 0, 0)
+        outline = QFrame(self)
+        outline.setObjectName("demographics_outline")
+        outline.setMinimumWidth(214)
+        outline_layout = QVBoxLayout(outline)
+        outline_layout.setContentsMargins(0, 0, 0, 0)
+        outline_layout.setSpacing(0)
+        self.questions_title = QLabel("Questions", outline)
+        self.questions_title.setContentsMargins(14, 14, 14, 12)
+        mark_text_role(self.questions_title, "sectionTitle")
+        outline_layout.addWidget(self.questions_title)
         self.question_list = _QuestionOutline(outline)
+        self.question_list.setObjectName("demographics_questions")
+        self.question_list.setItemDelegate(OutlineDelegate(self.question_list))
+        self.question_list.setMouseTracking(True)
         self.question_list.setAccessibleName("Questions in presentation order")
         self.question_list.setToolTip("Drag to change the question order.")
         self.question_list.setTextElideMode(Qt.TextElideMode.ElideRight)
@@ -424,8 +563,14 @@ class DemographicsSetupStep(QWidget):
         self.question_list.setDropIndicatorShown(True)
         self.question_list.currentRowChanged.connect(self._select_question)
         self.question_list.order_changed.connect(self._sync_outline_order)
-        outline.body_layout.addWidget(self.question_list, 1)
+        outline_layout.addWidget(self.question_list, 1)
+        workspace.addWidget(outline, 1, 0)
+
+        footer = QFrame(self)
+        footer.setObjectName("demographics_footer")
+        workspace.addWidget(footer, 2, 0, 1, 3)
         move_buttons = QHBoxLayout()
+        move_buttons.setContentsMargins(14, 10, 8, 10)
         move_buttons.setSpacing(8)
         self.move_up_button = QPushButton("Move up", self)
         self.move_down_button = QPushButton("Move down", self)
@@ -435,8 +580,7 @@ class DemographicsSetupStep(QWidget):
             move_buttons.addWidget(button)
             button.clicked.connect(lambda _checked=False, direction=offset: self._move(direction))
         move_buttons.addStretch(1)
-        workspace.addWidget(outline, 0, 0)
-        workspace.addLayout(move_buttons, 1, 0)
+        workspace.addLayout(move_buttons, 2, 0)
 
         self.editor = _QuestionEditor(self)
         self.editor.changed.connect(self._question_changed)
@@ -447,9 +591,12 @@ class DemographicsSetupStep(QWidget):
         self.editor_stack = QStackedWidget(self)
         self.editor_stack.addWidget(self.editor)
         self.editor_stack.addWidget(self.empty_label)
-        workspace.addWidget(self.editor_stack, 0, 1)
-        workspace.addWidget(self.editor.action_bar, 1, 1)
-        layout.addLayout(workspace, 1)
+        mark_text_role(self.empty_label, "sectionTitle")
+        workspace.addWidget(self.editor_stack, 1, 1)
+        self.preview = _AnswerPreview(self, self.editor.error_label)
+        self.editor.kind_combo.currentIndexChanged.connect(self.preview.refresh)
+        workspace.addWidget(self.preview, 1, 2)
+        workspace.addWidget(self.editor.action_bar, 2, 1, 1, 2)
         self._discard_draft()
 
     @staticmethod
@@ -491,6 +638,7 @@ class DemographicsSetupStep(QWidget):
         self._update_draft_actions()
 
     def _rebuild_outline(self, row: int) -> None:
+        self.questions_title.setText(f"Questions ({len(self._draft)})")
         self.question_list.reset_move_feedback()
         with QSignalBlocker(self.question_list):
             self.question_list.clear()
@@ -506,32 +654,46 @@ class DemographicsSetupStep(QWidget):
     def _update_item(self, item: QListWidgetItem, row: int, draft: _QuestionDraft) -> None:
         prompt = draft.prompt.strip() or "Untitled question"
         label = f"{row + 1}. {prompt}"
-        detail = _RESPONSE_TYPES[draft.kind]
-        if draft.id == "colorblind" and any(
-            question.id == draft.id and question.prompt == prompt and question.kind == draft.kind
-            for question in self._defaults
-        ):
-            detail += ". A Yes answer selects accessible fixation colors."
-        item.setText(f"⋮⋮  {label}")
+        required = "Required" if draft.required else "Optional"
+        detail = f"{_RESPONSE_TYPES[draft.kind]} · {required}"
+        item.setText(label)
+        item.setSizeHint(QSize(0, 54))
         item.setData(Qt.ItemDataRole.UserRole, draft.id)
+        item.setData(NAME_ROLE, label)
+        item.setData(SUMMARY_ROLE, detail)
+        if self._controls_fixation(draft):
+            detail += ". A Yes answer selects accessible fixation colors."
         item.setToolTip(f"<p>{escape(label)}<br>{detail}</p>")
         item.setData(Qt.ItemDataRole.AccessibleTextRole, f"{label} {detail}")
+
+    def _controls_fixation(self, draft: _QuestionDraft) -> bool:
+        return draft.id == "colorblind" and any(
+            question.id == draft.id and question.prompt == draft.prompt.strip()
+            and question.kind == draft.kind for question in self._defaults
+        )
 
     def _select_question(self, row: int) -> None:
         self.move_up_button.setEnabled(row > 0)
         self.move_down_button.setEnabled(0 <= row < len(self._draft) - 1)
         self.editor_stack.setCurrentWidget(self.editor if row >= 0 else self.empty_label)
         self.editor.action_bar.setVisible(row >= 0)
+        draft = None
         if row >= 0:
             current = self.question_list.item(row).data(Qt.ItemDataRole.UserRole)
             draft = next((question for question in self._draft if question.id == current), None)
             if draft is not None:
+                self.editor.title_label.setText(f"Question {row + 1}")
                 self.editor.set_draft(draft)
+                self.editor.fixation_note.setVisible(self._controls_fixation(draft))
+        self.preview.select(draft)
 
     def _question_changed(self) -> None:
         row = self.question_list.currentRow()
         if row >= 0:
-            self._update_item(self.question_list.item(row), row, self._draft[row])
+            draft = self._draft[row]
+            self._update_item(self.question_list.item(row), row, draft)
+            self.editor.fixation_note.setVisible(self._controls_fixation(draft))
+            self.preview.schedule_update()
         self._update_draft_actions()
 
     def _update_draft_actions(self) -> None:
@@ -594,20 +756,10 @@ class DemographicsSetupStep(QWidget):
             try:
                 questions.append(draft.validate())
             except ValidationError as error:
-                issue = error.errors()[0]
-                location = issue["loc"]
-                message = issue["msg"].removeprefix("Value error, ")
-                if location and location[0] == "prompt":
-                    if not draft.prompt.strip():
-                        message = "Enter the question wording."
-                    elif len(draft.prompt.strip()) > DEMOGRAPHICS_PROMPT_LIMIT:
-                        message = f"Keep questions to {DEMOGRAPHICS_PROMPT_LIMIT} characters."
-                elif location and location[0] == "options" and len(location) > 1:
-                    message = f"Option {int(location[1]) + 1}. {message}"
-                elif not location and draft.kind in DEMOGRAPHICS_OPTION_KINDS:
-                    location = ("options",)
+                message, location = _draft_error(draft, error)
                 self.question_list.setCurrentRow(index)
                 self.editor.show_error(message, location)
+                self.preview.refresh()
                 return None
         return questions
 

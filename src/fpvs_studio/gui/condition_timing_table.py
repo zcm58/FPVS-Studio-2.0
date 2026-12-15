@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QShowEvent
+from PySide6.QtGui import QFont, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDoubleSpinBox,
@@ -44,6 +44,7 @@ from fpvs_studio.core.session_ordering import (
     validate_saved_condition_order,
 )
 from fpvs_studio.gui.components import (
+    CompactDecimalSpinBox,
     mark_compact_action,
     mark_error_text,
     mark_primary_action,
@@ -91,8 +92,11 @@ class ConditionTimingTable(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        shared = QHBoxLayout()
-        shared.setSpacing(12)
+        toolbar = QWidget(self)
+        toolbar.setProperty("timingToolbar", "true")
+        shared = QHBoxLayout(toolbar)
+        shared.setContentsMargins(14, 12, 14, 14)
+        shared.setSpacing(14)
         if refresh_controls is not None:
             shared.addWidget(refresh_controls, 0, Qt.AlignmentFlag.AlignBottom)
         heading = QLabel("Shared stimulus frequency", self)
@@ -134,19 +138,25 @@ class ConditionTimingTable(QWidget):
         self.discard_button.clicked.connect(self.discard_pending_edits)
         shared.addWidget(self.discard_button, 0, Qt.AlignmentFlag.AlignBottom)
         shared.addWidget(self.apply_button, 0, Qt.AlignmentFlag.AlignBottom)
-        layout.addLayout(shared)
+        layout.addWidget(toolbar)
         self.table = QTableWidget(0, 7, self)
         self.table.setObjectName("condition_frequency_table")
         self.table.setHorizontalHeaderLabels([
             "Condition", "Frequency", "Stream duration", "Presentations",
-            "Total stimulation", "Frequency source", "",
+            "Total stimulation", "Source", "",
         ])
+        name_header = self.table.horizontalHeaderItem(0)
+        source_header = self.table.horizontalHeaderItem(5)
+        assert name_header is not None and source_header is not None
+        name_header.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        source_header.setToolTip("Source of the stimulus frequency")
+        self.table.setWordWrap(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(36)
+        self.table.verticalHeader().setDefaultSectionSize(44)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column in (1, 2, 3, 4, 5, 6):
@@ -178,13 +188,13 @@ class ConditionTimingTable(QWidget):
             self.refresh()
 
     def _frequency_spin(self, name: str) -> QDoubleSpinBox:
-        spin = QDoubleSpinBox(self)
+        spin = CompactDecimalSpinBox(self)
         spin.setObjectName(name)
         spin.setRange(0.01, 500)
         spin.setDecimals(4)
         spin.setSingleStep(0.1)
         spin.setSuffix(" Hz")
-        spin.setMinimumWidth(112)
+        spin.setMinimumWidth(136)
         spin.setKeyboardTracking(False)
         return spin
 
@@ -229,6 +239,9 @@ class ConditionTimingTable(QWidget):
         for row, condition in enumerate(conditions):
             name = QTableWidgetItem(condition.name)
             name.setToolTip(condition.name)
+            font = self.table.font()
+            font.setWeight(QFont.Weight.DemiBold)
+            name.setFont(font)
             name.setData(Qt.ItemDataRole.AccessibleTextRole, condition.name)
             self.table.setItem(row, 0, name)
             spin = self._frequency_spin(f"condition_frequency_{condition.condition_id}")
@@ -241,7 +254,7 @@ class ConditionTimingTable(QWidget):
             )
             self.frequency_spins[condition.condition_id] = spin
             self.table.setCellWidget(row, 1, spin)
-            duration_spin = QDoubleSpinBox(self)
+            duration_spin = CompactDecimalSpinBox(self)
             duration_spin.setObjectName(f"condition_duration_{condition.condition_id}")
             duration_spin.setAccessibleName(f"Stream duration in seconds for {condition.name}")
             duration_spin.setRange(0, 1_000_000_000)
@@ -249,7 +262,7 @@ class ConditionTimingTable(QWidget):
             duration_spin.setSuffix(" s")
             duration_spin.setSingleStep(1)
             duration_spin.setKeyboardTracking(False)
-            duration_spin.setMinimumWidth(124)
+            duration_spin.setMinimumWidth(166)
             self.duration_spins[condition.condition_id] = duration_spin
             duration_spin.valueChanged.connect(
                 lambda value, key=condition.condition_id: self._duration_changed(key, value),
@@ -283,15 +296,20 @@ class ConditionTimingTable(QWidget):
             count_spin.setMinimumWidth(count_spin.sizeHint().width())
             total_label = QLabel(self)
             total_label.setAccessibleName(f"Total stimulation for {condition.name}")
-            total_label.setMinimumWidth(110)
+            total_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            total_label.setMinimumWidth(100)
             self.total_stimulation_labels[condition.condition_id] = total_label
             self.table.setCellWidget(row, 4, total_label)
             source = QLabel(self)
-            source.setMinimumWidth(64)
+            source.setMinimumWidth(62)
+            source.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            source.setProperty("setupMetricLabel", "true")
+            source.setAccessibleName(f"Frequency source for {condition.name}")
             self.source_labels[condition.condition_id] = source
             self.table.setCellWidget(row, 5, source)
             reset = QPushButton("Use shared", self)
             reset.setAutoDefault(False)
+            reset.setToolTip("Replace this condition's custom frequency with the shared frequency.")
             reset.setAccessibleName(f"Use shared frequency for {condition.name}")
             reset.clicked.connect(
                 lambda _checked=False, key=condition.condition_id: self._reset(key),
@@ -301,13 +319,13 @@ class ConditionTimingTable(QWidget):
             self.reset_buttons[condition.condition_id] = reset
             self.table.setCellWidget(row, 6, reset)
             self.table.setRowHeight(
-                row, max(36, spin.sizeHint().height(), reset.sizeHint().height()),
+                row, max(44, spin.sizeHint().height() + 2, reset.sizeHint().height() + 2),
             )
         self._fit_timing_columns()
         self.table.setMinimumHeight(
             self.table.horizontalHeader().sizeHint().height()
             + sum(self.table.rowHeight(row) for row in range(min(3, len(conditions))))
-            + (36 if not conditions else 0) + 2 * self.table.frameWidth(),
+            + (44 if not conditions else 0) + 2 * self.table.frameWidth(),
         )
         self._syncing = False
         self._sync_duration_cells()

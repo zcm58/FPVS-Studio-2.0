@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QLocale, Qt, QTimer
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QMessageBox
 from tests.gui.helpers import assert_visible_children_within_parent
 
@@ -17,6 +18,7 @@ from fpvs_studio.core.masking import (
     add_masking_catch_condition,
 )
 from fpvs_studio.core.masking_presets import MASKING_COLORS, create_masking_modifier
+from fpvs_studio.core.task_models import TaskOccurrence
 from fpvs_studio.gui import condition_modifier_dialog
 from fpvs_studio.gui.condition_modifier_dialog import ConditionModifierDialog
 from fpvs_studio.gui.condition_pages import ConditionsPage
@@ -24,6 +26,8 @@ from fpvs_studio.gui.condition_task_dialog import ConditionTaskDialog
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.masking_source_dialog import MaskingSourceDialog
 from fpvs_studio.gui.modifier_library_dialog import ModifierLibraryDialog
+from fpvs_studio.gui.participant_sequence import PAGE, STREAM
+from fpvs_studio.gui.workspace_dialog import WorkspaceDialog
 
 
 def _fit(widget) -> None:
@@ -59,15 +63,8 @@ def test_masking_tabs_fit_and_edits_preserve_native_sources(
     dialog.show()
     dialog.tabs.setCurrentIndex(1)
     assert dialog.settings_stack.currentIndex() == 2
-    assert dialog.advanced_toggle.isChecked()
-    assert dialog.screens_button.isVisible()
-    dialog.advanced_toggle.setChecked(False)
-    assert not dialog.screens_button.isVisible()
-    assert not dialog.tabs.isVisible()
-    assert not dialog.scope_button.isVisible()
-    assert dialog.question_overview.isVisible()
-    assert dialog.question_flow_label.text() == "Expand Advanced modifiers to edit this activity."
-    dialog.advanced_toggle.setChecked(True)
+    assert dialog.tabs.tabText(1) == "Activity settings"
+    assert dialog.edit_questions_button.isVisible()
     assert dialog.screens_button.isVisible()
     assert dialog.tabs.isVisible()
     assert dialog.scope_button.isVisible()
@@ -98,7 +95,7 @@ def test_masking_tabs_fit_and_edits_preserve_native_sources(
     )
     before = dialog._definitions[dialog._selected_id].model_copy(deep=True)
     assert "does not rewrite participant instructions" in dialog.masking_catch_help.text()
-    for tab in range(4):
+    for tab in range(dialog.tabs.count()):
         dialog.tabs.setCurrentIndex(tab)
         _fit(dialog)
         assert (dialog.width(), dialog.height()) == size
@@ -289,7 +286,7 @@ def test_masking_event_markers_update_variant_soa_and_catch_drafts_together(
     saved_project = (document.project_root / "project.json").read_bytes()
     dialog = ConditionModifierDialog(document, condition_id=condition_id)
     qtbot.addWidget(dialog)
-    assert dialog.modifier_list.count() == 1
+    assert {page.key for page in dialog._sequence()} == {dialog._selected_id, STREAM}
     assert "Applies to all Color SOAs and catch conditions" in (
         dialog.masking_event_triggers_checkbox.toolTip()
     )
@@ -572,7 +569,7 @@ def test_masking_color_appearance_applies_without_changing_task_content(
     dialog.tabs.setCurrentIndex(1)
 
     def style_target(designer: ScreenDesignerDialog) -> None:
-        assert QApplication.activeModalWidget() is designer
+        assert designer.window() is dialog and designer.isVisible()
         assert designer.edits.state.step.step_id == "masking-identification"
         assert len(designer.board.pictures) == 4
         designer.select("option-red")
@@ -582,7 +579,7 @@ def test_masking_color_appearance_applies_without_changing_task_content(
         assert designer.result() == QDialog.DialogCode.Accepted, designer.message.text()
 
     def choose_target(tasks: ConditionTaskDialog) -> None:
-        assert QApplication.activeModalWidget() is tasks
+        assert tasks.window() is dialog and tasks.isVisible()
         tasks.phase_tabs.setCurrentWidget(tasks.post_editor)
         selector = tasks.post_editor.module_editor.step_selector
         index = selector.findData("masking-identification")
@@ -609,7 +606,7 @@ def test_masking_color_appearance_applies_without_changing_task_content(
                     editor.reject()
 
         QTimer.singleShot(0, interact)
-        return QDialog.exec(editor)
+        return WorkspaceDialog.exec(editor)
 
     monkeypatch.setattr(ScreenDesignerDialog, "exec", drive)
     monkeypatch.setattr(ConditionTaskDialog, "exec", drive)
@@ -688,3 +685,156 @@ def test_conditions_page_does_not_require_ordinary_sources_for_masking(
         page.base_source_value.toolTip() + page.base_source_value.text()
     )
     assert not page.base_import_button.isEnabled()
+
+
+def test_setup_opens_masking_at_stream_and_builds_linked_controls_on_selection(qtbot, tmp_path):
+    document, condition_id = _document(tmp_path)
+    document.save()
+    dialog = ConditionModifierDialog(document, condition_id=condition_id, start_on_stream=True)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    assert dialog._page.key == STREAM
+    assert dialog.tabs.count() == 1 and dialog.desk.board is None
+    assert "Activity settings" in dialog.scope_label.toolTip()
+    assert not dialog.desk.instructions_button.isVisible()
+    for _ in range(2):
+        dialog.modifier_list.setCurrentRow(1)
+        assert dialog.tabs.count() == 5 and dialog.desk.board.isVisible()
+        assert dialog.tabs.isTabVisible(dialog.masking_catch_tab_index)
+        dialog.tabs.setCurrentIndex(1)
+        assert dialog.settings_stack.currentIndex() == 2
+        dialog.modifier_list.setCurrentRow(3)
+        assert dialog._page.key == STREAM and dialog.desk.return_button.isVisible()
+    dialog.desk.return_button.click()
+    qtbot.waitUntil(lambda: not dialog.isVisible())
+    assert not document.dirty
+
+
+def test_masking_controls_keep_precision_with_compact_locale_values(qtbot, tmp_path):
+    document, condition_id = _document(tmp_path)
+    dialog = ConditionModifierDialog(document, condition_id=condition_id)
+    qtbot.addWidget(dialog)
+    spin = dialog.masking_background_spins[0]
+    assert spin.decimals() == 9
+    for language, expected in (("en_US", "-0.125"), ("de_DE", "-0,125")):
+        spin.setLocale(QLocale(language))
+        spin.setValue(-0.125)
+        assert spin.cleanText() == expected
+        spin.setValue(0.123456789)
+        assert spin.valueFromText(spin.text()) == 0.123456789
+        spin.setValue(0.0)
+        assert spin.cleanText() == "0"
+
+
+def test_masking_sequence_selects_the_identification_step_in_context(
+    qtbot, tmp_path: Path, monkeypatch,
+) -> None:
+    document, condition_id = _document(tmp_path)
+    original = document.project.model_dump_json()
+    dialog = ConditionModifierDialog(document, condition_id=condition_id)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    rows = [
+        dialog.modifier_list.item(index) for index in range(dialog.modifier_list.count())
+        if dialog.modifier_list.item(index).data(PAGE) is not None
+    ]
+    assert [row.data(PAGE).title for row in rows] == [
+        "Instructions", "Start fixation", "Stimulus stream", "Visibility rating",
+        "Target identification", "Frequency rating", "Break", "Break fixation", "Completion",
+    ]
+    assert rows[0].data(PAGE).timing == "Start of each group"
+    assert rows[-1].data(PAGE).timing == "End of each group"
+    dialog.modifier_list.setCurrentItem(rows[4])
+    assert len(dialog.desk.board.pictures) == 4
+    assert dialog.try_button.isEnabled()
+    assert dialog.edit_questions_button.isEnabled()
+    assert "Random positions" in dialog.rule_label.text()
+    assert "Selection advances" in dialog.rule_label.text()
+    assert "is preview only" in dialog.rule_label.text()
+    _fit(dialog)
+    dialog.try_button.click()
+    preview = dialog.desk._view
+    assert preview is not None, dialog.status.toolTip()
+    try:
+        qtbot.waitUntil(preview.isExposed)
+        QTest.keyClick(preview, Qt.Key.Key_Escape)
+        qtbot.waitUntil(lambda: dialog.desk._view is None)
+    finally:
+        dialog.desk.close_view()
+    assert document.project.model_dump_json() == original
+    inspected = []
+
+    def check_screen(editor: ConditionTaskDialog) -> int:
+        assert editor.phase_tabs.currentWidget() is editor.post_editor
+        inspected.append(editor.post_editor.module_editor.step_selector.currentData())
+        return int(QDialog.DialogCode.Rejected)
+
+    monkeypatch.setattr(ConditionTaskDialog, "exec", check_screen)
+    dialog.edit_questions_button.click()
+    assert inspected == ["masking-identification"]
+    dialog.reject()
+    assert document.project.model_dump_json() == original
+
+
+def test_direct_layout_and_task_editors_share_one_surface_and_cancel(
+    qtbot, tmp_path: Path, monkeypatch,
+) -> None:
+    from fpvs_studio.gui.screen_designer import ScreenDesignerDialog
+
+    document, condition_id = _document(tmp_path)
+    project = document.project.model_copy(deep=True)
+    binding = project.conditions[0].pre_task_bindings[0]
+    binding.replaces_condition_start_gate = False
+    binding.occurrence = TaskOccurrence.FIRST_OCCURRENCE
+    document.apply_condition_modifier_project(project)
+    original = document.project.model_dump_json()
+    workspace = ConditionModifierDialog(document, condition_id=condition_id)
+    qtbot.addWidget(workspace)
+    workspace.resize(1100, 720)
+    workspace.show()
+    items = workspace.modifier_list
+    target = next(
+        items.item(i) for i in range(items.count())
+        if items.item(i).text() == "Target identification"
+    )
+    items.setCurrentItem(target)
+    visited = []
+
+    def exercise(editor):
+        def check() -> None:
+            try:
+                assert editor.window() is workspace and editor.isVisible()
+                assert not workspace.modifier_list.isVisible()
+                if isinstance(editor, ConditionTaskDialog):
+                    visited.append(editor.post_editor.module_editor.step_selector.currentData())
+                else:
+                    visited.append(editor.edits.state.step.step_id)
+                    editor.select("option-green")
+                    editor.inspector.style_fields["radius"].setValue(17)
+                    if len(visited) == 3:
+                        editor.apply.click()
+                        return
+                qtbot.keyClick(editor, Qt.Key.Key_Escape)
+            finally:
+                if editor.isVisible():
+                    editor.reject()
+
+        QTimer.singleShot(0, check)
+        return WorkspaceDialog.exec(editor)
+
+    monkeypatch.setattr(ScreenDesignerDialog, "exec", exercise)
+    monkeypatch.setattr(ConditionTaskDialog, "exec", exercise)
+    for button in (workspace.edit_questions_button, workspace.design_button):
+        button.click()
+        assert workspace.modifier_list.isVisible()
+        assert workspace._page.title == "Target identification"
+        assert workspace._build_project().model_dump_json() == original
+    workspace.design_button.click()
+    assert visited == ["masking-identification"] * 3
+    styled = workspace._page.step.screen_designs["step"]
+    assert styled.elements["option-green"].style.radius == 17
+    assert workspace._build_project().conditions == project.conditions
+    assert document.project.model_dump_json() == original
+    workspace.reject()
+    assert document.project.model_dump_json() == original

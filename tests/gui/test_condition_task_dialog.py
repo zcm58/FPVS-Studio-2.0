@@ -902,7 +902,10 @@ def test_task_screen_designer_stages_picture_until_apply_tasks(
 
     def edit_picture(designer: ScreenDesignerDialog, *, apply: bool) -> None:
         try:
-            assert QApplication.activeModalWidget() is designer
+            assert QApplication.activeModalWidget() is tasks
+            assert designer.window() is tasks
+            assert designer.isVisible()
+            assert not tasks.phase_tabs.isVisible()
             assert designer.parentWidget() is tasks
             assert designer.add_image.isVisible()
             designer.add_image.click()
@@ -932,7 +935,11 @@ def test_task_screen_designer_stages_picture_until_apply_tasks(
     tasks.appearance_button.click()
     staged = tasks.draft().pre_modules[0]
     step = staged.steps[0]
+    assert tasks.phase_tabs.isVisible()
     assert step.screen_designs["step"].columns == 1
+    qtbot.waitUntil(lambda: tasks.preview.board is not None and tasks.preview.board.isVisible())
+    assert len(tasks.preview.board.pictures) == 1
+    assert not tasks.preview.board.canvas.isVisible()
     assert len(step.options) == 1
     assert step.options[0].source_path == source
     assert not step.options[0].selectable
@@ -1323,7 +1330,8 @@ def test_conditions_step_opens_modifier_dialog_and_remains_nine_step_sized(
     QApplication.processEvents()
 
     assert step.task_button.isVisible()
-    assert step.task_summary_label.text() == "No modifiers"
+    assert step.task_button.text() == "Participant screens…"
+    assert step.task_summary_label.text() == "No added screens"
     qtbot.mouseClick(step.task_button, Qt.MouseButton.LeftButton)
     assert captures == [condition_id]
     assert len(window.setup_wizard_page.progress_step_labels) == 9

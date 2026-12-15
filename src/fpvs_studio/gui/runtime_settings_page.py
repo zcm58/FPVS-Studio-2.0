@@ -81,6 +81,7 @@ from fpvs_studio.gui.refresh_recommendation_dialog import (
     FRACTIONAL_60_TOOLBOX_NOTICE,
     check_windows_refresh,
 )
+from fpvs_studio.gui.setup_measurements import GeometryGuide
 from fpvs_studio.gui.window_helpers import (
     _RUNTIME_BACKGROUND_COLOR_PRESETS,
     _canonical_runtime_background_hex,
@@ -89,6 +90,7 @@ from fpvs_studio.gui.window_helpers import (
     _show_error_dialog,
 )
 from fpvs_studio.gui.workers import ProgressTask
+from fpvs_studio.gui.workspace_icons import color_swatch
 from fpvs_studio.runtime.display_refresh import (
     DisplayRefreshVerification,
     verify_primary_display_refresh,
@@ -147,9 +149,9 @@ class DisplaySettingsEditor(QWidget):
         self.detect_refresh_button.clicked.connect(self._start_refresh_detection)
         mark_secondary_action(self.detect_refresh_button)
 
-        self.refresh_verification_notice = QLabel(
-            "Opens a brief fullscreen check; your experiment will not start.",
-            self,
+        self.refresh_verification_notice = WrappedMessageLabel(self)
+        self.refresh_verification_notice.setText(
+            "The fullscreen check will not start the experiment."
         )
         self.refresh_verification_notice.setObjectName(
             _prefixed_object_name(object_name_prefix, "refresh_verification_notice")
@@ -179,7 +181,9 @@ class DisplaySettingsEditor(QWidget):
             _prefixed_object_name(object_name_prefix, "runtime_background_color_combo")
         )
         for label, background_hex in _RUNTIME_BACKGROUND_COLOR_PRESETS:
-            self.runtime_background_color_combo.addItem(label, userData=background_hex)
+            self.runtime_background_color_combo.addItem(
+                color_swatch(background_hex), label, userData=background_hex,
+            )
         self.runtime_background_color_combo.setToolTip(
             f"Neutral Gray ({SINUSOIDAL_NEUTRAL_BACKGROUND_COLOR}) is required whenever "
             "an image condition uses Contrast Modulation."
@@ -256,7 +260,8 @@ class DisplaySettingsEditor(QWidget):
         self.form_layout.addRow("Background", self.runtime_background_color_combo)
         self.form_layout.addRow(self.contrast_background_note_label)
         self.timing_summary_label.hide()
-        self.form_layout.addRow(self.timing_status_label)
+        if not editable:
+            self.form_layout.addRow(self.timing_status_label)
         if show_scope_label:
             self.form_layout.addRow(self.runtime_background_scope_label)
         else:
@@ -301,6 +306,9 @@ class DisplaySettingsEditor(QWidget):
         if self.card is None:
             target_layout.setContentsMargins(0, 0, 0, 0)
         target_layout.addWidget(self.form_container)
+        if editable:
+            # Reserve the actual wrapped height independently of the form's row cache.
+            target_layout.addWidget(self.timing_status_label)
         target_layout.addWidget(self.summary_container)
 
         if self.card is not None:
@@ -1297,6 +1305,8 @@ class ImageDisplaySizeEditor(QWidget):
         self.size_card.body_layout.addLayout(actions)
         self.calibration_card.body_layout.addLayout(self.calibration_form_layout)
         self.calibration_card.body_layout.addWidget(self.use_current_resolution_checkbox)
+        self.geometry_guide = GeometryGuide(self.calibration_card)
+        self.calibration_card.body_layout.addWidget(self.geometry_guide)
         QWidget.setTabOrder(self.geometry_mode_combo, self.width_degrees_spin)
         QWidget.setTabOrder(self.width_degrees_spin, self.height_degrees_spin)
         QWidget.setTabOrder(self.height_degrees_spin, self.viewing_distance_spin)
@@ -1331,6 +1341,27 @@ class ImageDisplaySizeEditor(QWidget):
             geometry.mode == ImageGeometryMode.NATURAL_ASPECT and geometry.width_degrees is None
         )
         self._image_size_controls.refresh()
+        screen_width_px = _display_screen_width_px(display)
+        screen = QApplication.primaryScreen() if display.use_current_screen_resolution else None
+        screen_height_px = (
+            round(screen.geometry().height() * screen.devicePixelRatio())
+            if screen else display.screen_height_px
+        )
+
+        def pixels(angle: float | None) -> int | None:
+            if angle is None or masking:
+                return None
+            return visual_angle_width_px(
+                degrees=angle,
+                viewing_distance_cm=display.viewing_distance_cm,
+                screen_width_cm=display.screen_width_cm,
+                screen_width_px=screen_width_px,
+            )
+
+        self.geometry_guide.set_geometry(
+            (screen_width_px, screen_height_px),
+            (pixels(geometry.width_degrees), pixels(geometry.height_degrees)),
+        )
         if masking:
             self.preview_value_label.setText(
                 "Calibrate the display here. Each masking modifier preserves its own "
@@ -1352,13 +1383,7 @@ class ImageDisplaySizeEditor(QWidget):
             degrees=display.stimulus_width_degrees,
             viewing_distance_cm=display.viewing_distance_cm,
         )
-        screen_width_px = _display_screen_width_px(display)
-        preview_width_px = visual_angle_width_px(
-            degrees=display.stimulus_width_degrees,
-            viewing_distance_cm=display.viewing_distance_cm,
-            screen_width_cm=display.screen_width_cm,
-            screen_width_px=screen_width_px,
-        )
+        preview_width_px = pixels(display.stimulus_width_degrees)
         if height_driven_natural:
             self.preview_value_label.setText(
                 f"{geometry.height_degrees:g} deg high; width follows each source image. "

@@ -40,6 +40,7 @@ from fpvs_studio.gui.window_helpers import (
     _set_form_row_visible,
     _show_error_dialog,
 )
+from fpvs_studio.gui.workspace_icons import color_swatch
 
 _BASE_COLOR_OPTIONS = (("Blue", "#0000FF"), ("White", "#FFFFFF"))
 _TARGET_COLOR_OPTIONS = (("Red", "#FF0000"),)
@@ -148,7 +149,7 @@ def _color_combo(*, object_name: str, tooltip: str, parent: QWidget) -> QComboBo
 
 def _populate_color_combo(combo: QComboBox, options: tuple[tuple[str, str], ...]) -> None:
     for label, color in options:
-        combo.addItem(label, userData=color)
+        combo.addItem(color_swatch(color), label, userData=color)
 
 
 def _select_color_combo_value(combo: QComboBox, color: str, *, fallback: str) -> None:
@@ -603,6 +604,25 @@ class FixationSettingsEditor(QWidget):
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
         )
         feasibility_layout.addWidget(self.fixation_feasibility_label)
+        self.condition_limits: QComboBox | None = None
+        self._shown_limits: tuple[tuple[str, str], ...] = ()
+        if compact and not framed and section_mode == "fixation":
+            # Keep the selected comparison local. It never changes the active condition.
+            self.condition_limits = QComboBox(feasibility_card)
+            self.condition_limits.setObjectName("fixation_condition_limits")
+            self.condition_limits.setAccessibleName("Compare per-condition change limits")
+            self.condition_limits.setToolTip("Compare the maximum changes for each condition")
+            self.condition_limits.setSizeAdjustPolicy(
+                QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+            )
+            self.condition_limits.setSizePolicy(
+                QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed,
+            )
+            self.condition_limits.setMinimumContentsLength(24)
+            self.condition_limits.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            feasibility_layout.setContentsMargins(14, 10, 14, 10)
+            feasibility_layout.setSpacing(8)
+            feasibility_layout.addWidget(self.condition_limits)
 
         self.fixation_adjustment_label = QLabel(self.fixation_panel)
         self.fixation_adjustment_label.setObjectName("fixation_adjustment_label")
@@ -662,6 +682,7 @@ class FixationSettingsEditor(QWidget):
                 self.fixation_response_panel,
                 self.fixation_appearance_panel,
             )
+        split_preview = compact and not framed and section_mode == "response" and show_preview
         if self._layout_mode == "single_column":
             settings_layout = QVBoxLayout()
             settings_layout.setContentsMargins(0, 0, 0, 0)
@@ -675,7 +696,9 @@ class FixationSettingsEditor(QWidget):
             settings_grid.setHorizontalSpacing(PAGE_SECTION_GAP)
             settings_grid.setVerticalSpacing(section_spacing)
             for index, panel in enumerate(visible_panels):
-                if compact and not framed:
+                if split_preview:
+                    settings_grid.addWidget(panel, index, 0)
+                elif compact and not framed:
                     settings_grid.addWidget(panel, index // 2, index % 2)
                 else:
                     settings_grid.addWidget(
@@ -687,8 +710,8 @@ class FixationSettingsEditor(QWidget):
             elif section_mode == "response" and not framed:
                 settings_grid.setColumnStretch(0, 4)
                 settings_grid.setColumnStretch(1, 3)
-                if compact and show_preview:
-                    settings_grid.setColumnStretch(2, 3)
+                if split_preview:
+                    settings_grid.setColumnStretch(1, 4)
             else:
                 settings_grid.setColumnStretch(0, 1)
                 settings_grid.setColumnStretch(1, 1)
@@ -733,7 +756,11 @@ class FixationSettingsEditor(QWidget):
             )
             if compact:
                 if section_mode == "response" and self._layout_mode == "grid":
-                    settings_grid.addWidget(self.preview_panel, 0, 2)
+                    if split_preview:
+                        self.preview_widget.setMaximumHeight(480)
+                        settings_grid.addWidget(self.preview_panel, 0, 1, 2, 1)
+                    else:
+                        settings_grid.addWidget(self.preview_panel, 0, 2)
                 else:
                     fixation_panel_layout.addWidget(self.preview_panel)
                 fixation_panel_layout.insertWidget(0, settings_column)
@@ -963,6 +990,24 @@ class FixationSettingsEditor(QWidget):
                 for row in guidance_rows
             )
         self.fixation_feasibility_label.setToolTip(details)
+        if self.condition_limits is not None:
+            limits = tuple(
+                (row.condition_id,
+                 f"Up to {row.recommended_max_color_changes_per_condition} changes"
+                 f"   ·   {row.condition_duration_seconds:g} s   ·   {row.condition_name}")
+                for row in (guidance_rows or ())
+            )
+            combo = self.condition_limits
+            if limits != self._shown_limits:
+                previous = combo.currentData()
+                self._shown_limits = limits
+                combo.clear()
+                for condition_id, summary in limits:
+                    combo.addItem(summary, userData=condition_id)
+                    combo.setItemData(combo.count() - 1, summary, Qt.ItemDataRole.ToolTipRole)
+                if limits:
+                    combo.setCurrentIndex(max(0, combo.findData(previous)))
+            combo.setVisible(len(limits) > 1)
 
     def _apply_recommended_change_cap(self) -> None:
         cap = self._recommended_change_cap

@@ -821,11 +821,11 @@ def test_setup_wizard_conditions_step_keeps_metadata_geometry_for_incomplete_con
     first = window.document.create_condition(name="Faces")
     step._select_condition(first)
     QApplication.processEvents()
-    metadata_size = step.condition_details_section.size()
+    metadata_size = step.identity_row.size()
     instructions_size = step.instructions_button.size()
     qtbot.mouseClick(step.add_condition_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
-    assert step.condition_details_section.size() == metadata_size
+    assert step.identity_row.size() == metadata_size
     assert step.instructions_button.size() == instructions_size
     assert step.instructions_button.isVisible()
     assert step.sources_row.isVisible()
@@ -870,7 +870,7 @@ def test_condition_scope_and_long_content_fit_minimum_setup_size(
 
     assert window.size().width() == 1120
     assert window.size().height() == 820
-    assert step.condition_scope_label.text() == "This condition"
+    assert step.condition_scope_label.text() == "Condition 1 of 1"
     assert not isinstance(step.condition_details_section, QFrame)
     assert not isinstance(step.all_conditions_section, QFrame)
     assert step.condition_scope_label.toolTip() == long_name.strip()
@@ -896,7 +896,11 @@ def test_condition_scope_and_long_content_fit_minimum_setup_size(
         instructions_bottom = step.instructions_button.mapTo(
             step.condition_details_section, step.instructions_button.rect().bottomLeft(),
         ).y()
-        assert step.condition_details_section.height() - instructions_bottom <= 24
+        sources_bottom = step.sources_row.mapTo(
+            step.condition_details_section, step.sources_row.rect().bottomLeft(),
+        ).y()
+        assert sources_bottom < step.inspector.y() < instructions_bottom
+        assert instructions_bottom <= step.condition_details_section.height() - 4
     else:
         _assert_visible_children_within_parent(step.words_panel)
 
@@ -1056,7 +1060,8 @@ def test_conditions_six_condition_layout_expands_with_aligned_panels(
         guide.refresh()
         QApplication.processEvents()
         # The queued wizard refresh can hide the hint and post another layout pass.
-        qtbot.waitUntil(lambda: step.condition_search_edit.y() == 0)
+        qtbot.waitUntil(lambda: not step.condition_list_hint.isVisible()
+                        and step.inspector.height() >= step.inspector.minimumSizeHint().height())
         assert (window.width(), window.height()) == target_size
         assert step.condition_list.count() == 6
         assert window.document.get_condition(selected_id).instructions == instructions
@@ -1106,11 +1111,16 @@ def test_conditions_six_condition_layout_expands_with_aligned_panels(
         details_top = step.condition_details_section.mapTo(
             step, step.condition_details_section.rect().topLeft()
         ).y()
-        assert abs(navigator_top - details_top) <= 1
+        header_top = step.condition_scope_label.mapTo(
+            step, step.condition_scope_label.rect().topLeft()
+        ).y()
+        assert abs(navigator_top - header_top) <= 1
+        assert details_top < header_top
         surface = guide.conditions_step_surface
         content_top = step.mapTo(surface, step.rect().topLeft()).y()
-        assert abs(content_top - 24) <= 1
-        assert abs(surface.height() - step.height() - 48) <= 2
+        margins = surface.layout().contentsMargins()
+        assert abs(content_top - margins.top()) <= 1
+        assert abs(surface.height() - step.height() - margins.top() - margins.bottom()) <= 2
         selected_item = step.condition_list.currentItem()
         assert selected_item is not None
         selected_rect = step.condition_list.visualItemRect(selected_item)
@@ -1599,11 +1609,11 @@ def _assert_manual_condition_actions_fit(window, step):
             instructions.text()
         ) + 16
     add_bounds, duplicate_bounds, remove_bounds = bounds
-    assert add_bounds.top() == duplicate_bounds.top()
-    assert add_bounds.right() < duplicate_bounds.left()
-    assert remove_bounds.top() > add_bounds.bottom()
-    assert remove_bounds.left() == add_bounds.left()
-    assert remove_bounds.right() == duplicate_bounds.right()
+    assert add_bounds.bottom() < duplicate_bounds.top()
+    assert duplicate_bounds.top() == remove_bounds.top()
+    assert duplicate_bounds.right() < remove_bounds.left()
+    assert duplicate_bounds.left() == add_bounds.left()
+    assert remove_bounds.right() == add_bounds.right()
     assert not step.add_catch_condition_button.isVisible()
     _assert_visible_children_within_parent(step)
     assert_setup_wizard_vertical_scrolling_disabled(window.setup_wizard_page)

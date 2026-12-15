@@ -50,7 +50,6 @@ from fpvs_studio.gui.components import (
     PAGE_SECTION_GAP,
     NonHomePageShell,
     SectionCard,
-    SetupProgressStepper,
     apply_setup_wizard_theme,
     configure_setup_form,
     mark_compact_action,
@@ -66,7 +65,7 @@ from fpvs_studio.gui.condition_setup_step import (
 )
 from fpvs_studio.gui.condition_timing_table import ConditionTimingTable
 from fpvs_studio.gui.demographics_setup_step import DemographicsSetupStep
-from fpvs_studio.gui.design_system import PAGE_MARGIN_X
+from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_stimuli import condition_image_set_requires_normalization
 from fpvs_studio.gui.image_normalization_dialog import ImageNormalizationDialog
@@ -75,6 +74,7 @@ from fpvs_studio.gui.project_overview_page import ProjectOverviewEditor
 from fpvs_studio.gui.run_page import RunPage
 from fpvs_studio.gui.runtime_settings_page import DisplaySettingsEditor, ImageDisplaySizeEditor
 from fpvs_studio.gui.session_pages import FixationSettingsEditor, SessionStructureEditor
+from fpvs_studio.gui.setup_navigation import SetupNavigation
 from fpvs_studio.gui.window_helpers import (
     LauncherReadinessReport,
     _coerce_exception,
@@ -84,6 +84,7 @@ from fpvs_studio.gui.window_helpers import (
     _timing_template_label,
 )
 from fpvs_studio.gui.workers import BackgroundTask, ProgressTask
+from fpvs_studio.gui.workspace_icons import workspace_icon
 from fpvs_studio.preprocessing.normalization import ImageNormalizationScan
 from fpvs_studio.support.error_explanations import describe_error
 
@@ -185,7 +186,7 @@ class _SetupStepSurface(_NaturalSizePanel):
         row_layout.addStretch(1)
         row_layout.addWidget(content, 10000)
         row_layout.addStretch(1)
-        layout.setContentsMargins(0, 24, 0, 24)
+        layout.setContentsMargins(0, 8, 0, 8)
         if expand_vertical:
             layout.addWidget(row, 1)
         else:
@@ -315,19 +316,34 @@ class SetupWizardPage(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.shell.page_container.scroll_area.verticalScrollBar().setEnabled(False)
-        self.shell.set_page_margins(PAGE_MARGIN_X, 12, PAGE_MARGIN_X, 6)
+        self.shell.set_page_margins(18, 14, 18, 8)
         self.shell.set_content_spacing(8)
-        title_row = QHBoxLayout()
-        title_row.setContentsMargins(12, 0, 12, 0)
+        heading = QWidget(self)
+        heading.setMaximumWidth(_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH)
+        title_row = QHBoxLayout(heading)
+        title_row.setContentsMargins(0, 0, 0, 0)
         self.shell.page_container.header_layout.removeWidget(self.shell.title_label)
         title_row.addWidget(self.shell.title_label, 1)
+        self.project_context = QLabel(self)
+        self.project_context.setTextFormat(Qt.TextFormat.PlainText)
+        self.project_context.setObjectName("workspace_project_name")
+        self.project_context.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        title_row.addWidget(self.project_context)
+        title_row.addSpacing(14)
         self.step_count_label = QLabel(self)
         self.step_count_label.setObjectName("setup_wizard_step_count")
         mark_text_role(self.step_count_label, "metadata")
         title_row.addWidget(self.step_count_label)
-        self.shell.page_container.header_layout.insertLayout(0, title_row)
+        header = QHBoxLayout()
+        header.setSpacing(0)
+        header.addStretch(1)
+        header.addWidget(heading, 10000)
+        header.addStretch(1)
+        self.shell.page_container.header_layout.insertLayout(0, header)
 
-        self.progress_steps = SetupProgressStepper(
+        self.progress_steps = SetupNavigation(
             tuple(
                 "Display Geometry" if key == "image_size" and is_masking_project(document.project)
                 else "Character Size" if key == "image_size" and is_letter_stream_project(document)
@@ -338,28 +354,10 @@ class SetupWizardPage(QWidget):
         self.progress_steps.step_requested.connect(self._go_to_step_from_progress)
         self.progress_step_labels = self.progress_steps.step_labels
 
-        progress_panel = QWidget(self)
-        progress_panel.setObjectName("setup_wizard_progress_panel")
-        progress_panel.setMaximumWidth(1400)
-        progress_panel.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.progress_panel = progress_panel
-        progress_layout = QVBoxLayout(progress_panel)
-        progress_layout.setContentsMargins(0, 0, 0, 0)
-        progress_layout.setSpacing(0)
-        progress_layout.addWidget(self.progress_steps)
-
-        progress_panel_shell = QWidget(self)
-        progress_panel_shell.setObjectName("setup_wizard_progress_panel_shell")
-        progress_panel_shell.setSizePolicy(
-            QSizePolicy.Policy.Expanding,
-            QSizePolicy.Policy.Fixed,
+        self.progress_steps.screens_requested.connect(self._open_participant_screens)
+        self.condition_setup_step.condition_list.currentItemChanged.connect(
+            self._refresh_screen_shortcut,
         )
-        progress_panel_shell_layout = QHBoxLayout(progress_panel_shell)
-        progress_panel_shell_layout.setContentsMargins(0, 0, 0, 0)
-        progress_panel_shell_layout.addStretch(1)
-        progress_panel_shell_layout.addWidget(progress_panel)
-        progress_panel_shell_layout.addStretch(1)
-        self.progress_panel_shell = progress_panel_shell
 
         self.step_stack = _CurrentWidgetStack(self)
         self.step_stack.setObjectName("setup_wizard_step_stack")
@@ -386,7 +384,7 @@ class SetupWizardPage(QWidget):
             QSizePolicy.Policy.Expanding,
         )
         self.step_workspace_layout = QVBoxLayout(self.step_workspace)
-        self.step_workspace_layout.setContentsMargins(12, 8, 12, 8)
+        self.step_workspace_layout.setContentsMargins(0, 0, 0, 0)
         self.step_workspace_layout.setSpacing(8)
 
         self.advanced_stack = _CurrentWidgetStack(self)
@@ -414,7 +412,6 @@ class SetupWizardPage(QWidget):
         step_content_layout.setSpacing(0)
         step_content_layout.addWidget(self.content_stack, 1)
 
-        self.step_workspace_layout.addWidget(progress_panel_shell, 0, Qt.AlignmentFlag.AlignTop)
         self.step_workspace_layout.addWidget(self.step_content_anchor, 1)
 
         self.setup_wizard_back_button = QPushButton("Back", self)
@@ -456,7 +453,7 @@ class SetupWizardPage(QWidget):
         button_row.setObjectName("setup_wizard_navigation_row")
         self.navigation_row = button_row
         button_layout = QHBoxLayout(button_row)
-        button_layout.setContentsMargins(PAGE_MARGIN_X, 0, PAGE_MARGIN_X, 2)
+        button_layout.setContentsMargins(18, 10, 18, 10)
         button_layout.setSpacing(PAGE_SECTION_GAP)
         button_layout.addWidget(self.setup_wizard_return_home_button)
         button_layout.addWidget(self.review_return_home_button)
@@ -467,12 +464,16 @@ class SetupWizardPage(QWidget):
 
         self.shell.add_content_widget(self.step_workspace, stretch=1)
 
-        layout = QVBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
-        layout.addWidget(self.shell, 1)
-        layout.addWidget(button_row)
-        layout.addWidget(self.shell.footer_strip)
+        layout.addWidget(self.progress_steps)
+        body = QVBoxLayout()
+        body.setSpacing(0)
+        body.addWidget(self.shell, 1)
+        body.addWidget(button_row)
+        body.addWidget(self.shell.footer_strip)
+        layout.addLayout(body, 1)
 
         self._document.project_changed.connect(self.schedule_refresh)
         self._document.manifest_changed.connect(self.schedule_refresh)
@@ -491,6 +492,14 @@ class SetupWizardPage(QWidget):
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
+        # Recover space on short work areas without changing form geometry or focus order.
+        compact = event.size().height() < 660
+        if compact != (event.oldSize().height() < 660) or not event.oldSize().isValid():
+            self.shell.set_page_margins(18, 5 if compact else 14, 18, 0 if compact else 8)
+            footer = self.navigation_row.layout()
+            assert footer is not None
+            inset = 5 if compact else 10
+            footer.setContentsMargins(18, inset, 18, inset)
         self._sync_guided_panel_height()
         QTimer.singleShot(0, self, self._sync_guided_panel_height)
 
@@ -791,7 +800,7 @@ class SetupWizardPage(QWidget):
         self.review_checklist_container.setMinimumWidth(700)
         self.review_checklist_layout = QGridLayout(self.review_checklist_container)
         self.review_checklist_layout.setContentsMargins(0, 0, 0, 0)
-        self.review_checklist_layout.setHorizontalSpacing(24)
+        self.review_checklist_layout.setHorizontalSpacing(12)
         self.review_checklist_layout.setVerticalSpacing(8)
         self.review_checklist_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         for column_index in range(2):
@@ -856,6 +865,15 @@ class SetupWizardPage(QWidget):
             return
         self._select_step(max(0, min(step_index, len(_WIZARD_STEPS) - 1)))
         self.refresh()
+
+    def _open_participant_screens(self) -> None:
+        if self._next_navigation_busy():
+            return
+        target = self._step_index_for_key("conditions")
+        if self._active_step_index != target:
+            self._go_to_step_from_progress(target)
+        if self._active_step_index == target:
+            self.condition_setup_step.task_button.click()
 
     def _condition_image_task_active(self) -> bool:
         return (
@@ -1081,6 +1099,12 @@ class SetupWizardPage(QWidget):
                 title = "Character Size"
         elif step_key == "response":
             title = "Response and Appearance"
+        name = self._document.project.meta.name
+        self.project_context.setToolTip(str(self._document.project_root))
+        self.project_context.setText(
+            self.project_context.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 260)
+        )
+        self.project_context.setVisible(step_key != "project")
         self.shell.title_label.setText(title)
         self.shell.title_label.setAlignment(
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
@@ -1125,16 +1149,8 @@ class SetupWizardPage(QWidget):
         viewport_height = min(viewport_height, maximum)
 
         workspace_margins = self.step_workspace_layout.contentsMargins()
-        progress_height = self.progress_panel_shell.sizeHint().height()
-        workspace_spacing = self.step_workspace_layout.spacing()
-        content_height = max(
-            0,
-            viewport_height
-            - workspace_margins.top()
-            - workspace_margins.bottom()
-            - progress_height
-            - workspace_spacing,
-        )
+        content_height = max(0, viewport_height - workspace_margins.top()
+                             - workspace_margins.bottom())
         self.step_workspace.setMaximumHeight(viewport_height)
         self.step_content_anchor.setMaximumHeight(content_height)
         self.content_stack.setMaximumHeight(content_height)
@@ -1174,6 +1190,7 @@ class SetupWizardPage(QWidget):
             }[step_key]
             self.review_checklist_layout.addWidget(widgets.section, row, column, row_span, 1)
 
+        edit_icon = workspace_icon("edit", resolve_studio_theme(self.palette()).primary)
         for widgets, (step_key, section_title, lines) in zip(
             self._review_summary_widgets,
             sections,
@@ -1182,6 +1199,9 @@ class SetupWizardPage(QWidget):
             widgets.section.setVisible(True)
             widgets.title_label.setText(section_title)
             widgets.edit_button.setProperty("reviewStepKey", step_key)
+            widgets.edit_button.setToolTip(f"Edit {section_title}")
+            widgets.edit_button.setIcon(edit_icon)
+            widgets.fixation_edit_button.setIcon(edit_icon)
             widgets.edit_button.setText("Response" if step_key == "response" else "Edit")
             widgets.edit_button.setAccessibleName(
                 "Edit Response" if step_key == "response" else f"Edit {section_title}"
@@ -1213,7 +1233,7 @@ class SetupWizardPage(QWidget):
         section = QFrame(self.review_checklist_container)
         section.setProperty("reviewSummarySection", "true")
         section_layout = QVBoxLayout(section)
-        section_layout.setContentsMargins(0, 8, 0, 4)
+        section_layout.setContentsMargins(14, 6, 10, 7)
         section_layout.setSpacing(3)
 
         title_label = QLabel(section)
@@ -1230,6 +1250,8 @@ class SetupWizardPage(QWidget):
         )
         header.addWidget(fixation_edit_button)
         edit_button = QPushButton("Edit", section)
+        for action in (edit_button, fixation_edit_button):
+            action.setProperty("reviewAction", "true")
         mark_secondary_action(edit_button)
         mark_compact_action(edit_button, inline=True)
         edit_button.clicked.connect(
@@ -1264,6 +1286,7 @@ class SetupWizardPage(QWidget):
         row_layout.setSpacing(6)
 
         label = QLabel(row)
+        label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         mark_text_role(label, "body")
@@ -1667,6 +1690,25 @@ class SetupWizardPage(QWidget):
             self._step_jump_enabled and not self._next_navigation_busy()
         )
         self.progress_steps.set_active_index(current)
+        self._refresh_screen_shortcut()
+
+    def _refresh_screen_shortcut(self, *_args: object) -> None:
+        shortcut = self.progress_steps.screens
+        here = self._current_step_key() == "conditions"
+        condition_id = self.condition_setup_step.selected_condition_id()
+        condition = self._document.get_condition(condition_id) if condition_id else None
+        if not here and not self._step_jump_enabled:
+            shortcut.setToolTip("Available in Conditions")
+            shortcut.setEnabled(False)
+        elif self._next_navigation_busy():
+            shortcut.setToolTip("Wait for the current check to finish")
+            shortcut.setEnabled(False)
+        elif condition is None:
+            shortcut.setToolTip("Select a condition to edit its participant screens")
+            shortcut.setEnabled(not here)
+        else:
+            shortcut.setToolTip(f"Edit participant screens for {condition.name}")
+            shortcut.setEnabled(True)
 
     def _step_index_for_key(self, step_key: str) -> int:
         aliases = {

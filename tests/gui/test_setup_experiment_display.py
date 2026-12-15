@@ -258,7 +258,7 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
             == guide.session_settings_card.geometry().bottom())
     assert guide.display_settings_card.mapTo(
         guide.display_session_step_surface, guide.display_settings_card.rect().topLeft(),
-    ).y() == 24
+    ).y() == 8
     session = guide.session_structure_editor
     assert session.block_count_spin.value() == 2
     session.block_count_spin.setValue(3)
@@ -962,9 +962,11 @@ def test_setup_wizard_experiment_image_size_controls_update_preview_and_review(
     panels = (response_editor.fixation_response_panel,
               response_editor.fixation_appearance_panel, response_editor.preview_panel)
     origins = [panel.mapTo(response_editor, QPoint(0, 0)) for panel in panels]
-    assert len({origin.y() for origin in origins}) == 1
-    assert origins[0].x() + panels[0].width() < origins[1].x()
+    assert origins[0].y() == origins[2].y()
+    assert origins[0].x() == origins[1].x()
+    assert origins[0].y() + panels[0].height() < origins[1].y()
     assert origins[1].x() + panels[1].width() < origins[2].x()
+    assert panels[2].height() >= panels[0].height() + panels[1].height()
     _assert_visible_children_within_parent(guide.response_step_surface)
     assert guide.fixation_response_editor.fixation_accuracy_checkbox.parentWidget() is (
         guide.fixation_response_editor.fixation_response_group
@@ -1479,7 +1481,7 @@ def test_character_size_next_explains_invalid_height_on_click(
     assert editor.size_card.geometry().bottom() == editor.calibration_card.geometry().bottom()
     assert editor.size_card.mapTo(
         guide.image_size_step_surface, editor.size_card.rect().topLeft(),
-    ).y() == 24
+    ).y() == 8
     _assert_visible_children_within_parent(guide.image_size_step_surface)
     # Commit the valid initial shared-editor seed state before testing a local error.
     assert guide.flush_pending_edits()

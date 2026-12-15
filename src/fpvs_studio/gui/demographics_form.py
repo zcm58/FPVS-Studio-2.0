@@ -49,8 +49,12 @@ class _ChoiceField(QWidget):
 
     changed = Signal()
 
-    def __init__(self, question: DemographicsQuestion, parent: QWidget) -> None:
+    def __init__(
+        self, question: DemographicsQuestion, parent: QWidget, *, stacked: bool = False,
+    ) -> None:
         super().__init__(parent)
+        if stacked:
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._question_id = question.id
         self._multiple = question.kind == "checkboxes"
         self._group = QButtonGroup(self)
@@ -68,7 +72,7 @@ class _ChoiceField(QWidget):
         widest_option = max(
             self.fontMetrics().horizontalAdvance(option) for option in question.options
         )
-        self.compact = (
+        self.compact = not stacked and (
             len(question.options) <= 3 and len(question.options) * (widest_option + 26) <= 340
         )
         direction = (
@@ -83,7 +87,9 @@ class _ChoiceField(QWidget):
         ]
 
         if question.allow_other:
-            other_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+            other_layout = QBoxLayout(
+                QBoxLayout.Direction.TopToBottom if stacked else QBoxLayout.Direction.LeftToRight,
+            )
             other_layout.setSpacing(8)
             layout.addLayout(other_layout)
             self._other_button = self._make_option(
@@ -183,16 +189,23 @@ class DemographicsForm(QScrollArea):
     changed = Signal()
 
     def __init__(
-        self, questions: Sequence[DemographicsQuestion], parent: QWidget, *, prompt_width: int,
+        self, questions: Sequence[DemographicsQuestion], parent: QWidget, *,
+        prompt_width: int | None,
     ) -> None:
         super().__init__(parent)
         self._fields: dict[str, _ResponseField] = {}
+        self._stacked = prompt_width is None
         self.setWidgetResizable(True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget()
         form = QFormLayout(content)
+        if self._stacked:
+            # Give Qt a real width before it computes wrapping and scrollbar visibility.
+            self.resize(parent.contentsRect().size())
+            content.setObjectName("demographics_answer")
+            form.setVerticalSpacing(10)
         form.setContentsMargins(0, 0, 0, 0)
         form.setFormAlignment(Qt.AlignmentFlag.AlignTop)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
@@ -203,10 +216,12 @@ class DemographicsForm(QScrollArea):
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
             label.setMinimumWidth(1)
+            if self._stacked:
+                label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             label.setToolTip(f"<p>{escape(prompt)}</p>")
             field = self._build_field(question, content, prompt)
             self._fields[question.id] = field
-            if field.full_width:
+            if field.full_width or prompt_width is None:
                 form.addRow(label)
                 form.addRow(field.widget)
             else:
@@ -218,7 +233,7 @@ class DemographicsForm(QScrollArea):
         self, question: DemographicsQuestion, parent: QWidget, prompt: str,
     ) -> _ResponseField:
         if question.kind in ("choice", "checkboxes"):
-            choices = _ChoiceField(question, parent)
+            choices = _ChoiceField(question, parent, stacked=self._stacked)
             choices.setAccessibleName(prompt)
             choices.changed.connect(self.changed)
             return _ResponseField(

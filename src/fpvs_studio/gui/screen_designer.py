@@ -39,6 +39,7 @@ from fpvs_studio.gui.designer_edits import DesignerEdits, align_box
 from fpvs_studio.gui.designer_inspector import Inspector
 from fpvs_studio.gui.designer_layout import build_screen, default_design, layout, load_pictures
 from fpvs_studio.gui.participant_screen import ScreenView
+from fpvs_studio.gui.workspace_dialog import WorkspaceDialog
 
 
 def _button(text: str, name: str, *, primary: bool = False) -> QPushButton:
@@ -77,7 +78,7 @@ def edit_screen(
         QCoreApplication.sendPostedEvents(dialog, QEvent.Type.DeferredDelete)
 
 
-class ScreenDesignerDialog(QDialog):
+class ScreenDesignerDialog(WorkspaceDialog):
     """Apply to the caller's draft only. Its normal project transaction owns the save."""
 
     def __init__(

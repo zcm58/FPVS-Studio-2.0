@@ -67,6 +67,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fpvs_studio.gui.demographics_styles import demographics_styles
 from fpvs_studio.gui.design_system import (
     CARD_CORNER_RADIUS,
     FONT_SIZE_BODY,
@@ -81,6 +82,7 @@ from fpvs_studio.gui.design_system import (
     StudioTheme,
     resolve_studio_theme,
 )
+from fpvs_studio.gui.workspace_styles import condition_styles, participant_styles, workspace_styles
 
 NonHomePageShell: Any
 PageContainer: Any
@@ -284,6 +286,17 @@ def create_resolution_spin_box(*, parent: QWidget, object_name: str) -> QSpinBox
     spin_box.setSingleStep(10)
     spin_box.setSuffix(" px")
     return spin_box
+
+
+class CompactDecimalSpinBox(QDoubleSpinBox):
+    """Omit trailing display zeroes while retaining all configured decimal places."""
+
+    def textFromValue(self, val: float, /) -> str:  # noqa: N802
+        text = super().textFromValue(val)
+        locale = self.locale()
+        if locale.decimalPoint() not in text:
+            return text
+        return text.rstrip(locale.zeroDigit()).removesuffix(locale.decimalPoint())
 
 
 class FiniteDoubleSpinBox(QDoubleSpinBox):
@@ -1605,17 +1618,30 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
     """
 
 
+def _participant_stylesheet(palette: QPalette) -> str:
+    theme = _resolved_theme(palette)
+    return dialog_stylesheet(theme) + participant_styles(theme) + _designer_controls(theme)
+
+
 def apply_dialog_theme(widget: QWidget) -> None:
     widget.setProperty("studioDialog", "true")
-    _apply_palette_stylesheet(widget, dialog_stylesheet)
+    participant = widget.objectName() in {
+        "pre_condition_questions_dialog",
+        "post_condition_questions_dialog",
+        "condition_task_dialog",
+    }
+    parent = widget.parentWidget()
+    if (participant and not widget.isWindow() and parent is not None
+            and parent.property("conditionModifiersDialog")):
+        # The sequence already supplies both the dialog and participant styles.
+        return
+    builder = _participant_stylesheet if participant else dialog_stylesheet
+    _apply_palette_stylesheet(widget, builder)
 
 
-def _designer_stylesheet(palette: QPalette) -> str:
-    theme = _resolved_theme(palette)
-    return dialog_stylesheet(theme) + f"""
-    QWidget#designer_bar, QWidget#designer_layers, QWidget#designer_footer,
+def _designer_controls(theme: StudioTheme) -> str:
+    return f"""
     QWidget#designer_properties {{background: {theme.surface};}}
-    QWidget#designer_desk {{background: {theme.page_background};}}
     QListWidget#layer_list {{border: none; background: {theme.surface};
         color: {theme.text_primary}; outline: none;}}
     QListWidget#layer_list::item {{padding: 9px 8px; border-radius: 5px;}}
@@ -1633,7 +1659,8 @@ def _designer_stylesheet(palette: QPalette) -> str:
 
 def apply_designer_theme(widget: QWidget) -> None:
     widget.setProperty("studioDialog", "true")
-    _apply_palette_stylesheet(widget, _designer_stylesheet)
+    if widget.isWindow():
+        _apply_palette_stylesheet(widget, _participant_stylesheet)
 
 
 def _library_dialog_stylesheet(palette: QPalette) -> str:
@@ -1760,7 +1787,7 @@ def condition_modifier_stylesheet(theme: StudioTheme | QPalette | None = None) -
     QToolButton#modifier_advanced_toggle:focus {{
         border-color: {theme.focus_ring};
     }}
-    """
+    """ + participant_styles(theme) + _designer_controls(theme)
 
 
 def apply_condition_modifier_theme(widget: QWidget) -> None:
@@ -2538,14 +2565,15 @@ def fixation_settings_stylesheet(theme: StudioTheme | QPalette | None = None) ->
     theme = _resolved_theme(theme)
     return f"""
     QFrame#fixation_feasibility_card {{
-        border: 1px solid {theme.border_soft};
-        border-radius: {CARD_CORNER_RADIUS}px;
+        border: none;
+        border-left: 3px solid {theme.primary};
+        border-radius: 3px;
         background-color: {theme.surface_elevated};
     }}
     QFrame[fixationSettingsSection="true"],
     QFrame[fixationPreviewPanel="true"] {{
         border: 1px solid {theme.border_soft};
-        border-radius: {CARD_CORNER_RADIUS}px;
+        border-radius: 5px;
         background-color: {theme.surface_elevated};
     }}
     QLabel#fixation_feasibility_label {{
@@ -2642,6 +2670,10 @@ def section_card_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         border-radius: {CARD_CORNER_RADIUS}px;
         background-color: {theme.surface};
     }}
+    QWidget#setup_wizard_page QFrame[sectionCard="true"] {{
+        background-color: {theme.surface}; border: 1px solid {theme.border_soft};
+        border-radius: 5px;
+    }}
     QFrame[sectionCard="false"] {{
         border: none;
         background-color: transparent;
@@ -2721,7 +2753,7 @@ def setup_wizard_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         padding-top: 3px;
         padding-bottom: 3px;
     }}
-    """
+    """ + workspace_styles(theme) + condition_styles(theme) + demographics_styles(theme)
     )
 
 

@@ -1,33 +1,46 @@
 # Post-condition Questions
 
-The FPVS Condition Modifiers dialog makes simple before and after questions its
-primary actions. Counting, Memory, Masking, presets and custom tasks stay in the
-collapsible Advanced modifiers section. Questions reuse ordinary task modules and
-do not alter the FPVS image stream, presentation frequency or fixation schedule.
+In **Setup > Conditions**, select a condition and open **Participant screens**.
+The sequence lists individual questions in their presentation order before and
+after the FPVS stream. **Add activity** includes counting, memory and masking.
+**Custom tasks** opens the advanced editor. Question changes leave the image
+stream, presentation frequency and fixation schedule intact.
 
 ## Authoring and participant flow
 
-Each add action opens the simple builder directly with one blank, required,
-self-paced, unscored Yes/No question. Phase and condition scope remain visible;
-editing an existing questionnaire adds no question. Use **Add Question** repeatedly
-to add multiple questions, then select a numbered question and use **Up/Down** to
-choose display order. Before and after lists are independent; saving and compilation
-preserve each phase's authored question order without using Advanced. Other existing
-response types remain available. Participants can change their selection
-before pressing Continue. Selecting No is a valid answer.
+Use **Add question** under **Before** or **After** to open the question editor
+inside Participant Screens. Each action adds one blank, required, self-paced,
+unscored Yes/No question. **Edit question** opens the selected page without
+adding anything. Each phase keeps its own order.
 
-Assignments default to the selected condition. Before questions run ahead of protected
-counting/memory start screens; after questions run after every presentation, following
-the existing modifier-owned post-task steps. Shared questionnaires retain one identity
-across their assigned conditions;
-private copies have separate module identities. Apply and Cancel retain the existing
-detached modifier draft lifecycle. Preview creates no participant results.
+- In **Question order**, use **Up** and **Down** to move a page. **Duplicate**
+  copies the selected question and its appearance with a new question ID.
+  **Remove** deletes one page. **Unassign set** removes the entire set from
+  the selected conditions.
+- Edit the wording, response type and answer rules beside the live preview.
+  The controls change with the response type. Single and multiple choice,
+  short and long text, numbers and ratings are available.
+- **Edit appearance** opens the screen designer for that page in the same
+  window. Experimental Studio saves the layout for previews only. Playback
+  uses the authored questions and answer rules.
+- **Test answers** exercises the entire set in a basic layout. Participants can
+  change a selection before pressing **Continue**. **No** is a valid answer.
+  Previewing a page or testing answers creates no participant results.
 
-Basic before editing accepts compatible single-screen, self-paced questionnaires in
-ordinary unmarked pre-condition modules. Complex, specialized, modifier-owned and specially
-scoped tasks remain Advanced; opening the dialog never flattens or converts them.
-Before answers retain ordinary task journals and exports and do not enter the
-after-only readable CSV below. No serialized field or schema version is added.
+Assignments start with the selected condition. Use **Choose conditions** to
+change the scope. For an existing shared set, private edits create a separate
+copy. Select **Edit shared questions** to update the common definition.
+**Back to sequence** keeps the question edits in the Participant Screens draft.
+**Discard changes** returns without those edits. Check the affected condition
+count on **Apply**, then save in Setup. **Cancel** discards the outer draft.
+
+Before questions run ahead of protected counting and memory start screens.
+After questions run after every presentation, following any modifier-owned
+post-task steps. Simple before editing accepts compatible single-screen,
+self-paced questionnaires in ordinary unmarked pre-condition modules.
+Specialized, timed, branching and modifier-owned tasks keep their own editors.
+Before answers retain ordinary task journals and exports. The readable CSV
+below covers only marked after questions.
 
 `core/post_questions.py` owns basic question factories and assignments, plus marked
 after-question definition versions. `PostQuestionsDialog` selects the phase and
@@ -57,12 +70,14 @@ typed retained contexts and original journals below; loading never updates those
 or substitutes current editable questions.
 
 The active project can also own the legacy `post_condition_responses.csv` directly in
-its folder. Full diagnostics automatically derives it; compact mode preserves any
-existing CSV and generates it only through explicit Rebuild responses. Both modes retain
-the original context and answer journals required for rebuilding. The GUI's Open Responses Folder action uses
-that project folder independently of any detailed run folder. Open Responses Folder
-and Rebuild responses appear only while Advanced modifiers is expanded. The folder
-button's tooltip and accessible description expose the CSV filename and full path.
+its folder. Full diagnostics automatically derives it. Compact mode preserves
+any existing CSV and generates it only through **Rebuild responses**. Both modes
+retain the original context and answer journals required for rebuilding.
+In Participant Screens, expand **Responses** for **Open Responses Folder**
+and **Rebuild responses**.
+The folder action opens the active project folder independently of any detailed
+run folder. Its tooltip and accessible description expose the CSV filename
+and full path.
 
 Each attempted condition presentation with assigned questions occupies one row.
 Participant, numbered session/visit, original condition name and presentation number
@@ -129,16 +144,18 @@ participant research output, and remains outside authored bundles and shared rep
 
 ## Visible acceptance
 
-In an approved visible session, open Conditions at 1120x820, then the modifier
-dialog at its 1100x720 minimum and 1120x760 default. In both themes, add long
-questions/answers in each phase, verify one blank question on add and no addition on
-Edit, add and reorder multiple questions independently in each phase, assign shared
-conditions, make a private copy, preview, cancel, reopen and apply. Check numbered
-order after save/reopen and compilation, and response-tool visibility when Advanced
-is collapsed/expanded.
-The simple question editor uses a 1000x680 minimum and 1060x740 default; its
-participant preview uses a 700x500 minimum and 760x560 default.
-Check validation, empty/populated and rebuild busy/error states, full path tooltips,
-and no unintended clipping. Run a short intended-machine presentation to confirm
-selection can change before Continue and Escape preserves earlier answers.
-Registered Qt coverage is maintained; normal local verification excludes Qt.
+Open Conditions at 1120×820 and Participant Screens at its 1100×720 minimum
+and 1360×840 default, bounded to the available display. In both themes, add
+long questions and answers to both phases. Check one blank question on add,
+no addition on edit and separate orders after saving, reopening and compiling.
+Duplicate a page with a layout override, change one copy and check both previews.
+Try a valid and invalid response through **Test answers**, then return to the
+selected question. Check private and shared assignments, cancellation and Apply.
+
+The stand-alone question editor has a 1000×680 minimum and 1360×840 default.
+Its basic answer test has a 700×500 minimum and 760×560 default. In the integrated
+workflow both editors use the existing workspace. Verify the **Responses**
+toggle, empty and populated states, rebuild progress and errors, full path
+tooltips and clipping. On the intended acquisition machine, confirm that
+participants can change answers before Continue and Escape preserves earlier
+submitted answers.

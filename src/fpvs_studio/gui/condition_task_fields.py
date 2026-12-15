@@ -8,7 +8,7 @@ import io
 from typing import cast
 from uuid import uuid4
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QModelIndex, QPersistentModelIndex, Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -16,13 +16,17 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGridLayout,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -35,6 +39,7 @@ from fpvs_studio.core.participant_design import ScreenDesign
 from fpvs_studio.gui.components import (
     mark_destructive_action,
     mark_secondary_action,
+    mark_text_role,
 )
 from fpvs_studio.gui.condition_task_drafts import (
     QuestionKind,
@@ -136,6 +141,37 @@ def _parse_option_lines(value: str) -> list[TaskOptionDraft]:
     return options
 
 
+class _QuestionCaption(QStyledItemDelegate):
+    """Wrap a prompt once without displacing its response type or growing unbounded."""
+
+    def __init__(self, view: QListWidget) -> None:
+        super().__init__(view)
+        self._view = view
+
+    def initStyleOption(  # noqa: N802
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        super().initStyleOption(option, index)
+        text = str(index.data(Qt.ItemDataRole.DisplayRole))
+        prompt, separator, kind = text.rpartition("\n")
+        if not separator:
+            return
+        width = max(1, self._view.viewport().width() - 26)
+        metrics = option.fontMetrics
+        if metrics.horizontalAdvance(prompt) > width:
+            # Keep the number with its first word and leave long tokens to Qt's elision.
+            words = prompt.split()
+            split = 2
+            while split < len(words):
+                if metrics.horizontalAdvance(" ".join(words[:split + 1])) > width:
+                    break
+                split += 1
+            if split < len(words):
+                prompt = " ".join(words[:split]) + "\u2028" + " ".join(words[split:])
+        # QStyledItemDelegate uses Unicode line separators in a rendered caption.
+        option.text = f"{prompt}\u2028{kind}"
+
+
 class NaturalQuestionOptions(QWidget):
     """Answer rows that retain stable metadata without exposing option syntax."""
 
@@ -150,12 +186,16 @@ class NaturalQuestionOptions(QWidget):
         self.table = QTableWidget(0, 3, self)
         self.table.setObjectName("simple_question_answer_rows")
         self.table.setHorizontalHeaderLabels(["Answer", "Correct", "Score"])
-        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.table.verticalHeader().hide()
-        self.table.setMinimumHeight(110)
-        self.table.setMaximumHeight(150)
-        self.table.setColumnWidth(0, 250)
-        self.table.setColumnWidth(1, 72)
+        self.table.verticalHeader().setDefaultSectionSize(
+            max(25, self.table.fontMetrics().lineSpacing() + 8),
+        )
+        self.table.setMinimumHeight(82)
+        self.table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.table.setColumnWidth(1, 68)
+        self.table.setColumnWidth(2, 64)
+        self.table.setAccessibleName("Answer choices")
         layout.addWidget(self.table)
         actions = QHBoxLayout()
         self.add_button = QPushButton("Add answer", self)
@@ -169,8 +209,8 @@ class NaturalQuestionOptions(QWidget):
         actions.addWidget(self.add_button)
         actions.addWidget(self.remove_button)
         actions.addStretch(1)
-        actions.addWidget(self.scoring_checkbox)
         layout.addLayout(actions)
+        layout.addWidget(self.scoring_checkbox)
         self.add_button.clicked.connect(self._add)
         self.remove_button.clicked.connect(self._remove)
         self.table.itemChanged.connect(self._changed)
@@ -182,6 +222,11 @@ class NaturalQuestionOptions(QWidget):
         self.table.setColumnHidden(1, not scored)
         self.table.setColumnHidden(2, not scored)
         if not self._syncing:
+            rows = min(5, max(2, self.table.rowCount()))
+            header = self.table.horizontalHeader().sizeHint().height()
+            height = (header + 2 * self.table.frameWidth()
+                      + rows * self.table.verticalHeader().defaultSectionSize() + 2)
+            self.table.setMaximumHeight(max(self.table.minimumHeight(), height))
             self._syncing = True
             for row in range(self.table.rowCount()):
                 item = self.table.item(row, 0)
@@ -263,15 +308,19 @@ class NaturalQuestionOptions(QWidget):
         row = self.table.currentRow()
         if row >= 0:
             self.table.removeRow(row)
-            self.changed.emit()
+            self._changed()
 
 
 class QuestionnaireEditor(QWidget):
     """Ordered questionnaire item editor covering all neutral response types."""
 
     changed = Signal()
+    duplicated = Signal(str, str)
 
-    def __init__(self, parent: QWidget | None = None, *, simple: bool = False) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, simple: bool = False,
+        canvas: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._simple = simple
         self.setObjectName("condition_task_questionnaire_editor")
@@ -280,7 +329,8 @@ class QuestionnaireEditor(QWidget):
 
         self.question_list = QListWidget(self)
         self.question_list.setObjectName("condition_task_question_list")
-        self.question_list.setFixedHeight(56)
+        self.question_list.setMinimumHeight(56)
+        self.question_list.setMaximumHeight(152)
         self.question_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.question_list.currentRowChanged.connect(self._load_selected)
 
@@ -294,7 +344,7 @@ class QuestionnaireEditor(QWidget):
         self.add_kind_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
-        self.add_button = QPushButton("Add Question", self)
+        self.add_button = QPushButton("Add question", self)
         self.add_button.setObjectName("condition_task_add_question_button")
         self.add_button.clicked.connect(self._add_question)
         mark_secondary_action(self.add_button)
@@ -311,26 +361,12 @@ class QuestionnaireEditor(QWidget):
         self.remove_button.clicked.connect(self._remove_question)
         mark_destructive_action(self.remove_button)
 
-        list_actions = QGridLayout()
-        list_actions.setContentsMargins(0, 0, 0, 0)
-        list_actions.setSpacing(6)
-        if simple:
-            list_actions.addWidget(self.add_kind_combo, 0, 0, 1, 3)
-            list_actions.addWidget(self.add_button, 1, 0, 1, 3)
-        else:
-            list_actions.addWidget(self.add_kind_combo, 0, 0, 1, 2)
-            list_actions.addWidget(self.add_button, 0, 2)
-        action_row = 2 if simple else 1
-        list_actions.addWidget(self.up_button, action_row, 0)
-        list_actions.addWidget(self.down_button, action_row, 1)
-        list_actions.addWidget(self.remove_button, action_row, 2)
-
-        list_column = QWidget(self)
-        list_layout = QVBoxLayout(list_column)
-        list_layout.setContentsMargins(0, 0, 0, 0)
-        list_layout.setSpacing(6)
-        list_layout.addWidget(self.question_list)
-        list_layout.addLayout(list_actions)
+        self.duplicate_button = QPushButton("Duplicate", self)
+        self.duplicate_button.setObjectName("condition_task_duplicate_question")
+        self.duplicate_button.setVisible(simple)
+        self.duplicate_button.clicked.connect(self._duplicate_question)
+        mark_secondary_action(self.duplicate_button)
+        list_column = self._question_rail()
 
         self.question_id_edit = QLineEdit(self)
         self.question_id_edit.setObjectName("condition_task_question_id_edit")
@@ -340,19 +376,23 @@ class QuestionnaireEditor(QWidget):
             self.question_kind_combo.addItem(label, kind)
         self.question_prompt_edit = QTextEdit(self)
         self.question_prompt_edit.setObjectName("condition_task_question_prompt_edit")
-        self.question_prompt_edit.setFixedHeight(64)
+        self.question_prompt_edit.setFixedHeight(76 if simple else 64)
+        self.question_prompt_edit.setAcceptRichText(False)
+        self.question_prompt_edit.setTabChangesFocus(True)
+        self.question_prompt_edit.setPlaceholderText("Enter your question")
         self.required_checkbox = QCheckBox("Response required", self)
         self.required_checkbox.setObjectName("condition_task_question_required_checkbox")
         self.options_edit = QTextEdit(self)
         self.options_edit.setObjectName("condition_task_question_options_edit")
-        self.options_edit.setFixedHeight(72)
+        self.options_edit.setMinimumHeight(72)
+        self.options_edit.setMaximumHeight(114)
         self.options_edit.setPlaceholderText(
             "id | label | selectable/display-only | correct | optional score | "
             "optional project image path"
         )
         self.natural_options = NaturalQuestionOptions(self) if simple else None
         self.randomize_question_options_checkbox = QCheckBox(
-            "Randomize option order for this question",
+            "Shuffle answer order" if simple else "Randomize option order for this question",
             self,
         )
         self.randomize_question_options_checkbox.setObjectName(
@@ -409,21 +449,22 @@ class QuestionnaireEditor(QWidget):
 
         self.question_tabs = QTabWidget(self)
         self.question_tabs.setObjectName("condition_task_question_tabs")
-        question_page = QWidget(self.question_tabs)
-        answers_page = QWidget(self.question_tabs)
-        rules_page = QWidget(self.question_tabs)
-        self.question_form = QFormLayout(question_page)
-        answers_form = QFormLayout(answers_page)
-        rules_form = QFormLayout(rules_page)
-        for form in (self.question_form, answers_form, rules_form):
-            form.setContentsMargins(8, 8, 8, 8)
-            form.setHorizontalSpacing(10)
-            form.setVerticalSpacing(6)
-            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-            form.setFormAlignment(Qt.AlignmentFlag.AlignTop)
+        question_page, self.question_form = self._form_page()
+        answers_page, answers_form = self._form_page()
+        rules_page, rules_form = self._form_page()
+        self.question_kind_combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed,
+        )
+        if simple:
+            for form in (self.question_form, answers_form):
+                form.setContentsMargins(0, 0, 0, 0)
+                form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
         self.question_form.addRow("Response type", self.question_kind_combo)
         self.question_form.addRow("Prompt", self.question_prompt_edit)
-        self.question_form.addRow("", self.required_checkbox)
+        if simple:
+            self.question_form.addRow(self.required_checkbox)
+        else:
+            self.question_form.addRow("", self.required_checkbox)
         self.options_label = QLabel("Options", self)
         if self.natural_options is not None:
             answers_form.addRow(self.options_label, self.natural_options)
@@ -436,20 +477,22 @@ class QuestionnaireEditor(QWidget):
             "optional score | optional project image path"
         )
         answers_form.addRow(self.randomize_question_options_checkbox)
-        self.selection_range_row = task_field_row(
+        field_group = self._range_fields if simple else task_field_row
+        self.selection_range_row = field_group(
             ("Minimum", self.minimum_selections_spin),
             ("Maximum", self.maximum_selections_spin),
         )
         self.selection_range_label = QLabel("Selections", self)
         answers_form.addRow(self.selection_range_label, self.selection_range_row)
-        self.value_range_row = task_field_row(
-            ("Min", self.minimum_value_spin),
-            ("Max", self.maximum_value_spin),
+        self.value_range_row = self._range_fields(
+            ("Minimum", self.minimum_value_spin),
+            ("Maximum", self.maximum_value_spin),
             ("Step", self.step_value_spin),
+            stacked=True,
         )
         self.value_range_label = QLabel("Value range", self)
         answers_form.addRow(self.value_range_label, self.value_range_row)
-        self.scale_labels_row = task_field_row(
+        self.scale_labels_row = field_group(
             ("Minimum", self.minimum_label_edit),
             ("Maximum", self.maximum_label_edit),
         )
@@ -465,10 +508,12 @@ class QuestionnaireEditor(QWidget):
             "Leave empty to continue in the usual order. "
             "Enter a step ID to route a matching answer."
         )
-        self.question_tabs.addTab(question_page, "Question")
-        self.question_tabs.addTab(answers_page, "Answers")
-        self.question_tabs.addTab(rules_page, "Rules")
-        self.question_tabs.setTabVisible(2, not simple)
+        if simple:
+            self.question_tabs.hide()
+        else:
+            self.question_tabs.addTab(question_page, "Question")
+            self.question_tabs.addTab(answers_page, "Answers")
+            self.question_tabs.addTab(rules_page, "Rules")
         for spin in (
             self.minimum_selections_spin,
             self.maximum_selections_spin,
@@ -481,13 +526,15 @@ class QuestionnaireEditor(QWidget):
 
         content = QHBoxLayout(self) if simple else QVBoxLayout(self)
         content.setContentsMargins(0, 0, 0, 0)
-        content.setSpacing(8)
+        content.setSpacing(1 if simple else 8)
+        content.addWidget(list_column, 2 if simple and canvas is not None else 0)
         if simple:
-            list_column.setFixedWidth(230)
-            self.question_list.setMinimumHeight(140)
-            self.question_list.setMaximumHeight(16_777_215)
-        content.addWidget(list_column)
-        content.addWidget(self.question_tabs, 1)
+            if canvas is not None:
+                content.addWidget(canvas, 5)
+            self.properties = self._property_panel(question_page, answers_page)
+            content.addWidget(self.properties)
+        else:
+            content.addWidget(self.question_tabs, 1)
 
         for widget_signal in (
             self.question_id_edit.textChanged,
@@ -515,6 +562,102 @@ class QuestionnaireEditor(QWidget):
         self._refresh_type_fields()
         self._set_editor_enabled(False)
 
+    def _form_page(self) -> tuple[QWidget, QFormLayout]:
+        page = QWidget(self.question_tabs)
+        stack = QVBoxLayout(page)
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(0)
+        form = QFormLayout()
+        form.setContentsMargins(8, 8, 8, 8)
+        form.setHorizontalSpacing(10)
+        form.setVerticalSpacing(6)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        form.setFormAlignment(Qt.AlignmentFlag.AlignTop)
+        stack.addLayout(form)
+        if not self._simple:
+            # Tabs fill the work area, but spare space belongs below the form.
+            stack.addStretch(1)
+        return page, form
+
+    def _question_rail(self) -> QWidget:
+        column = QWidget(self)
+        stack = QVBoxLayout(column)
+        stack.setSpacing(8 if self._simple else 6)
+        actions = QGridLayout()
+        actions.setSpacing(6)
+        if self._simple:
+            column.setObjectName("question_sequence_rail")
+            column.setMinimumWidth(222)
+            column.setMaximumWidth(270)
+            stack.setContentsMargins(12, 16, 12, 14)
+            title = QLabel("Question order", column)
+            title.setObjectName("question_sequence_title")
+            mark_text_role(title, "sectionTitle")
+            stack.addWidget(title)
+            self.question_list.setAccessibleName(title.text())
+            self.question_list.setItemDelegate(_QuestionCaption(self.question_list))
+            self.question_list.setResizeMode(QListWidget.ResizeMode.Adjust)
+            self.question_list.setMinimumHeight(100)
+            self.question_list.setMaximumHeight(16_777_215)
+            self.question_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+            self.add_kind_combo.setAccessibleName("New question type")
+            actions.addWidget(self.up_button, 0, 0)
+            actions.addWidget(self.down_button, 0, 1)
+            actions.addWidget(self.duplicate_button, 1, 0)
+            actions.addWidget(self.remove_button, 1, 1)
+            actions.setRowMinimumHeight(2, 6)
+            actions.addWidget(self.add_kind_combo, 3, 0, 1, 2)
+            actions.addWidget(self.add_button, 4, 0, 1, 2)
+        else:
+            stack.setContentsMargins(0, 0, 0, 0)
+            actions.addWidget(self.add_kind_combo, 0, 0, 1, 2)
+            actions.addWidget(self.add_button, 0, 2)
+            actions.addWidget(self.up_button, 1, 0)
+            actions.addWidget(self.down_button, 1, 1)
+            actions.addWidget(self.remove_button, 1, 2)
+        stack.addWidget(self.question_list, 1)
+        stack.addLayout(actions)
+        return column
+
+    @staticmethod
+    def _range_fields(*fields: tuple[str, QWidget], stacked: bool = False) -> QWidget:
+        panel = QWidget()
+        grid = QGridLayout(panel)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(5)
+        for index, (label, field) in enumerate(fields):
+            caption = QLabel(label, panel)
+            caption.setBuddy(field)
+            field.setAccessibleName(label)
+            if stacked:
+                # Six decimals and the stepper buttons need more than a third of the panel.
+                grid.addWidget(caption, index, 0)
+                grid.addWidget(field, index, 1)
+                grid.setColumnStretch(1, 1)
+            else:
+                grid.addWidget(caption, 0, index)
+                grid.addWidget(field, 1, index)
+                grid.setColumnStretch(index, 1)
+        return panel
+
+    def _property_panel(self, question: QWidget, answers: QWidget) -> QScrollArea:
+        area = QScrollArea(self)
+        area.setObjectName("question_properties_scroll")
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        area.setFixedWidth(352)
+        panel = QWidget(area)
+        panel.setObjectName("question_properties")
+        area.setWidget(panel)
+        stack = QVBoxLayout(panel)
+        stack.setContentsMargins(16, 14, 16, 14)
+        stack.setSpacing(12)
+        stack.addWidget(question)
+        stack.addWidget(answers)
+        stack.addStretch(1)
+        return area
+
     @staticmethod
     def _number_spin(object_name: str, *, minimum: float = -1_000_000.0) -> QDoubleSpinBox:
         spin = QDoubleSpinBox()
@@ -536,6 +679,23 @@ class QuestionnaireEditor(QWidget):
         self._store_selected(emit_changed=False)
         return copy.deepcopy(self._questions)
 
+    def selected_question(self) -> TaskQuestionDraft | None:
+        """Return only the active draft for live rendering while typing."""
+        row = self.question_list.currentRow()
+        return copy.deepcopy(self._questions[row]) if 0 <= row < len(self._questions) else None
+
+    def _duplicate_question(self) -> None:
+        question = self.selected_question()
+        if question is None or not self._simple:
+            return
+        row = self.question_list.currentRow() + 1
+        original = question.question_id
+        question.question_id = unique_id("question", {q.question_id for q in self._questions})
+        self._questions.insert(row, question)
+        self._refresh_list(select_row=row)
+        self.duplicated.emit(original, question.question_id)
+        self.changed.emit()
+
     def _add_question(self) -> None:
         kind = str(self.add_kind_combo.currentData())
         existing = {question.question_id for question in self._questions}
@@ -554,8 +714,12 @@ class QuestionnaireEditor(QWidget):
                 question_id=question_id,
                 kind=kind,  # type: ignore[arg-type]
             )
+        if self._simple:
+            question.prompt = ""
         self._questions.append(question)
         self._refresh_list(select_row=len(self._questions) - 1)
+        if self._simple:
+            self.question_prompt_edit.setFocus()
         self.changed.emit()
 
     def _remove_question(self) -> None:
@@ -579,20 +743,30 @@ class QuestionnaireEditor(QWidget):
         self._refresh_list(select_row=target)
         self.changed.emit()
 
+    def _update_caption(
+        self, item: QListWidgetItem, row: int, question: TaskQuestionDraft,
+    ) -> None:
+        label = next(label for label, kind in _QUESTION_LABELS if kind == question.kind)
+        prompt = question.prompt or ("New question" if self._simple else question.question_id)
+        caption = " ".join(prompt.split())
+        if self._simple:
+            caption = f"{row + 1}. {caption}"
+        item.setText(f"{caption}\n{label}")
+        item.setToolTip(f"{prompt}\n{label}")
+        item.setData(Qt.ItemDataRole.UserRole, question.question_id)
+
     def _refresh_list(self, *, select_row: int) -> None:
         self._syncing = True
         try:
             self.question_list.clear()
             for index, question in enumerate(self._questions):
-                label = next(label for label, kind in _QUESTION_LABELS if kind == question.kind)
-                prompt = question.prompt or (
-                    "New question" if self._simple else question.question_id
-                )
-                display_prompt = f"{index + 1}. {prompt}" if self._simple else prompt
-                item = QListWidgetItem(f"{display_prompt}\n{label}")
-                item.setData(Qt.ItemDataRole.UserRole, question.question_id)
-                item.setToolTip(f"{prompt}\n{label}")
+                item = QListWidgetItem()
+                self._update_caption(item, index, question)
                 self.question_list.addItem(item)
+            if not self._simple:
+                count = min(3, len(self._questions))
+                row_height = max(44, self.question_list.sizeHintForRow(0))
+                self.question_list.setMaximumHeight(max(56, count * row_height + 16))
             self.question_list.setCurrentRow(select_row)
         finally:
             self._syncing = False
@@ -605,6 +779,8 @@ class QuestionnaireEditor(QWidget):
         self._syncing = True
         try:
             self._set_editor_enabled(question is not None)
+            if self._simple:
+                self.properties.verticalScrollBar().setValue(0)
             if question is None:
                 self.question_id_edit.clear()
                 self.question_prompt_edit.clear()
@@ -680,12 +856,7 @@ class QuestionnaireEditor(QWidget):
         question.branch_operator = str(self.branch_operator_combo.currentData())
         question.branch_match_value = self.branch_match_edit.text().strip()
         question.branch_target_step_id = self.branch_target_edit.text().strip()
-        item = self.question_list.item(row)
-        label = next(label for label, item_kind in _QUESTION_LABELS if item_kind == kind)
-        prompt = question.prompt or ("New question" if self._simple else question.question_id)
-        display_prompt = f"{row + 1}. {prompt}" if self._simple else prompt
-        item.setText(f"{display_prompt}\n{label}")
-        item.setToolTip(f"{prompt}\n{label}")
+        self._update_caption(self.question_list.item(row), row, question)
         self._refresh_type_fields()
         if emit_changed:
             self.changed.emit()
@@ -713,6 +884,9 @@ class QuestionnaireEditor(QWidget):
 
     def _set_editor_enabled(self, enabled: bool) -> None:
         self.question_tabs.setEnabled(enabled)
+        if self._simple:
+            self.properties.setEnabled(enabled)
+            self.duplicate_button.setEnabled(enabled)
         self.remove_button.setEnabled(enabled)
         row = self.question_list.currentRow()
         self.up_button.setEnabled(enabled and row > 0)

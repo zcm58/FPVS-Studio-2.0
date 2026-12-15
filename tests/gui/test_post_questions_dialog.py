@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPushButton
 from tests.gui.helpers import assert_visible_children_within_parent
@@ -25,6 +25,7 @@ from fpvs_studio.core.task_models import (
     TaskBinding,
     TaskModule,
     TaskOccurrence,
+    TaskOption,
     TaskPhase,
     TaskQuestion,
     TaskQuestionKind,
@@ -128,7 +129,8 @@ def test_default_questions_use_natural_yes_no_and_apply_without_io(qtbot, tmp_pa
     assert dialog._selected_ids == [first]
     assert editor.add_kind_combo.currentData() == "yes_no"
     assert not editor.options_edit.isVisible()
-    assert not editor.question_tabs.isTabVisible(2)
+    assert editor.question_tabs.isHidden()
+    assert not editor.question_id_edit.isVisible()
     assert editor.natural_options is not None
     assert [editor.natural_options.table.item(row, 0).text() for row in range(2)] == ["Yes", "No"]
     assert editor.required_checkbox.isChecked()
@@ -472,6 +474,207 @@ def test_shared_appearance_can_be_cancelled_or_reset_without_changing_answers(
         assert bool(step.screen_designs) == (condition.condition_id == second and not shared)
 
 
+def _visible_text(parent):
+    for item in parent.childItems():
+        if item.isVisible() and item.property("text"):
+            yield item.property("text")
+        yield from _visible_text(item)
+
+
+@pytest.mark.parametrize("phase", [TaskPhase.PRE_CONDITION, TaskPhase.POST_CONDITION])
+def test_question_workspace_live_canvas_and_duplicate(qtbot, tmp_path, phase):
+    document, first, second = _document(tmp_path)
+    source = _questionnaire(phase)
+    source.steps[0].screen_designs["fearful-face"] = ScreenDesign(columns=1)
+    source.steps[0].questions[0] = source.steps[0].questions[0].model_copy(
+        update={"min_selections": 1, "max_selections": 1},
+    )
+    apply = (apply_pre_questionnaire if phase == TaskPhase.PRE_CONDITION
+             else apply_post_questionnaire)
+    project = apply(document.project, source, [first, second])
+    before = project.model_copy(deep=True)
+    dialog = PostQuestionsDialog(
+        project, project_root=document.project_root, condition_id=first,
+        task_id=source.task_id, phase=phase,
+    )
+    qtbot.addWidget(dialog)
+    dialog.prepare_embedded("fearful-face")
+    dialog.show()
+    editor = dialog.editor
+    qtbot.waitUntil(lambda: dialog.canvas.board is not None)
+    board = dialog.canvas.board
+    assert board.view.isVisible() and not board.canvas.isVisible()
+    assert "Yes" in _visible_text(board.view.rootObject())
+    editor.duplicate_button.click()
+    duplicate_id = editor.selected_question().question_id
+    assert duplicate_id != "fearful-face" and editor.question_list.currentRow() == 1
+    assert dialog._screen_designs[duplicate_id] == ScreenDesign(columns=1)
+    editor.question_prompt_edit.setPlainText("Did you recognize a place?")
+    editor.natural_options.table.item(0, 0).setText("Definitely")
+    qtbot.waitUntil(lambda: "Definitely" in _visible_text(board.view.rootObject()))
+    assert "Did you recognize a place?" in _visible_text(board.view.rootObject())
+    editor.up_button.click()
+    assert editor.selected_question().question_id == duplicate_id
+    editor.question_list.setCurrentRow(1)
+    dialog.prepare_embedded(duplicate_id)
+    assert editor.question_list.currentRow() == 0
+    dialog.apply_button.click()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert project == before
+    modules = {m.task_id: m for m in dialog.project_result.task_modules}
+    bindings = "pre_task_bindings" if phase == TaskPhase.PRE_CONDITION else "post_task_bindings"
+    ids = [getattr(c, bindings)[0].task_id for c in dialog.project_result.conditions]
+    assert ids[0] != ids[1] == source.task_id
+    step = modules[ids[0]].steps[0]
+    assert [q.question_id for q in step.questions] == [duplicate_id, "fearful-face"]
+    assert step.questions[0].options[0].label == "Definitely"
+    assert step.questions[0].min_selections == step.questions[0].max_selections == 1
+    assert step.questions[1].options[0].label == "Yes"
+    assert step.screen_designs[duplicate_id] == ScreenDesign(columns=1)
+    assert modules[ids[1]] == source
+    assert not (document.project_root / POST_CONDITION_RESPONSES_FILENAME).exists()
+
+
+def test_question_workspace_wraps_prompts_and_fits_five_scored_choices(qtbot, tmp_path):
+    document, first, _second = _document(tmp_path)
+    question = TaskQuestion(
+        question_id="features", kind=TaskQuestionKind.MULTIPLE_CHOICE,
+        prompt="Which features helped you recognize the scenes?",
+        options=[
+            TaskOption(option_id=f"answer-{index}", label=label, score=float(index))
+            for index, label in enumerate(("Colors", "Textures", "Landmarks", "Light", "Scale"))
+        ],
+    )
+    module = make_post_questionnaire([
+        question,
+        TaskQuestion(question_id="place", kind=TaskQuestionKind.SHORT_TEXT, prompt="Where?"),
+    ])
+    project = apply_post_questionnaire(document.project, module, [first])
+    dialog = PostQuestionsDialog(
+        project, project_root=document.project_root, condition_id=first, task_id=module.task_id,
+    )
+    qtbot.addWidget(dialog)
+    dialog.resize(1320, 840)
+    dialog.show()
+    editor = dialog.editor
+    rail = editor.question_list
+    table = editor.natural_options.table
+    qtbot.waitUntil(lambda: dialog.canvas.board is not None)
+    _fit(dialog)
+    assert rail.visualItemRect(rail.item(0)).height() > rail.visualItemRect(rail.item(1)).height()
+    assert question.prompt in rail.item(0).toolTip()
+    assert table.rowCount() == 5
+    assert table.verticalScrollBar().maximum() == table.horizontalScrollBar().maximum() == 0
+    assert table.visualItemRect(table.item(4, 0)).bottom() < table.viewport().height()
+    rail.setCurrentRow(1)
+    _fit(dialog)
+    top = editor.text_limit_label.mapTo(dialog, editor.text_limit_label.rect().topLeft()).y()
+    base = editor.required_checkbox.mapTo(dialog, editor.required_checkbox.rect().bottomLeft()).y()
+    assert 0 < top - base <= 24
+    dialog.resize(1000, 680)
+    rail.setCurrentRow(0)
+    QApplication.processEvents()
+    assert editor.properties.horizontalScrollBar().maximum() == 0
+    assert table.horizontalScrollBar().maximum() == 0
+    assert dialog._candidate() == module
+
+
+def test_advanced_question_form_keeps_fields_together_in_a_tall_tab(qtbot):
+    from fpvs_studio.gui.condition_task_drafts import default_question_draft
+    from fpvs_studio.gui.condition_task_fields import QuestionnaireEditor
+
+    editor = QuestionnaireEditor()
+    qtbot.addWidget(editor)
+    editor.set_questions([default_question_draft()])
+    editor.resize(610, 600)
+    editor.show()
+    QApplication.processEvents()
+    prompt = editor.question_prompt_edit.geometry()
+    assert 0 < prompt.top() - editor.question_kind_combo.geometry().bottom() <= 16
+    assert 0 < editor.required_checkbox.geometry().top() - prompt.bottom() <= 16
+
+
+def test_question_appearance_and_answer_rules_open_in_same_workspace(
+    qtbot, tmp_path, monkeypatch,
+):
+    from fpvs_studio.gui.screen_designer import ScreenDesignerDialog
+
+    document, first, _second = _document(tmp_path)
+    dialog = PostQuestionsDialog(
+        document.project, project_root=document.project_root, condition_id=first,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    editor = dialog.editor
+    editor.question_prompt_edit.setPlainText("Was this familiar?")
+    qtbot.waitUntil(lambda: dialog.canvas.board is not None)
+    opened = []
+
+    def drive(child):
+        def interact():
+            try:
+                assert child.isVisible() and not child.isWindow() and child.window() is dialog
+                opened.append(type(child))
+                if isinstance(child, ScreenDesignerDialog):
+                    child.columns.setValue(1)
+                    child.apply.click()
+                else:
+                    child.choice_buttons["no"].click()
+                    child.continue_button.click()
+                    assert child.answers[0].selected_option_ids == ["no"]
+            finally:
+                if child.isVisible():
+                    child.reject()
+
+        QTimer.singleShot(0, interact)
+        return super(type(child), child).exec()
+
+    monkeypatch.setattr(ScreenDesignerDialog, "exec", drive)
+    monkeypatch.setattr(PostQuestionPreview, "exec", drive)
+    dialog.appearance_button.click()
+    assert dialog.canvas.isVisible() and dialog.editor.isVisible()
+    assert next(iter(dialog._screen_designs.values())).columns == 1
+    page = dialog.canvas.board.view.rootObject().childItems()[0]
+    positions = {i.objectName(): i.y() for i in page.childItems()}
+    assert positions["option-yes"] < positions["option-no"]
+    dialog.preview_button.click()
+    assert opened == [ScreenDesignerDialog, PostQuestionPreview]
+    assert dialog.canvas.isVisible() and dialog.editor.isVisible()
+    assert dialog.project_result is None
+    dialog.reject()
+    assert not document.project.task_modules
+    assert not (document.project_root / POST_CONDITION_RESPONSES_FILENAME).exists()
+
+
+def test_empty_question_sequence_and_type_change_clear_inapplicable_rules(qtbot, tmp_path):
+    document, first, _second = _document(tmp_path)
+    dialog = PostQuestionsDialog(
+        document.project, project_root=document.project_root, condition_id=first,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    editor = dialog.editor
+    editor.remove_button.click()
+    message = dialog.canvas.message
+    qtbot.waitUntil(lambda: message.isVisible() and bool(message.text()))
+    assert not editor.duplicate_button.isEnabled()
+    assert not dialog.appearance_button.isEnabled()
+    editor.add_kind_combo.setCurrentIndex(editor.add_kind_combo.findData("multiple_choice"))
+    editor.add_button.click()
+    editor.question_prompt_edit.setPlainText("What did you see?")
+    editor.randomize_question_options_checkbox.setChecked(True)
+    editor.maximum_selections_spin.setValue(2)
+    editor.question_kind_combo.setCurrentIndex(editor.question_kind_combo.findData("single_choice"))
+    assert dialog._candidate().steps[0].questions[0].max_selections is None
+    editor.question_kind_combo.setCurrentIndex(editor.question_kind_combo.findData("short_text"))
+    question = dialog._candidate().steps[0].questions[0]
+    assert not question.options and not question.randomize_options
+    assert question.max_selections is None
+    qtbot.waitUntil(lambda: dialog.canvas.board is not None and dialog.canvas.board.isVisible())
+    dialog.reject()
+    assert not document.project.task_modules
+
+
 def test_multiple_response_types_and_natural_option_edits_preserve_ids(qtbot, tmp_path):
     document, first, _second = _document(tmp_path)
     dialog = PostQuestionsDialog(
@@ -604,6 +807,8 @@ def test_simple_edits_preserve_unspecified_numeric_increment(qtbot, tmp_path, ki
                 prompt="Original prompt",
                 min_value=0,
                 max_value=2,
+                min_label="Least",
+                max_label="Most",
             )
         ]
     )
@@ -616,7 +821,9 @@ def test_simple_edits_preserve_unspecified_numeric_increment(qtbot, tmp_path, ki
     )
     qtbot.addWidget(dialog)
     dialog.editor.question_prompt_edit.setPlainText("Revised prompt")
-    assert dialog._candidate().steps[0].questions[0].step is None
+    question = dialog._candidate().steps[0].questions[0]
+    assert question.step is None
+    assert (question.min_label, question.max_label) == ("Least", "Most")
 
 
 def test_unchanged_question_keeps_exact_source_text_when_another_question_is_edited(
@@ -788,11 +995,12 @@ def test_modifier_question_draft_applies_once_and_save_reopens_without_response_
     assert dialog._question_phase == phase
     timing = "Before" if phase == TaskPhase.PRE_CONDITION else "After"
     assert timing in dialog.scope_label.text()
-    assert document.get_condition(first).name in dialog.scope_label.text()
+    assert document.get_condition(first).name in dialog.scope_label.toolTip()
     assert "outside the FPVS stream" in dialog.scope_label.toolTip()
     assert dialog.description_label.isHidden()
     assert dialog.question_flow_label.isHidden()
-    assert dialog.status.text() == "Questions updated. Apply to save."
+    assert not dialog.status.text()
+    assert dialog.apply_button.text() == "Apply to 1 condition"
     if action == "cancel":
         dialog.reject()
         assert document.project == before
@@ -810,6 +1018,125 @@ def test_modifier_question_draft_applies_once_and_save_reopens_without_response_
         assert module.simple_post_questions == (phase == TaskPhase.POST_CONDITION)
         assert reopened.project == document.project
     assert not (document.project_root / POST_CONDITION_RESPONSES_FILENAME).exists()
+
+
+@pytest.mark.parametrize("phase", [TaskPhase.PRE_CONDITION, TaskPhase.POST_CONDITION])
+@pytest.mark.parametrize("shared", [False, True])
+def test_question_return_selects_correct_set_with_reused_ids(
+    qtbot, tmp_path, monkeypatch, phase, shared,
+):
+    document, first, second = _document(tmp_path)
+    before = phase == TaskPhase.PRE_CONDITION
+    apply = apply_pre_questionnaire if before else apply_post_questionnaire
+    field = "pre_task_bindings" if before else "post_task_bindings"
+    key = _PRE_QUESTIONS_KEY if before else _QUESTIONS_KEY
+    one, two = _questionnaire(phase), _questionnaire(phase)
+    one.steps[0].screen_designs["fearful-face"] = ScreenDesign(columns=1)
+    two.steps[0].screen_designs["fearful-face"] = ScreenDesign(columns=2)
+    project = apply(apply(document.project, one, [first]), two, [first, second])
+    document.apply_condition_modifier_project(project)
+
+    def edit_second(child):
+        assert child._module.task_id == two.task_id
+        child.shared_checkbox.setChecked(shared)
+        child.editor.question_prompt_edit.setPlainText("Edited second set")
+        child.accept()
+        return child.result()
+
+    monkeypatch.setattr(PostQuestionsDialog, "exec", edit_second)
+    dialog = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(dialog)
+    items = dialog.modifier_list
+    rows = [i for i in range(items.count()) if items.item(i).data(Qt.ItemDataRole.UserRole) == key]
+    assert len(rows) == 2
+    items.setCurrentRow(rows[1])
+    dialog.edit_questions_button.click()
+    draft = dialog._build_project()
+    active = getattr(draft.conditions[0], field)
+    assert active[0].task_id == one.task_id
+    target = active[1].task_id
+    assert (target == two.task_id) == shared
+    assert dialog._page.module.task_id == target
+    assert dialog._page.question.prompt == "Edited second set"
+    assert dialog._page.step.screen_designs == two.steps[0].screen_designs
+    assert dialog._question_affected == ({first, second} if shared else {first})
+    # The next destructive action must operate on the returned set, even after a private copy.
+    dialog.remove_button.click()
+    removed = dialog._build_project()
+    assert [b.task_id for b in getattr(removed.conditions[0], field)] == [one.task_id]
+    assert [b.task_id for b in getattr(removed.conditions[1], field)] == [two.task_id]
+    modules = {task.task_id: task for task in removed.task_modules}
+    assert modules[one.task_id] == one
+    assert modules[two.task_id].steps[0].questions[0].prompt == (
+        "Edited second set" if shared else "Did you see a fearful face?"
+    )
+    assert document.project == project
+    assert not (document.project_root / POST_CONDITION_RESPONSES_FILENAME).exists()
+
+
+@pytest.mark.parametrize("phase", [TaskPhase.PRE_CONDITION, TaskPhase.POST_CONDITION])
+def test_question_assignment_only_counts_changed_conditions(qtbot, tmp_path, phase):
+    document, first, second = _document(tmp_path)
+    module = _questionnaire(phase)
+    apply = (apply_pre_questionnaire if phase == TaskPhase.PRE_CONDITION
+             else apply_post_questionnaire)
+    project = apply(document.project, module, [first, second])
+
+    def editor(source):
+        dialog = PostQuestionsDialog(
+            source, project_root=document.project_root, condition_id=first,
+            task_id=module.task_id, phase=phase,
+        )
+        qtbot.addWidget(dialog)
+        return dialog
+
+    shared = editor(project)
+    shared.shared_checkbox.setChecked(True)
+    shared._selected_ids = [first]
+    shared.accept()
+    assert shared.affected_condition_ids == {second}
+    assert shared.project_result.conditions[0] == project.conditions[0]
+    assert shared.project_result.task_modules == [module]
+
+    restored = editor(shared.project_result)
+    restored._selected_ids = [first, second]
+    restored.accept()
+    assert restored.project_result == project
+    assert restored.affected_condition_ids == {second}
+
+    removed = editor(shared.project_result)
+    removed._selected_ids = [first, second]
+    removed.remove_button.click()
+    assert removed.affected_condition_ids == {first}
+    assert not removed.project_result.task_modules
+
+
+def test_restoring_shared_set_clears_pending_count(qtbot, tmp_path, monkeypatch):
+    document, first, second = _document(tmp_path)
+    module = _questionnaire(TaskPhase.PRE_CONDITION)
+    project = apply_pre_questionnaire(document.project, module, [first, second])
+    document.apply_condition_modifier_project(project)
+    document.save()
+    saved = document.project.model_copy(deep=True)
+    original = module.steps[0].questions[0].prompt
+    prompts = iter(["A different prompt?", original])
+
+    def edit(child):
+        child.shared_checkbox.setChecked(True)
+        child.editor.question_prompt_edit.setPlainText(next(prompts))
+        child.accept()
+        return child.result()
+
+    monkeypatch.setattr(PostQuestionsDialog, "exec", edit)
+    sequence = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(sequence)
+    sequence.edit_questions_button.click()
+    assert sequence.apply_button.text() == "Apply to 2 conditions"
+    sequence.edit_questions_button.click()
+    assert sequence.apply_button.text() == "Apply"
+    assert sequence._build_project() == saved
+    sequence.accept()
+    assert not document.dirty
 
 
 def test_multiple_before_and_after_questions_keep_independent_authored_order_after_reload(
@@ -871,7 +1198,7 @@ def test_multiple_before_and_after_questions_keep_independent_authored_order_aft
             qtbot.mouseClick(button, Qt.MouseButton.LeftButton)
             assert dialog._question_tasks(other) == other_questions
             assert document.project == before
-            assert not dialog.advanced_toggle.isChecked()
+            assert not dialog.responses_toggle.isChecked()
     qtbot.mouseClick(dialog.apply_button, Qt.MouseButton.LeftButton)
     assert dialog.result() == QDialog.DialogCode.Accepted, dialog.status.toolTip()
     document.save()
@@ -913,8 +1240,8 @@ def test_question_overview_keeps_assignment_and_authored_names_without_duplicate
     dialog.show()
     timing = "Before" if phase == TaskPhase.PRE_CONDITION else "After"
     target = "2 conditions" if shared else document.get_condition(first).name
-    assert dialog.title_label.text() == f"{timing}-condition Questions"
-    assert dialog.scope_label.text() == f"{timing} each FPVS presentation · {target}"
+    assert dialog.title_label.text() == module.steps[0].questions[0].prompt
+    assert dialog.scope_label.text() == f"{timing} the stream · {target}"
     for condition_id in selected:
         assert document.get_condition(condition_id).name in dialog.scope_label.toolTip()
     assert "outside the FPVS stream" in dialog.scope_label.toolTip()
@@ -948,7 +1275,7 @@ def test_response_actions_use_active_project_and_rebuild_in_worker(
         document, condition_id=first, fpvs_root=tmp_path / "other-root"
     )
     qtbot.addWidget(dialog)
-    dialog.advanced_toggle.setChecked(True)
+    dialog.responses_toggle.setChecked(True)
     assert dialog.findChild(QLabel, "post_question_responses_path") is None
     for button in (dialog.open_responses_button, dialog.rebuild_responses_button):
         assert str(document.project_root) in button.toolTip()
@@ -982,8 +1309,8 @@ def test_response_actions_use_active_project_and_rebuild_in_worker(
 
 
 @pytest.mark.parametrize("dark", [False, True])
-@pytest.mark.parametrize("size", [(1100, 720), (1120, 760)])
-@pytest.mark.parametrize("state", ["empty", "before", "shared", "advanced", "busy", "error"])
+@pytest.mark.parametrize("size", [(1100, 720), (1360, 840)])
+@pytest.mark.parametrize("state", ["empty", "before", "shared", "responses", "busy", "error"])
 def test_simplified_modifier_common_actions_and_output_summary_fit(
     qtbot,
     monkeypatch,
@@ -1008,8 +1335,8 @@ def test_simplified_modifier_common_actions_and_output_summary_fit(
     dialog.show()
     if state in {"before", "shared"}:
         dialog._refresh_list(_PRE_QUESTIONS_KEY if state == "before" else _QUESTIONS_KEY)
-    if state == "advanced":
-        dialog.advanced_toggle.setChecked(True)
+    if state == "responses":
+        dialog.responses_toggle.setChecked(True)
     elif state == "busy":
         monkeypatch.setattr("fpvs_studio.gui.condition_modifier_dialog.BackgroundTask", _ManualTask)
         dialog._run_job(lambda: None, lambda _value: None, "Rebuilding saved question responses…")
@@ -1020,19 +1347,16 @@ def test_simplified_modifier_common_actions_and_output_summary_fit(
     _fit(dialog)
     assert dialog.size().toTuple() == size
     assert dialog.minimumSize().toTuple() == (1100, 720)
-    assert dialog.advanced_toggle.text() == "Advanced modifiers"
-    assert dialog.before_questions_button.text() == "Add before-condition question…"
-    assert dialog.questions_button.text() == "Add after-condition question…"
+    assert dialog.before_questions_button.accessibleName() == "Add a question before the stream"
+    assert dialog.questions_button.accessibleName() == "Add a question after the stream"
     for button in (dialog.before_questions_button, dialog.questions_button):
         assert button.isVisible()
         assert button.width() >= button.sizeHint().width()
-    for button in (dialog.counting_button, dialog.memory_button, dialog.masking_button,
-                   dialog.add_button):
-        assert button.isVisible() == (state == "advanced")
-    assert dialog.custom_button.isVisible() == (state == "advanced")
-    assert dialog.save_button.isVisible() == (state == "advanced")
+    assert dialog.activity_button.isVisible() and dialog.activity_button.menu()
+    assert dialog.custom_button.isVisible()
+    assert dialog.save_button.isVisible() == (dialog._selected_id is not None)
     for widget in (dialog.open_responses_button, dialog.rebuild_responses_button):
-        assert widget.isVisible() == (state == "advanced")
+        assert widget.isVisible() == (state == "responses")
         assert POST_CONDITION_RESPONSES_FILENAME in widget.toolTip()
     assert dialog.findChild(QLabel, "post_question_responses_path") is None
     if state not in {"busy", "error"}:
@@ -1066,7 +1390,8 @@ def test_simple_question_controls_fit_all_types_and_long_text(
     editor.question_prompt_edit.setPlainText(
         "Did you see a fearful face, even briefly, among the neutral faces in this presentation?"
     )
-    editor.question_tabs.setCurrentIndex(1)
+    assert editor.question_prompt_edit.isVisible()
+    assert editor.natural_options.isVisible() == ("choice" in kind)
     _fit(dialog)
     assert dialog.size().toTuple() == size
     assert not editor.options_edit.isVisible()

@@ -15,9 +15,11 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.experiment_categories import experiment_category_label
+from fpvs_studio.core.session_ordering import session_presentation_count
 from fpvs_studio.gui.components import (
     PathValueLabel,
     SectionCard,
+    SetupMetricStrip,
     configure_setup_form,
 )
 from fpvs_studio.gui.document import ProjectDocument
@@ -204,6 +206,9 @@ class ProjectOverviewEditor(QWidget):
         setup_layout.addWidget(self.participant_tutorial_checkbox)
         setup_layout.addWidget(self.repeat_participant_sessions_checkbox)
         setup_layout.addStretch(1)
+        self.structure = SetupMetricStrip(object_name="project_structure", parent=self)
+        self._structure_counts: tuple[int, ...] | None = None
+        setup_layout.addWidget(self.structure)
         self.project_details_card.body_layout.addWidget(self.project_details_column)
         self.experiment_setup_card.body_layout.addWidget(self.experiment_setup_column)
 
@@ -228,6 +233,20 @@ class ProjectOverviewEditor(QWidget):
 
     def refresh(self) -> None:
         project = self._document.project
+        counts = (
+            len(project.conditions),
+            session_presentation_count(project, project.conditions),
+            sum(len(c.pre_task_bindings) for c in project.conditions),
+            sum(len(c.post_task_bindings) for c in project.conditions),
+        )
+        if counts != self._structure_counts:
+            self._structure_counts = counts
+            self.structure.set_rows([
+                ("Conditions", str(counts[0])),
+                ("Presentations per visit", str(counts[1])),
+                ("Tasks before conditions", str(counts[2])),
+                ("Tasks after conditions", str(counts[3])),
+            ])
         self.experiment_category_value.setText(
             experiment_category_label(project.experiment_category)
         )
@@ -258,6 +277,9 @@ class ProjectOverviewEditor(QWidget):
 
     def _apply_project_name(self) -> None:
         if not self.project_name_edit.text().strip():
+            return
+        if self.project_name_edit.text() == self._document.project.meta.name:
+            self.project_name_edit.setModified(False)
             return
         try:
             self._document.update_project_name(self.project_name_edit.text())

@@ -534,11 +534,17 @@ class StudioMainWindow(QMainWindow):
         self._apply_expanded_window_size(_UTILITY_MINIMUM_SIZE, _UTILITY_DEFAULT_SIZE)
 
     def _apply_setup_window_size(self) -> None:
-        self._apply_expanded_window_size(
-            _COMPACT_SETUP_MINIMUM_SIZE,
-            _COMPACT_SETUP_DEFAULT_SIZE,
-            prefer_default=(self.width(), self.height()) == _COMPACT_HOME_DEFAULT_SIZE,
-        )
+        screen = self.screen()
+        minimum, default = _COMPACT_SETUP_MINIMUM_SIZE, _COMPACT_SETUP_DEFAULT_SIZE
+        compact = (self.width(), self.height()) == _COMPACT_HOME_DEFAULT_SIZE
+        if screen is not None:
+            # Keep navigation above the taskbar at higher desktop scaling.
+            frame = max(44, self.frameGeometry().height() - self.height())
+            available = max(640, screen.availableGeometry().height() - frame)
+            minimum = minimum[0], min(available, minimum[1])
+            default = default[0], min(available, default[1])
+            compact = compact or self.height() > available
+        self._apply_expanded_window_size(minimum, default, prefer_default=compact)
 
     def _apply_expanded_window_size(
         self,
@@ -2271,6 +2277,8 @@ class StudioMainWindow(QMainWindow):
             and self._setup_wizard_page.has_pending_edits()
         )
         dirty = self.document.dirty or pending
+        if dirty and self.statusBar().currentMessage() == "Project saved.":
+            self.statusBar().clearMessage()
         text = "Unsaved changes" if dirty else "Saved"
         save_shortcut = self.save_project_action.shortcut().toString(
             QKeySequence.SequenceFormat.NativeText,

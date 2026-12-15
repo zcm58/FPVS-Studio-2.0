@@ -1,51 +1,76 @@
 # FPVS Condition Modifiers
 
-Condition modifiers keep a participant activity's before/after screens, sustained
-instruction, settings, and response rules together. Open **FPVS Condition Modifiers**
-from Setup > Conditions. Ordinary modifiers retain the condition's image sources and timing
-settings. Masking modifiers supply native visual pools and within-item windows while
-retaining the FPVS item and oddball cadence.
+Open **Participant Screens** from Setup or from a selected condition. The
+sequence lists each authored page under **Before** or **After** in its saved
+order. Setup opens the sequence at **Stimulus stream**. Check its sources
+and timing here and return to Conditions to change them. A condition can run
+with no added screens.
+
+Use **Edit instructions…** on an ordinary stream to change the text on the
+condition start screen. A task can replace that screen on presentations
+where it supplies the start prompt. For a separate instruction with its own
+layout and continuation rule, use **Custom tasks**.
 
 ## Authoring
 
-The primary actions add a simple question before or after the selected condition,
-opening the question builder directly with one blank Yes/No question. The editor shows
-the phase and assigned conditions. Edit opens an existing questionnaire without adding
-a question. Use **Add Question** repeatedly, then select a question and use **Up/Down**
-in the numbered list to choose its display order. Before and after lists are independent;
-their authored question order survives saving and compilation without using Advanced.
-Preview does not reserve a session, consume its seed, or write participant data.
+- Choose **Add question** beside **Before** or **After** for one blank Yes/No
+  question. Choose a different response type or add more questions in the
+  editor. Select an existing row and choose **Edit question** to change it.
+  Reordering questions in one phase preserves the order in the other phase.
+- Use **Add activity** for **Remember four images**, **Backward counting** or
+  **Masking**. **Library and saved presets** includes built-in and local
+  activities. Each activity keeps its screens, response rules and settings
+  together. A condition supports one sustained activity or masking stream.
+- Use **Custom tasks** for instructions, study screens, branches and other task
+  steps. **Edit screen** opens the selected step and its response rules. An
+  imported task keeps its original type.
+- Select an activity screen to see its layout, occurrence and rules. **Activity
+  settings** controls the linked activity. **Activity summary** explains the
+  phases and recorded data. **Try activity** uses example inputs or an overview
+  of the selected phase. **Responses** exposes the saved response folder and
+  the action to rebuild the [after-question CSV](POST_CONDITION_QUESTIONS.md).
 
-The collapsible **Advanced modifiers** section contains Counting, Memory, Masking,
-presets and custom task tools. Existing modifiers retain **Overview**, **Settings**,
-and **Participant preview**. CSV filename/folder/rebuild controls appear only while
-Advanced is expanded. The library offers **Built-in** and **My presets**, including
-**Backward counting**, **Remember four images**, and **Masking: Color, Faces, Number**.
-Add assigns the new modifier to the current
-condition when it has no sustained activity. **Choose conditions…** explicitly changes
-the assignment to other conditions;
-one sustained activity or masking stream is supported per condition. Additional
-ordinary instructions and questions remain available in the advanced task editor.
-Existing custom tasks retain their original ordering, response rules, and media.
-No imported protocol is inferred to be a generic memory task.
+**Preview** opens one interactive screen. It uses the authored order and saves
+no responses. The list marks branches, group boundaries and one-time session
+pages. The preview does not run a session, consume its seed, time the stream or
+predict which branch a participant will take. Use **Design layout** for a
+linked masking or image-memory page. Layout overrides are experimental and
+affect previews only. Edits to task text, media and response rules can change
+playback. For screens that continue on a key, a choice or a timer, the caption
+identifies the playback rule. The preview button on those screens ends only
+the example.
 
-**Remove from condition** detaches the modifier only from the condition being edited.
-Other conditions retain a shared modifier, its settings, and their task order and
-binding options. The Apply button counts changed conditions, including removals.
-Shared settings still affect all assigned conditions; **Make a copy for this condition**
-creates an independent version before editing those settings.
+### Assignments and pending edits
 
-Older standalone counting tasks remain unchanged on open and Apply. **Group existing
-counting…** explicitly converts eligible linked counting tasks into a modifier,
-preserving saved numbers, timing, and instructions. Its review explains the change
-to baseline selection: the grouped baseline is requested only when a counting
-condition is selected. Conversion remains a draft until Apply.
+An activity starts on the current condition if it has no sustained activity.
+When another activity already occupies the condition, choose **Assignments**
+for the new activity or remove the previous one first. Shared changes affect
+every assigned condition. Choose **Make independent** to copy an activity for
+this condition and keep the others unchanged.
 
-Edits stay in a detached draft until **Apply**. Image selections are staged outside
-the project. Apply validates the complete draft and media before updating the live
-document; the ordinary project Save lifecycle still applies. Cancel discards the
-project draft and its staging files. Existing project images are never deleted by
-removing or replacing a modifier.
+**Remove activity** detaches the linked screens from this condition. **Remove
+question set** detaches the selected questionnaire. To remove a single question
+within a set, use **Edit question**. The Apply button counts affected conditions.
+Returning from an edit keeps the selected set and question, even if two sets
+use the same question IDs. Reverting the content and assignments removes
+those edits from the count.
+
+In **Custom tasks**, editing a shared task creates a private copy for the
+current condition. Leave its ID unchanged and choose **Apply shared module
+edits to all bound conditions** to update all users of that task. Unedited
+tasks keep their IDs and bindings. Scored attentional-blink recall requires
+the `ab-recall` module and its `t1-recall` and `t2-recall` questions. Changing
+a shared recall prompt requires the shared setting. Removing or renaming
+scored recall requires confirmation.
+
+Older standalone counting tasks retain their original settings. **Add activity >
+Convert existing counting** groups eligible linked tasks and preserves saved
+numbers, duration and instructions. The review explains when a session requests
+the grouped baseline.
+
+Edits remain staged until **Apply** validates the draft and copies selected media
+into the project. **Cancel** discards the draft. Neither action deletes existing
+project images. Use Save in Setup to persist the experiment.
 
 ## Masking
 
@@ -118,7 +143,7 @@ raw task answers.
 
 ## Local presets and portability
 
-**Save as local preset** is a deliberate local-library action separate from Apply. Name the
+**Save preset** is a deliberate local-library action separate from Apply. Name the
 copy and optionally describe its purpose. Updating a saved preset identifies that
 specific preset; duplicate display names do not overwrite another record. A local
 save remains saved if the outer project draft is later canceled. The editor's status
@@ -132,10 +157,13 @@ assignments or participant responses.
 
 Loading creates an independent project draft with new modifier/task/link identities.
 Applying includes project-owned image copies beneath `stimuli/task-assets/<task-id>/`.
-The experiment remains portable after its source library disappears. Project JSON,
-`.fpvsconfig`, and `.fpvsbundle` retain grouping and complete media. Library changes
-never propagate into previously applied experiments. Website downloads are outside
-this implementation.
+The experiment remains portable after its source library disappears. Project JSON
+and `.fpvsbundle` retain grouping, media and preview layouts. Use a bundle to
+transfer an editable design to another compatible Studio installation. Toolbox
+`.fpvsconfig` exports include task content and media and omit preview layouts.
+Layout-only edits preserve the data-sharing protocol fingerprint. Older Studio
+readers may reject files containing saved screen designs. Library changes never
+propagate into previously applied experiments.
 
 ## Ownership and compatibility
 
@@ -148,8 +176,9 @@ this implementation.
   linked memory realization, and neutral task specs.
 - `runtime/task_runner.py`: response validation, scoring, provenance, and checkpointing.
   Engines render steps; `RunSpec` retains its frame schedule.
-- GUI: draft editing, explicit assignment and local-save actions, worker I/O, and
-  document application. The existing detailed task editor remains available.
+- `gui/condition_modifier_dialog.py` stages edits, manages assignments and presets,
+  and applies the validated draft. `participant_sequence.py` lists the authored
+  pages. `sequence_preview.py` uses the shared Qt Quick board and preview window.
 
 Projects using modifiers require project schema **1.6.0**. Current configs use the
 shared [revision-2 format](PROJECT_CONFIG.md); historical modifier configs used
@@ -170,10 +199,13 @@ shared changes. Registered GUI coverage is excluded from ordinary local runs. A
 visible Qt session requires explicit safe-environment approval; do not use offscreen
 Qt locally.
 
-At the modifier dialog's 1100x720 minimum and 1120x760 default, check both themes,
-long names, library empty/populated states, scope selection, validation, baseline
-enabled/disabled, memory incomplete/complete, and local save/update. Check the entry
-and summary in Setup at 1120x820. Required controls must fit without clipping.
+Check Participant Screens at 1100×720 and its 1360×840 default where space allows.
+Use both themes and include long names, empty and populated libraries, assignments,
+validation, baseline on and off, incomplete and complete memory activities, and
+local preset updates. Select a specific page with the keyboard, try Preview,
+then open its editor and discard the nested edit. Verify the same page remains
+selected. Check the entry and summary in Setup at 1120×820. Required controls
+must fit without clipping.
 Include visible catch creation, saved condition/marker identity, automatic-catch
 blocking, and Instruction item alignment and preview. Registered coverage does not
 establish visible acceptance unless it is actually run in an approved environment.
@@ -183,8 +215,8 @@ open/apply/save/reopen; verify explicit typed-counting adoption. Stage images th
 cancel and confirm project media is unchanged. Save a local preset, cancel the project
 draft, and reopen My presets. Apply to selected conditions and verify other conditions.
 Assign one modifier to two conditions, remove it from the first, and Apply. Reopen
-both editors: the first must be empty and the second must retain the modifier and
-its settings. Add a different modifier to the first and verify the second again.
+both sequences. The first must omit the activity and the second must retain the
+activity and its settings. Add a different modifier to the first and verify the second again.
 Repeat removal with Cancel and confirm neither condition changes.
 
 Finally run short counting and memory sessions on the intended presentation machine:
@@ -200,6 +232,6 @@ before protected counting/memory start screens. Simple after questions retain th
 marked after-only bindings and run after existing modifier post-steps. Assignments
 default to the selected condition; explicit shared assignments and private copies
 preserve other conditions. Complex, specialized, modifier-owned and specially scoped tasks
-remain in Advanced without conversion. See
+remain available through their detailed editors. See
 [the question and response contracts](POST_CONDITION_QUESTIONS.md) for basic editing,
 ordinary before-task exports and the after-only project-root response CSV.

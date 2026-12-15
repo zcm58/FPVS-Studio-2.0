@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from functools import partial
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,7 +12,7 @@ from uuid import uuid4
 
 from PIL import Image
 from pydantic import ValidationError
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSignalBlocker, QSize, Qt
 from PySide6.QtGui import QCloseEvent, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -36,11 +37,11 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QTabWidget,
     QTextEdit,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
+from fpvs_studio.core.attentional_blink_presets import RECALL_QUESTION_PHASES, RECALL_TASK_ID
 from fpvs_studio.core.backward_counting import (
     backward_counting_steps,
     create_backward_counting_baseline_task,
@@ -57,7 +58,7 @@ from fpvs_studio.core.condition_modifiers import (
     validate_image_memory_definition,
 )
 from fpvs_studio.core.condition_timing import effective_condition_base_hz
-from fpvs_studio.core.enums import ExperimentCategory
+from fpvs_studio.core.enums import ExperimentCategory, ProjectSchemaVersion
 from fpvs_studio.core.masking import (
     MaskingEventTriggers,
     MaskingSettings,
@@ -67,7 +68,7 @@ from fpvs_studio.core.masking_presets import (
     apply_masking_timing_defaults,
     create_masking_modifier,
 )
-from fpvs_studio.core.models import ProjectFile
+from fpvs_studio.core.models import Condition, ProjectFile
 from fpvs_studio.core.modifier_presets import (
     ModifierPreset,
     apply_modifier_project,
@@ -93,7 +94,7 @@ from fpvs_studio.core.task_models import (
     TaskPhase,
 )
 from fpvs_studio.gui.components import (
-    DialogHeader,
+    CompactDecimalSpinBox,
     SectionCard,
     apply_condition_modifier_theme,
     mark_destructive_action,
@@ -103,6 +104,7 @@ from fpvs_studio.gui.components import (
     refresh_widget_style,
 )
 from fpvs_studio.gui.condition_task_dialog import ConditionTaskDialog
+from fpvs_studio.gui.condition_task_drafts import build_condition_task_models, step_to_draft
 from fpvs_studio.gui.design_system import WrappedMessageLabel
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.folder_actions import open_folder
@@ -112,11 +114,26 @@ from fpvs_studio.gui.modifier_library_dialog import (
     ModifierScopeDialog,
     SaveModifierPresetDialog,
 )
+from fpvs_studio.gui.participant_instructions import ParticipantInstructionsDialog
+from fpvs_studio.gui.participant_sequence import (
+    CUSTOM,
+    PAGE,
+    POST_QUESTIONS,
+    PRE_QUESTIONS,
+    STREAM,
+    Caption,
+    SequenceList,
+    SequencePage,
+    changed_task_conditions,
+    sequence,
+)
 from fpvs_studio.gui.post_questions_dialog import (
     PostQuestionsDialog,
     validate_question_editor_module,
 )
+from fpvs_studio.gui.sequence_preview import SequencePreview
 from fpvs_studio.gui.workers import BackgroundTask
+from fpvs_studio.gui.workspace_dialog import WorkspaceDialog
 from fpvs_studio.runtime.post_condition_responses import (
     POST_CONDITION_RESPONSES_FILENAME,
     post_condition_responses_path,
@@ -124,8 +141,8 @@ from fpvs_studio.runtime.post_condition_responses import (
 )
 from fpvs_studio.support.error_explanations import describe_error
 
-_QUESTIONS_KEY = "__post-condition-questions__"
-_PRE_QUESTIONS_KEY = "__pre-condition-questions__"
+_QUESTIONS_KEY = POST_QUESTIONS
+_PRE_QUESTIONS_KEY = PRE_QUESTIONS
 
 
 def _label(text: str, parent: QWidget) -> QLabel:
@@ -169,7 +186,7 @@ def condition_modifier_summary(document: ProjectDocument, condition_id: str) -> 
         return ", ".join(names)
     if condition is not None and (condition.pre_task_bindings or condition.post_task_bindings):
         return "Existing custom tasks"
-    return "No modifiers"
+    return "No added screens"
 
 
 class _ModifierTabs(QTabWidget):
@@ -182,7 +199,36 @@ class _ModifierTabs(QTabWidget):
         return -1
 
 
-class ConditionModifierDialog(QDialog):
+def _merge_task_bindings(
+    original: list[TaskBinding], edited: list[TaskBinding], owned: set[str],
+    remap: dict[str, str], *, before: bool,
+) -> list[TaskBinding]:
+    """Preserve the slots of linked screens when the custom editor sees only its own tasks."""
+    ids = {binding.task_id for binding in edited}
+    retained = {
+        remap.get(binding.task_id, binding.task_id) for binding in original
+        if binding.task_id not in owned
+    } & ids
+    result: list[TaskBinding] = []
+    index = 0
+    for binding in original:
+        if binding.task_id in owned:
+            if before and not retained:
+                result.extend(edited[index:])
+                index = len(edited)
+            result.append(binding)
+        elif remap.get(binding.task_id, binding.task_id) in ids:
+            while index < len(edited):
+                current = edited[index]
+                index += 1
+                result.append(current)
+                if current.task_id in retained:
+                    retained.remove(current.task_id)
+                    break
+    return result + edited[index:]
+
+
+class ConditionModifierDialog(WorkspaceDialog):
     """Keep participant instructions, sustained activity and reports together."""
 
     def __init__(
@@ -191,15 +237,18 @@ class ConditionModifierDialog(QDialog):
         *,
         condition_id: str,
         fpvs_root: Path | None = None,
+        start_on_stream: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         if document.get_condition(condition_id) is None:
             raise ValueError(f"Unknown condition '{condition_id}'.")
         self.setObjectName("condition_modifier_dialog")
-        self.setWindowTitle("FPVS Condition Modifiers")
+        self.setWindowTitle("Participant Screens")
         self.setMinimumSize(1100, 720)
-        self.resize(1120, 760)
+        available = self.screen().availableGeometry().size() - QSize(24, 56)
+        self.resize(QSize(1360, 840).boundedTo(available))
+        self._page: SequencePage | None = None
         self._document = document
         self._condition_id = condition_id
         self._fpvs_root = fpvs_root
@@ -212,7 +261,6 @@ class ConditionModifierDialog(QDialog):
         self._job_error: object = None
         self._loading = False
         self._fields_dirty = False
-        self._custom_edited = False
         self._masking_timing_edited = False
         self._selected_id: str | None = None
         self._selected_questions = False
@@ -243,7 +291,7 @@ class ConditionModifierDialog(QDialog):
         }
         self._original_scopes = {key: ids[:] for key, ids in self._scopes.items()}
         self._build_ui()
-        self._refresh_list()
+        self._refresh_list(STREAM if start_on_stream else None)
         apply_condition_modifier_theme(self)
 
     def _adopt_typed_counting(self) -> None:
@@ -288,166 +336,132 @@ class ConditionModifierDialog(QDialog):
                 continue
 
     def _build_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(12)
-        layout.addWidget(
-            DialogHeader(
-                "FPVS Condition Modifiers",
-                "Questions and activities for " + next(
-                    condition.name for condition in self._project.conditions
-                    if condition.condition_id == self._condition_id
-                ) + ".",
-                parent=self,
-            )
-        )
-        body = QHBoxLayout()
-        sidebar = QWidget(self)
-        sidebar.setFixedWidth(232)
-        side = QVBoxLayout(sidebar)
-        side.setContentsMargins(0, 0, 0, 0)
-        self.before_questions_button = QPushButton("Add before-condition question…", sidebar)
-        self.before_questions_button.setObjectName("pre_condition_questions_button")
-        self.before_questions_button.clicked.connect(
-            lambda: self._edit_questions(TaskPhase.PRE_CONDITION, add_question=True),
-        )
-        self.counting_button = QPushButton("Counting", sidebar)
-        self.counting_button.clicked.connect(lambda: self._add_common("counting"))
-        self.memory_button = QPushButton("Memory", sidebar)
-        self.memory_button.clicked.connect(lambda: self._add_common("memory"))
-        self.masking_button = QPushButton("Masking", sidebar)
-        masking_menu = QMenu(self.masking_button)
+        layout = self.workspace_layout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        self.toolbar = QWidget(self)
+        self.toolbar.setObjectName("sequence_toolbar")
+        tools = QHBoxLayout(self.toolbar)
+        tools.setContentsMargins(18, 12, 18, 12)
+        heading = QLabel("Participant Screens", self.toolbar)
+        heading.setObjectName("sequence_workspace_title")
+        heading.setProperty("dialogTitle", "true")
+        tools.addWidget(heading)
+        tools.addSpacing(18)
+        self.condition_label = Caption(self.toolbar)
+        self.condition_label.setText(self._draft_condition().name)
+        tools.addWidget(self.condition_label, 1)
+        self.custom_button = QPushButton("Custom tasks", self.toolbar)
+        self.custom_button.clicked.connect(self._open_advanced)
+        tools.addWidget(self.custom_button)
+        self.activity_button = QPushButton("Add activity", self.toolbar)
+        self.activity_button.setObjectName("sequence_add_activity")
+        self.activity_menu = QMenu(self.activity_button)
+        self.activity_button.setMenu(self.activity_menu)
+        self.activity_menu.addAction("Remember four images", lambda: self._add_common("memory"))
+        self.activity_menu.addAction("Backward counting", lambda: self._add_common("counting"))
+        masking_menu = self.activity_menu.addMenu("Masking")
         for variant in ("color", "faces", "number"):
             action = masking_menu.addAction(variant.title())
             action.triggered.connect(lambda _checked=False, value=variant: self._add_common(value))
-        self.masking_button.setMenu(masking_menu)
-        self.questions_button = QPushButton("Add after-condition question…", sidebar)
-        self.questions_button.setObjectName("post_condition_questions_button")
-        self.questions_button.clicked.connect(
-            lambda: self._edit_questions(TaskPhase.POST_CONDITION, add_question=True),
+        self.activity_menu.addSeparator()
+        self.activity_menu.addAction("Library and saved presets…", self._open_library)
+        self.convert_button = self.activity_menu.addAction(
+            "Convert existing counting…", self._convert_counting,
         )
-        self.before_questions_button.setEnabled(
-            self._project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK,
-        )
-        self.questions_button.setEnabled(
-            self._project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK,
-        )
-        for button in (self.before_questions_button, self.questions_button):
-            mark_secondary_action(button)
-            side.addWidget(button)
-        side.addWidget(_label("Added to this condition", sidebar))
-        self.modifier_list = QListWidget(sidebar)
-        self.modifier_list.setObjectName("modifier_added_list")
-        self.modifier_list.setWordWrap(True)
-        self.modifier_list.currentItemChanged.connect(self._select_item)
-        side.addWidget(self.modifier_list, 1)
-        self.advanced_toggle = QToolButton(sidebar)
-        self.advanced_toggle.setObjectName("modifier_advanced_toggle")
-        self.advanced_toggle.setText("Advanced modifiers")
-        self.advanced_toggle.setCheckable(True)
-        self.advanced_toggle.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.advanced_toggle.setArrowType(Qt.ArrowType.RightArrow)
-        self.advanced_toggle.toggled.connect(self._toggle_advanced)
-        side.addWidget(self.advanced_toggle)
-        self.advanced_tools = QWidget(sidebar)
-        advanced_layout = QVBoxLayout(self.advanced_tools)
-        advanced_layout.setContentsMargins(0, 0, 0, 0)
-        advanced_layout.setSpacing(6)
-        for button in (self.counting_button, self.memory_button, self.masking_button):
-            mark_secondary_action(button)
-            advanced_layout.addWidget(button)
-        self.add_button = QPushButton("Library and presets…", sidebar)
-        self.add_button.clicked.connect(self._open_library)
-        advanced_layout.addWidget(self.add_button)
-        self.remove_button = QPushButton("Remove from condition", sidebar)
-        self.remove_button.clicked.connect(self._remove_selected)
-        mark_destructive_action(self.remove_button)
-        side.addWidget(self.remove_button)
-        self.custom_button = QPushButton("Existing custom tasks…", sidebar)
-        self.custom_button.clicked.connect(self._open_advanced)
-        advanced_layout.addWidget(self.custom_button)
-        self.convert_button = QPushButton("Convert existing counting…", sidebar)
-        self.convert_button.clicked.connect(self._convert_counting)
         self.convert_button.setVisible(
             any(task.backward_counting is not None for task in self._project.task_modules)
             and not self._project.condition_modifiers
         )
-        advanced_layout.addWidget(self.convert_button)
-        side.addWidget(self.advanced_tools)
-        self.advanced_tools.hide()
+        tools.addWidget(self.activity_button)
+        layout.addWidget(self.toolbar)
+        body = QHBoxLayout()
+        body.setSpacing(0)
+        sidebar = QWidget(self)
+        sidebar.setObjectName("sequence_rail")
+        sidebar.setFixedWidth(272)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(0, 0, 0, 0)
+        self.modifier_list = SequenceList(sidebar)
+        self.modifier_list.currentItemChanged.connect(self._select_item)
+        self.modifier_list.itemActivated.connect(lambda _item: self._edit_current())
+        self.before_questions_button = self.modifier_list.before_button
+        self.questions_button = self.modifier_list.after_button
+        for button, phase in (
+            (self.before_questions_button, TaskPhase.PRE_CONDITION),
+            (self.questions_button, TaskPhase.POST_CONDITION),
+        ):
+            button.clicked.connect(
+                lambda _checked=False, position=phase: self._edit_questions(
+                    position, add_question=True,
+                ),
+            )
+            if self._project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
+                button.setEnabled(False)
+                button.setToolTip("Use Custom tasks for attentional blink conditions.")
+        side.addWidget(self.modifier_list)
         body.addWidget(sidebar)
         self.detail = QWidget(self)
         detail = QVBoxLayout(self.detail)
-        detail.setContentsMargins(0, 0, 0, 0)
-        self.title_label = _label("Select or add a modifier", self.detail)
+        detail.setContentsMargins(18, 14, 18, 12)
+        detail.setSpacing(8)
+        line = QHBoxLayout()
+        self.title_label = Caption(self.detail)
+        self.title_label.setObjectName("sequence_page_title")
         self.title_label.setProperty("dialogHeading", "true")
-        detail.addWidget(self.title_label)
-        self.description_label = _label("", self.detail)
-        detail.addWidget(self.description_label)
-        scope = QHBoxLayout()
-        self.scope_label = _label("", self.detail)
-        scope.addWidget(self.scope_label, 1)
-        self.scope_button = QPushButton("Choose conditions…", self.detail)
+        screen_name = QVBoxLayout()
+        screen_name.setSpacing(2)
+        screen_name.addWidget(self.title_label)
+        self.scope_label = Caption(self.detail)
+        screen_name.addWidget(self.scope_label)
+        line.addLayout(screen_name, 1)
+        self.scope_button = QPushButton("Assignments…", self.detail)
         self.scope_button.clicked.connect(self._choose_conditions)
-        scope.addWidget(self.scope_button)
-        self.copy_button = QPushButton("Make a copy for this condition", self.detail)
+        self.copy_button = QPushButton("Make independent", self.detail)
+        self.copy_button.setToolTip("Copy this activity for this condition only.")
         self.copy_button.clicked.connect(self._copy_for_condition)
-        scope.addWidget(self.copy_button)
-        detail.addLayout(scope)
-        self.question_overview = QWidget(self.detail)
-        question_overview_layout = QVBoxLayout(self.question_overview)
-        question_overview_layout.setContentsMargins(0, 8, 0, 0)
-        self.question_flow_label = _label("", self.question_overview)
-        question_overview_layout.addWidget(self.question_flow_label)
-        self.edit_questions_button = QPushButton("Edit questions…", self.question_overview)
-        self.edit_questions_button.clicked.connect(
-            lambda: self._edit_questions(self._question_phase),
-        )
-        mark_secondary_action(self.edit_questions_button)
-        question_overview_layout.addWidget(
-            self.edit_questions_button, 0, Qt.AlignmentFlag.AlignLeft,
-        )
-        question_overview_layout.addStretch(1)
-        detail.addWidget(self.question_overview, 1)
-        self.question_overview.hide()
+        line.addWidget(self.scope_button)
+        line.addWidget(self.copy_button)
+        self.try_button = QPushButton("Preview", self.detail)
+        self.try_button.setToolTip("Try this screen without saving any responses.")
+        self.try_button.clicked.connect(self._try_screen)
+        line.addWidget(self.try_button)
+        self.design_button = QPushButton("Design layout", self.detail)
+        self.design_button.clicked.connect(self._design_layout)
+        line.addWidget(self.design_button)
+        self.edit_questions_button = QPushButton("Edit screen", self.detail)
+        self.edit_questions_button.clicked.connect(self._edit_current)
+        mark_primary_action(self.edit_questions_button)
+        line.addWidget(self.edit_questions_button)
+        detail.addLayout(line)
+        self.question_flow_label = Caption(self.detail)
+        detail.addWidget(self.question_flow_label)
+        self.question_flow_label.hide()
         self.tabs = _ModifierTabs(self.detail)
-        self.tabs.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Ignored)
+        self.tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.tabs.setObjectName("modifier_editor_tabs")
-        self.overview = QWidget(self.tabs)
-        overview = QVBoxLayout(self.overview)
-        self.workflow_labels: list[QLabel] = []
-        flow = QGridLayout()
-        flow.setHorizontalSpacing(20)
-        flow.setVerticalSpacing(12)
-        for index, title in enumerate(
-            ("Session baseline", "Before FPVS", "During FPVS", "After FPVS")
-        ):
-            section = self._flat_section(title, self.overview)
-            label = _label("", section)
-            section.body_layout.addWidget(label)
-            self.workflow_labels.append(label)
-            flow.addWidget(section, index // 2, index % 2, Qt.AlignmentFlag.AlignTop)
-        overview.addLayout(flow)
-        overview.addSpacing(6)
-        recorded_section = self._flat_section("Recorded data", self.overview)
-        self.recorded_label = WrappedMessageLabel(recorded_section)
-        self.recorded_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.recorded_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        recorded_section.body_layout.addWidget(self.recorded_label)
-        overview.addWidget(recorded_section)
-        self.advanced_button = QPushButton("Advanced steps…", self.overview)
-        self.advanced_button.clicked.connect(self._open_advanced)
-        self.advanced_button.hide()
-        overview.addWidget(self.advanced_button, 0, Qt.AlignmentFlag.AlignLeft)
-        overview.addStretch(1)
-        self.tabs.addTab(self.overview, "Overview")
-        self._build_settings()
-        self._build_preview()
-        self._build_masking_catch_settings()
+        page = QWidget(self.tabs)
+        sheet = QVBoxLayout(page)
+        sheet.setContentsMargins(0, 0, 0, 0)
+        self.desk = SequencePreview(page)
+        self.desk.return_button.clicked.connect(self.accept)
+        self.desk.instructions_button.clicked.connect(self._edit_condition_instructions)
+        sheet.addWidget(self.desk, 1)
+        self.rule_label = Caption(page)
+        self.rule_label.setContentsMargins(10, 1, 10, 7)
+        sheet.addWidget(self.rule_label)
+        self.tabs.addTab(page, "Screen")
+        self.description_label = _label("", self.tabs)
+        self.description_label.hide()
         self.tabs.currentChanged.connect(self._tab_changed)
         detail.addWidget(self.tabs, 1)
         body.addWidget(self.detail, 1)
         layout.addLayout(body, 1)
+        self.footer = QWidget(self)
+        self.footer.setObjectName("sequence_footer")
+        bar = QVBoxLayout(self.footer)
+        bar.setContentsMargins(16, 8, 16, 10)
+        bar.setSpacing(6)
         self.responses_container = QWidget(self)
         self.responses_container.hide()
         responses = QHBoxLayout(self.responses_container)
@@ -485,24 +499,34 @@ class ConditionModifierDialog(QDialog):
             self.status.setToolTip(path_detail)
             mark_error_text(self.status)
             self.status.show()
-        layout.addWidget(self.status)
+        bar.addWidget(self.status)
         footer = QHBoxLayout()
+        self.responses_toggle = QPushButton("Responses", self.footer)
+        self.responses_toggle.setCheckable(True)
+        self.responses_toggle.toggled.connect(self.responses_container.setVisible)
+        footer.addWidget(self.responses_toggle)
         footer.addWidget(self.responses_container)
-        self.save_button = QPushButton("Save as local preset…", self)
+        self.remove_button = QPushButton("Remove from condition", self.footer)
+        self.remove_button.clicked.connect(self._remove_selected)
+        mark_destructive_action(self.remove_button)
+        footer.addWidget(self.remove_button)
+        self.save_button = QPushButton("Save preset…", self.footer)
         self.save_button.clicked.connect(self._save_preset)
-        self.save_button.hide()
         footer.addWidget(self.save_button)
         footer.addStretch()
-        self.cancel_button = QPushButton("Cancel", self)
+        self.cancel_button = QPushButton("Cancel", self.footer)
         self.cancel_button.clicked.connect(self.reject)
         footer.addWidget(self.cancel_button)
-        self.apply_button = QPushButton("Apply modifiers", self)
-        self.apply_button.setToolTip("Changes remain in this draft until Apply.")
+        self.apply_button = QPushButton("Apply", self.footer)
+        self.apply_button.setToolTip("Changes stay in the draft until Apply. Save in Setup.")
         self.apply_button.clicked.connect(self.accept)
         mark_primary_action(self.apply_button)
         mark_secondary_action(self.cancel_button)
         footer.addWidget(self.apply_button)
-        layout.addLayout(footer)
+        bar.addLayout(footer)
+        layout.addWidget(self.footer)
+        for button in self.findChildren(QPushButton):
+            button.setAutoDefault(False)
 
     @staticmethod
     def _flat_section(title: str, parent: QWidget) -> SectionCard:
@@ -512,6 +536,41 @@ class ConditionModifierDialog(QDialog):
         section.card_layout.setSpacing(6)
         section.body_layout.setSpacing(6)
         return section
+
+    def _ensure_activity_tabs(self) -> None:
+        """Keep activity controls out of stream and questionnaire-only visits."""
+        if self.tabs.count() > 1:
+            return
+        self._build_settings()
+        self._build_preview()
+        self._build_masking_catch_settings()
+        self.overview = QWidget(self.tabs)
+        overview = QVBoxLayout(self.overview)
+        overview.addWidget(self.description_label)
+        self.workflow_labels: list[QLabel] = []
+        flow = QGridLayout()
+        flow.setHorizontalSpacing(20)
+        flow.setVerticalSpacing(12)
+        for index, title in enumerate(
+            ("Session baseline", "Before FPVS", "During FPVS", "After FPVS")
+        ):
+            section = self._flat_section(title, self.overview)
+            label = _label("", section)
+            section.body_layout.addWidget(label)
+            self.workflow_labels.append(label)
+            flow.addWidget(section, index // 2, index % 2, Qt.AlignmentFlag.AlignTop)
+        overview.addLayout(flow)
+        overview.addSpacing(6)
+        recorded_section = self._flat_section("Recorded data", self.overview)
+        self.recorded_label = WrappedMessageLabel(recorded_section)
+        self.recorded_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.recorded_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        recorded_section.body_layout.addWidget(self.recorded_label)
+        overview.addWidget(recorded_section)
+        overview.addStretch(1)
+        self.tabs.addTab(self.overview, "Activity summary")
+        for button in self.tabs.findChildren(QPushButton):
+            button.setAutoDefault(False)
 
     def _build_settings(self) -> None:
         settings = QWidget(self.tabs)
@@ -535,7 +594,7 @@ class ConditionModifierDialog(QDialog):
         for spin in (self.minimum_spin, self.maximum_spin):
             spin.setRange(1, 999999999)
         self.baseline_checkbox = QCheckBox("Run once before the selected session", counting)
-        self.duration_spin = QDoubleSpinBox(counting)
+        self.duration_spin = CompactDecimalSpinBox(counting)
         self.duration_spin.setObjectName("modifier_baseline_duration")
         self.duration_spin.setDecimals(3)
         self.duration_spin.setRange(0.001, 86400)
@@ -577,7 +636,7 @@ class ConditionModifierDialog(QDialog):
         self.study_mode = QComboBox(memory)
         self.study_mode.addItems(["Self-paced", "Fixed duration"])
         timing.addWidget(self.study_mode, 1)
-        self.study_duration = QDoubleSpinBox(memory)
+        self.study_duration = CompactDecimalSpinBox(memory)
         self.study_duration.setDecimals(3)
         self.study_duration.setRange(0.001, 86400)
         self.study_duration.setValue(10)
@@ -600,7 +659,7 @@ class ConditionModifierDialog(QDialog):
             ("soa_ms", "Target-to-mask SOA"), ("target_duration_ms", "Target duration"),
             ("mask_duration_ms", "Mask duration"), ("base_duration_ms", "Base duration"),
         ):
-            timing_spin = QDoubleSpinBox(masking)
+            timing_spin = CompactDecimalSpinBox(masking)
             timing_spin.setObjectName(f"modifier_masking_{key}")
             timing_spin.setDecimals(9)
             timing_spin.setRange(0.000001, 100000)
@@ -624,7 +683,7 @@ class ConditionModifierDialog(QDialog):
         rgb_layout.setContentsMargins(0, 0, 0, 0)
         self.masking_background_spins: list[QDoubleSpinBox] = []
         for _index in range(3):
-            channel_spin = QDoubleSpinBox(rgb_row)
+            channel_spin = CompactDecimalSpinBox(rgb_row)
             channel_spin.setRange(-1, 1)
             channel_spin.setDecimals(9)
             channel_spin.valueChanged.connect(self._mark_dirty)
@@ -681,12 +740,12 @@ class ConditionModifierDialog(QDialog):
         self.instructions_button.clicked.connect(self._edit_instructions)
         instruction_actions = QHBoxLayout()
         instruction_actions.addWidget(self.instructions_button)
-        self.screens_button = QPushButton("Edit modifier screens…", settings)
+        self.screens_button = QPushButton("Edit activity screens…", settings)
         self.screens_button.clicked.connect(self._edit_modifier_screens)
         instruction_actions.addWidget(self.screens_button)
         instruction_actions.addStretch()
         layout.addLayout(instruction_actions)
-        self.tabs.addTab(settings, "Settings")
+        self.tabs.addTab(settings, "Activity settings")
         self.name_edit.textChanged.connect(self._mark_dirty)
         self.purpose_edit.textChanged.connect(self._mark_dirty)
         for setting_spin in (
@@ -738,7 +797,7 @@ class ConditionModifierDialog(QDialog):
             "Preview only. No session seed or participant data is used.", page
         )
         layout.addWidget(self.preview_result)
-        self.tabs.addTab(page, "Participant preview")
+        self.tabs.addTab(page, "Try activity")
 
     def _build_masking_catch_settings(self) -> None:
         page = QWidget(self.tabs)
@@ -764,7 +823,7 @@ class ConditionModifierDialog(QDialog):
             "\n\nAll SOAs in the same variant must use matching catch settings and code. "
             "Use a code distinct from ordinary conditions and other variants. Other modifiers "
             "are not changed automatically."
-            "\n\nEdit modifier screens to explain that targets may be absent. Enabling catches "
+            "\n\nEdit instructions to explain that targets may be absent. Enabling catches "
             "does not rewrite participant instructions. PAS 'No experience' scores a correct "
             "rejection; the four-choice identity response remains unscored on catch trials.", page,
         )
@@ -779,7 +838,7 @@ class ConditionModifierDialog(QDialog):
     def _mark_dirty(self, *_args: object) -> None:
         if not self._loading:
             self._fields_dirty = True
-            self._set_status("Unsaved changes.")
+            self._refresh_apply_target()
 
     def _save_fields(self) -> bool:
         if self._selected_id is None or not self._fields_dirty:
@@ -949,138 +1008,251 @@ class ConditionModifierDialog(QDialog):
             "catch_slot_onset_code": self.masking_catch_slot_onset_spin.value(),
         }
 
-    def _refresh_list(self, selected_id: str | None = None) -> None:
-        self._loading = True
-        self.modifier_list.blockSignals(True)
-        self.modifier_list.clear()
-        selected_row = 0
-        for phase, key, title in (
-            (TaskPhase.PRE_CONDITION, _PRE_QUESTIONS_KEY, "Before-condition Questions"),
-            (TaskPhase.POST_CONDITION, _QUESTIONS_KEY, "After-condition Questions"),
-        ):
-            question_tasks = self._question_tasks(phase)
-            if not question_tasks:
-                continue
-            count = sum(len(step.questions) for task in question_tasks for step in task.steps)
-            item = QListWidgetItem(
-                f"{title}\n{count} {'question' if count == 1 else 'questions'}",
-            )
-            item.setData(Qt.ItemDataRole.UserRole, key)
-            item.setToolTip("\n".join(task.name for task in question_tasks))
-            self.modifier_list.addItem(item)
-            if key == selected_id:
-                selected_row = self.modifier_list.count() - 1
+    def _sequence(self) -> list[SequencePage]:
+        questions = {
+            phase: {task.task_id for task in self._question_tasks(phase)} for phase in TaskPhase
+        }
+        try:
+            # The opening snapshot is already validated and has no staged changes.
+            project = self._project if self._page is None else self._build_project()
+        except ValueError as error:
+            # A partial activity can still be corrected in its settings.
+            self._show_error(error)
+            project = self._project
+        pages = sequence(project, self._condition_id, questions)
+        displayed = {page.key for page in pages}
         for key, definition in self._definitions.items():
-            if self._condition_id not in self._scopes[key] and (
-                self._scopes[key] or key in self._original_definitions
-            ):
+            if key in displayed:
                 continue
-            count = len(self._scopes[key])
-            scope_text = f"{count} {'condition' if count == 1 else 'conditions'}"
-            item = QListWidgetItem(f"{definition.modifier.name}\nAdvanced · {scope_text}")
-            item.setData(Qt.ItemDataRole.UserRole, key)
-            item.setToolTip(definition.modifier.name)
-            self.modifier_list.addItem(item)
-            if key == selected_id:
-                selected_row = self.modifier_list.count() - 1
-        self.modifier_list.setCurrentRow(selected_row)
-        self.modifier_list.blockSignals(False)
-        self._loading = False
+            if self._condition_id in self._scopes[key] or (
+                not self._scopes[key] and key not in self._original_definitions
+            ):
+                pages.append(SequencePage(
+                    key, definition.modifier.name,
+                    "Review settings" if self._scopes[key] else "Not assigned",
+                    TaskPhase.POST_CONDITION,
+                ))
+        return pages
+
+    def _refresh_list(
+        self, selected_id: str | None = None, *, question_id: str | None = None,
+        question_task_id: str | None = None,
+    ) -> None:
+        pages = self._sequence()
+        previous = self._page
+        if question_id and question_task_id:
+            previous = next(
+                (p for p in pages if p.key == selected_id and p.module is not None
+                 and p.module.task_id == question_task_id and p.page_id == question_id),
+                previous,
+            )
+        with QSignalBlocker(self.modifier_list):
+            self.modifier_list.populate(pages, selected_id, previous)
         self._selected_id = None
         self._select_item(self.modifier_list.currentItem(), None)
+
+    def select_recall_question(self) -> None:
+        """Focus the first post-stream question when entering from the AB stream editor."""
+        if self._active_task is not None:
+            self._active_task.finished.connect(self.select_recall_question)
+            return
+        for row in range(self.modifier_list.count()):
+            item = self.modifier_list.item(row)
+            page = item.data(PAGE)
+            if (isinstance(page, SequencePage) and page.phase == TaskPhase.POST_CONDITION
+                    and page.question is not None):
+                self.modifier_list.setCurrentItem(item)
+                return
+
+    def _design_layout(self) -> None:
+        """Edit one linked page without recreating its calibrated items or answers."""
+        page, key = self._page, self._selected_id
+        if (not page or not key or not page.module or not page.step or page.module.backward_counting
+                or not self._save_fields()):
+            return
+        definition = self._definitions[key].model_copy(deep=True)
+        module = next(t for t in definition.task_modules if t.task_id == page.module.task_id)
+        step = next(s for s in module.steps if s.step_id == page.step.step_id)
+        draft = step_to_draft(step)
+        for option in [*draft.options, *(o for q in draft.questions for o in q.options)]:
+            if option.image_path in self._asset_sources:
+                option.source_path = self._asset_sources[option.image_path]
+        try:
+            from fpvs_studio.gui.screen_designer import edit_screen
+
+            edited = edit_screen(
+                self._document.project_root, draft, self, page=page.page_id, appearance_only=True,
+            )
+            if edited is None:
+                return
+            step.screen_designs = edited.screen_designs
+            candidate = ModifierDefinition.model_validate(definition.model_dump())
+            if candidate.modifier.kind == ConditionModifierKind.IMAGE_MEMORY:
+                validate_image_memory_definition(candidate, allow_incomplete=True)
+        except (ImportError, OSError, RuntimeError, ValueError) as error:
+            self._show_error(error)
+            return
+        self._definitions[key] = candidate
+        self._refresh_list(key)
+
+    def _try_screen(self) -> None:
+        try:
+            self.desk.preview()
+        except (ImportError, ValueError, OSError, RuntimeError) as error:
+            self._show_error(error)
+
+    def _edit_current(self) -> None:
+        if self._active_task or not self._page:
+            return
+        page = self._page
+        if page.key == STREAM:
+            self.desk.return_button.setFocus()
+        elif self._selected_questions:
+            self._edit_questions(self._question_phase)
+        elif self._selected_id is None:
+            self._open_advanced()
+        elif self._definitions[self._selected_id].modifier.kind == (
+            ConditionModifierKind.BACKWARD_COUNTING
+        ):
+            self._edit_instructions()
+            if self._save_fields():
+                self._refresh_list(page.key)
+        elif page.step is None:
+            self.tabs.setCurrentIndex(1)
+        else:
+            self._edit_modifier_screens()
+
+    def _draft_condition(self) -> Condition:
+        return next(c for c in self._project.conditions if c.condition_id == self._condition_id)
+
+    def _edit_condition_instructions(self) -> None:
+        condition = self._draft_condition()
+        dialog = ParticipantInstructionsDialog(
+            condition_name=condition.name, instructions=condition.instructions, parent=self,
+        )
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            text = dialog.text_edit.toPlainText()
+        finally:
+            dialog.deleteLater()
+        if condition.instructions != text:
+            condition.instructions = text
+            self._refresh_apply_target()
+            self._present_page()
+
+    def _present_page(self) -> None:
+        if self._page is None or self._active_task is not None:
+            return
+        activity = next((
+            self._definitions[key] for key, scope in self._scopes.items()
+            if self._condition_id in scope
+        ), None)
+        if self._page.key == STREAM:
+            if activity and activity.modifier.masking:
+                hint = "Select a masking screen to edit its sources in Activity settings."
+            elif self._draft_condition().attentional_blink:
+                hint = "Edit the target sequence in Conditions."
+            else:
+                hint = "Edit sources in Conditions and presentation rates in Timing."
+            self.scope_label.setText(hint)
+        self.desk.present(
+            self._page, self._project, self._condition_id, activity, self._document.project_root,
+            self._asset_sources, partial(self._run_job, image_preview=True), self.try_button,
+        )
 
     def _select_item(
         self, current: QListWidgetItem | None, previous: QListWidgetItem | None
     ) -> None:
-        if not self._save_fields():
-            self.modifier_list.blockSignals(True)
-            if previous is not None:
-                self.modifier_list.setCurrentItem(previous)
-            self.modifier_list.blockSignals(False)
+        if not current or not isinstance(current.data(PAGE), SequencePage):
             return
-        key = str(current.data(Qt.ItemDataRole.UserRole)) if current else None
+        changed = self._fields_dirty
+        if not self._save_fields():
+            if previous is not None:
+                with QSignalBlocker(self.modifier_list):
+                    self.modifier_list.setCurrentItem(previous)
+            return
+        page = cast(SequencePage, current.data(PAGE))
+        if changed:
+            with QSignalBlocker(self.modifier_list):
+                self.modifier_list.populate(self._sequence(), page.key, page)
+            page = cast(SequencePage, self.modifier_list.currentItem().data(PAGE))
+        self._page = page
+        key = page.key
         self._selected_questions = key in {_PRE_QUESTIONS_KEY, _QUESTIONS_KEY}
-        self._question_phase = (TaskPhase.PRE_CONDITION if key == _PRE_QUESTIONS_KEY
-                                else TaskPhase.POST_CONDITION)
-        self._selected_id = None if self._selected_questions else key
-        enabled = self._selected_id is not None or self._selected_questions
-        self.detail.setEnabled(enabled)
-        self.question_overview.setVisible(self._selected_questions or not enabled)
-        self.edit_questions_button.setVisible(self._selected_questions)
-        self.tabs.setVisible(self._selected_id is not None)
-        self.scope_button.setVisible(self._selected_id is not None)
-        self.remove_button.setEnabled(enabled)
-        self.save_button.setEnabled(enabled and self._fpvs_root is not None)
+        self._question_phase = page.phase or TaskPhase.POST_CONDITION
+        self._selected_id = key if key in self._definitions else None
+        activity = self._selected_id is not None
+        stream = key == STREAM
+        self.title_label.setText(page.title)
+        self.rule_label.setText(page.rules)
+        self.rule_label.setVisible(not stream)
+        self.edit_questions_button.setVisible(not stream)
+        self.edit_questions_button.setText(
+            "Edit question" if self._selected_questions else
+            "Edit instructions" if page.module and page.module.backward_counting else
+            "Edit screen" if page.step else "Activity settings" if activity else "Custom tasks"
+        )
+        self.try_button.setVisible(page.step is not None)
+        self.design_button.setVisible(bool(
+            activity and page.step and page.module and not page.module.backward_counting
+        ))
+        self.copy_button.hide()
+        self.scope_button.setVisible(activity)
+        self.save_button.setVisible(activity)
+        self.save_button.setEnabled(activity and self._fpvs_root is not None)
         self.save_button.setToolTip(
             "" if self._fpvs_root is not None else "Choose an FPVS Studio Root Folder in Settings."
         )
-        if self._selected_questions:
-            before = self._question_phase == TaskPhase.PRE_CONDITION
-            timing = "Before" if before else "After"
-            self.title_label.setText(f"{timing}-condition Questions")
-            self.description_label.clear()
-            self.description_label.hide()
-            self.scope_label.clear()
-            self.scope_label.setToolTip("")
-            self.edit_questions_button.setToolTip(
-                "Edit questions, choose conditions, or edit shared and private copies.",
-            )
-            self.copy_button.hide()
-            self.save_button.setEnabled(False)
-            try:
-                project = self._build_project()
-            except ValueError as error:
-                self.question_flow_label.setText(describe_error("Condition questions", error))
-                self.question_flow_label.setToolTip(str(error))
-                self.question_flow_label.show()
-            else:
-                self.question_flow_label.setToolTip("")
-                condition = next(item for item in project.conditions
-                                 if item.condition_id == self._condition_id)
-                modules = {task.task_id: task for task in project.task_modules}
-                bindings = condition.pre_task_bindings if before else condition.post_task_bindings
-                names = [modules[binding.task_id].name if binding.task_id in modules
-                         else f"Missing custom task ({binding.task_id})"
-                         for binding in bindings]
-                question_ids = {task.task_id for task in self._question_tasks(self._question_phase)}
-                assigned_names = [
-                    item.name for item in project.conditions
-                    if any(binding.task_id in question_ids for binding in (
-                        item.pre_task_bindings if before else item.post_task_bindings
+        self.remove_button.setVisible(activity or self._selected_questions)
+        self.remove_button.setEnabled(activity or self._selected_questions)
+        self.remove_button.setText("Remove question set" if self._selected_questions
+                                   else "Remove activity")
+        self.remove_button.setToolTip(
+            "Remove this complete set from this condition. Edit questions to remove a single item."
+            if self._selected_questions else
+            "Remove this activity and all its linked screens from this condition."
+        )
+        self.description_label.hide()
+        self.question_flow_label.hide()
+        self.question_flow_label.clear()
+        with QSignalBlocker(self.tabs):
+            if activity:
+                self._ensure_activity_tabs()
+            self.tabs.setCurrentIndex(0)
+            self.tabs.tabBar().setVisible(activity)
+        if not activity:
+            if page.module:
+                before = page.phase == TaskPhase.PRE_CONDITION
+                timing = "Before" if before else "After"
+                names = [
+                    condition.name for condition in self._project.conditions
+                    if any(binding.task_id == page.module.task_id for binding in (
+                        condition.pre_task_bindings if before else condition.post_task_bindings
                     ))
                 ]
-                target = (assigned_names[0] if len(assigned_names) == 1
-                          else f"{len(assigned_names)} conditions")
-                self.scope_label.setText(f"{timing} each FPVS presentation · {target}")
+                target = names[0] if len(names) == 1 else f"{len(names)} conditions"
+                self.scope_label.setText(f"{timing} the stream  ·  {target}")
                 self.scope_label.setToolTip(
-                    f"{timing} every presentation, outside the FPVS stream.\n"
-                    + "\n".join(assigned_names),
+                    f"{timing}, outside the FPVS stream.\n" + "\n".join(names),
                 )
-                default_names = {f"{timing}-condition Questions"}
-                if not before:
-                    default_names.add("Post-condition Questions")
-                flow = " → ".join(names) if len(names) > 1 or any(
-                    name not in default_names for name in names
-                ) else ""
-                self.question_flow_label.setText(flow)
-                self.question_flow_label.setVisible(bool(flow))
+                if page.module.name not in {
+                    f"{timing}-condition Questions", "Post-condition Questions",
+                }:
+                    self.question_flow_label.setText(page.module.name)
+                    self.question_flow_label.show()
+            elif not stream:
+                self.scope_label.setText(page.timing)
             self._refresh_details()
+            self._present_page()
             return
-        if not enabled:
-            self.title_label.setText("Add a before or after question")
-            self.description_label.clear()
-            self.description_label.hide()
-            self.scope_label.clear()
-            self.copy_button.hide()
-            self.question_flow_label.setText(
-                "Choose when the question should appear, then enter its text and answers.",
-            )
-            self.question_flow_label.show()
-            self._refresh_details()
-            return
-        self.advanced_toggle.setChecked(True)
         definition = self._definitions[cast(str, self._selected_id)]
         self._loading = True
+        with QSignalBlocker(self.preview_phase):
+            self.preview_phase.setCurrentIndex(
+                3 if page.module and page.module.task_id == definition.modifier.baseline_task_id
+                else 2 if page.phase == TaskPhase.POST_CONDITION else 0
+            )
         self.name_edit.setText(definition.modifier.name)
         self.purpose_edit.setText(definition.modifier.description)
         self.purpose_edit.setToolTip(definition.modifier.description)
@@ -1088,7 +1260,7 @@ class ConditionModifierDialog(QDialog):
         is_masking = definition.modifier.kind == ConditionModifierKind.MASKING
         self.settings_stack.setCurrentIndex(0 if is_counting else 2 if is_masking else 1)
         self.tabs.setTabVisible(self.masking_catch_tab_index, is_masking)
-        self.screens_button.setVisible(not is_counting and self.advanced_toggle.isChecked())
+        self.screens_button.setVisible(not is_counting)
         self.instructions_button.setVisible(not is_masking)
         if is_counting:
             start = next(
@@ -1184,8 +1356,7 @@ class ConditionModifierDialog(QDialog):
         self._fields_dirty = False
         self._snapshot_controls()
         self._refresh_details()
-        if not is_counting and not is_masking:
-            self._request_thumbnails()
+        self._present_page()
 
     @staticmethod
     def _study_module(definition: ModifierDefinition) -> TaskModule:
@@ -1203,8 +1374,11 @@ class ConditionModifierDialog(QDialog):
             if task.task_id in definition.modifier.post_task_ids
         )
 
-    def _refresh_details(self) -> None:
-        affected = {self._condition_id} if self._custom_edited else set()
+    def _refresh_apply_target(self) -> None:
+        condition = self._draft_condition()
+        original = self._document.get_condition(self._condition_id)
+        edited = original is not None and condition.instructions != original.instructions
+        affected = {self._condition_id} if edited else set()
         affected.update(self._question_affected)
         if self._masking_timing_edited:
             affected.update(condition.condition_id for condition in self._project.conditions)
@@ -1218,13 +1392,18 @@ class ConditionModifierDialog(QDialog):
             affected.update(before | after if definition_changed else before ^ after)
         self.apply_button.setText(
             f"Apply to {len(affected)} {'condition' if len(affected) == 1 else 'conditions'}"
-            if affected else "Apply modifiers"
+            if affected else "Apply"
         )
+        self.desk.return_button.setText(
+            "Apply and return to condition" if affected else "Return to condition"
+        )
+
+    def _refresh_details(self) -> None:
+        self._refresh_apply_target()
         if self._selected_id is None:
             return
         definition = self._definitions[self._selected_id]
         modifier = definition.modifier
-        self.title_label.setText(modifier.name)
         description = modifier.description
         self.description_label.setText(
             description if len(description) <= 220 else description[:217] + "…"
@@ -1233,18 +1412,23 @@ class ConditionModifierDialog(QDialog):
         self.description_label.setToolTip(description)
         count = len(self._scopes[self._selected_id])
         self.copy_button.setVisible(
-            self.advanced_toggle.isChecked()
-            and count > 1 and self._condition_id in self._scopes[self._selected_id]
+            count > 1 and self._condition_id in self._scopes[self._selected_id]
         )
         self.scope_label.setText(
-            f"Assigned to {count} {'condition' if count == 1 else 'conditions'} · Project copy"
+            f"{modifier.name}  ·  Shared by {count} conditions"
+            if count > 1 else modifier.name if count else "Not assigned. Choose a condition."
         )
         names = [
             condition.name
             for condition in self._project.conditions
             if condition.condition_id in self._scopes[self._selected_id]
         ]
-        self.scope_label.setToolTip("\n".join(names))
+        self.scope_label.setToolTip("\n".join([modifier.name, *names]))
+        self.design_button.setToolTip(
+            "Change the preview layout for all assigned conditions. "
+            "Use Make independent to edit only this condition."
+            if count > 1 else "Edit the preview layout for this screen."
+        )
         if modifier.kind == ConditionModifierKind.BACKWARD_COUNTING:
             phase_copy = (
                 f"Count for {self.duration_spin.value():g} seconds, then report the final number. "
@@ -1357,11 +1541,12 @@ class ConditionModifierDialog(QDialog):
         definition.modifier.masking = dialog.settings
         self._asset_sources.update(dialog.asset_sources)
         self._refresh_details()
+        self._refresh_list(self._selected_id)
         self._set_status(
             "Native sources updated in the draft. Matching color answer swatches follow changed "
-            "target colors. Apply modifiers saves changes."
+            "target colors."
             if settings.variant == "color" else
-            "Native sources updated in the draft. Apply modifiers saves changes."
+            "Native sources updated in the draft."
         )
 
     def _apply_masking_defaults(self) -> None:
@@ -1372,7 +1557,7 @@ class ConditionModifierDialog(QDialog):
             "Set this experiment to 5 Hz with a target every five items, 40 cycles per "
             "Masking run, three repetitions of each configured SOA, and steady fixation? "
             "The 5 Hz cadence is project-wide; ordinary conditions keep their own run counts. "
-            "These changes remain pending until Apply modifiers.",
+            "These changes remain pending until Apply.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1380,14 +1565,27 @@ class ConditionModifierDialog(QDialog):
             return
         self._project = apply_masking_timing_defaults(self._build_project())
         self._masking_timing_edited = True
-        self._refresh_details()
-        self._set_status("Source timing is staged. Apply modifiers saves the experiment settings.")
+        self._refresh_list(self._selected_id)
+        self._set_status("Apply to use this timing across the experiment.")
 
     def _tab_changed(self, *_args: object) -> None:
         if self._loading:
             return
+        changed = self._fields_dirty
         if self._save_fields():
+            if changed and self._page:
+                with QSignalBlocker(self.modifier_list):
+                    self.modifier_list.populate(self._sequence(), self._page.key, self._page)
+                    self._page = self.modifier_list.currentItem().data(PAGE)
             self._refresh_details()
+            if self.tabs.currentIndex() == 0:
+                self._present_page()
+            elif (
+                self.tabs.currentIndex() in (1, 2)
+                and self._selected_id is not None
+                and self.settings_stack.currentIndex() == 1
+            ):
+                self._request_thumbnails()
 
     def _choose_conditions(self) -> None:
         if self._selected_id is None or not self._save_fields():
@@ -1416,14 +1614,16 @@ class ConditionModifierDialog(QDialog):
             project = self._project
             remove = (remove_pre_questionnaire if self._question_phase == TaskPhase.PRE_CONDITION
                       else remove_post_questionnaire)
-            for module in self._question_tasks(self._question_phase):
-                project = remove(project, module.task_id, [self._condition_id])
+            if self._page is None or self._page.module is None:
+                return
+            project = remove(project, self._page.module.task_id, [self._condition_id])
             self._project = project
-            self._custom_edited = True
-            self._question_affected.add(self._condition_id)
+            self._question_affected = changed_task_conditions(
+                self._document.project, self._project,
+            )
             self._refresh_list()
             self._set_status(
-                "Questions removed from this condition's draft. Apply to keep the change.",
+                "Question set removed from this condition.",
             )
             return
         if self._selected_id is None:
@@ -1439,9 +1639,7 @@ class ConditionModifierDialog(QDialog):
         self._fields_dirty = False
         self._selected_id = None
         self._refresh_list()
-        self._set_status(
-            "Modifier removed from this condition in the draft. Apply to keep this change."
-        )
+        self._set_status("")
 
     def _convert_counting(self) -> None:
         answer = QMessageBox.question(
@@ -1537,32 +1735,6 @@ class ConditionModifierDialog(QDialog):
                 "Reading local modifier presets…",
             )
 
-    def _toggle_advanced(self, checked: bool) -> None:
-        self.advanced_tools.setVisible(checked)
-        self.responses_container.setVisible(checked)
-        self.save_button.setVisible(checked)
-        self.advanced_button.setVisible(checked)
-        self.advanced_toggle.setArrowType(
-            Qt.ArrowType.DownArrow if checked else Qt.ArrowType.RightArrow,
-        )
-        if self._selected_id is not None:
-            definition = self._definitions[self._selected_id]
-            self.tabs.setVisible(checked)
-            self.scope_button.setVisible(checked)
-            self.copy_button.setVisible(
-                checked and len(self._scopes[self._selected_id]) > 1
-                and self._condition_id in self._scopes[self._selected_id],
-            )
-            self.question_overview.setVisible(not checked)
-            if not checked:
-                self.question_flow_label.setText(
-                    "Expand Advanced modifiers to edit this activity.",
-                )
-                self.question_flow_label.show()
-            self.screens_button.setVisible(
-                checked and definition.modifier.kind != ConditionModifierKind.BACKWARD_COUNTING,
-            )
-
     def _add_common(self, kind: str) -> None:
         if not self._save_fields():
             return
@@ -1610,7 +1782,11 @@ class ConditionModifierDialog(QDialog):
             return
         tasks = self._question_tasks(phase)
         task_id = tasks[0].task_id if tasks else None
-        if len(tasks) > 1:
+        page = self._page
+        if (page and page.phase == phase and self._selected_questions and page.module
+                and any(task.task_id == page.module.task_id for task in tasks)):
+            task_id = page.module.task_id
+        elif len(tasks) > 1:
             labels = [f"{index}. {task.name}" for index, task in enumerate(tasks, 1)]
             label, accepted = QInputDialog.getItem(
                 self, "Before-condition Questions" if phase == TaskPhase.PRE_CONDITION
@@ -1627,17 +1803,29 @@ class ConditionModifierDialog(QDialog):
         except ValueError as error:
             self._show_error(error)
             return
+        dialog.prepare_embedded(
+            page.page_id if not add_question and page and page.question and page.module
+            and page.phase == phase and page.module.task_id == task_id else None,
+        )
         if add_question and task_id is not None:
             dialog.add_question()
-        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.project_result is None:
-            return
-        self._project = dialog.project_result
-        self._custom_edited = True
-        self._question_affected.update(dialog.affected_condition_ids)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.project_result is None:
+                return
+            question = dialog.editor.question_list.currentItem()
+            question_id = question.data(Qt.ItemDataRole.UserRole) if question else None
+            question_task_id = dialog.result_task_id
+            self._project = dialog.project_result
+            self._question_affected = changed_task_conditions(
+                self._document.project, self._project,
+            )
+        finally:
+            dialog.deleteLater()
         self._refresh_list(
             _PRE_QUESTIONS_KEY if phase == TaskPhase.PRE_CONDITION else _QUESTIONS_KEY,
+            question_id=question_id, question_task_id=question_task_id,
         )
-        self._set_status("Questions updated. Apply to save.")
+        self._set_status("")
 
     def _open_responses_folder(self) -> None:
         try:
@@ -1686,7 +1874,7 @@ class ConditionModifierDialog(QDialog):
                 self.tabs.setCurrentIndex(1)
                 self._set_status(
                     "Masking added to the draft. Review native sources and use source experiment "
-                    "timing when reproducing the original study. Apply saves the complete draft."
+                    "timing when reproducing the original study."
                 )
                 return
             factory = (
@@ -1730,9 +1918,8 @@ class ConditionModifierDialog(QDialog):
         self._scopes[key] = [] if occupied else [self._condition_id]
         self._refresh_list(key)
         self._set_status(
-            "Added to the draft. Choose its conditions and Apply when ready."
-            if occupied
-            else "Added to this condition's draft. Apply when ready."
+            "This condition already has an activity. Choose another assignment or remove it."
+            if occupied else ""
         )
 
     def _choose_images(self, targets: bool) -> None:
@@ -1815,12 +2002,14 @@ class ConditionModifierDialog(QDialog):
                 self._thumbnail_icons[path] = QIcon(pixmap)
             self._refresh_image_lists()
             self._refresh_preview()
-            self._set_status("Image previews ready. Changes remain pending until Apply.")
+            self._set_status("")
+            if self.tabs.currentIndex() == 0:
+                self._present_page()
 
         self._run_job(lambda: _read_preview_thumbnails(paths), ready, "Preparing image previews…")
 
     def _edit_instructions(self) -> None:
-        dialog = QDialog(self)
+        dialog = WorkspaceDialog(self)
         dialog.setWindowTitle("Participant instructions")
         dialog.setMinimumSize(680, 440)
         layout = QVBoxLayout(dialog)
@@ -1886,7 +2075,7 @@ class ConditionModifierDialog(QDialog):
             self.preview_endpoint.hide()
             self.preview_submit.hide()
             self.preview_result.setText(
-                "Sequence overview. Edit modifier screens previews the authored question layouts."
+                "Select a screen in the sequence to see its layout."
             )
             settings = definition.modifier.masking
             assert settings is not None
@@ -1906,7 +2095,7 @@ class ConditionModifierDialog(QDialog):
                 "Identify the target.\n\n"
                 "How often did you see the brief target stimulus during the sequence?\n\n"
                 "Take a break, then press Space.",
-                "This modifier has no separate session baseline.",
+                "This activity has no separate session baseline.",
             )[phase])
             return
         self.preview_grid_widget.setVisible(not counting and phase in (0, 2))
@@ -1954,7 +2143,7 @@ class ConditionModifierDialog(QDialog):
             self._instructions[0] or "Remember these four images. Press Space when ready.",
             "FPVS images play here. Keep the four studied images in mind.",
             self._instructions[1] or "Select the four images you studied, then Submit.",
-            "This modifier has no session baseline.",
+            "This activity has no session baseline.",
         )
         self.preview_text.setText(texts[phase])
         images = (
@@ -2015,19 +2204,34 @@ class ConditionModifierDialog(QDialog):
             )
 
     def _build_project(self) -> ProjectFile:
-        return apply_modifier_draft(self._project, self._definitions, self._scopes)
+        # Applying a changed modifier normally replaces its bindings. A layout-only edit
+        # must keep custom occurrences, start gates and the ordering of neighboring tasks.
+        staged = {
+            task.task_id: task for definition in self._definitions.values()
+            for task in definition.task_modules
+        }
+        modules = []
+        omit = {"steps": {"__all__": {"screen_designs"}}}
+        for task in self._project.task_modules:
+            edited = staged.get(task.task_id)
+            if (
+                edited is not None and edited != task
+                and edited.model_dump(exclude=omit) == task.model_dump(exclude=omit)
+            ):
+                modules.append(edited)
+            else:
+                modules.append(task)
+        project = self._project.model_copy(update={"task_modules": modules})
+        return apply_modifier_draft(project, self._definitions, self._scopes)
 
     def _open_advanced(self) -> None:
         if not self._save_fields():
             return
         owned = {
-            task_id
-            for modifier in self._project.condition_modifiers
+            task_id for modifier in self._project.condition_modifiers
             for task_id in [
-                *modifier.pre_task_ids,
-                *modifier.post_task_ids,
-                modifier.baseline_task_id,
-            ]
+                *modifier.pre_task_ids, *modifier.post_task_ids, modifier.baseline_task_id,
+            ] if task_id is not None
         }
         custom = self._project.model_copy(deep=True)
         custom = custom.model_copy(
@@ -2054,32 +2258,42 @@ class ConditionModifierDialog(QDialog):
             }
         )
         detached = ProjectDocument(project_root=self._document.project_root, project=custom)
-        dialog = ConditionTaskDialog(
-            detached, condition_id=self._condition_id, parent=self, defer_apply=True
-        )
-        dialog.setWindowTitle("Advanced custom steps")
-        dialog.header.subtitle_label.setText(
-            "Edit extra instructions and questions for this condition. Modifier start/report "
-            "screens remain managed by the modifier. Changes return to the pending draft."
-        )
-        dialog.update_shared_checkbox.hide()
-        # The advanced editor applies only to the displayed condition. Give shared
-        # modules private draft IDs before planning their deferred image intake.
+        condition = next(c for c in custom.conditions if c.condition_id == self._condition_id)
+        original = {task.task_id: task for task in custom.task_modules}
         shared = {
             binding.task_id
-            for condition in custom.conditions
-            if condition.condition_id != self._condition_id
-            for binding in [*condition.pre_task_bindings, *condition.post_task_bindings]
+            for other in custom.conditions if other.condition_id != self._condition_id
+            for binding in [*other.pre_task_bindings, *other.post_task_bindings]
         }
-        remap = {
-            task.task_id: f"{task.task_id}-{uuid4().hex[:8]}"
-            for task in custom.task_modules
-            if task.task_id in shared
-        }
+        recall = any(b.task_id == RECALL_TASK_ID for b in condition.post_task_bindings)
+        baseline: dict[str, TaskModule] = {}
+        editor_dialog: ConditionTaskDialog | None = None
+
+        def validate(
+            modules: list[TaskModule], _pre: list[TaskBinding], _post: list[TaskBinding],
+        ) -> None:
+            if any(task.task_id in owned for task in modules):
+                raise ValueError("This ID belongs to a linked activity. Choose another task ID.")
+            if recall and RECALL_TASK_ID in shared and editor_dialog is not None:
+                if (not editor_dialog.update_shared_checkbox.isChecked() and any(
+                    m.task_id == RECALL_TASK_ID and m != baseline.get(m.task_id) for m in modules
+                )):
+                    raise ValueError(
+                        "Recall scoring needs one shared task. Enable shared edits to change it."
+                    )
+
+        dialog = ConditionTaskDialog(
+            detached, condition_id=self._condition_id, parent=self, defer_apply=True,
+            staged_validator=validate,
+        )
+        dialog.setWindowTitle("Custom tasks")
+        dialog.update_shared_checkbox.setToolTip(
+            "Unchecked edits create independent copies of changed shared tasks. "
+            "Target recall needs a shared edit to preserve automatic scoring."
+        )
         for editor in (dialog.pre_editor, dialog.post_editor):
             drafts = editor.modules()
             for module in drafts:
-                module.module_id = remap.get(module.module_id, module.module_id)
                 for step in module.steps:
                     options = [
                         *step.options,
@@ -2089,51 +2303,109 @@ class ConditionModifierDialog(QDialog):
                         if option.image_path in self._asset_sources:
                             option.source_path = self._asset_sources[option.image_path]
             editor.set_modules(drafts)
-        dialog._validate_draft()
-        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.staged_result is None:
-            return
-        modules, pre, post, copies = dialog.staged_result
-        detached.set_condition_task_flow(
-            self._condition_id, modules=modules, pre_bindings=pre, post_bindings=post
-        )
-        updated = detached.project
-        custom_by_id = {task.task_id: task for task in updated.task_modules}
-        tasks = [task for task in self._project.task_modules if task.task_id in owned]
-        tasks.extend(custom_by_id.values())
-        custom_conditions = {condition.condition_id: condition for condition in updated.conditions}
-        conditions = []
-        for condition in self._project.conditions:
-            edited = custom_conditions[condition.condition_id]
-            conditions.append(
-                condition.model_copy(
-                    update={
-                        "pre_task_bindings": [
-                            *edited.pre_task_bindings,
-                            *[
-                                binding
-                                for binding in condition.pre_task_bindings
-                                if binding.task_id in owned
-                            ],
-                        ],
-                        "post_task_bindings": [
-                            *[
-                                binding
-                                for binding in condition.post_task_bindings
-                                if binding.task_id in owned
-                            ],
-                            *edited.post_task_bindings,
-                        ],
-                    }
-                )
+        try:
+            initial, _, _, _ = build_condition_task_models(
+                dialog.draft(), project_root=self._document.project_root,
             )
-        self._project = self._project.model_copy(
-            update={"task_modules": tasks, "conditions": conditions}
+            baseline = {task.task_id: task for task in initial}
+        except ValueError:
+            # Keep the editor available for repairing missing assets or invalid drafts.
+            baseline = original
+        editor_dialog = dialog
+        dialog._validate_draft()
+        page = self._page if self._page and self._page.key == CUSTOM else None
+        if page and page.module:
+            dialog.prepare_embedded(
+                page.phase, page.module.task_id, page.step.step_id if page.step else None,
+                page.page_id if page.question else None,
+            )
+        else:
+            dialog.prepare_embedded()
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.staged_result is None:
+                return
+            modules, pre, post, copies = dialog.staged_result
+            shared_edit = dialog.update_shared_checkbox.isChecked()
+            changed = {task.task_id for task in modules if task != baseline.get(task.task_id)}
+            remap = {
+                key: f"{key}-{uuid4().hex[:8]}" for key in shared & changed if not shared_edit
+            }
+            if remap:
+                # Generate asset destinations only after the private task IDs are known.
+                draft = dialog.draft()
+                for module in [*draft.pre_modules, *draft.post_modules]:
+                    module.module_id = remap.get(module.module_id, module.module_id)
+                modules, pre, post, assets = build_condition_task_models(
+                    draft, project_root=self._document.project_root,
+                )
+                copies = [(item.source, item.relative_target) for item in assets]
+            modules = [
+                original[task.task_id] if task == baseline.get(task.task_id) else task
+                for task in modules
+            ]
+            if recall:
+                questions = {
+                    q.question_id for task in modules if task.task_id == RECALL_TASK_ID
+                    for step in task.steps for q in step.questions
+                }
+                removed = {
+                    q.question_id for step in original[RECALL_TASK_ID].steps for q in step.questions
+                    if q.question_id in RECALL_QUESTION_PHASES
+                } - questions
+                if removed or not any(b.task_id == RECALL_TASK_ID for b in post):
+                    if QMessageBox.warning(
+                        self, "Change target recall?",
+                        "Removing or renaming target recall disables automatic scoring for the "
+                        "affected answers. Keep this change?",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                        QMessageBox.StandardButton.No,
+                    ) != QMessageBox.StandardButton.Yes:
+                        return
+            detached.set_condition_task_flow(
+                self._condition_id, modules=modules, pre_bindings=pre, post_bindings=post,
+                update_shared_modules=shared_edit,
+            )
+        except (OSError, ValueError, RuntimeError) as error:
+            self._show_error(error)
+            return
+        finally:
+            dialog.deleteLater()
+        custom_by_id = {task.task_id: task for task in detached.project.task_modules}
+        tasks: list[TaskModule] = []
+        for task in self._project.task_modules:
+            if task.task_id in owned:
+                tasks.append(task)
+            elif task.task_id in custom_by_id:
+                tasks.append(custom_by_id.pop(task.task_id))
+        tasks.extend(custom_by_id.values())
+        conditions = []
+        for item in self._project.conditions:
+            if item.condition_id != self._condition_id:
+                conditions.append(item)
+                continue
+            conditions.append(item.model_copy(update={
+                "pre_task_bindings": _merge_task_bindings(
+                    item.pre_task_bindings, pre, owned, remap, before=True,
+                ),
+                "post_task_bindings": _merge_task_bindings(
+                    item.post_task_bindings, post, owned, remap, before=False,
+                ),
+            }))
+        if tasks == self._project.task_modules and conditions == self._project.conditions:
+            return
+        # Custom tasks can require a newer schema for aligned text. The detached
+        # editor cannot see version requirements from the omitted linked activities.
+        version = max(
+            self._project.schema_version, detached.project.schema_version,
+            key=list(ProjectSchemaVersion).index,
         )
+        self._project = self._project.model_copy(update={
+            "task_modules": tasks, "conditions": conditions, "schema_version": version,
+        })
         self._asset_sources.update({target: source for source, target in copies})
-        self._custom_edited = True
-        self._set_status(
-            "Custom steps updated in the draft. Apply to keep them in the experiment."
-        )
+        self._question_affected = changed_task_conditions(self._document.project, self._project)
+        self._refresh_list(CUSTOM)
+        self._set_status("")
 
     def _edit_modifier_screens(self) -> None:
         if self._selected_id is None or not self._save_fields():
@@ -2187,8 +2459,8 @@ class ConditionModifierDialog(QDialog):
                 or post != condition.post_task_bindings
             ):
                 raise ValueError(
-                    "Keep the linked modifier modules in their original phases and occurrences. "
-                    "Add other content in Advanced custom steps."
+                    "Keep the linked tasks in their original phases and occurrences. "
+                    "Use Custom tasks to add other content."
                 )
             candidate = ModifierDefinition(modifier=definition.modifier, task_modules=modules)
             if not masking:
@@ -2219,8 +2491,17 @@ class ConditionModifierDialog(QDialog):
                             option.source_path = self._asset_sources[option.image_path]
             editor.set_modules(drafts)
         dialog._validate_draft()
-        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.staged_result is None:
-            return
+        page = self._page
+        dialog.prepare_embedded(
+            page.phase if page else None, page.module.task_id if page and page.module else None,
+            page.step.step_id if page and page.step else None,
+            page.page_id if page and page.question else None,
+        )
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.staged_result is None:
+                return
+        finally:
+            dialog.deleteLater()
         modules, _pre, _post, copies = dialog.staged_result
         self._definitions[self._selected_id] = ModifierDefinition(
             modifier=definition.modifier,
@@ -2228,9 +2509,7 @@ class ConditionModifierDialog(QDialog):
         )
         self._asset_sources.update({target: source for source, target in copies})
         self._refresh_list(self._selected_id)
-        self._set_status(
-            "Modifier screens updated in the draft. Apply keeps these experiment edits."
-        )
+        self._set_status("")
 
     def _save_preset(self) -> None:
         if self._selected_id is None or self._fpvs_root is None or not self._save_fields():
@@ -2267,6 +2546,13 @@ class ConditionModifierDialog(QDialog):
     def accept(self) -> None:
         if self._active_task is not None or not self._save_fields():
             return
+        for key in self._definitions:
+            if key not in self._original_definitions and not self._scopes[key]:
+                self._refresh_list(key)
+                self._set_status(
+                    "This new activity has no assignment. Choose Assignments or Remove activity."
+                )
+                return
         try:
             draft = self._build_project()
             for modifier in draft.condition_modifiers:
@@ -2277,6 +2563,10 @@ class ConditionModifierDialog(QDialog):
             return
         project_root = self._document.project_root
         sources = dict(self._asset_sources)
+        if not sources and draft == self._document.project:
+            # Returning from a read-only inspection must keep the current session valid.
+            super().accept()
+            return
 
         def applied(value: object) -> None:
             self._document.apply_condition_modifier_project(cast(ProjectFile, value))
@@ -2285,7 +2575,7 @@ class ConditionModifierDialog(QDialog):
         self._run_job(
             lambda: apply_modifier_project(project_root, draft, asset_sources=sources),
             applied,
-            "Validating modifiers and copying project images…",
+            "Validating screens and copying project images…",
         )
 
     def _run_job(
@@ -2293,6 +2583,8 @@ class ConditionModifierDialog(QDialog):
         callback: Callable[[], object],
         completed: Callable[[object], None],
         message: str,
+        *,
+        image_preview: bool = False,
     ) -> None:
         if self._active_task is not None:
             return
@@ -2309,46 +2601,24 @@ class ConditionModifierDialog(QDialog):
             self._active_task = None
             self._set_busy(False)
             if self._job_error is not None:
+                if image_preview:
+                    self.desk.message.setText("Could not load the images for this screen.")
                 self._show_error(self._job_error)
             else:
+                self._set_status("")
                 completed(self._job_result)
 
         task.finished.connect(finished)
         task.start()
 
     def _set_busy(self, busy: bool) -> None:
-        for widget in (
-            self.modifier_list,
-            self.detail,
-            self.add_button,
-            self.remove_button,
-            self.custom_button,
-            self.convert_button,
-            self.save_button,
-            self.cancel_button,
-            self.apply_button,
-            self.counting_button,
-            self.memory_button,
-            self.masking_button,
-            self.before_questions_button,
-            self.questions_button,
-            self.advanced_toggle,
-            self.open_responses_button,
-            self.rebuild_responses_button,
-        ):
+        # Disable containers so child actions keep their own eligibility when the job ends.
+        for widget in (self.modifier_list, self.detail, self.toolbar, self.footer):
             widget.setEnabled(not busy)
-        if not busy:
-            self.detail.setEnabled(self._selected_id is not None or self._selected_questions)
-            self.remove_button.setEnabled(self._selected_id is not None or self._selected_questions)
-            self.save_button.setEnabled(
-                self._selected_id is not None and self._fpvs_root is not None
-            )
-            self.questions_button.setEnabled(
-                self._project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK,
-            )
-            self.before_questions_button.setEnabled(
-                self._project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK,
-            )
+
+    def done(self, result: int) -> None:
+        self.desk.close_view()
+        super().done(result)
 
     def _set_status(self, text: str) -> None:
         self.status.setProperty("errorText", "false")

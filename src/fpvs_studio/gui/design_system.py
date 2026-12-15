@@ -34,6 +34,14 @@ CONTENT_MAX_WIDTHS: dict[str, int] = {
     "full": 16_777_215,
 }
 
+# Stable across themes, independent from authored stimulus and response colors.
+WORKSPACE_INK = "#142636"
+WORKSPACE_ACTIVE = "#20505A"
+WORKSPACE_FOREGROUND = "#F3FAFC"
+WORKSPACE_MUTED = "#AEC3D0"
+WORKSPACE_ACCENT = "#75E1D1"
+WORKSPACE_HOVER = "#203849"
+
 COLOR_SIGNAL = "#25b8c4"
 COLOR_PAGE_BACKGROUND = "#f3f6f8"
 COLOR_SURFACE = "#ffffff"
