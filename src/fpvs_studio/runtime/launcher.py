@@ -23,7 +23,7 @@ from fpvs_studio.core.paths import runs_dir, to_project_relative_posix
 from fpvs_studio.core.recording_hardware import inactive_ttl_fields
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.session_plan import SessionPlan
-from fpvs_studio.engines.registry import create_engine
+from fpvs_studio.engines.registry import EngineFactory, create_engine
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL, VALID_EXPORT_MODES
 from fpvs_studio.runtime.participant_sessions import reserve_participant_session
 from fpvs_studio.runtime.preflight import preflight_run_spec, preflight_session_plan
@@ -383,6 +383,7 @@ def launch_session(
     participant_session_number: int | None = None,
     participant_metadata: ParticipantMetadata | Mapping[str, object] | None = None,
     launch_settings: LaunchSettings | None = None,
+    engine_factory: EngineFactory | None = None,
 ) -> SessionExecutionSummary:
     """Launch an ordered session plan into the selected presentation engine."""
 
@@ -396,7 +397,10 @@ def launch_session(
     runtime_options = _launch_runtime_options(settings)
     cleaned_participant_number = _validate_participant_number(participant_number)
     cleaned_participant_metadata = _validate_participant_metadata(participant_metadata)
-    engine = create_engine(settings.engine_name)
+    # A desktop presenter is scoped to one launch and never serialized with settings.
+    engine = engine_factory() if engine_factory is not None else create_engine(settings.engine_name)
+    if engine_factory is not None and engine.engine_id != settings.engine_name:
+        raise LaunchSettingsError("The supplied presentation engine does not match this launch.")
     preflight_session_plan(
         project_root,
         session_plan,

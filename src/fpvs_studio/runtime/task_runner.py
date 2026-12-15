@@ -232,7 +232,7 @@ def _run_module_once(
     terminal: bool = False,
 ) -> TaskFlowOutcome:
     responses: list[TaskResponseRecord] = []
-    answer_lookup: dict[str, object] = {}
+    answer_lookup: dict[str, TaskResponseRecord] = {}
     step_index_by_id = {step.step_id: index for index, step in enumerate(module.steps)}
     step_index = 0
     transition_count = 0
@@ -266,7 +266,7 @@ def _run_module_once(
             for record in rendered:
                 responses.append(record)
                 if record.valid and record.question_id is not None:
-                    answer_lookup[record.question_id] = _measure_value(record)
+                    answer_lookup[record.question_id] = record
                 if record.aborted:
                     return TaskFlowOutcome(
                         responses=tuple(responses),
@@ -437,6 +437,8 @@ def _resolved_step(
         kind=step.kind.value,
         font_family=step.font_family.value,
         response_kind=_step_response_kind(step),
+        layout_mode=step.layout_mode.value,
+        columns=step.columns,
         heading=step.heading or None,
         body=step.text or None,
         items=resolved_items,
@@ -506,6 +508,7 @@ def _resolved_question_step(
         kind=step.kind.value,
         font_family=step.font_family.value,
         response_kind=_QUESTION_CONTROL_KINDS[question.kind],
+        columns=step.columns,
         heading=step.heading or None,
         body=step.text or None,
         prompt=question.prompt,
@@ -1150,7 +1153,11 @@ def _score_response(
     return correct, score
 
 
-def _measure_value(record: TaskResponseRecord) -> object:
+def _measure_value(record: TaskResponseRecord, operator: TaskBranchOperator) -> object:
+    # Ratings carry both a stable tick ID and the actual scale value. Decide
+    # per rule so a failed cutoff can still be followed by a selection rule.
+    if operator in {TaskBranchOperator.GREATER_THAN, TaskBranchOperator.LESS_THAN}:
+        return record.numeric_value
     if record.selected_option_ids:
         return list(record.selected_option_ids)
     if record.numeric_value is not None:
@@ -1160,9 +1167,10 @@ def _measure_value(record: TaskResponseRecord) -> object:
     return record.key
 
 
-def _branch_target(step: TaskStepSpec, answers: dict[str, object]) -> str | None:
+def _branch_target(step: TaskStepSpec, answers: dict[str, TaskResponseRecord]) -> str | None:
     for rule in step.branch_rules:
-        value = answers.get(rule.question_id)
+        record = answers.get(rule.question_id)
+        value = _measure_value(record, rule.operator) if record is not None else None
         if _branch_matches(rule.operator, value, rule.expected_values, rule.expected_numeric):
             return rule.next_step_id
     return None

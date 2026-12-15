@@ -48,7 +48,10 @@ Once a project holds research data, treat changes to experiment settings as
 exceptional. This includes replacing images in a condition (even under the
 same filename), changing, adding or
 removing conditions, base or oddball frequencies, timing, display, task,
-randomization, trigger, recording and scoring settings. Ordinary participant
+randomization, trigger, recording and scoring settings. This includes participant
+screen defaults and applied layouts. The saved revision contains the applied
+appearance. Library edits alone leave the project and past visits unchanged.
+Restoring or forking a revision recovers its own appearance. Ordinary participant
 entry, project-title corrections that are purely descriptive, and saves with
 no experiment change use the usual workflow.
 

@@ -12,7 +12,15 @@ from types import SimpleNamespace
 import pytest
 
 from fpvs_studio.core import study_versions
+from fpvs_studio.core.participant_design import ParticipantStyle, ScreenDesign
+from fpvs_studio.core.participant_portability import participant_font_payloads
+from fpvs_studio.core.participant_screen import Style
 from fpvs_studio.core.paths import filesystem_path
+from fpvs_studio.core.post_questions import (
+    apply_post_questionnaire,
+    make_post_questionnaire,
+    make_yes_no_question,
+)
 from fpvs_studio.core.serialization import load_project_file, save_project_file
 from fpvs_studio.core.study_lifecycle import (
     database_path,
@@ -221,6 +229,156 @@ def test_restore_verifies_the_displaced_tree_before_discard(
     assert late.read_bytes() == b"unsaved stimulus"
     assert current_version(root) == current
     assert load_project_file(root / "project.json") == sample_project
+
+
+def test_legacy_project_gains_participant_defaults_only_after_explicit_save(
+    sample_project_root, sample_project,
+):
+    root = sample_project_root
+    path = root / "project.json"
+    payload = sample_project.model_dump(mode="json")
+    payload["schema_version"] = "1.0.0"
+    payload["settings"].pop("presentation")
+    payload.pop("task_modules")
+    original = json.dumps(payload).encode("utf-8")
+    path.write_bytes(original)
+
+    project = load_project_file(path)
+    ensure_working_setup(root)
+    assert project.participant_style is None
+    assert not prepare_setup_change(root, project).changes
+    project.participant_style = ParticipantStyle(background="#152637")
+    draft = prepare_setup_change(root, project)
+    assert draft.changes == ("Participant screen defaults added",)
+    assert path.read_bytes() == original
+    commit_setup_change(root, project, draft, "", research_visits_by_version, save_version=True)
+    reopened = load_project_file(path)
+    assert reopened == project and reopened.schema_version.value == "1.4.0"
+    assert not prepare_setup_change(root, reopened).changes
+
+
+@pytest.fixture
+def survey_project(sample_project):
+    module = make_post_questionnaire([
+        make_yes_no_question("Did you see an image?", question_id="seen"),
+        make_yes_no_question("Did you recognize it?", question_id="known"),
+    ], task_id="survey")
+    return apply_post_questionnaire(sample_project, module, ["faces"])
+
+
+def test_layout_only_edits_require_review_and_keep_scientific_changes_visible(
+    sample_project_root, survey_project,
+):
+    root, project = sample_project_root, survey_project
+    save_project_file(project, root / "project.json")
+    ensure_working_setup(root)
+    initial = current_version(root)
+
+    def visits(_root):
+        return {initial.version_id: {"P001"}}
+
+    step = project.task_modules[0].steps[0]
+    step.screen_designs["seen"] = ScreenDesign(background="#152637")
+    draft = prepare_setup_change(root, project)
+    assert draft.changes == ("Participant layout for survey / questions / seen added",)
+    with pytest.raises(ProtocolReviewRequired):
+        commit_setup_change(root, project, draft, " ", visits, save_version=False)
+    project.participant_style = ParticipantStyle(style=Style(bold=True))
+    with pytest.raises(ValueError, match="changed after review"):
+        commit_setup_change(root, project, draft, "Larger text", visits, save_version=False)
+    assert current_version(root) == initial
+    assert not load_project_file(root / "project.json").task_modules[0].steps[0].screen_designs
+
+    reviewed = prepare_setup_change(root, project)
+    assert "Participant screen defaults added" in reviewed.changes
+    commit_setup_change(
+        root, project, reviewed, "Pilot feedback", visits,
+        save_version=False, completed_setup=False,
+    )
+    working = current_version(root)
+    assert working.version_id != initial.version_id
+    assert working.reason == "Pilot feedback" and working.changes == reviewed.changes
+    assert not prepare_setup_change(root, project).changes
+
+    project.participant_style = ParticipantStyle(style=Style(size=26))
+    defaults_only = prepare_setup_change(root, project)
+    assert defaults_only.changes == ("Participant screen defaults changed",)
+    with pytest.raises(ProtocolReviewRequired):
+        commit_setup_change(root, project, defaults_only, "", visits, save_version=True)
+    step.screen_designs["seen"] = ScreenDesign(background="#637261")
+    step.screen_designs["known"] = ScreenDesign(style=Style(bold=False))
+    step.questions[0].prompt = "Did you notice a face?"
+    mixed = prepare_setup_change(root, project)
+    assert "Participant layout for survey / questions / seen changed" in mixed.changes
+    assert "Participant layout for survey / questions / known added" in mixed.changes
+    assert any("Did you notice a face?" in line for line in mixed.changes)
+    assert not any("screen_designs" in line or "#637261" in line for line in mixed.changes)
+
+
+def test_restore_and_fork_recover_participant_designs_without_upgrading_legacy_projects(
+    sample_project_root, survey_project, tmp_path,
+):
+    root, project = sample_project_root, survey_project
+    path = root / "project.json"
+    save_project_file(project, path)
+    legacy_bytes = path.read_bytes()
+    assert b"participant_style" not in legacy_bytes and b"screen_designs" not in legacy_bytes
+    project = load_project_file(path)
+    save_project_file(project, path)
+    assert path.read_bytes() == legacy_bytes
+    assert not prepare_change(root, project).changes
+    initial = current_version(root)
+    original = read_version_protocol(root, initial.version_id)
+    assert "participant_style" not in original
+
+    def visits(_root):
+        return {initial.version_id: {"P001"}}
+
+    project.participant_style = ParticipantStyle(
+        background="#283746", style=Style(family="Open Sans", padding=0),
+    )
+    step = project.task_modules[0].steps[0]
+    step.screen_designs["known"] = ScreenDesign(style=Style(color="#abcdef", bold=False))
+    # Imported studies can carry approved font and license files with their stimuli.
+    fonts = participant_font_payloads(project, root)
+    assert fonts
+    for relative, content in fonts.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_bytes(content)
+    draft = prepare_change(root, project)
+    commit_change(root, project, draft, "Improve contrast", visits)
+    styled = current_version(root)
+    snapshot = read_version_protocol(root, styled.version_id)
+    assert snapshot == draft.protocol
+    assert snapshot["schema_version"] == original["schema_version"]
+    assert snapshot["participant_style"]["style"]["padding"] == 0
+    assert read_version_protocol(root, initial.version_id) == original
+
+    rollback = historical_draft(root, initial.version_id)
+    assert "Participant screen defaults removed" in rollback.changes
+    assert "Participant layout for survey / questions / known removed" in rollback.changes
+    with pytest.raises(ProtocolReviewRequired):
+        restore_version(root, rollback, "", visits)
+    unstyled = restore_version(root, rollback, "Return to original", visits)
+    assert unstyled.participant_style is None
+    assert not unstyled.task_modules[0].steps[0].screen_designs
+    assert path.read_bytes() == legacy_bytes
+    assert not any((root / relative).exists() for relative in fonts)
+
+    saved = historical_draft(root, styled.version_id)
+    clone = create_from_version(
+        root, tmp_path, "Separate survey", saved, source_version_id=styled.version_id,
+    )
+    forked = load_project_file(clone / "project.json")
+    assert get_study(clone).study_id != get_study(root).study_id
+    assert load_project_file(path) == unstyled
+    restored = restore_version(root, saved, "Restore contrast", visits)
+    assert restored.participant_style == forked.participant_style == project.participant_style
+    assert restored.task_modules == forked.task_modules == project.task_modules
+    for relative, content in fonts.items():
+        assert (root / relative).read_bytes() == (clone / relative).read_bytes() == content
+    assert not prepare_setup_change(root, restored).changes
+    assert read_version_protocol(root, styled.version_id) == snapshot
 
 
 def test_save_restore_and_fork_exact_image_and_protocol(

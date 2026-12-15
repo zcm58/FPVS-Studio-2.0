@@ -29,8 +29,8 @@ _SEED = 311
 _DPI = (FIGURE_EXPORT_DPI, FIGURE_EXPORT_DPI)
 
 
-def build_stream(root: Path, *, fullscreen: bool = False) -> RunSpec:
-    """Compile two 6 Hz cycles of four disks and a diamond, without fixation targets."""
+def build_project(root: Path, *, fullscreen: bool = False) -> ProjectFile:
+    """Create two 6 Hz cycles of four disks and a diamond, without fixation targets."""
     sets = []
     for role in ("base", "oddball"):
         folder = f"stimuli/original-images/{role}"
@@ -53,7 +53,7 @@ def build_stream(root: Path, *, fullscreen: bool = False) -> RunSpec:
     presentation = ProjectPresentationSettings()
     if not fullscreen:
         presentation.pre_stream_fixation_seconds = 0
-    project = ProjectFile(
+    return ProjectFile(
         meta=ProjectMeta(project_id="probe", name="Handoff", template_id="fpvs_6hz_every5_v1"),
         settings=ProjectSettings(
             display=DisplaySettings(background_color="#303C46"),
@@ -71,6 +71,10 @@ def build_stream(root: Path, *, fullscreen: bool = False) -> RunSpec:
             oddball_cycle_repeats_per_sequence=2, duty_cycle_mode=DutyCycleMode.CONTINUOUS,
         )],
     )
+
+
+def build_stream(root: Path, *, fullscreen: bool = False) -> RunSpec:
+    project = build_project(root, fullscreen=fullscreen)
     return compile_run_spec(
         project, project_root=root, refresh_hz=60.0, random_seed=_SEED, run_id="handoff-probe",
     )

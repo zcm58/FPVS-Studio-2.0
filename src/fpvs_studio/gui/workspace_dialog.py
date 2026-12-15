@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt
 from PySide6.QtWidgets import QApplication, QDialog, QStackedLayout, QVBoxLayout, QWidget
 from shiboken6 import isValid
+
+from fpvs_studio.core.participant_design import ParticipantStyle
 
 
 class WorkspaceDialog(QDialog):
@@ -16,10 +20,19 @@ class WorkspaceDialog(QDialog):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.layout_root: Path | None = None
+        self.project_style: ParticipantStyle | None = None
+        if isinstance(parent, WorkspaceDialog):
+            self.layout_root = parent.layout_root
+            self.project_style = parent.child_style
         if isinstance(parent, WorkspaceDialog) and parent.isVisible():
             # Reparenting a populated editor would repolish all of its controls.
             self.setParent(parent, Qt.WindowType.Widget)
             self.hide()
+
+    @property
+    def child_style(self) -> ParticipantStyle | None:
+        return self.project_style
 
     def workspace_layout(self) -> QVBoxLayout:
         """Build the top-level editor directly in its own page."""

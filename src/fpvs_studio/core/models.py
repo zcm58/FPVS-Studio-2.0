@@ -44,6 +44,7 @@ from fpvs_studio.core.enums import (
     TriggerBackendKind,
     ValidationSeverity,
 )
+from fpvs_studio.core.participant_design import ParticipantStyle
 from fpvs_studio.core.paths import validate_project_relative_path
 from fpvs_studio.core.recording_hardware import (
     AcquisitionProfile,
@@ -1093,10 +1094,13 @@ class ProjectFile(FPVSBaseModel):
     demographics_questions: DemographicsQuestions = Field(
         default_factory=default_demographics_questions,
     )
+    participant_style: ParticipantStyle | None = None
 
     @model_serializer(mode="wrap")
-    def serialize_demographics(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def serialize_optional_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         payload: dict[str, Any] = handler(self)
+        if self.participant_style is None:
+            payload.pop("participant_style", None)
         if self.demographics_questions == default_demographics_questions():
             payload.pop("demographics_questions", None)
         return payload

@@ -6,6 +6,8 @@ Rectangle {
     required property var form
     required property string limitMessage
     property bool designing: false
+    property bool activateOnPress: false
+    property bool keyboardNavigation: false
     property string inspected: ""
     property var drag: ({})
     readonly property var answers: form ? form.state : ({})
@@ -23,6 +25,7 @@ Rectangle {
         if (event.key === Qt.Key_Escape) {
             if (!event.isAutoRepeat) form.cancel()
         } else if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            keyboardNavigation = true
             focusNext(index, event.key === Qt.Key_Backtab || event.modifiers & Qt.ShiftModifier ? -1 : 1)
         } else return
         event.accepted = true
@@ -45,10 +48,13 @@ Rectangle {
                 : kind === "choice" && (page.answers.choices || []).indexOf(spec.key) >= 0
             readonly property Item target: entry && editor.item ? editor.item.field
                                                   : spec.button ? cell : null
+            // Avoid suggesting an answer when a new page first takes focus.
             readonly property bool focused: target !== null && target.activeFocus
+                && (entry || page.keyboardNavigation)
             readonly property int align: spec.align === "left" ? Text.AlignLeft
                 : spec.align === "right" ? Text.AlignRight : Text.AlignHCenter
-            readonly property int pad: spec.button || entry ? Math.max(8, spec.padding) : spec.padding
+            readonly property int pad: image && !spec.padding ? 0
+                : spec.button || entry ? Math.max(8, spec.padding) : spec.padding
             readonly property int badge: Math.min(22, width / 4, height / 3)
             readonly property int labelInset: !image && (kind === "choice" || kind === "rating")
                 ? Math.max(pad, Math.ceil(badge)) : pad
@@ -77,7 +83,7 @@ Rectangle {
             enabled: !!page.answers.open && spec.enabled && (kind !== "submit" || page.answers.ready)
             opacity: enabled || !page.answers.open ? 1 : 0.56
             border.width: picked ? 4 : focused || hit.containsMouse ? 2
-                : spec.button && kind !== "submit" ? 1 : 0
+                : spec.button && kind !== "submit" && spec.fill !== "transparent" ? 1 : 0
             border.color: picked || focused || hit.containsMouse ? spec.accent
                 : Qt.alpha(spec.color, 0.54)
             Accessible.role: spec.button ? Accessible.Button : image ? Accessible.Graphic
@@ -94,6 +100,7 @@ Rectangle {
                 if (!event.accepted && spec.button && (event.key === Qt.Key_Space
                         || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                     event.accepted = true
+                    page.keyboardNavigation = true
                     if (!event.isAutoRepeat) page.form.activate(spec.key)
                 }
             }
@@ -117,7 +124,7 @@ Rectangle {
                 width: cell.width - 2 * cell.labelInset
                 y: cell.entry ? cell.pad : cell.image ? cell.height - cell.pad - height
                                                        : Math.round((cell.height - height) / 2)
-                text: cell.feedback ? page.limitMessage : cell.spec.label
+                text: cell.feedback ? (page.answers.error || page.limitMessage) : cell.spec.label
                 visible: !cell.feedback || !!page.answers.error
                          || (page.designing && page.inspected === cell.spec.key)
                 textFormat: Text.PlainText
@@ -140,7 +147,11 @@ Rectangle {
                 sourceComponent: Answer {
                     spec: cell.spec
                     alignment: cell.align
-                    onEdited: value => page.form.edit(cell.spec.key, value)
+                    onEdited: value => {
+                        if (page.designing || !page.form) return
+                        const accepted = page.form.edit(cell.spec.key, value)
+                        if (accepted !== value && field) field.text = accepted
+                    }
                     onNavigate: event => page.navigate(event, cell.index)
                 }
             }
@@ -191,10 +202,15 @@ Rectangle {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onClicked: {
+                acceptedButtons: page.activateOnPress
+                    ? Qt.LeftButton | Qt.MiddleButton | Qt.RightButton : Qt.LeftButton
+                function activate() {
+                    page.keyboardNavigation = false
                     cell.forceActiveFocus(Qt.MouseFocusReason)
                     page.form.activate(cell.spec.key)
                 }
+                onPressed: if (page.activateOnPress) activate()
+                onClicked: if (!page.activateOnPress) activate()
             }
         }
     }

@@ -34,9 +34,27 @@ Phase 4 introduces the first real execution path from `SessionPlan` to PsychoPy.
   - frame-accurate playback
   - keyboard polling
 
+## Rating branches
+
+Greater-than and less-than rules use the selected rating's numeric scale
+value, including its minimum and tick spacing. Equality and membership
+rules continue to use selection IDs. The last valid answer supplies both
+representations, so a threshold and an ID check can refer to the same
+response. Earlier builds missed numeric jumps on ratings. Check these
+routes before resuming a study that used such a rule. Historical records
+are unchanged.
+
 ## Session flow
 
-The runtime worker now drives sessions like this:
+Windows Studio passes a per-visit engine factory to `launch_session`. The
+engine ID must match the requested engine. The factory holds an independent
+copy of the project layouts. It is never serialized into a plan, launch
+settings or export. The [presentation boundary](ENGINE_INTERFACE.md#windows-studio-participant-pages)
+changes where task input is collected. Runtime still resolves each step,
+validates responses, scores, branches and checkpoints exactly once. Direct
+callers without a factory use the engine registry.
+
+The runtime worker drives sessions as follows.
 
 ```text
 SessionPlan

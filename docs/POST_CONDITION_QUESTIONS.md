@@ -21,8 +21,11 @@ adding anything. Each phase keeps its own order.
   The controls change with the response type. Single and multiple choice,
   short and long text, numbers and ratings are available.
 - **Edit appearance** opens the screen designer for that page in the same
-  window. Experimental Studio saves the layout for previews only. Playback
-  uses the authored questions and answer rules.
+  window. Experimental Windows Studio applies the saved layout during playback.
+  **Layouts…** previews saved designs with this question's own wording and
+  answers. Use **Style only** across different question types. **Reset page**
+  returns to project defaults. The task runner controls answer rules and the
+  order of randomized options.
 - **Test answers** exercises the entire set in a basic layout. Participants can
   change a selection before pressing **Continue**. **No** is a valid answer.
   Previewing a page or testing answers creates no participant results.

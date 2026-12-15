@@ -627,7 +627,48 @@ def _show(value: object) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _differences(old: object, new: object, key: str = "") -> list[str]:
+def _review_fields(protocol: dict) -> tuple[dict, dict[str, object]]:
+    """Group layout edits by page without changing either revision's saved protocol."""
+    fields = protocol.copy()
+    layouts: dict[str, object] = {}
+    if "participant_style" in fields:
+        layouts["Participant screen defaults"] = fields.pop("participant_style")
+    if "task_modules" in fields:
+        modules = []
+        for module in fields["task_modules"]:
+            if not any(step.get("screen_designs") for step in module.get("steps", ())):
+                modules.append(module)
+                continue
+            steps = []
+            for step in module["steps"]:
+                if "screen_designs" in step:
+                    step = step.copy()
+                    for page, design in step.pop("screen_designs").items():
+                        path = f"{module['task_id']} / {step['step_id']} / {page}"
+                        layouts[f"Participant layout for {path}"] = design
+                steps.append(step)
+            modules.append({**module, "steps": steps})
+        fields["task_modules"] = modules
+    return fields, layouts
+
+
+def _differences(old: dict, new: dict) -> list[str]:
+    if old == new:
+        return []
+    before, prior_layouts = _review_fields(old)
+    after, layouts = _review_fields(new)
+    changes = _field_changes(before, after)
+    for name in sorted(prior_layouts.keys() | layouts.keys()):
+        if name not in prior_layouts:
+            changes.append(f"{name} added")
+        elif name not in layouts:
+            changes.append(f"{name} removed")
+        elif prior_layouts[name] != layouts[name]:
+            changes.append(f"{name} changed")
+    return changes
+
+
+def _field_changes(old: object, new: object, key: str = "") -> list[str]:
     if old == new:
         return []
     if isinstance(old, dict) and isinstance(new, dict):
@@ -639,7 +680,7 @@ def _differences(old: object, new: object, key: str = "") -> list[str]:
             elif field not in new:
                 changes.append(f"{name}: removed {_show(old[field])}")
             else:
-                changes.extend(_differences(old[field], new[field], name))
+                changes.extend(_field_changes(old[field], new[field], name))
         return changes
     if (
         isinstance(old, list)
@@ -652,7 +693,7 @@ def _differences(old: object, new: object, key: str = "") -> list[str]:
             "task_modules": "task_id",
         }[key]
         if all(isinstance(v, dict) and id_key in v for v in old + new):
-            changes = _differences({v[id_key]: v for v in old}, {v[id_key]: v for v in new}, key)
+            changes = _field_changes({v[id_key]: v for v in old}, {v[id_key]: v for v in new}, key)
             if [v[id_key] for v in old] != [v[id_key] for v in new]:
                 changes.append(
                     f"{key} order: {[v[id_key] for v in old]} → {[v[id_key] for v in new]}"

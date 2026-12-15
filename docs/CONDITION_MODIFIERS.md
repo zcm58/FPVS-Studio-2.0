@@ -34,9 +34,9 @@ layout and continuation rule, use **Custom tasks**.
 no responses. The list marks branches, group boundaries and one-time session
 pages. The preview does not run a session, consume its seed, time the stream or
 predict which branch a participant will take. Use **Design layout** for a
-linked masking or image-memory page. Layout overrides are experimental and
-affect previews only. Edits to task text, media and response rules can change
-playback. For screens that continue on a key, a choice or a timer, the caption
+linked masking or image-memory page. Experimental Windows Studio applies
+saved layouts to interactive pages. Passive frame-counted scenes retain their
+compiled geometry. For screens that continue on a key, a choice or a timer, the caption
 identifies the playback rule. The preview button on those screens ends only
 the example.
 
@@ -158,9 +158,9 @@ assignments or participant responses.
 Loading creates an independent project draft with new modifier/task/link identities.
 Applying includes project-owned image copies beneath `stimuli/task-assets/<task-id>/`.
 The experiment remains portable after its source library disappears. Project JSON
-and `.fpvsbundle` retain grouping, media and preview layouts. Use a bundle to
+and `.fpvsbundle` retain grouping, media and participant layouts. Use a bundle to
 transfer an editable design to another compatible Studio installation. Toolbox
-`.fpvsconfig` exports include task content and media and omit preview layouts.
+`.fpvsconfig` exports include task content and media and omit participant layouts.
 Layout-only edits preserve the data-sharing protocol fingerprint. Older Studio
 readers may reject files containing saved screen designs. Library changes never
 propagate into previously applied experiments.

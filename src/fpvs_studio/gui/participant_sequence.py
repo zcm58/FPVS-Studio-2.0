@@ -126,8 +126,6 @@ class SequencePage:
             parts.append("Random order")
         if key_or_timed or immediate or step.kind == TaskStepKind.RAW_KEY:
             parts.append(f"“{step.submit_label}” is preview only")
-        else:
-            parts.append("Layout preview only")
         if any(self.question and r.question_id == self.page_id for r in step.branch_rules):
             parts.append("Branching")
         if step.retry_on_invalid or step.retry_on_incorrect:

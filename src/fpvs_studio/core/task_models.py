@@ -1029,7 +1029,7 @@ class TaskBinding(TaskBaseModel):
 class TaskStepSpec(TaskStep):
     """Compiled step with deterministic option order recorded explicitly."""
 
-    # Appearance remains authoring-only. It cannot enter a saved session or its schema.
+    # Studio supplies appearance separately at launch. Keep it outside the session schema.
     screen_designs: SkipJsonSchema[dict[str, ScreenDesign]] = Field(
         default_factory=dict, exclude=True, max_length=0,
     )

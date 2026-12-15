@@ -395,11 +395,13 @@ class DocumentRuntimeMixin:
             if replacement_source is not None and replacement_source is not self._last_session_plan:
                 raise DocumentError("The replacement protocol changed. Prepare the re-run again.")
             frozen_version_id = frozen_record.protocol_version_id if frozen_record else None
-            verified_setup = (
-                session_plan is self._last_session_plan
-                or replacement_source is not None
-                or frozen_version_id is not None
-            )
+            if frozen_record is not None:
+                # Frozen schedules must pass the revision check below to use this setup.
+                verified_setup = frozen_version_id is not None and not self.local_testing_enabled
+            else:
+                verified_setup = (
+                    session_plan is self._last_session_plan or replacement_source is not None
+                )
             if not self.local_testing_enabled and (verified_setup or frozen_record is not None):
                 from fpvs_studio.core.data_sharing import protocol_fingerprint_with_assets
                 from fpvs_studio.core.run_stimulus_identity import verify_run_stimuli
@@ -522,7 +524,17 @@ class DocumentRuntimeMixin:
             if participant_session_number is not None:
                 launch_kwargs["participant_session_number"] = participant_session_number
             launch = _document_dependency("launch_session")
-            if sys.platform == "darwin":
+            if sys.platform == "win32" and engine_name == EngineName.PSYCHOPY.value:
+                from functools import partial
+
+                from fpvs_studio.gui.participant_appearance import participant_engine_factory
+
+                # Unattributed schedules cannot inherit today's participant layouts.
+                factory = participant_engine_factory(
+                    self._project if verified_setup else None, project_root=self._project_root,
+                )
+                launch = partial(launch, engine_factory=factory)
+            elif sys.platform == "darwin":
                 from fpvs_studio.runtime.macos_session_process import launch_macos_test_session
 
                 launch = launch_macos_test_session

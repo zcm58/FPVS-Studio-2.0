@@ -236,7 +236,56 @@ Without a photodiode, returned flip times and recorded trigger markers are softw
 electrical evidence, not proof of photon onset. They cannot measure panel scanout or pixel
 response latency, so the engine must not claim physical display-onset accuracy from them.
 
+## Windows Studio participant pages
+
+Experimental Windows GUI launches use `ParticipantEngine` with a per-visit
+`QtPresenter`. The registry, CLI and Mac process retain their existing
+PsychoPy path. Runtime only sees the engine contract. It preflights the
+selected display once per visit, even if the native window is reopened.
+
+- `gui/participant_appearance.py` snapshots the verified project's defaults,
+  designs and slot identities at launch. Unattributed schedules cannot inherit
+  today's design. Validate approved font files before launch and register
+  families on the GUI thread. Generic transition pages inherit the project
+  background, font and accent, with a readable fallback for a low-contrast
+  prompt. The masking scene background takes precedence over the project
+  background on its task pages. Explicit page designs take priority. `participant_pages.py` projects a resolved step onto the designer's
+  layout. Exact positions use calibrated physical pixels. Shuffled content uses
+  the realized order. Stable answer IDs survive changes to position or styling.
+- The worker decodes contained media and submits one page at a time. The GUI
+  thread creates the view, checks fit and waits for exposure, focus and a
+  frame swap on the selected display. It ignores input until all three hold.
+  Task reaction time starts there and uses the application monotonic clock.
+  Keyboard duration requires an observed release. Mouse coordinates use
+  physical pixels from the center with positive Y up. These event times do
+  not measure light onset or share the stimulus or trigger clock.
+- The GUI retains an opaque layer during handoff. The worker creates and
+  verifies the PsychoPy surface before preparation and normal warmup. Native
+  fixation practice and passive frame-counted scene steps stay on that
+  surface. No GUI request belongs between timed fixation and frame zero or
+  inside the stream. Before a live return page can receive input, the worker
+  destroys the exclusive fullscreen window and checks its handle. Windowed
+  diagnostics can hide and reuse a verified inactive native window.
+- The first answer, cancellation or deadline resolves the request once.
+  Deadlines conceal the content during checkpointing. An interrupted edit
+  returns partial values to runtime. Lost focus, a removed display or an
+  unsafe handoff stops presentation. A failed fit or missing asset raises a
+  visible error without switching renderers.
+
+For a visible check, use a disposable Windows Test Mode project with log-only
+markers. Assign **Remember four images**, a rating and a short answer. Give
+the rating a distinct background. Study the pictures, run the short stream,
+revise a selection and submit four targets. Check the saved score, rating
+and text. Repeat with Escape before and after the stream and confirm that
+only one partial result is retained. Repeat a launch after interruption.
+Use the registered `test_participant_playback.py`, `test_participant_input.py`
+and `test_participant_pages.py` for visible Qt coverage and
+`test_participant_engine.py` for the worker and graphics lifetime.
+
 ## Modular task rendering
+
+The following details describe the PsychoPy renderer. For live Windows GUI
+task pages see [Windows Studio participant pages](#windows-studio-participant-pages).
 
 Runtime converts authored degrees into nominal task pixels. Window-height fractions
 and responsive grids use the realized presentation viewport when available.

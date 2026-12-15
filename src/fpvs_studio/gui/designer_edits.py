@@ -6,7 +6,8 @@ import copy
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from fpvs_studio.core.participant_design import ElementLayout, ScreenDesign
+from fpvs_studio.core.participant_design import ElementLayout, ParticipantStyle, ScreenDesign
+from fpvs_studio.core.participant_portability import portable_font_families
 from fpvs_studio.core.participant_screen import Box, Element, Style
 from fpvs_studio.gui.condition_task_drafts import TaskOptionDraft, TaskStepDraft, unique_id
 from fpvs_studio.gui.designer_layout import layout, option_element_id, page_names
@@ -22,7 +23,8 @@ class Snapshot:
 class DesignerEdits:
     """Share unchanged drafts and style objects across history without mutating them."""
 
-    def __init__(self, step: TaskStepDraft) -> None:
+    def __init__(self, step: TaskStepDraft, defaults: ParticipantStyle | None = None) -> None:
+        self._background = defaults.background if defaults else None
         self.pages = page_names(step)
         self.state = Snapshot(copy.deepcopy(step), next(iter(self.pages)))
         self.undo: list[Snapshot] = []
@@ -31,7 +33,9 @@ class DesignerEdits:
     @property
     def design(self) -> ScreenDesign:
         s = self.state
-        return s.step.screen_designs.get(s.page) or ScreenDesign()
+        return s.step.screen_designs.get(s.page) or (
+            ScreenDesign(background=self._background) if self._background else ScreenDesign()
+        )
 
     def select(self, key: str) -> None:
         self.state = replace(self.state, selected=key)
@@ -59,11 +63,29 @@ class DesignerEdits:
     def save(self, design: ScreenDesign | None, selected: str | None = None) -> None:
         s = self.state
         designs = dict(s.step.screen_designs)
-        if design is None or design == ScreenDesign():
+        if design is None or (not self._background and design == ScreenDesign()):
             designs.pop(s.page, None)
         else:
             designs[s.page] = design
         self._push(replace(s.step, screen_designs=designs), selected)
+
+    def replace_local_fonts(self) -> None:
+        """Replace explicit page and element families without altering other overrides."""
+        portable = portable_font_families()
+
+        def replace_family(style: Style) -> Style:
+            if not style.family or style.family in portable:
+                return style
+            return style.model_copy(update={"family": "Open Sans"})
+
+        design = self.design
+        elements = {
+            key: item.model_copy(update={"style": replace_family(item.style)})
+            for key, item in design.elements.items()
+        }
+        self.save(design.model_copy(update={
+            "style": replace_family(design.style), "elements": elements,
+        }))
 
     def change_element(self, key: str, **changes: object) -> None:
         design = self.design

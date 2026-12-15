@@ -59,6 +59,13 @@ from fpvs_studio.gui.run_page import (
 )
 
 
+@pytest.fixture
+def controller(controller: StudioController) -> StudioController:
+    """These synthetic visits have no paired recording PC."""
+    controller.save_recording_companion(False, "", "")
+    return controller
+
+
 def test_participant_dialog_collects_and_prefills_manual_removed_electrodes(
     qtbot,
 ) -> None:
@@ -405,6 +412,10 @@ def test_run_page_readiness_and_launch_feedback_is_updated_on_launch(
 
     captures: dict[str, object] = {}
     monkeypatch.setattr(
+        run_page, "_show_runtime_error_dialog",
+        lambda parent, title, error: pytest.fail(f"{title} {error}"),
+    )
+    monkeypatch.setattr(
         "fpvs_studio.gui.main_window.QMessageBox.information",
         lambda *args, **kwargs: QMessageBox.StandardButton.Ok,
     )
@@ -413,7 +424,7 @@ def test_run_page_readiness_and_launch_feedback_is_updated_on_launch(
 
     def _fake_launch(
         project_root, session_plan, participant_number, launch_settings,
-        participant_session_number=None,
+        participant_session_number=None, engine_factory=None,
     ):
         captures["project_root"] = project_root
         captures["session_id"] = session_plan.session_id

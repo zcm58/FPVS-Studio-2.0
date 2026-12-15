@@ -11,7 +11,7 @@ from hashlib import sha256
 from math import ceil, isfinite
 from typing import Literal
 
-from fpvs_studio.core.participant_design import ElementLayout, ScreenDesign
+from fpvs_studio.core.participant_design import ElementLayout, ParticipantStyle, ScreenDesign
 from fpvs_studio.core.participant_screen import Box, Element, Screen, Style
 from fpvs_studio.gui.condition_task_drafts import (
     TaskOptionDraft,
@@ -25,16 +25,37 @@ _CHOICES = {"single_choice", "multiple_choice"}
 _INPUTS = {"short_text", "long_text", "numeric"}
 _Rect = tuple[int, int, int, int]
 _Placements = dict[str, tuple[_Rect, Style]]
+Positions = dict[str, tuple[float, float, float, float]]
 
 
-def default_design(step: TaskStepDraft, design: ScreenDesign | None = None) -> ScreenDesign:
-    """Resolve inherited task settings without freezing them in the saved override."""
-    design = design or ScreenDesign()
-    if design.style.family:
+def scene_style(
+    defaults: ParticipantStyle | None, background_rgb: tuple[float, float, float] | None,
+) -> ParticipantStyle | None:
+    """An authored masking surround outranks the general project background."""
+    if background_rgb is None:
+        return defaults
+    return ParticipantStyle(
+        background=task_color(background_rgb).name(),
+        style=defaults.style if defaults else Style(),
+    )
+
+
+def default_design(
+    step: TaskStepDraft, design: ScreenDesign | None = None,
+    defaults: ParticipantStyle | None = None,
+) -> ScreenDesign:
+    """Resolve the canvas and style without writing inherited values to the draft."""
+    if design is None:
+        design = ScreenDesign(background=defaults.background) if (
+            defaults and defaults.background
+        ) else ScreenDesign()
+    if defaults is None and design.style.family:
         return design
-    return design.model_copy(update={
-        "style": design.style.model_copy(update={"family": step.font_family}),
-    })
+    values = {"family": step.font_family}
+    if defaults is not None:
+        values.update(defaults.style.model_dump(exclude_none=True))
+    values.update(design.style.model_dump(exclude_none=True))
+    return design.model_copy(update={"style": Style.model_validate(values)})
 
 
 def page_names(step: TaskStepDraft) -> dict[str, str]:
@@ -77,26 +98,30 @@ def _limits(step: TaskStepDraft, question: TaskQuestionDraft | None) -> tuple[in
     return 0, 1
 
 
-def _ticks(question: TaskQuestionDraft) -> list[str]:
+def _ticks(question: TaskQuestionDraft) -> list[TaskOptionDraft]:
     """Use the same tick IDs, alignment tolerance and captions as Studio's task runner."""
     step = question.step_value or 1.0
     count = (question.maximum_value - question.minimum_value) / step
     if (step <= 0 or not isfinite(count) or not 1 <= round(count) <= 99
             or abs(count - round(count)) > 1e-9):
         raise ValueError("Choose an aligned rating scale with 2 to 100 values.")
-    return [f"{round(question.minimum_value + i * step, 10):g}" for i in range(round(count) + 1)]
+    return [
+        TaskOptionDraft(f"rating-{i + 1}", f"{round(question.minimum_value + i * step, 10):g}")
+        for i in range(round(count) + 1)
+    ]
 
 
 def _grid(
     count: int, columns: int, top: int, bottom: int, max_height: int,
+    *, max_gap: int = 16, span: int = 816,
 ) -> list[_Rect]:
     """Center the grid and any partial final row in a 960 × 600 reference space."""
     if not count:
         return []
     columns = max(1, min(count, columns))
     rows = ceil(count / columns)
-    gap = min(16, 400 // columns, (bottom - top) // (2 * rows))
-    width = (816 + gap) // columns - gap
+    gap = min(max_gap, 400 // columns, (bottom - top) // (2 * rows))
+    width = (span + gap) // columns - gap
     height = min(max_height, (bottom - top + gap) // rows - gap)
     start = (top + bottom - rows * (height + gap) + gap) // 2
     boxes = []
@@ -108,19 +133,9 @@ def _grid(
     return boxes
 
 
-def _project(
-    step: TaskStepDraft, top: int,
-) -> _Placements:
-    """Project centered, y-up task coordinates into the untimed preview.
-
-    One reference scale preserves relative distances. A height fraction uses
-    the canvas height, and degrees use a representative field of view because
-    the authoring computer has no participant monitor calibration. Text width
-    is a wrapping limit in the legacy renderer, so neighboring labels can
-    share that nominal span. Give each a disjoint box for editing and input.
-    """
+def _preview_positions(step: TaskStepDraft, originals: dict[str, TaskOptionDraft]) -> Positions:
     # Centers and nominal sizes in reference pixels before fitting the content.
-    positions: dict[str, tuple[float, float, float, float]] = {}
+    positions: Positions = {}
     if step.prompt:
         unit = 600 if step.prompt_unit == "window_height_fraction" else 26
         positions["prompt"] = (
@@ -128,7 +143,6 @@ def _project(
             step.prompt_width * unit if step.prompt_width else 816,
             step.prompt_height * unit if step.prompt_height else 24,
         )
-    originals = {option_element_id(o): o for o in step.options}
     for key, option in originals.items():
         unit = 600 if option.unit == "window_height_fraction" else 26
         positions[key] = (
@@ -137,11 +151,40 @@ def _project(
             option.height_degrees * unit if option.height_degrees else 24,
         )
 
-    middle = (top + 462) / 2
+    return positions
+
+
+def _project(
+    step: TaskStepDraft, top: int, bottom: int, calibrated: Positions | None,
+) -> _Placements:
+    """Project centered, y-up task coordinates onto the available task canvas.
+
+    One reference scale preserves relative distances. A height fraction uses
+    the canvas height, and degrees use a representative field of view because
+    the authoring computer has no participant monitor calibration. Text width
+    is a wrapping limit in the legacy renderer, so neighboring labels can
+    share that nominal span. Give each a disjoint box for editing and input.
+    """
+    originals = {option_element_id(o): o for o in step.options}
+    positions = calibrated if calibrated is not None else _preview_positions(step, originals)
+    # An acquired display has a known center. Reserve any free space above
+    # it independently of the lower area occupied by the response controls.
+    middle = 300 if calibrated is not None else (top + bottom) / 2
     scale = 1.0
-    for x, y, width, height in positions.values():
+    for key, (x, y, width, height) in positions.items():
+        room = middle - top if y < 0 else bottom - middle
+        if calibrated is not None and key == "prompt":
+            # A prompt wrap limit can exceed the display width. Fit the text
+            # box below without shrinking every calibrated response target.
+            width = min(width, max(72, 816 - 2 * abs(x)))
         scale = min(scale, 408 / (abs(x) + width / 2),
-                    (middle - top) / (abs(y) + max(36, height / 2)))
+                    room / (abs(y) + max(36, height / 2)))
+        if calibrated is not None and y and (
+            key == "prompt" or not picture_key("step", originals[key])
+        ):
+            # Font and pointer minima do not shrink with nominal geometry.
+            reserve = 38 if key == "prompt" else 30
+            scale = min(scale, (room - reserve) / abs(y))
     result = {}
     for key, (x, y, width, height) in positions.items():
         cx, cy = 480 + x * scale, middle + y * scale
@@ -163,7 +206,7 @@ def _project(
                 if len(text) > 120:
                     w = max(w, 816)
                 font_size = 16 if len(text) > 300 else min(30, max(16, round(h)))
-                h = 2 * min(cy - top, 462 - cy)
+                h = 2 * min(cy - top, bottom - cy)
             else:
                 font_size = 22 if prompt else min(26, max(16, round(h * 0.72)))
                 h = 76 if prompt else max(50, min(82, h * 1.65))
@@ -176,7 +219,7 @@ def _project(
             style = Style(size=font_size, align=alignment, color=color, padding=8,
                           bold=prompt, line_height=1.0)
         w = min(w, 2 * min(cx - 72, 888 - cx))
-        h = min(h, 2 * min(cy - top, 462 - cy))
+        h = min(h, 2 * min(cy - top, bottom - cy))
         result[key] = ((round(cx - w / 2), round(cy - h / 2),
                         max(1, round(w)), max(1, round(h))), style)
     return result
@@ -223,20 +266,32 @@ class _Layout:
             defaults=Style(padding=20),
         )
 
-    def rating(self, question: TaskQuestionDraft, y: int) -> None:
-        ticks = _ticks(question)
+    def rating(
+        self, question: TaskQuestionDraft, ticks: list[TaskOptionDraft], y: int, dense: bool,
+    ) -> None:
         anchors = bool(question.minimum_label or question.maximum_label)
-        boxes = _grid(len(ticks), self.design.columns or 7, y, 386 if anchors else 458, 88)
-        for index, (text, rect) in enumerate(zip(ticks, boxes, strict=True), 1):
+        if dense:
+            # Keep all ticks visible in reading order. Ten columns give a
+            # 1 to 100 scale familiar row breaks when only the prompt is present.
+            rows = max(1, (480 - y + 3) // 42)
+            columns = self.design.columns or max(10, ceil(len(ticks) / rows))
+            boxes = _grid(len(ticks), columns, y, 480, 64, max_gap=3, span=936)
+            style = Style(size=15, padding=8, line_height=1.0)
+        else:
+            boxes = _grid(len(ticks), self.design.columns or 7, y, 386 if anchors else 458, 88)
+            style = Style(size=22, bold=True)
+        for tick, rect in zip(ticks, boxes, strict=True):
             self.add(
-                f"rating-{index}", "rating", rect, text, required=question.required,
-                defaults=Style(size=22, bold=True),
+                tick.option_id, "rating", rect, tick.label, required=question.required,
+                enabled=tick.selectable, defaults=style,
             )
         if question.minimum_label:
-            self.add("minimum", "instructions", (72, 394, 395, 64), question.minimum_label)
+            box = (72, 492, 268, 64) if dense else (72, 394, 395, 64)
+            self.add("minimum", "instructions", box, question.minimum_label)
         if question.maximum_label:
+            box = (620, 492, 268, 64) if dense else (493, 394, 395, 64)
             self.add(
-                "maximum", "instructions", (493, 394, 395, 64), question.maximum_label,
+                "maximum", "instructions", box, question.maximum_label,
                 defaults=Style(align="right"),
             )
 
@@ -255,6 +310,11 @@ class _Layout:
             default = None
             if key in positions:
                 rect, default = positions[key]
+            elif not photo and option.color_rgb is not None:
+                default = Style(
+                    color=task_color(option.color_rgb).name(), align=option.text_alignment,
+                    size=None if choice else 24, bold=None if choice else True,
+                )
             # Saved display images have a filename-derived draft label. Only
             # questionnaire options use that label as a visible image caption.
             label = option.label if not photo or question else ""
@@ -273,7 +333,11 @@ class _Layout:
             self.add("feedback", "feedback", (72, 492, 530, 64))
 
 
-def layout(step: TaskStepDraft, page: str, design: ScreenDesign) -> tuple[Element, ...]:
+def layout(
+    step: TaskStepDraft, page: str, design: ScreenDesign, *,
+    calibrated: Positions | None = None, footer: str = "",
+    resolved_ticks: list[TaskOptionDraft] | None = None,
+) -> tuple[Element, ...]:
     """Keep temporary overlaps and unfinished prompts editable until preview or Apply."""
     question = _question(step, page)
     result = _Layout(design)
@@ -283,36 +347,71 @@ def layout(step: TaskStepDraft, page: str, design: ScreenDesign) -> tuple[Elemen
             raise ValueError(f"Panel {panel!r} needs a position and size.")
         result.add(panel, "panel", (0, 0, 0, 0))
 
+    # Live pages carry the exact realized ticks and their repeat exclusions.
+    ticks = []
+    if question and question.kind == "rating":
+        ticks = _ticks(question) if resolved_ticks is None else resolved_ticks
+    dense = len(ticks) > 28 or (len(ticks) > 14 and bool(step.prompt or step.title))
     body_only = not step.options and question is None
     exact = step.layout_mode == "exact" and question is None
-    y = 84 if body_only and not exact else 32
+    y = 16 if dense else 84 if body_only and not exact else 32
     if step.title:
         height = 96 if len(step.title) > 40 or "\n" in step.title else 60
-        result.add("heading", "heading", (72, y, 816, height), step.title)
+        if dense and height == 60:
+            height = 36
+        result.add("heading", "heading", (72, y, 816, height), step.title,
+                   defaults=Style(size=24) if dense else None)
         y += height + 8
-    positions = _project(step, y) if exact else {}
+    # An exact passive or immediate page has no visible submit control.
+    # Shift its reserved slot down rather than squeezing calibrated choices.
+    extend = exact and calibrated is not None and not footer and (
+        step.submission_mode != "explicit"
+    )
+    bottom = 520 if extend else 484 if calibrated is not None else 462
+    positions = _project(step, y, bottom, calibrated) if exact else {}
     if "prompt" in positions:
         prompt_rect, prompt_style = positions["prompt"]
         result.add("prompt", "instructions", prompt_rect, step.prompt, defaults=prompt_style)
     elif step.prompt:
         height = 458 - y if body_only else 86 if len(step.prompt) > 70 else 54
+        if dense and height == 54:
+            height = 32
         result.add("prompt", "instructions", (72, y, 816, height), step.prompt)
         y += height + 12
     if question and question.kind not in _INPUTS:
+        short = dense and len(question.prompt) <= 65 and "\n" not in question.prompt
+        height = 34 if short else 76
         result.add(
-            "question", "instructions", (72, y, 816, 76), question.prompt,
-            defaults=Style(size=24, bold=True),
+            "question", "instructions", (72, y, 816, height), question.prompt,
+            defaults=Style(size=20 if dense else 24, bold=True),
         )
-        y += 90
+        y += height + (6 if dense else 14)
 
     if question and question.kind in _INPUTS:
         result.text_response(question, y)
     elif question and question.kind == "rating":
-        result.rating(question, y)
+        result.rating(question, ticks, y, dense)
     else:
         result.options(step, page, question, y, positions)
 
-    result.add("submit", "submit", (648, 492, 240, 64), step.submit_label)
+    if question and question.kind == "numeric":
+        result.add("feedback", "feedback", (72, 492, 530, 64))
+    submit_x = 360 if dense and question and (
+        question.minimum_label or question.maximum_label
+    ) else 648
+    # A keyboard hint replaces the preview button. Never claim a second area
+    # that Setup let the author use for another element.
+    result.add(
+        "submit", "submit", (submit_x, 528 if extend else 492, 240, 64),
+        footer or step.submit_label,
+    )
+    if footer and not design.elements.get("submit", ElementLayout()).box:
+        button = result.items[-1]
+        wide = button.box.model_copy(update={
+            "x": round(design.width * 0.075), "width": round(design.width * 0.85),
+        })
+        if not any(e.kind != "panel" and wide.overlaps(e.box) for e in result.items[:-1]):
+            result.items[-1] = button.model_copy(update={"box": wide})
     return tuple(result.items)
 
 

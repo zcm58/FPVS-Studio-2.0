@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Literal
 
 from PySide6.QtCore import QSize, QUrl, Signal
-from PySide6.QtGui import QCloseEvent, QFontDatabase, QImage
+from PySide6.QtGui import QCloseEvent, QFontDatabase, QGuiApplication, QImage
 from PySide6.QtQml import QQmlImageProviderBase
 from PySide6.QtQuick import QQuickImageProvider, QQuickItem, QQuickView
 
 from fpvs_studio.assets import bundled_task_font_path
-from fpvs_studio.core.participant_screen import Element, Screen
+from fpvs_studio.core.participant_screen import Element, Screen, Style
 from fpvs_studio.gui.participant_form import LIMIT_ERROR, ParticipantForm
 
 _SURFACE = Path(__file__).with_name("participant") / "Screen.qml"
@@ -66,7 +66,9 @@ def _resolve(
     height = round(dy + (box.y + box.height) * scale) - y
     kind = element.kind
     button = kind in _BUTTONS
-    framed = button or kind == "input"
+    # Native color swatches should retain the authored surround and outline.
+    swatch = bool(element.image_key and element.image_key.startswith("circle-"))
+    framed = (button or kind == "input") and not swatch
     defaults = {
         "size": 36 if kind == "heading" else 20,
         "bold": kind in ("heading", "submit"),
@@ -74,7 +76,7 @@ def _resolve(
         "accent": "#80e1c6",
         "padding": 10 if framed else 0,
         "radius": 10 if framed else 0,
-        "align": "center" if button else "left",
+        "align": "center" if button or kind == "image" else "left",
         "line_height": 1.1,
         "family": "Open Sans",
     }
@@ -92,8 +94,16 @@ def _resolve(
         pad = 0
         if fill == "transparent":
             fill = "#213e51"
+    background = screen.background if fill == "transparent" else fill
+    if (
+        kind in ("heading", "instructions", "feedback", "submit")
+        and screen.style.color is None and element.style.color is None
+        and _contrast(values["color"], background) < 3
+    ):
+        # Neutral scene backgrounds can be much lighter than the Studio default.
+        # Only adapt inherited colors. Explicit author choices must pass validation.
+        values["color"] = "#101820" if _luminance(background) > 0.14 else "#ffffff"
     if validate and (element.text or kind == "feedback"):
-        background = screen.background if fill == "transparent" else fill
         if _contrast(values["color"], background) < 3:
             raise ScreenFitError(f"{element.id}: increase text contrast against the background.")
         if fill == "transparent":
@@ -103,7 +113,7 @@ def _resolve(
                     if _contrast(values["color"], surface) < 3:
                         raise ScreenFitError(f"{element.id}: increase contrast over {panel.id}.")
     if validate and (
-        min(width, height) <= 2 * pad or (framed and min(width, height) < 32)
+        min(width, height) <= 2 * pad or ((framed or button) and min(width, height) < 32)
         or (kind not in {"image", "panel"} and px < 12)
     ):
         raise ScreenFitError(f"{element.id}: enlarge the control or use a larger display.")
@@ -123,11 +133,11 @@ def _resolve(
     }
 
 
-def _check_items(root: QQuickItem, screen: Screen) -> None:
+def _check_items(root: QQuickItem, elements: tuple[Element, ...]) -> None:
     # Repeater delegates are visual children, not QObject children. Consult actual
     # QML shaped text metrics (including fallback glyphs) before exposing the view.
     items = {item.objectName(): item for item in root.childItems()}
-    for element in screen.elements:
+    for element in elements:
         item = items.get(element.id)
         if item is None:
             raise ScreenFitError(f"{element.id}: the screen component failed to load.")
@@ -137,11 +147,22 @@ def _check_items(root: QQuickItem, screen: Screen) -> None:
 
 
 def _register_fonts(elements: list[dict[str, object]]) -> None:
-    families = set(QFontDatabase.families())
-    for family in {str(item["family"]) for item in elements} - families:
+    app = QGuiApplication.instance()
+    for family in {str(item["family"]) for item in elements}:
         font = bundled_task_font_path(family)
-        if font is None or QFontDatabase.addApplicationFont(str(font)) < 0:
-            raise ScreenFitError(f"Font {family!r} is unavailable on this computer.")
+        if font is None:
+            if family not in QFontDatabase.families():
+                raise ScreenFitError(f"Font {family!r} is unavailable on this computer.")
+            continue
+        # Prefer the reviewed application font even on systems with a local copy.
+        key = f"fpvsParticipantFont_{family}"
+        if app is not None and app.property(key) is not None:
+            continue
+        font_id = QFontDatabase.addApplicationFont(str(font))
+        if font_id < 0 or family not in QFontDatabase.applicationFontFamilies(font_id):
+            raise ScreenFitError(f"Cannot load the bundled {family!r} font.")
+        if app is not None:
+            app.setProperty(key, font_id)
 
 
 class ScreenView(QQuickView):
@@ -153,17 +174,21 @@ class ScreenView(QQuickView):
     def __init__(
         self, screen: Screen, *, mode: Literal["preview", "participant"] = "preview",
         size: QSize | None = None, images: Mapping[str, QImage] | None = None,
+        form: ParticipantForm | None = None,
+        submit_mode: Literal["button", "hidden", "hint"] = "button",
+        activate_on_press: bool = False,
     ) -> None:
         screen = Screen.model_validate(screen)
-        super().__init__()
         if mode not in ("preview", "participant"):
             raise ValueError("Expected preview or participant mode.")
-        self.setTitle("Participant preview" if mode == "preview" else "Participant")
         viewport = size if size is not None else QSize(screen.width, screen.height)
-        self.form = ParticipantForm(screen, self)
-        self.form.submitted.connect(self.submitted)
-        self.form.cancelled.connect(self.cancelled)
-        elements = [_resolve(screen, item, viewport) for item in screen.elements]
+        visible = tuple(
+            e.model_copy(update={
+                "kind": "instructions", "id": "footer", "style": Style(align="center"),
+            }) if e.kind == "submit" and submit_mode == "hint" else e
+            for e in screen.elements if submit_mode != "hidden" or e.kind != "submit"
+        )
+        elements = [_resolve(screen, item, viewport) for item in visible]
         _register_fonts(elements)
         pictures = {}
         for element in screen.elements:
@@ -173,16 +198,26 @@ class ScreenView(QQuickView):
                 if picture is None or picture.isNull():
                     raise ScreenFitError(f"{element.id}: supply an image for {name!r}.")
                 pictures[name] = QImage(picture)
+        # Register fonts before constructing QQuickView. Otherwise the first
+        # page may use different glyph metrics from a repeat of the same page.
+        super().__init__()
+        self.setTitle("Participant preview" if mode == "preview" else "Participant")
+        self.form = form if form is not None else ParticipantForm(screen, self)
+        if form is not None:
+            form.setParent(self)
+        self.form.submitted.connect(self.submitted)
+        self.form.cancelled.connect(self.cancelled)
         self.engine().addImageProvider("pictures", _Pictures(pictures))
         self.setInitialProperties({
             "width": viewport.width(), "height": viewport.height(), "color": screen.background,
             "elements": elements, "form": self.form, "limitMessage": LIMIT_ERROR,
+            "activateOnPress": activate_on_press,
         })
         self.setSource(QUrl.fromLocalFile(str(_SURFACE)))
         root = self.rootObject()
         if self.status() != QQuickView.Status.Ready or root is None:
             raise ScreenFitError("\n".join(error.toString() for error in self.errors()))
-        _check_items(root, screen)
+        _check_items(root, visible)
         self.setMinimumSize(viewport)
         self.setMaximumSize(viewport)
         self.resize(viewport)

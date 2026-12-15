@@ -1335,13 +1335,14 @@ def test_completed_handoff_requires_exact_library_scope_for_same_protocol_enroll
 @pytest.mark.parametrize("scenario", [
     "current", "edited_after_compilation", "current_setup_replacement", "versioned_frozen",
     "external_stimulus_replacement", "stale_replacement_source", "legacy_frozen",
-    "legacy_frozen_external_change",
+    "legacy_frozen_external_change", "stale_frozen_style", "current_test", "frozen_test",
 ])
-def test_launch_hash_belongs_to_current_compiled_plan_only(
+def test_launch_hash_and_layouts_belong_to_current_compiled_plan_only(
     sample_project, sample_project_root, scenario, monkeypatch,
 ):
     launches, hashed_projects = [], []
     from fpvs_studio.core import study_versions
+    from fpvs_studio.core.participant_design import ParticipantStyle
     from fpvs_studio.core.serialization import save_project_file
     from fpvs_studio.core.study_versions import (
         current_version,
@@ -1349,17 +1350,27 @@ def test_launch_hash_belongs_to_current_compiled_plan_only(
         list_versions,
         prepare_setup_change,
     )
+    from fpvs_studio.gui import participant_appearance
     from fpvs_studio.runtime.condition_recovery import build_replacement_session_plan
 
+    local = scenario in {"current_test", "frozen_test"}
+    sample_project.participant_style = ParticipantStyle(background="#113355")
     save_project_file(sample_project, sample_project_root / "project.json")
 
     def sharing_hash(project, root, verified_digest):
         hashed_projects.append(project)
-        assert verified_digest == protocol_fingerprint(project, root)
-        return verified_digest
+        digest = protocol_fingerprint(project, root)
+        assert verified_digest == (None if local else digest)
+        return digest
+
+    def appearance_factory(project, *, project_root):
+        assert project_root == sample_project_root
+        return lambda: project
+
+    monkeypatch.setattr(participant_appearance, "participant_engine_factory", appearance_factory)
 
     def launch(root, plan, **kwargs):
-        launches.append((root, plan, kwargs["launch_settings"]))
+        launches.append((root, plan, kwargs["launch_settings"], kwargs["engine_factory"]()))
         return SimpleNamespace()
 
     namespace = _document_launch_methods({
@@ -1374,7 +1385,7 @@ def test_launch_hash_belongs_to_current_compiled_plan_only(
     })
     document = SimpleNamespace(
         _project=sample_project, _project_root=sample_project_root, _last_session_plan=None,
-        experiment_test_mode_enabled=False, local_testing_enabled=False, companion_required=False,
+        experiment_test_mode_enabled=local, local_testing_enabled=local, companion_required=False,
         recording_configuration={"recording_backend": "serial"},
         uses_default_recording_configuration=sample_project.settings.recording is None,
         attentional_blink_pilot_mode_enabled=False, _session_export_mode="full",
@@ -1390,7 +1401,9 @@ def test_launch_hash_belongs_to_current_compiled_plan_only(
             document,
         ),
     )
-    plan = namespace["compile_session"](document, refresh_hz=60.0)
+    plan = namespace["compile_session"](
+        document, refresh_hz=60.0, condition_ids=["faces"] if local else None,
+    )
     monkeypatch.setattr(study_versions, "_assets",
                         lambda *args: pytest.fail("Research launch archived stimuli"))
     ensure_working_setup(sample_project_root)
@@ -1403,7 +1416,18 @@ def test_launch_hash_belongs_to_current_compiled_plan_only(
         ]})
         namespace["_replace_project"](document, changed)
         assert document._last_session_plan is None
-    if scenario not in {"current", "edited_after_compilation"}:
+    if scenario == "stale_frozen_style":
+        # A style-only revision has the same sharing hash but a different study version.
+        changed = sample_project.model_copy(update={"participant_style": None})
+        study_versions.commit_setup_change(
+            sample_project_root, changed, prepare_setup_change(sample_project_root, changed),
+            "Reset appearance", lambda _: {}, save_version=False, completed_setup=False,
+        )
+        namespace["_replace_project"](document, changed)
+        assert protocol_fingerprint(changed, sample_project_root) == protocol_fingerprint(
+            sample_project, sample_project_root,
+        )
+    if scenario not in {"current", "current_test", "edited_after_compilation"}:
         source = plan
         plan = build_replacement_session_plan(source, source.ordered_entries()[0].condition_id)
         if scenario in {"current_setup_replacement", "stale_replacement_source"}:
@@ -1423,7 +1447,7 @@ def test_launch_hash_belongs_to_current_compiled_plan_only(
         asset.write_bytes(asset.read_bytes() + b"changed")
     if scenario in {
         "external_stimulus_replacement", "legacy_frozen_external_change",
-        "stale_replacement_source",
+        "stale_replacement_source", "stale_frozen_style",
     }:
         with pytest.raises(RuntimeError, match="changed"):
             namespace["launch_compiled_session"](
@@ -1438,14 +1462,16 @@ def test_launch_hash_belongs_to_current_compiled_plan_only(
     assert len(launches) == 1 and launches[0][1] is plan  # Local launch still proceeds.
     assert not list_versions(sample_project_root)
     supplied = launches[0][2].sharing_protocol_sha256
-    if scenario in {"edited_after_compilation", "legacy_frozen"}:
+    if scenario in {"edited_after_compilation", "legacy_frozen", "frozen_test"}:
+        assert launches[0][3] is None
         assert supplied is None
         assert hashed_projects == []
         assert launches[0][2].studio_protocol_version_id is None
     else:
+        assert launches[0][3] is sample_project
         assert supplied == protocol_fingerprint(sample_project, sample_project_root)
         assert hashed_projects == [sample_project]
-        assert launches[0][2].studio_protocol_version_id == version.version_id
+        assert launches[0][2].studio_protocol_version_id == (None if local else version.version_id)
         assert launches[0][2].toolbox_handoff_config
 
 

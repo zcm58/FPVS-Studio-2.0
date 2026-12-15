@@ -74,7 +74,7 @@ Use **File > Export** and choose the artifact for the next operator.
 
 | Next task | Studio action and output |
 | --- | --- |
-| Reopen and run the experiment in Studio | **Project Bundle…** writes a portable `.fpvsbundle` with the project and stimulus assets. Import it into Studio and review local setup before launch. |
+| Reopen and run the experiment in Studio | **Project Bundle…** transfers the editable project, stimuli and [participant screens](#moving-participant-screens-between-computers) in a `.fpvsbundle`. |
 | Set up a Toolbox analysis project | **FPVS Toolbox Config…** writes a setup `.fpvsconfig` with the authored protocol and recording declarations. |
 | Review a participant visit in Toolbox | **Completed Project Config…** exports the latest finalized research session on demand. Full and compact sessions retain their setup and completion receipts locally. [Runtime contract](RUNTIME_EXECUTION.md#completed-toolbox-handoff) |
 | Review the completed study in Toolbox | On the completed Home, choose **Export results** and the whole-study Toolbox handoff. **File > Export** offers the same action. [Whole-study format](#whole-study-handoff) |
@@ -102,6 +102,31 @@ Studio config import creates a new project shell under the configured Studio
 root. FPVS stimulus image libraries remain separate; hashed modular-task media
 retain their existing portable import behavior. See the
 [GUI workflow](GUI_WORKFLOW.md) for the config and bundle actions.
+
+### Moving participant screens between computers
+
+Use a **Project Bundle** to preserve project styles, individual screen layouts,
+element overrides and task pictures. The receiving computer can open the applied
+designs without the original template library. Toolbox `.fpvsconfig` files omit
+these appearance settings and font files.
+
+1. In **Participant Screens**, choose **Open Sans** or **Arial** for a portable
+   study. Studio includes Open Sans and its license when referenced. Arial comes
+   from Windows. Fonts marked **(local only)** require a local installation and
+   block bundle export. If Studio names one, check **Project style…**, then
+   **Design layout** for screen defaults and individual elements.
+2. Apply your changes, save the project and choose **File > Export > Project
+   Bundle…**. If a task picture is missing, select it again in the affected task
+   and save before retrying.
+3. On the receiving computer, choose **File > Import > Project Bundle…**, review
+   the local display settings and preview the participant screens before a visit.
+   Use a Studio build that supports the saved designs. Older readers may reject
+   the new fields.
+
+If Studio reports a missing or unrecognized font or license in a transferred
+study, request a fresh export from the saved project. Studio verifies the
+[bundled files](EXPERIMENT_LIBRARY.md#participant-fonts-in-project-bundles)
+against its approved copies.
 
 ### Recording system and electrode montage
 

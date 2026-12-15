@@ -14,7 +14,7 @@ from fpvs_studio.core.masking_presets import (
     apply_masking_timing_defaults,
     create_masking_modifier,
 )
-from fpvs_studio.core.participant_design import ElementLayout, ScreenDesign
+from fpvs_studio.core.participant_design import ElementLayout, ParticipantStyle, ScreenDesign
 from fpvs_studio.core.participant_screen import Style
 from fpvs_studio.core.project_bundle import export_project_bundle, import_project_bundle
 from fpvs_studio.core.project_config import export_project_config, write_project_config
@@ -30,6 +30,10 @@ from fpvs_studio.gui.condition_task_drafts import (
 )
 from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
 
+_DEFAULTS = ParticipantStyle(
+    background="#152637", style=Style(family="Open Sans", bold=False, padding=0),
+)
+
 
 def _masking_color(sample_project):
     return apply_masking_timing_defaults(assign_modifier(
@@ -40,6 +44,7 @@ def _masking_color(sample_project):
 
 def _edit_and_reopen(project, root, edits):
     """Exercise both task-editor conversions and the modifier dialog's staged Apply."""
+    project = project.model_copy(update={"participant_style": _DEFAULTS})
     condition = project.conditions[0]
     document = SimpleNamespace(project=project, get_condition=lambda key: condition)
     draft = condition_task_flow_from_document(document, condition.condition_id)
@@ -100,7 +105,9 @@ def test_masking_color_keeps_pre_and_post_designs_without_changing_playback(
         assert identity.randomize_positions and not identity.randomize_options
         assert {item.item_id: item.color_rgb for item in identity.items} == MASKING_COLORS
         # The seeded plan includes precise geometry, target answers and realized positions.
+        assert restored.participant_style == _DEFAULTS
         assert model_to_json(compiled(restored)) == baseline
+        restored.participant_style = None
         for step in steps.values():
             step.screen_designs.clear()
         assert model_to_json(restored) == original
@@ -135,6 +142,7 @@ def test_masking_designs_transfer_in_bundles_and_leave_toolbox_exports_unchanged
     export_project_bundle(root, bundle)
     imported = import_project_bundle(bundle, tmp_path / "receiver")
     reopened = load_project_file(imported.project_root / "project.json")
+    assert reopened.participant_style == styled.participant_style == _DEFAULTS
     assert reopened.task_modules == styled.task_modules
     assert sum(bool(s.screen_designs) for m in reopened.task_modules for s in m.steps) == 2
 
@@ -148,6 +156,7 @@ def test_sharing_protocol_ignores_designs_but_detects_changed_instructions(
         "masking-instructions": ScreenDesign(background="#215687"),
         "masking-identification": ScreenDesign(style=Style(bold=True)),
     })
+    assert styled.participant_style == _DEFAULTS
     assert protocol_fingerprint(styled, sample_project_root) == baseline
     steps = {s.step_id: s for module in styled.task_modules for s in module.steps}
     steps["masking-instructions"].items[0].text = "Follow the new instructions."

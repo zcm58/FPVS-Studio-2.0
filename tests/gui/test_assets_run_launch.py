@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
@@ -375,6 +376,7 @@ def test_launch_collects_participant_prompt_before_backend_preflight(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Preflight Project")
     _prepare_compile_ready_project(window, tmp_path / "preflight")
 
@@ -426,7 +428,13 @@ def test_launch_collects_participant_prompt_before_backend_preflight(
 
     qtbot.waitUntil(lambda: "launch" in phase_trace)
     assert captures["project_root"] == window.document.project_root
-    assert captures["engine"] == {"engine_name": "psychopy"}
+    if sys.platform == "win32":
+        from fpvs_studio.engines.participant_engine import ParticipantEngine
+
+        assert isinstance(captures["engine"], ParticipantEngine)
+        assert captures["engine"].engine_id == "psychopy"
+    else:
+        assert captures["engine"] == {"engine_name": "psychopy"}
     assert phase_trace == ["prompt", "preflight", "launch"]
     assert "runtime launch completed" in window.run_page.summary_text.toPlainText().lower()
 
@@ -437,6 +445,7 @@ def test_launch_action_wires_runtime_launcher_with_backend_launch_settings(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Launch Project")
     _prepare_compile_ready_project(window, tmp_path / "launch")
 
@@ -485,7 +494,7 @@ def test_launch_action_wires_runtime_launcher_with_backend_launch_settings(
 
     def _fake_launch(
         project_root, session_plan, participant_number, launch_settings,
-        participant_session_number=None,
+        participant_session_number=None, engine_factory=None,
     ):
         assert progress_events == ["created", "shown", "closed", "created", "shown"]
         captures["project_root"] = project_root
@@ -601,6 +610,7 @@ def test_launch_after_preview_recompiles_and_preflights_once_per_click(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Preview Then Launch Project")
     _prepare_compile_ready_project(window, tmp_path / "preview-then-launch")
 
@@ -665,6 +675,7 @@ def test_launch_action_surfaces_abort_reason_when_runtime_aborts(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Launch Abort Project")
     _prepare_compile_ready_project(window, tmp_path / "launch-abort")
 
@@ -675,7 +686,7 @@ def test_launch_action_surfaces_abort_reason_when_runtime_aborts(
 
     def _fake_launch(
         project_root, session_plan, participant_number, launch_settings,
-        participant_session_number=None,
+        participant_session_number=None, engine_factory=None,
     ):
         return SessionExecutionSummary(
             project_id=session_plan.project_id,
@@ -757,6 +768,7 @@ def test_launch_action_closes_progress_dialog_when_runtime_launch_raises(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Launch Error Progress Project")
     _prepare_compile_ready_project(window, tmp_path / "launch-error-progress")
 
@@ -832,6 +844,7 @@ def test_launch_action_cancelled_participant_prompt_aborts_launch(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Launch Cancel Project")
     _prepare_compile_ready_project(window, tmp_path / "launch-cancel")
 

@@ -628,18 +628,24 @@ point and review the workspace before starting Phase 4.
 
 ## Phase 4 — Integrate task execution
 
-Entry requires an accepted Participant Screens workflow and explicit approval
-for live execution.
+**Entry, December 15, 2026.** The user approved moving on from the Setup
+redesign. Pushed and verified `051b013` on `experimental/python-3.11`.
+Use this revision for comparison and rollback. Route Windows Studio launches
+through a GUI-thread Qt Quick presenter paired with the existing presentation
+worker. Keep compiled data and exchange formats unchanged. Preserve calibrated,
+frame-quantized scene steps and timed fixation practice in the playback engine.
+Use disposable Test Mode studies with null markers for the native checks.
+Review this phase before starting the layout library.
 
-- [ ] **4.1 Route.** Integrate instructions, breaks, study, recognition,
+- [x] **4.1 Route.** Integrate instructions, breaks, study, recognition,
   questionnaires and completion with the selected approach. Preserve timed
   transitions into prepared scenes. Document task response clocks separately
   from stimulus timing.
-- [ ] **4.2 Preserve semantics.** Keep order, repeats, branches, validation,
+- [x] **4.2 Preserve semantics.** Keep order, repeats, branches, validation,
   scoring and checkpoints in Studio. Replay [four-image memory](../../CONDITION_MODIFIERS.md#remember-four-images),
   word study and recall, typed answers and ratings. Check exact identities,
   distractors, revised selections and Submit behavior.
-- [ ] **4.3 Recover.** Test timeout, abort before and after playback, focus loss,
+- [x] **4.3 Recover.** Test timeout, abort before and after playback, focus loss,
   restart and interrupted output. Compare compact and full journals, response
   exports, scores and completion status with fixed inputs.
 
@@ -647,17 +653,100 @@ for live execution.
 accounted for. No response disappears or counts twice. Stream, fixation and
 trigger schedules match the baseline bit for bit.
 
+**Implementation and review, December 15, 2026.** Windows Studio uses the
+[Qt Quick presenter](../../ENGINE_INTERFACE.md#windows-studio-participant-pages)
+around the native PsychoPy engine. The presentation thread owns the native
+window. A queued request and a single answer connect it to the GUI thread.
+The selected display, swap and focus must agree before input starts. The
+fullscreen window must be destroyed before interactive Qt pages return.
+Reusing an exclusive hidden window reproduced a blank physical screen in
+Phase 1. Reuse is limited to windowed diagnostics or consecutive native steps.
+A single preflight covers repeated conditions. The task clock starts when
+the active Qt window has swapped. It is independent of the stimulus clock.
+
+- Layouts are copied once per launch. Moving a control in an exact layout
+  preserves the relative positions of its neighbors from the reference
+  canvas. Style-only changes retain calibrated positions. A keyboard prompt
+  reuses the preview button area if the author occupied the footer. Timed
+  content clears on expiry while the next page is prepared. Invalid content
+  fails visibly. No answers are accepted on a hidden or inactive page.
+- On this Windows workstation, synthetic Test Mode sessions used Python
+  3.11.18, PsychoPy 2026.2.5, PySide6 6.12, seed 311 and log-only markers.
+  Fullscreen used one 1920 × 1080 P2422H at 60 Hz, strict timing, normal
+  240-frame technical warmup for image runs and refresh verification. The
+  linked memory visit reached the first active page in 7.97 s including
+  fixture setup. Space to active recognition took 6.50 and 6.28 s, including
+  warmup, fixation and the 100-frame stream. The earlier isolated Phase 1
+  handoff median was 6.32 s. Each stream logged 0/1, 40/55 and 90/55
+  (frame/code). Both scores were 4/4 after revising a foil. Both ratings
+  were 4 and the text read “leaf”. All eight responses were preserved.
+- A second fullscreen visit exercised Color Masking with 120 stream frames,
+  the start marker on frame zero, timed fixation, a visibility report,
+  identification, frequency, break and completion. The incorrect choice
+  scored zero. Across all three streams the largest software frame interval
+  was 17.73 ms or shorter. No strict violation occurred. These runs used
+  the source worker, synthetic input, no graphics memory gate and no
+  recording hardware. They do not qualify installed acquisition or light onset.
+- Separately, windowed 960 × 600 diagnostics used event input and 12 warmup
+  frames without strict timing. Escape before playback produced a single
+  aborted study record with no stream frames. Escape after playback preserved
+  exactly one partial recognition with the selected picture. A fresh visit
+  then completed. These checks do not measure fullscreen performance.
+- Recompiled all five test inputs with the pushed revision. Serialized plans,
+  including fixation and marker schedules, were byte-identical. Replayed 23
+  captured records with their observed response times on both versions in
+  compact and full modes. All ten comparisons matched the checkpoint sequence,
+  recorded responses, scores, outcomes, marker records and CSV fields after
+  omitting only the compact CSV write timestamp. A one-trial bundle round trip
+  retained the styled rating and the same 100-frame plan.
+- Visible checks covered 561 passing cases across participant pages, input,
+  transitions, authoring and launch, plus 60 repeats at 125% and 150% Qt
+  scaling. One file-link test lacked Windows privileges. The original probe
+  ran with its documented basic render loop. Launch suites ran separately
+  after an intermittent stall under concurrent verification. The word
+  study and recall test exercised a revised answer, a partial timeout,
+  retry, branch and repeat exclusions. The engine tests cover focus and
+  shutdown during playback, monitor mismatch, cleanup and failed handoffs.
+- The final repository precommit passed with 7,096 tests, 24 subtests and 49
+  skips. Ruff, bytecode compilation, Windows and Darwin type checks, harness
+  audits and documentation checks passed. The verification configuration
+  covered 15 scopes. Native playback used the separate engine environment.
+
+**Review gate.** The older runtime stores a rating of 4 with its option ID.
+When evaluating a numeric greater-than or less-than branch it uses that ID
+list instead of the number. A rating of 4 therefore did not take a branch
+above 3 in either renderer. Keep this recorded behavior unchanged for this
+parity check. Resolve the scientific compatibility decision separately.
+Styles are still outside compiled sessions, protocol identity and Toolbox
+configs. Retain the project used at launch. Review Phase 4 before implementing
+the Phase 5 library and revision capture. Physical multi-monitor, optical,
+EEG and packaged validation remain in Phase 6.
+
 ## Phase 5 — Make styles and layouts reusable
 
-Entry requires verified task and output parity.
+**Entry, December 15, 2026.** The user approved the rating correction and
+Phase 5 following the Phase 4 replay. Before implementation, three new tests
+reproduced missed greater-than and less-than branches. The shared runner now
+evaluates each rule against the valid response record, using the scale value
+for thresholds and preserving selection IDs for equality and membership.
+All 132 focused task cases and a live Qt repeat-and-branch replay passed.
+Existing response data and compiled schedules are unchanged.
 
-- [ ] **5.1 Library.** Save, copy and apply named templates. Resolve project
+**Execution.** Keep named styles in the Studio root and copy only data onto
+the target page. Provide a preview with its own content, a style-only option,
+and one-step undo. Stage project defaults in Participant Screens, preserve
+overrides and validate the same effective design on launch. Use the existing
+project bundle, asset and revision boundaries. Keep strict Toolbox formats,
+old project serialization and unversioned recovery provenance intact. Test
+each checkpoint before advancing. Phase 6 remains a separate review gate.
+
+- [x] **5.1 Library.** Save, copy and apply named templates. Resolve project
   defaults, screen styles and element overrides predictably. Keep the library
   independent from project copies.
-- [ ] **5.2 Portability.** Bundle approved assets, fonts and style data using
+- [ ] **5.2 Portability (physical second PC pending).** Bundle approved assets, fonts and style data using
   project-relative paths. Test missing media, incompatible versions and moving
   a study to another machine without the originating library.
-- [ ] **5.3 Versioning.** Capture the applied presentation with the study revision.
+- [x] **5.3 Versioning.** Capture the applied presentation with the study revision.
   Exercise explicit migration of prior studies, mid-study review, restore,
   fork and legacy open/save.
   Reject executable template content and paths outside the permitted root.
@@ -665,6 +754,74 @@ Entry requires verified task and output parity.
 **Definition of done.** A second machine can reproduce the authored screens.
 Changing a template cannot alter existing visits or saved study copies. Restoring
 a revision recovers its appearance and behavior.
+
+### Phase 5 checks on Windows, December 15
+
+- **Library and editor.** Open Setup → Conditions → Participant Screens.
+  Change **Project style**, cancel and verify the project is untouched.
+  Apply a style, open an appearance editor, select **Layouts** and save the
+  current page. Preview a copy on another question, try **Style only** with
+  different controls, then undo and redo. Save the enclosing project, reopen
+  and inspect both conditions. The registered visible tests cover these actions,
+  an unreadable layout, name collisions, missing fonts and canceled drafts.
+  Verified the new dialogs at minimum and default sizes, including 125% and
+  150% scale. The participant input, playback, rendering and screen suites
+  passed 74 checks. Launch integration passed 93 checks.
+- **Corrections.** Capture the source grid even when it inherits the task's
+  column count. Retain the masking scene background ahead of project defaults
+  so white instruction text remains visible on light-themed projects.
+  Show missing-font errors without reverting to an approximate preview.
+  Replace local font overrides only on an explicit, undoable edit.
+- **Portability.** Tested the ordinary and Library archive paths, approved
+  Open Sans files and license, missing media, unsupported template versions,
+  modified files and transfer to a clean root. A template contains roles
+  and appearance only. The copy stored in a study survives removing the
+  template. No study path or arbitrary font binary is loaded from the library.
+- **History.** An unstyled file omits both optional fields. A 1.0 study
+  remained untouched until its explicit migration save. Changing only
+  presentation requires review once research data exists. Verified restore,
+  fork, stale launch rejection, Test Mode subset launch and isolation from
+  an unattributed frozen schedule. The compiled plan, sharing fingerprint
+  and Toolbox config exclude the applied styles.
+
+### Transfer rehearsal and remaining gate
+
+The first repository-wide run identified a masking inventory check that
+expected only scene media and the two contracts. The new bundle also includes
+the approved font and license. The updated check requires the exact extended
+inventory and verifies both digests. All 45 focused portability checks passed.
+
+On this PC, two separate Python 3.11 installations using PySide6 6.12.0 ran
+a synthetic picture question. One captured a named layout, applied it to
+the project and exported a bundle. Its temporary project and library were
+removed before the other imported into a clean root with separate settings.
+At 800 × 500, 960 × 600 and 1280 × 720 the project, compiled schedule,
+resolved screen and image bytes matched. A cold standalone preview initially
+rendered text differently from an immediate repeat. Registering bundled fonts
+before creating the Qt Quick view fixed that difference, matching the live
+presenter's preflight. After the fix, same-size repeats matched exactly.
+Independent processes with normal hash randomization differed by at most
+one channel level on 5–12 text-edge pixels in the final comparison. A separate
+125% run with fixed Qt and Python hash seeds matched pixel for pixel. Studio
+does not set those seeds.
+
+**Local verification.** Repository precommit passed with 7,168 passes,
+24 subtests and 50 platform, privilege or optional dependency skips. The
+final visible rendering and designer run passed 115 checks with one file-link
+privilege skip. The workspace passed 38 tests, and the advanced task and
+question editors passed 187. The synthetic Picture recall sample uses a
+10-stimulus, 6 Hz stream, a project theme, a per-rating override and a
+greater-than-three jump. Imported copies on Windows reached the correct
+paths through native Qt windows at ratings 3 and 4, including the text
+response at 3, four-picture score and the final Space prompt. These two
+diagnostics used Test Mode, a synthetic stream engine and no marker output.
+They provide no new fullscreen or stimulus timing evidence.
+
+A physical second workstation remains unverified. To close 5.2, import a
+styled picture-question bundle on another Windows PC without the source
+library, inspect the question, compare the picture, font, layout and answer
+IDs, and confirm the same randomized plan with a fixed session seed. Keep
+this separate from Phase 6 acquisition and timing qualification.
 
 ## Phase 6 — Qualify the integrated workflow
 

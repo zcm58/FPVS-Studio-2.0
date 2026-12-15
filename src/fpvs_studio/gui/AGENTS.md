@@ -24,6 +24,12 @@ for OpenFPVS desktop decisions.
 - `setup_navigation.py` routes through Setup's existing edit gates. Participant Screens
   uses `condition_modifier_dialog.py`, `participant_sequence.py` and `workspace_dialog.py`
   for a single staged workflow. Keep QML previews separate from timed playback.
+  `project_style_dialog.py` stages project defaults. `layout_library_dialog.py`
+  saves independent copies and `designer_templates.py` maps slots. Check the
+  registered layout-library, template and workspace tests together.
+- Windows visits snapshot designs in `participant_appearance.py`. Only the GUI thread
+  owns live views in `participant_playback.py`. Check [handoff](../../../docs/ENGINE_INTERFACE.md#windows-studio-participant-pages)
+  and the registered participant page, input and playback tests for changes.
 - `condition_task_dialog.py` arranges modules and phases. `condition_task_drafts.py` stages
   edits and media copies, `condition_task_step_editor.py` edits each step, and
   `condition_task_fields.py` and `condition_task_preview.py` supply shared controls and previews.

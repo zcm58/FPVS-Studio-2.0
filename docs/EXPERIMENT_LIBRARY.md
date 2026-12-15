@@ -8,9 +8,9 @@ to Phase 2 of the [execution plan](exec-plans/active/private-experiment-library.
 
 Generic bundle import, review and export reject executable/script, shortcut, web
 active and nested-archive payload extensions beneath `stimuli/` before extraction
-or export. Ordinary text/CSV sidecars and images remain supported. This path guard
-is separate from OpenFPVS publication's stricter validated JSON/PNG/JPEG content
-policy and does not establish the safety of arbitrarily renamed file bytes.
+or export. Ordinary text/CSV sidecars and images remain supported. Library preparation
+applies a stricter [payload inventory](#local-payload-validation). Filename checks
+alone cannot establish the safety of arbitrarily renamed file bytes.
 
 ## Desktop workflow
 
@@ -542,6 +542,7 @@ offline at fresh short and long Windows roots on one PC.
 | `library/credentials.py` | Windows Credential Manager and Linux Secret Service adapters. |
 | `library/cache.py` | Private per-user cache, no-follow checks and cross-process lease. |
 | `core/project_bundle.py` | Whole-project archive validation, strict Library inventory, bounded JSON, staged validation, cancellation and pre-parse/pre-compilation resource guards; see [Security](SECURITY.md#upload-and-download-trust-boundaries). |
+| `core/participant_portability.py` | Participant font requirements, approved paths and independent font and license digests. |
 | `core/project_bundle_update.py` | Explicit same-folder replacement, snapshot checks, local-data preservation, backup and rollback. |
 | `data_sharing/project_updates.py` | Read-only Results readiness before replacement; no report or connection relabeling. |
 | `runtime/condition_recovery.py` | Read-only lifetime and interruption readiness before replacement; recovery evidence stays intact. |
@@ -583,15 +584,15 @@ unchanged. Publication revalidates the actual bundle before acquiring publishing
 credentials or contacting GitHub; a matching preparation report or checksum is not
 proof that its contents are safe.
 
-Before extraction, Library payloads must contain `project.json`, `stimuli/manifest.json`,
-and only PNG/JPEG stimulus assets declared by the manifest, task/modifier references,
-or authored source/variant directories. Folder-based projects with incomplete manifest
-inventories remain supported. Scripts, executables, shortcuts and unrelated payloads
-are rejected. All bundles reject links, special/encrypted members and compression other
-than stored/deflated ZIP entries, in addition to existing traversal, case-collision,
-size, count, compression-ratio and checksum checks. Ordinary archival bundles still
-retain research provenance such as original word-list files; their file allowlist is
-not narrowed to the Library inventory.
+Before extraction, Library payloads must contain `project.json` and
+`stimuli/manifest.json`. Allowed assets are PNG/JPEG images declared by the manifest,
+task/modifier references or authored source/variant directories, and the optional
+[Open Sans files](#participant-fonts-in-project-bundles). Folder-based projects with
+incomplete manifest inventories remain supported. Scripts, executables, shortcuts
+and unrelated payloads are rejected. All bundles reject links, special files and
+encrypted members. Studio accepts stored or deflated ZIP entries and checks paths,
+case collisions, sizes, counts, compression ratios and checksums. Ordinary archives
+can also retain research records such as original word-list files.
 
 Validation limits are deliberately above current presets and expected 256–1024-pixel
 images. Limits fail explicitly; content is never truncated or rewritten.
@@ -600,6 +601,7 @@ images. Limits fail explicitly; content is never truncated or rewritten.
 | --- | --- |
 | `project.json` / `stimuli/manifest.json` | 8 MiB / 16 MiB effective archive limits, bounded before parsing |
 | Encoded image | 64 MiB per file |
+| Approved participant font and license | 256 KiB per file, exact SHA-256 required |
 | Image dimensions / pixel count | 8,192 per axis / 16,777,216 pixels |
 | Estimated decoded pixel buffer | 64 MiB per image (four bytes per pixel) |
 | Session entries and block repetitions | 10,000 each |
@@ -621,6 +623,31 @@ These checks reduce unexpected-content and resource-exhaustion risks. They are n
 malware scanning or process isolation: decoder overhead is additional, and a running
 Pillow C decode cannot be interrupted until it returns. Release authenticity still
 depends on the configured service/GitHub access; signed catalogs are separate work.
+
+### Participant fonts in project bundles
+
+Both ordinary and Library bundles retain the applied `participant_style` and
+task-step `screen_designs` in `project.json`. These fields refer to fonts by family
+name. See [moving participant screens](PROJECT_CONFIG.md#moving-participant-screens-between-computers)
+for the export and import steps.
+
+The `fpvs_bundle.json` schema stays at `1.0.0`. When a project default, task,
+screen or element references Open Sans, the exporter adds the optional field
+`"participant_fonts": "open-sans-v1"` and two entries in the existing `files`
+inventory.
+
+| Project-relative path | Contents |
+| --- | --- |
+| `stimuli/participant-fonts/v1/OpenSans-Regular.ttf` | Studio's approved Open Sans font |
+| `stimuli/participant-fonts/v1/OpenSans-OFL.txt` | SIL Open Font License with LF line endings |
+
+Studio validates both declared hashes against the values pinned in
+`core/participant_portability.py` and checks the extracted bytes before installing
+the project. Recomputing the archive's hashes cannot authorize replacement files.
+Unknown font versions, incomplete pairs and unused font payloads fail validation.
+Older bundles that omit both the declaration and the files can use Studio's
+shipped Open Sans. Arial uses the installed Windows copy. Export leaves the
+source project unchanged and omits the pair when Open Sans is no longer referenced.
 
 ## Developer publishing in Studio
 

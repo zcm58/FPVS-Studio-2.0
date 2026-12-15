@@ -19,6 +19,13 @@ from fpvs_studio.core.participant_screen import (
 )
 
 
+class ParticipantStyle(ScreenData):
+    """Project-wide participant defaults. Missing values follow the task's own theme."""
+
+    background: str | None = Field(default=None, pattern=r"^#[A-Fa-f0-9]{6}$")
+    style: Style = Style()
+
+
 class ElementLayout(ScreenData):
     """A missing box inherits the generated position for this page."""
 

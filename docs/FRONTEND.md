@@ -20,8 +20,10 @@ when choosing visual and interaction patterns.
 In the experimental Python 3.11 source build, **Edit appearance…** opens the
 [screen designer](#visual-designer). Its interactive preview and the
 [component demo](../scripts/participant_probe/README.md#try-the-phase-2-components)
-use `gui.participant_screen.ScreenView`. The two modes change only the window
-title. The existing Studio task runner still draws live visits in PsychoPy.
+use `gui.participant_screen.ScreenView`. On Windows, live task pages subclass
+that same view. [The presenter](ENGINE_INTERFACE.md#windows-studio-participant-pages)
+gates input on the first active, visible frame. PsychoPy still owns timed streams,
+frame-counted passive scene steps and fixation practice.
 
 Setup uses PySide6 widgets for navigation, forms and existing validation.
 `setup_navigation.py` owns the sidebar. `condition_modifier_dialog.py` hosts
@@ -32,7 +34,8 @@ thumbnails load when needed. `participant_instructions.py` owns the ordinary
 start text editor shared with Conditions. The shared Qt Quick board
 renders the selected page on the sequence, question and layout surfaces.
 **Test answers** checks response rules independently of layout preview.
-Style overrides are saved for subsequent authoring and preview.
+Windows visits take a copy of saved overrides at launch. CLI and Mac sessions
+continue to use PsychoPy's task renderer.
 
 - `core.participant_screen.Screen` version 1 describes a reference canvas
   and ordered elements. Keep this model separate from `ProjectFile`, `RunSpec`
@@ -80,7 +83,21 @@ change task answers, geometry in degrees, order, scoring, or session timing.
   optional `TaskStep.screen_designs` map. A questionnaire uses its question IDs,
   other steps use `step`. An empty map is omitted. A control without a box
   follows the generated grid. Paint layers are independent of keyboard order.
-  The screen's font inherits the task font until overridden.
+  `ProjectFile.participant_style` supplies optional defaults. Resolve the
+  task font, project, page and element settings in that order. Masking keeps
+  its authored scene background unless the page has its own background.
+  A page with its own design stores a background, including when the first
+  edit was a placement. Resetting the page restores inheritance.
+- `core.screen_templates` stores validated, versioned data under
+  `<FPVS Studio Root>/.fpvs-studio/templates/participant-screens/<id>/template.json`.
+  The library dialog reads and writes on a worker. `gui.designer_templates`
+  maps fixed and repeated roles onto destination IDs in authored order.
+  Capture responsive grid columns, appearance, reference placements and panels.
+  Exclude prompts, answers, stimuli, paths and behavioral settings. Require the
+  same roles and placement mode for full application. **Style only** transfers
+  the page background and screen style, leaving individual controls untouched.
+  Preview and check fit with destination content. One undo reverses the edit.
+  A saved design has no live link to the library.
 - For a new question workflow, keep answer rules on the task model. Map its
   draft to stable controls in `gui.designer_layout` alongside text, rating and
   option builders. Keep picture lookup, folder checks and native shape

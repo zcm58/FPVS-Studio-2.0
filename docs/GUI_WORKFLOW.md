@@ -323,6 +323,14 @@ Run the authoring application with:
 
 The installed script entry point is also available as `fpvs-studio`.
 
+In experimental Windows Studio, Home and Run use the same
+[Qt Quick participant presenter](ENGINE_INTERFACE.md#windows-studio-participant-pages)
+for Test/Pilot, recording and eligible retries. Verify the chosen display with
+Test Mode before collecting data. Escape, closing an active participant page
+or loss of focus interrupts the visit. Keep the saved project with the visit
+records because a compiled session or exported config alone cannot recreate
+a custom layout.
+
 Each Windows or Mac launch from Home or Run, including an eligible interrupted-condition re-run,
 detects connected desktop monitors in a worker before participant entry. With two or
 more monitors, **Choose experiment display** offers their display numbers, pixel dimensions
@@ -1231,6 +1239,11 @@ The authoring window is organized around two user-facing modes:
     and saving the project are separate operations.
     See [Participant screens](CONDITION_MODIFIERS.md) and
     [before and after questions](POST_CONDITION_QUESTIONS.md).
+  - **Project style…** in Participant Screens sets the background, font,
+    accent and corner radius across conditions. Check the sample and apply
+    the workspace draft. Custom backgrounds and the masking scene keep their
+    own colors. Page and element overrides take priority. **Reset defaults**
+    removes the project defaults without clearing individual designs.
   - For simple questions, choose **Edit appearance…**. For Masking or image
     memory, select a screen and choose **Design layout**. Custom tasks expose
     **Edit appearance…** for the selected step. Nested editors replace the
@@ -1245,8 +1258,19 @@ The authoring window is organized around two user-facing modes:
     to the editor and discards the answers. Apply each enclosing draft and
     save the project to keep the design. Cancel discards pending edits.
     Simple questions keep content editing in the question builder. Advanced
-    text and picture edits change the task itself. Layout and style changes
-    appear in Setup previews only until runtime integration.
+    text and picture edits change the task itself. Windows Studio applies saved
+    layouts to live Qt Quick pages. Passive frame-counted scene steps keep
+    their compiled geometry.
+  - In the designer, **Layouts…** opens the library configured by the Studio
+    Root Folder in Settings. Select **Current page**, enter a name and choose
+    **Save layout**. Select an existing layout to preview your own content or
+    **Save copy** under a new name. Saving a layout is independent of the
+    project and survives Cancel. **Apply to page** copies the design. Use
+    **Style only** to keep your current positions and individual styling,
+    including when the control types differ. Ctrl+Z undoes either application.
+    Reusable layouts and runnable bundles support Arial and Open Sans.
+    **Replace local fonts** changes this page's local overrides to Open Sans.
+    Change any local project font under **Project style…** separately.
   - Participant Screens normally opens at `1360x840` with a `1100x720` minimum.
     The available work area limits the initial height on scaled desktops. The
     advanced task editor remains available for custom pre/post steps. Its modules

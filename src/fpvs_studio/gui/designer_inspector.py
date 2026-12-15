@@ -24,9 +24,29 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.participant_design import ElementLayout, ScreenDesign
+from fpvs_studio.core.participant_portability import portable_font_families
 from fpvs_studio.core.participant_screen import Box, Element, Screen
 from fpvs_studio.gui.components import ColorPickerButton, mark_secondary_action, mark_text_role
 from fpvs_studio.gui.participant_screen import _resolve
+
+
+def add_participant_fonts(combo: QComboBox) -> None:
+    """Keep family names as data so a menu label never changes the saved style."""
+    available = {"Open Sans", *QFontDatabase.families()}
+    portable = portable_font_families()
+    for name in sorted(available & portable):
+        combo.addItem(name, name)
+    local = sorted(available - portable)
+    if local:
+        combo.insertSeparator(combo.count())
+    for name in local:
+        combo.addItem(f"{name} (local only)", name)
+        combo.setItemData(
+            combo.count() - 1,
+            f"{name} must be installed on this computer. "
+            "For a portable study, choose Arial or Open Sans.",
+            Qt.ItemDataRole.ToolTipRole,
+        )
 
 
 class _TextEditor(QPlainTextEdit):
@@ -181,8 +201,7 @@ class Inspector(QScrollArea):
             combo = QComboBox()
             combo.addItem("By role", None)
             if key == "family":
-                for name in sorted({"Open Sans", *QFontDatabase.families()}):
-                    combo.addItem(name, name)
+                add_participant_fonts(combo)
             elif key == "bold":
                 combo.addItem("Regular", False)
                 combo.addItem("Bold", True)
@@ -204,6 +223,7 @@ class Inspector(QScrollArea):
 
     def display(
         self, design: ScreenDesign, item: Element | None, *, text_editable: bool, task_font: str,
+        resolved: ScreenDesign | None = None,
     ) -> None:
         self._sync = True
         try:
@@ -221,14 +241,14 @@ class Inspector(QScrollArea):
             style = override.style if item else design.style
             base = Screen.model_construct(
                 width=design.width, height=design.height, background=design.background,
-                style=design.style, elements=(),
+                style=(resolved or design).style, elements=(),
             )
             sample = item or Element.model_construct(
                 id="sample", kind="instructions", box=Box(x=0, y=0, width=400, height=90),
                 text="Sample",
             )
             defaults = _resolve(base, sample, QSize(design.width, design.height), validate=False)
-            if not design.style.family and (not item or not item.style.family):
+            if not base.style.family and (not item or not item.style.family):
                 defaults["family"] = task_font
             if item:
                 name = {"question": "Question", "answer": "Text response",

@@ -4,17 +4,16 @@
 
 ## Application Shape
 
-PySide6 edits projects and requests engine-neutral compilation. Runtime
-coordinates sessions. The engine lazily imports PsychoPy to render compiled stimuli.
+PySide6 requests engine-neutral compilation. Runtime coordinates sessions.
+Engines lazily import PsychoPy for stimuli.
 Windows/Linux use the presentation worker; macOS source uses a child process's main
 thread for Cocoa playback and refresh probes. Test/Pilot explicitly selects null
 triggers; normal Windows/Linux launches retain hardware and display preflight.
 Mac tests retain refresh verification and transient calibration; EEG is excluded.
 Test Mode starts disabled.
 
-Setup retains Timing drafts. `gui/participant_sequence.py` organizes screens.
-Setup and launch share Core demographics. See
-[Setup workflow](docs/GUI_WORKFLOW.md#frameless-setup-layout-and-copy).
+[Setup](docs/GUI_WORKFLOW.md#frameless-setup-layout-and-copy) retains Timing drafts
+and shares Core demographics with launch. `gui/participant_sequence.py` organizes screens.
 
 Core owns randomized block membership and occurrence identity; see the
 [block contract](docs/SESSION_PLAN.md#explicit-randomized-condition-blocks).
@@ -64,15 +63,16 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | Effective frequency/duration and ordering | `core/condition_timing.py`, `core/session_ordering.py` |
 | Common display frame grid for mixed image rates | `core/validation.py`; shared by authoring, readiness and compilation |
 | Stimulus scheduling and participant reuse | `core/compiler_schedules.py`, `core/randomization.py`; [scheduling](docs/RUNSPEC.md#v1-scheduling-policy), [reuse](docs/SESSION_PLAN.md#independent-randomization) |
-| Task definitions and condition modifiers | `core/task_models.py`, `core/condition_modifiers.py`, [authoring drafts](src/fpvs_studio/gui/condition_task_drafts.py); [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering), [screen designer](docs/FRONTEND.md#visual-designer) |
+| Tasks and modifiers | `core/task_models.py`, `core/condition_modifiers.py`, `core/screen_templates.py`, [authoring drafts](src/fpvs_studio/gui/condition_task_drafts.py); [task layout](docs/ENGINE_INTERFACE.md#modular-task-rendering), [screen designer](docs/FRONTEND.md#visual-designer) |
 | Optional single-target fixation onset window | `core/compiler_fixation.py`; compiled frame events remain the runtime contract |
 | Library mouse-task compatibility floor | `core/library_publish.py`; final prepared-bundle verification rechecks it |
 | Manifest schemas and persistence | `preprocessing/models.py`, `preprocessing/manifest.py` |
-| Portable paths and project persistence | `core/paths.py`, `core/project_service.py` |
+| Paths and persistence | `core/paths.py`, `core/project_service.py`, `core/participant_portability.py` |
 | Studio–Toolbox configs | [Conversion](src/fpvs_studio/core/project_config.py), [schema](src/fpvs_studio/core/project_config_models.py), [storage](src/fpvs_studio/core/project_config_storage.py); [format](docs/PROJECT_CONFIG.md) |
 | Guarded current-project Library replacement | `core/project_bundle_update.py`; ordinary imports never replace projects |
 | Recording and launch | `gui/participant_launch.py`, `gui/recording_dialog.py`, `gui/settings_dialog.py`, `gui/document_runtime.py`, `runtime/recording.py`, `runtime/acquisition_evidence.py` |
 | [Companion](companion/README.md) | `gui/recording_companion_dialog.py`, `companion_installer.py`, `recording_companion.py`, `companion/` |
+| Windows participant pages | `gui/participant_appearance.py`, `gui/participant_playback.py`, `engines/participant_engine.py` and the [handoff contract](docs/ENGINE_INTERFACE.md#windows-studio-participant-pages) |
 | Windows/Mac presentation monitor | `gui/monitor_selection_dialog.py`, `runtime/windows_display.py`, `runtime/macos_display.py`, `runtime/display_refresh.py`, `runtime/macos_session_process.py`, `engines/psychopy_window.py`; [launch contract](docs/GUI_WORKFLOW.md#launch) |
 | Trigger Tester | `gui/trigger_tester.py`, `triggers/manual.py`, `triggers/unicorn_udp_backend.py`, port discovery |
 | Interrupted occurrence recovery | `runtime/condition_recovery.py` |

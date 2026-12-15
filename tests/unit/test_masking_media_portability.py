@@ -26,6 +26,7 @@ from fpvs_studio.core.modifier_presets import (
     modifier_preset_root,
     save_modifier_preset,
 )
+from fpvs_studio.core.participant_portability import FONT_DIGESTS, FONT_PATH, LICENSE_PATH
 from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.core.project_bundle import (
     ProjectBundleError,
@@ -134,7 +135,12 @@ def test_clean_library_bundle_preserves_native_scene_media_without_changing_sour
     report = prepare_library_bundle(sample_project_root, bundle)
     imported = import_project_bundle(bundle, tmp_path / "recipient")
 
-    assert set(report.included_paths) == {"project.json", "stimuli/manifest.json", *media}
+    assert set(report.included_paths) == {
+        "project.json", "stimuli/manifest.json", *media, FONT_PATH, LICENSE_PATH,
+    }
+    for path in (FONT_PATH, LICENSE_PATH):
+        content = (imported.project_root / path).read_bytes()
+        assert hashlib.sha256(content).hexdigest() == FONT_DIGESTS[path]
     assert imported.project.condition_modifiers == project.condition_modifiers
     assert imported.project.task_modules == project.task_modules
     assert imported.project.conditions == project.conditions

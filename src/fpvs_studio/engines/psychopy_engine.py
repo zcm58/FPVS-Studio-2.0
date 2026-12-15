@@ -139,6 +139,7 @@ class PsychoPyEngine(PresentationEngine):
         self._keyboard: Any | None = None
         self._runtime_options: dict[str, object] = {}
         self._aborted = False
+        self._interruption: str | None = None
         self._active_run_clock: Any | None = None
         self._prepared_scene: _PreparedPlayback | None = None
         self._graphics_lifetime: GraphicsLifetime | None = None
@@ -462,6 +463,13 @@ class PsychoPyEngine(PresentationEngine):
             self.close_session()
             raise
 
+    def _begin_playback(
+        self, run_spec: RunSpec, *, runtime_options: Mapping[str, object] | None,
+    ) -> None:
+        """Acquire the display after validating playback and trigger requirements."""
+        self.open_session(runtime_options=runtime_options)
+        self._aborted = False
+
     def run_condition(
         self,
         run_spec: RunSpec,
@@ -495,8 +503,7 @@ class PsychoPyEngine(PresentationEngine):
             and run_spec.attentional_blink.layout != "letter_stream"
         ):
             raise ValueError(RETIRED_IMAGE_PAIR_MESSAGE)
-        self.open_session(runtime_options=runtime_options)
-        self._aborted = False
+        self._begin_playback(run_spec, runtime_options=runtime_options)
         started_at = datetime.now(timezone.utc)
 
         core = self._require_core()
@@ -912,7 +919,7 @@ class PsychoPyEngine(PresentationEngine):
             finished_at=finished_at,
             completed_frames=completed_frames,
             aborted=self._aborted,
-            abort_reason=abort_reason if self._aborted else None,
+            abort_reason=(abort_reason or self._interruption) if self._aborted else None,
             warnings=self._graphics_readiness_warnings(graphics_readiness),
             runtime_metadata=runtime_metadata,
             playback_cadence=playback_cadence,

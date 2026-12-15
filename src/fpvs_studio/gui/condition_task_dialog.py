@@ -893,6 +893,9 @@ class ConditionTaskDialog(WorkspaceDialog):
         preview_layout.setContentsMargins(12, 12, 12, 12)
         preview_layout.setSpacing(6)
         self.preview = TaskParticipantPreview(document.project_root, preview_group)
+        if not isinstance(parent, WorkspaceDialog):
+            self.project_style = document.project.participant_style
+        self.preview.project_style = self.project_style
         self.preview_summary = QLabel(
             "Select a module step to preview its participant-facing content.",
             preview_group,
@@ -1112,5 +1115,5 @@ class ConditionTaskDialog(WorkspaceDialog):
             count = len(step.questions)
             details.append(f"{count} {'question' if count == 1 else 'questions'}")
         if (page or "step") in step.screen_designs:
-            details.append("Custom layout · preview only")
+            details.append("Custom layout")
         self.preview_summary.setText(" · ".join(details))

@@ -16,8 +16,11 @@ until Apply makes them project-owned media.
 
 The sequence identifies group introductions, the timed stream, repeated questions
 and the final completion screen. Select **Target identification** to inspect the
-answer layout. **Design layout** changes only the experimental preview. Use
-**Edit screen** for task content, calibrated placement and response rules.
+answer layout. In experimental Windows Studio, **Design layout** sets the
+live answer layout. Moving an item in an exact layout fixes the entire group
+to the designer reference canvas. Color or font edits alone preserve calibrated
+positions. **Design preview** on a frame-timed page affects its preview only.
+Use **Edit screen** for task content, calibrated placement and response rules.
 In Color, editing a native target color also updates its matching answer swatch.
 
 The explicit masking timing action sets a 5 Hz item rate, every-fifth-item target,

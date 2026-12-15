@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QMessageBox
 from tests.gui.helpers import assert_visible_children_within_parent
@@ -26,6 +26,13 @@ from fpvs_studio.core.condition_modifiers import (
 )
 from fpvs_studio.core.enums import ExperimentCategory, ProjectSchemaVersion
 from fpvs_studio.core.modifier_presets import list_modifier_presets
+from fpvs_studio.core.participant_design import ParticipantStyle
+from fpvs_studio.core.participant_screen import Style
+from fpvs_studio.core.post_questions import (
+    apply_post_questionnaire,
+    make_post_questionnaire,
+    make_yes_no_question,
+)
 from fpvs_studio.core.task_models import (
     TaskBinding,
     TaskFontFamily,
@@ -48,6 +55,9 @@ from fpvs_studio.gui.modifier_library_dialog import (
     SaveModifierPresetDialog,
 )
 from fpvs_studio.gui.participant_sequence import PAGE, STREAM, SequencePage
+from fpvs_studio.gui.post_questions_dialog import PostQuestionsDialog
+from fpvs_studio.gui.project_style_dialog import ProjectStyleDialog
+from fpvs_studio.gui.screen_designer import ScreenDesignerDialog
 
 
 def _document(tmp_path: Path) -> tuple[ProjectDocument, str, str]:
@@ -87,6 +97,163 @@ def _theme(dialog: QDialog, dark: bool) -> None:
     palette.setColor(QPalette.ColorRole.Base, QColor("#303134" if dark else "#ffffff"))
     palette.setColor(QPalette.ColorRole.ButtonText, QColor("#f1f3f4" if dark else "#202124"))
     dialog.setPalette(palette)
+
+
+def _drive_visible_editor(monkeypatch, kind, visit):
+    """Exercise the real modal loop and unwind it even if an assertion fails."""
+    execute = kind.exec
+
+    def drive(editor):
+        def interact():
+            try:
+                assert editor.isVisible()
+                visit(editor)
+            finally:
+                if editor.isVisible():
+                    editor.reject()
+
+        QTimer.singleShot(0, interact)
+        return execute(editor)
+
+    monkeypatch.setattr(kind, "exec", drive)
+
+
+@pytest.mark.parametrize("cancel_at", ["style", "workspace"])
+def test_project_style_cancellation_keeps_the_saved_study(
+    qtbot, tmp_path: Path, monkeypatch, cancel_at,
+) -> None:
+    document, first, _ = _document(tmp_path)
+    document.save()
+    original = document.project.model_dump()
+    saved = document.project_file_path.read_bytes()
+    workspace = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(workspace)
+    workspace.resize(1100, 720)
+    workspace.show()
+    assert workspace.style_button.isVisible()
+    visited = []
+
+    def edit(editor: ProjectStyleDialog):
+        visited.append(editor.value)
+        editor.resize(editor.minimumSize())
+        editor.background.set_color("#263546")
+        editor.radius.setValue(0)
+        assert editor.board.isVisible() and editor.apply.isEnabled(), editor.message.text()
+        assert editor.value == ParticipantStyle(background="#263546", style=Style(radius=0))
+        _fit(editor)
+        if cancel_at == "style":
+            qtbot.keyClick(editor, Qt.Key.Key_Escape)
+        else:
+            editor.apply.click()
+
+    _drive_visible_editor(monkeypatch, ProjectStyleDialog, edit)
+    workspace.style_button.click()
+    assert visited == [None]
+    if cancel_at == "style":
+        assert workspace._build_project().model_dump() == original
+        assert workspace.apply_button.text() == "Apply"
+    else:
+        assert workspace._build_project().participant_style.style.radius == 0
+        assert workspace.apply_button.text() == "Apply to 2 conditions"
+    _fit(workspace, size=(1100, 720))
+    workspace.cancel_button.click()
+    assert workspace.result() == QDialog.DialogCode.Rejected
+    assert document.project.model_dump() == original
+    assert document.project_file_path.read_bytes() == saved
+
+
+def test_project_style_reaches_nested_question_designer_and_survives_save(
+    qtbot, tmp_path: Path, monkeypatch,
+) -> None:
+    document, first, second = _document(tmp_path)
+    module = make_post_questionnaire([
+        make_yes_no_question("Was this familiar?", question_id="seen"),
+    ], task_id="survey")
+    document.apply_condition_modifier_project(
+        apply_post_questionnaire(document.project, module, [first]),
+    )
+    document.save()
+    original = document.project.model_copy(deep=True)
+    saved = document.project_file_path.read_bytes()
+    defaults = ParticipantStyle(
+        background="#182539", style=Style(accent="#FFD677", family="Open Sans", radius=14),
+    )
+    workspace = ConditionModifierDialog(document, condition_id=first)
+    qtbot.addWidget(workspace)
+    workspace.show()
+    workspace.select_recall_question()
+    assert workspace._page.page_id == "seen"
+
+    def edit_style(editor: ProjectStyleDialog):
+        if editor.value is None:
+            editor.family.setCurrentIndex(editor.family.findData("Open Sans"))
+            editor.background.set_color("#182539")
+            editor.accent.set_color("#FFD677")
+            editor.radius.setValue(14)
+            assert editor.value == defaults
+        else:
+            assert editor.value == defaults
+            editor.reset.click()
+            assert editor.value is None
+        assert editor.board.isVisible() and editor.apply.isEnabled(), editor.message.text()
+        _fit(editor)
+        editor.apply.click()
+
+    def edit_question(editor: PostQuestionsDialog):
+        assert editor.window() is workspace and editor.project_style == defaults
+        qtbot.waitUntil(lambda: editor.canvas.board is not None)
+        page = editor.canvas.board.view.rootObject().childItems()[0]
+        assert page.property("color") == QColor("#182539")
+        editor.appearance_button.click()
+        assert editor._screen_designs["seen"].style.radius == 6
+        editor.apply_button.click()
+        assert editor.result() == QDialog.DialogCode.Accepted, editor.status.text()
+
+    def edit_screen(editor: ScreenDesignerDialog):
+        assert editor.window() is workspace and editor.project_style == defaults
+        assert editor.inspector.background.color_hex() == "#182539"
+        fields = editor.inspector.style_fields
+        assert fields["family"].currentData() == "Open Sans"
+        assert fields["accent"].color_hex() == "#FFD677"
+        assert fields["radius"].value() == 14
+        fields["radius"].setValue(6)
+        editor.apply.click()
+        assert editor.result() == QDialog.DialogCode.Accepted, editor.message.text()
+
+    _drive_visible_editor(monkeypatch, ProjectStyleDialog, edit_style)
+    _drive_visible_editor(monkeypatch, PostQuestionsDialog, edit_question)
+    _drive_visible_editor(monkeypatch, ScreenDesignerDialog, edit_screen)
+    workspace.style_button.click()
+    assert workspace.apply_button.text() == "Apply to 2 conditions"
+    assert workspace.desk._design.background == "#182539"
+    workspace.edit_questions_button.click()
+    draft = workspace._build_project()
+    assert draft.participant_style == defaults
+    assert draft.conditions == original.conditions
+    step = draft.task_modules[0].steps[0]
+    assert step.questions == module.steps[0].questions
+    assert step.screen_designs["seen"].style == Style(radius=6)
+    assert workspace.apply_button.text() == "Apply to 2 conditions"
+    assert document.project == original
+    workspace.apply_button.click()
+    _wait(workspace, qtbot)
+    assert workspace.result() == QDialog.DialogCode.Accepted, workspace.status.toolTip()
+    assert document.project.participant_style == defaults
+    assert document.project_file_path.read_bytes() == saved
+    document.save()
+    reopened = ProjectDocument.open_existing(document.project_root)
+    assert reopened.project.participant_style == defaults
+    assert reopened.project.task_modules == draft.task_modules
+    other = ConditionModifierDialog(reopened, condition_id=second)
+    qtbot.addWidget(other)
+    other.show()
+    assert other.project_style == defaults
+    other.style_button.click()
+    assert other.apply_button.text() == "Apply to 2 conditions"
+    assert other._build_project().participant_style is None
+    assert other._build_project().task_modules == draft.task_modules
+    other.reject()
+    assert reopened.project.participant_style == defaults
 
 
 def _capture(dialog: QDialog, name: str) -> None:

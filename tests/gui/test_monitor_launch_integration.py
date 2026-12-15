@@ -68,6 +68,12 @@ def test_monitor_choice_precedes_participant_entry_and_reaches_runtime(
         assert kwargs["launch_settings"].display_device_name == selected
         assert kwargs["launch_settings"].display_index is None
         assert kwargs["launch_settings"].fullscreen is True
+        if platform_name == "win32":
+            from fpvs_studio.engines.participant_engine import ParticipantEngine
+
+            assert isinstance(kwargs["engine_factory"](), ParticipantEngine)
+        else:
+            assert "engine_factory" not in kwargs
         return object()
 
     monkeypatch.setattr(module, "choose_experiment_display", choose)

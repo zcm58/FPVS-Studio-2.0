@@ -104,6 +104,9 @@ class ResolvedTaskStep:
     font_family: str = "Arial"
     submit_label: str = "Submit"
     background_rgb: tuple[float, float, float] | None = None
+    layout_mode: Literal["exact", "responsive_grid"] = "responsive_grid"
+    columns: int | None = None
+    authored_item_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

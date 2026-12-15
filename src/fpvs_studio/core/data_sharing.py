@@ -355,7 +355,8 @@ def protocol_fingerprint_with_assets(
             "meta": True,
             "manual_removed_electrodes": True,
             "demographics_questions": True,
-            # Preview layouts do not affect playback. Task content and media still do.
+            # The current sharing format covers task content and media but excludes layouts.
+            "participant_style": True,
             "task_modules": {"__all__": {"steps": {"__all__": {"screen_designs"}}}},
         },
     )

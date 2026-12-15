@@ -22,6 +22,7 @@ from fpvs_studio.gui.condition_task_drafts import TaskStepDraft
 from fpvs_studio.gui.condition_task_fields import QuestionnaireEditor
 
 if TYPE_CHECKING:
+    from fpvs_studio.core.participant_design import ParticipantStyle
     from fpvs_studio.gui.designer_board import DesignerBoard
 
 
@@ -33,6 +34,7 @@ class QuestionCanvas(QWidget):
         self.setObjectName("question_live_preview")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self._step = step
+        self.project_style: ParticipantStyle | None = None
         self._stale = True
         self.editor: QuestionnaireEditor
         self.board: DesignerBoard | None = None
@@ -61,10 +63,6 @@ class QuestionCanvas(QWidget):
         self.message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.message.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         self._layout.addWidget(self.message, 1)
-        note = QLabel("Text and answer rules affect playback. Layouts are preview only.", self)
-        note.setWordWrap(True)
-        mark_text_role(note, "supporting")
-        self._layout.addWidget(note)
 
     def bind(self, editor: QuestionnaireEditor) -> None:
         self.editor = editor
@@ -122,7 +120,7 @@ class QuestionCanvas(QWidget):
                 self.board.canvas.hide()
                 self._layout.insertWidget(1, self.board, 1)
             step = replace(self._step, questions=[question])
-            design = default_design(step, step.screen_designs.get(page))
+            design = default_design(step, step.screen_designs.get(page), self.project_style)
             elements = layout(step, page, design)
             self.board.show_page(design, elements, None)
         except (ImportError, RuntimeError, ValueError) as error:

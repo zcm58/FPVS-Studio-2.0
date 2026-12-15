@@ -43,6 +43,14 @@ from fpvs_studio.core.library_origin import (
 )
 from fpvs_studio.core.masking import condition_masking
 from fpvs_studio.core.models import FPVSBaseModel, ProjectFile, validate_project_relative_path
+from fpvs_studio.core.participant_portability import (
+    FONT_DIGESTS,
+    FONT_DIRECTORY,
+    FONT_PATH,
+    MAX_FONT_FILE_BYTES,
+    participant_font_families,
+    participant_font_payloads,
+)
 from fpvs_studio.core.paths import (
     MANIFEST_FILENAME,
     PROJECT_FILENAME,
@@ -110,6 +118,9 @@ MAX_BUNDLE_FILE_BYTES = 4 * 1024 * 1024 * 1024
 MAX_BUNDLE_TOTAL_UNCOMPRESSED_BYTES = 20 * 1024 * 1024 * 1024
 MAX_BUNDLE_COMPRESSION_RATIO = 200.0
 MIN_BUNDLE_COMPRESSION_CHECK_BYTES = 1024 * 1024
+_FONT_SUFFIXES = frozenset({
+    ".ttf", ".ttc", ".otf", ".otc", ".woff", ".woff2", ".eot", ".fon", ".fnt",
+})
 _ACTIVE_OR_ARCHIVE_SUFFIXES = frozenset({
     ".exe", ".dll", ".com", ".scr", ".cpl", ".sys", ".msi", ".msp", ".mst",
     ".msix", ".msixbundle", ".appx", ".appxbundle", ".bat", ".cmd", ".ps1",
@@ -203,6 +214,7 @@ class ProjectBundleManifest(FPVSBaseModel):
     project: ProjectBundleProject
     validation: ProjectBundleValidation
     files: list[ProjectBundleFileRecord]
+    participant_fonts: Literal["open-sans-v1"] | None = None
 
 
 def export_project_bundle(
@@ -223,19 +235,25 @@ def export_project_bundle(
     _check_cancelled(cancel_event)
     project = _load_project_for_bundle(project_root)
     manifest = _load_manifest_for_bundle(project_root)
-    relative_paths = _bundle_export_paths(
-        project, manifest, _collect_bundle_file_paths(project_root),
-    )
+    paths = _collect_bundle_file_paths(project_root)
+    try:
+        fonts = participant_font_payloads(project, project_root)
+    except ValueError as exc:
+        raise ProjectBundleError(str(exc)) from exc
+    # A previously imported project can now use Arial only. Leave the working
+    # tree intact, but never carry over unused or arbitrary font binaries.
+    paths = [path for path in paths if path not in FONT_DIGESTS]
+    relative_paths = _bundle_export_paths(project, manifest, [*paths, *fonts])
     if library_safe:
         _validate_library_inventory(project, manifest, set(relative_paths))
-    payload_overrides: dict[str, bytes] = {}
+    payload_overrides = fonts.copy()
     if project_name is not None:
         project, manifest = _bundle_identity_override(
             project,
             manifest,
             project_name=project_name,
         )
-        payload_overrides = _bundle_contract_payloads(project, manifest)
+        payload_overrides.update(_bundle_contract_payloads(project, manifest))
     validation_refresh_hz = refresh_hz or project.settings.display.preferred_refresh_hz
     if validation_refresh_hz is None:
         validation_refresh_hz = _DEFAULT_VALIDATION_REFRESH_HZ
@@ -250,6 +268,7 @@ def export_project_bundle(
     )
     _notify_export_progress(progress_callback, "stimuli")
     bundle_manifest = ProjectBundleManifest(
+        participant_fonts="open-sans-v1" if fonts else None,
         project=ProjectBundleProject(
             project_id=project.meta.project_id,
             name=project.meta.name,
@@ -711,6 +730,13 @@ def _validate_bundle_manifest_resource_limits(
         raise ProjectBundleError(
             "Project bundle manifest may not list fpvs_bundle.json as a payload file."
         )
+    archived_fonts = {
+        record.path: record.sha256 for record in records if record.path in FONT_DIGESTS
+    }
+    if archived_fonts != (FONT_DIGESTS if bundle_manifest.participant_fonts else {}):
+        raise ProjectBundleError(
+            "Bundle contains a missing, undeclared or unrecognized Open Sans font or license."
+        )
 
     total_size = 0
     for record in records:
@@ -782,12 +808,19 @@ def _validate_archive_member_name(name: str) -> str:
     validate_project_relative_path(normalized)
     if normalized != PROJECT_FILENAME and not normalized.startswith("stimuli/"):
         raise ProjectBundleError(f"Project bundle contains unsupported member: {name}")
+    if normalized not in FONT_DIGESTS and not name.endswith("/") and (
+        normalized.casefold().startswith(f"{FONT_DIRECTORY}/")
+        or path.suffix.lower() in _FONT_SUFFIXES
+    ):
+        raise ProjectBundleError(f"Project bundle contains an unsupported font asset: {name}")
     if PurePosixPath(path.name.rstrip(". ")).suffix.lower() in _ACTIVE_OR_ARCHIVE_SUFFIXES:
         raise ProjectBundleError(f"Project bundle contains active or archive payload: {name}")
     return normalized
 
 
 def _payload_byte_limit(path: str) -> int:
+    if path in FONT_DIGESTS:
+        return MAX_FONT_FILE_BYTES
     if path == PROJECT_FILENAME:
         return MAX_BUNDLE_PROJECT_JSON_BYTES
     if path == f"{STIMULI_DIRNAME}/{MANIFEST_FILENAME}":
@@ -813,7 +846,7 @@ def _validate_archive_file_type(info: zipfile.ZipInfo) -> None:
 def _validate_library_inventory(
     project: ProjectFile, manifest: StimulusManifest, paths: set[str],
 ) -> None:
-    """Allow only declared images and the two contracts in a Library payload.
+    """Allow declared images, approved fonts and the two contracts in a Library payload.
 
     Source/variant directories remain valid declarations for older projects whose
     compiler resolves images from folders rather than populated manifest entries.
@@ -849,7 +882,7 @@ def _validate_library_inventory(
             f"stimuli/generated-variants/{stimulus_set.set_id}/{stimulus_variant_dirname(v.value)}"
             for v in variants
         )
-    for path in sorted(paths - contracts):
+    for path in sorted(paths - contracts - FONT_DIGESTS.keys()):
         _validate_archive_member_name(path)
         if (
             not path.startswith("stimuli/")
@@ -857,6 +890,12 @@ def _validate_library_inventory(
             or (path not in declared and PurePosixPath(path).parent.as_posix() not in directories)
         ):
             raise ProjectBundleError(f"Library bundle contains an unexpected stimulus file: {path}")
+
+
+def _validate_font_references(project: ProjectFile, paths: set[str]) -> None:
+    # Legacy studies can rely on the copy shipped with Studio instead.
+    if FONT_PATH in paths and "Open Sans" not in participant_font_families(project):
+        raise ProjectBundleError("Project bundle includes an unused Open Sans font.")
 
 
 def _validate_library_archive(
@@ -1213,6 +1252,7 @@ def _validate_bundle_references(
     """Require references to match archive spelling even on insensitive hosts."""
 
     files = set(paths)
+    _validate_font_references(project, files)
     directories = {
         parent.as_posix()
         for path in paths for parent in PurePosixPath(path).parents if parent.parts

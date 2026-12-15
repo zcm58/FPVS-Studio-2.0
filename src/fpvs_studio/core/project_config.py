@@ -154,7 +154,8 @@ def export_project_config(
     if recording is not None and session_plan is not None:
         # Historical plan-only exports have no launch snapshot for the operator's cap.
         recording.electrode_montage = None
-    # Keep preview layouts in editable Studio bundles. Strict Toolbox readers reject them.
+    # Participant defaults and page layouts belong to editable Studio bundles only.
+    # The config omits project defaults by construction, but shares task models.
     task_modules = [task.model_copy(deep=True) for task in project.task_modules]
     for task in task_modules:
         for step in task.steps:

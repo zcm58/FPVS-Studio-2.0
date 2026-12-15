@@ -20,6 +20,7 @@ tests/gui/test_default_recording_setup.py
 tests/gui/test_design_setup_step.py
 tests/gui/test_designer_canvas.py
 tests/gui/test_designer_layout.py
+tests/gui/test_designer_templates.py
 tests/gui/test_error_dialogs.py
 tests/gui/test_experiment_categories_gui.py
 tests/gui/test_experiment_designer.py
@@ -30,6 +31,7 @@ tests/gui/test_hidden_page_refresh.py
 tests/gui/test_home_launch_surface.py
 tests/gui/test_image_equalizer_dialog.py
 tests/gui/test_image_resizer_page.py
+tests/gui/test_layout_library.py
 tests/gui/test_library_access_dialog.py
 tests/gui/test_library_dialog.py
 tests/gui/test_library_publisher_dialog.py
@@ -41,6 +43,9 @@ tests/gui/test_masking_conditions.py
 tests/gui/test_masking_modifier_dialog.py
 tests/gui/test_monitor_launch_integration.py
 tests/gui/test_monitor_selection_dialog.py
+tests/gui/test_participant_input.py
+tests/gui/test_participant_pages.py
+tests/gui/test_participant_playback.py
 tests/gui/test_participant_probe.py
 tests/gui/test_participant_results_action.py
 tests/gui/test_participant_screen.py

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.participant_design import ScreenDesign
+from fpvs_studio.core.participant_portability import portable_font_families
 from fpvs_studio.core.participant_screen import Box, Element
 from fpvs_studio.gui.components import (
     apply_designer_theme,
@@ -38,6 +39,7 @@ from fpvs_studio.gui.designer_board import DesignerBoard
 from fpvs_studio.gui.designer_edits import DesignerEdits, align_box
 from fpvs_studio.gui.designer_inspector import Inspector
 from fpvs_studio.gui.designer_layout import build_screen, default_design, layout, load_pictures
+from fpvs_studio.gui.layout_library_dialog import LayoutLibraryDialog
 from fpvs_studio.gui.participant_screen import ScreenView
 from fpvs_studio.gui.workspace_dialog import WorkspaceDialog
 
@@ -95,7 +97,7 @@ class ScreenDesignerDialog(WorkspaceDialog):
         self.resize(QSize(1280, 780).boundedTo(available))
         self.root_path = project_root
         self.appearance_only = appearance_only
-        self.edits = DesignerEdits(step)
+        self.edits = DesignerEdits(step, self.project_style)
         if page in self.edits.pages and page is not None:
             self.edits.select_page(page)
         self.result_step = copy.deepcopy(step)
@@ -261,12 +263,19 @@ class ScreenDesignerDialog(WorkspaceDialog):
         self.reset = _button("Reset page", "reset")
         self.reset.clicked.connect(self._reset)
         row.addWidget(self.reset)
+        self.layouts = _button("Layouts…", "layouts")
+        self.layouts.clicked.connect(self._open_layouts)
+        self.layouts.setEnabled(self.layout_root is not None)
+        if self.layout_root is None:
+            self.layouts.setToolTip("Choose an FPVS Studio Root Folder in Settings.")
+        row.addWidget(self.layouts)
+        self.portable = _button("Replace local fonts", "portable")
+        self.portable.setToolTip("Use Open Sans for every local font override on this page.")
+        self.portable.clicked.connect(self._replace_fonts)
+        row.addWidget(self.portable)
         row.addSpacing(10)
         info = QLabel(
-            "Layout changes appear in previews only. Saved designs need experimental Studio."
-            if self.appearance_only else
-            "Text and pictures change playback. Layouts are preview only and need "
-            "experimental Studio."
+            "Windows Studio uses saved layouts except on frame-timed screens."
         )
         info.setWordWrap(True)
         mark_text_role(info, "supporting")
@@ -296,6 +305,27 @@ class ScreenDesignerDialog(WorkspaceDialog):
     def _reset(self) -> None:
         self.edits.save(None, "")
         self._refresh()
+
+    def _replace_fonts(self) -> None:
+        self.edits.replace_local_fonts()
+        self._refresh()
+
+    def _open_layouts(self) -> None:
+        if self.layout_root is None:
+            return
+        state = self.edits.state
+        target = self.target.currentData()
+        size = target.size() if isinstance(target, QScreen) else target
+        dialog = LayoutLibraryDialog(
+            self.layout_root, state.step, state.page, self.edits.design,
+            self.project_style, self.board.pictures, size, self,
+        )
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted and dialog.result_design is not None:
+                self.edits.save(dialog.result_design, "")
+                self._refresh()
+        finally:
+            dialog.deleteLater()
 
     def _layer(self, direction: int) -> None:
         self.edits.move_layer(direction)
@@ -372,6 +402,7 @@ class ScreenDesignerDialog(WorkspaceDialog):
         }
         self.inspector.display(
             design, item, text_editable=editable, task_font=self.edits.state.step.font_family,
+            resolved=default_design(self.edits.state.step, design, self.project_style),
         )
 
     def _problem(self, error: Exception | None) -> None:
@@ -395,10 +426,17 @@ class ScreenDesignerDialog(WorkspaceDialog):
             self._media = media
 
     def _refresh(self) -> None:
-        state, design = self.edits.state, self.edits.design
+        state = self.edits.state
+        design = default_design(state.step, self.edits.design, self.project_style)
         self.undo.setEnabled(bool(self.edits.undo))
         self.redo.setEnabled(bool(self.edits.redo))
         self.reset.setEnabled(state.page in state.step.screen_designs)
+        raw = self.edits.design
+        portable = portable_font_families()
+        self.portable.setVisible(any(
+            style.family and style.family not in portable
+            for style in (raw.style, *(item.style for item in raw.elements.values()))
+        ))
         captions = self.edits.pages
         for index in range(self.pages.count()):
             key = self.pages.itemData(index)
@@ -417,7 +455,7 @@ class ScreenDesignerDialog(WorkspaceDialog):
             self._elements = layout(state.step, state.page, design)
             self._load_images()
             self.board.show_page(
-                default_design(state.step, design), self._elements, state.selected,
+                design, self._elements, state.selected,
             )
         except (ValueError, OSError) as error:
             self._problem(error)
@@ -458,7 +496,7 @@ class ScreenDesignerDialog(WorkspaceDialog):
 
     def _view(self, page: str) -> ScreenView:
         step = self.edits.state.step
-        design = step.screen_designs.get(page) or default_design(step)
+        design = default_design(step, step.screen_designs.get(page), self.project_style)
         screen = build_screen(step, page, design)
         target = self.target.currentData()
         size = target.size() if isinstance(target, QScreen) else target

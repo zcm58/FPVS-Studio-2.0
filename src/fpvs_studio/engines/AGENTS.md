@@ -14,6 +14,8 @@ this package imports PsychoPy, lazily. Start with the relevant section of
 - Prepare/release resources per condition. Native scenes prepare before timed pre-tasks
   and consume the prepared cache without new warmup blanks. Do not retain stimuli
   across conditions or prepare resources after a timed scene fixation.
+- `participant_engine.py` manages the Windows Studio display handoff. Keep its
+  presenter protocol Qt-free and never call the presenter inside a timed sequence.
 - Keep native graphics creation/use/cleanup on the presentation thread. Use
   `psychopy_graphics_lifetime` for foreign-thread GC/finalizers. Drain deferred cleanup
   only at untimed boundaries; release reusable text/controls on every exit path.

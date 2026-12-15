@@ -23,7 +23,13 @@ from fpvs_studio.core.condition_modifiers import ModifierDefinition
 from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.gui.condition_task_drafts import TaskStepDraft, step_to_draft
 from fpvs_studio.gui.design_system import resolve_studio_theme
-from fpvs_studio.gui.designer_layout import build_screen, default_design, layout, load_pictures
+from fpvs_studio.gui.designer_layout import (
+    build_screen,
+    default_design,
+    layout,
+    load_pictures,
+    scene_style,
+)
 from fpvs_studio.gui.participant_sequence import STREAM, Caption, SequencePage
 
 if TYPE_CHECKING:
@@ -183,7 +189,9 @@ class SequencePreview(QWidget):
         for option in pictures:
             if option.image_path and option.image_path in staged:
                 option.source_path = staged[option.image_path]
-        design = default_design(draft, draft.screen_designs.get(key))
+        masking = activity.modifier.masking if activity else None
+        style = scene_style(project.participant_style, masking.background_rgb if masking else None)
+        design = default_design(draft, draft.screen_designs.get(key), style)
 
         def display(result: object) -> None:
             try:
@@ -198,6 +206,7 @@ class SequencePreview(QWidget):
                 self.board.show_page(design, layout(draft, key, design), None)
                 self.stack.setCurrentWidget(self.board)
                 self._draft = draft
+                self._design = design
                 self._key = key
                 preview_button.setEnabled(True)
             except (ImportError, OSError, RuntimeError, ValueError) as error:
@@ -217,7 +226,7 @@ class SequencePreview(QWidget):
             return
         from fpvs_studio.gui.participant_screen import ScreenView
 
-        design = default_design(self._draft, self._draft.screen_designs.get(self._key))
+        design = self._design
         screen = build_screen(self._draft, self._key, design)
         available = self.screen().availableGeometry().size()
         size = QSize(design.width, design.height)

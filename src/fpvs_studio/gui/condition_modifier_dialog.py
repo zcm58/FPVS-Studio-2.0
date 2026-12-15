@@ -79,6 +79,7 @@ from fpvs_studio.core.modifier_presets import (
     modifier_presets_dir,
     save_modifier_preset,
 )
+from fpvs_studio.core.participant_design import ParticipantStyle
 from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.core.post_questions import (
     pre_questionnaires_for_condition,
@@ -106,6 +107,7 @@ from fpvs_studio.gui.components import (
 from fpvs_studio.gui.condition_task_dialog import ConditionTaskDialog
 from fpvs_studio.gui.condition_task_drafts import build_condition_task_models, step_to_draft
 from fpvs_studio.gui.design_system import WrappedMessageLabel
+from fpvs_studio.gui.designer_layout import scene_style
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.folder_actions import open_folder
 from fpvs_studio.gui.masking_source_dialog import MaskingSourceDialog
@@ -131,6 +133,7 @@ from fpvs_studio.gui.post_questions_dialog import (
     PostQuestionsDialog,
     validate_question_editor_module,
 )
+from fpvs_studio.gui.project_style_dialog import ProjectStyleDialog
 from fpvs_studio.gui.sequence_preview import SequencePreview
 from fpvs_studio.gui.workers import BackgroundTask
 from fpvs_studio.gui.workspace_dialog import WorkspaceDialog
@@ -253,6 +256,8 @@ class ConditionModifierDialog(WorkspaceDialog):
         self._condition_id = condition_id
         self._fpvs_root = fpvs_root
         self._project = document.project.model_copy(deep=True)
+        self.layout_root = fpvs_root
+        self.project_style = self._project.participant_style
         self._asset_sources: dict[str, Path] = {}
         self._thumbnail_icons: dict[str, QIcon] = {}
         self._staging = TemporaryDirectory(prefix="fpvs-modifiers-")
@@ -351,6 +356,9 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.condition_label = Caption(self.toolbar)
         self.condition_label.setText(self._draft_condition().name)
         tools.addWidget(self.condition_label, 1)
+        self.style_button = QPushButton("Project style…", self.toolbar)
+        self.style_button.clicked.connect(self._edit_project_style)
+        tools.addWidget(self.style_button)
         self.custom_button = QPushButton("Custom tasks", self.toolbar)
         self.custom_button.clicked.connect(self._open_advanced)
         tools.addWidget(self.custom_button)
@@ -1380,7 +1388,10 @@ class ConditionModifierDialog(WorkspaceDialog):
         edited = original is not None and condition.instructions != original.instructions
         affected = {self._condition_id} if edited else set()
         affected.update(self._question_affected)
-        if self._masking_timing_edited:
+        if (
+            self._masking_timing_edited
+            or self.project_style != self._document.project.participant_style
+        ):
             affected.update(condition.condition_id for condition in self._project.conditions)
         for key in self._original_definitions.keys() | self._definitions.keys():
             before = set(self._original_scopes.get(key, []))
@@ -1424,10 +1435,18 @@ class ConditionModifierDialog(WorkspaceDialog):
             if condition.condition_id in self._scopes[self._selected_id]
         ]
         self.scope_label.setToolTip("\n".join([modifier.name, *names]))
+        step = self._page.step if self._page else None
+        timed_scene = (
+            modifier.kind == ConditionModifierKind.MASKING and step is not None
+            and step.duration_seconds is not None and step.continue_key is None
+        )
+        self.design_button.setText("Design preview" if timed_scene else "Design layout")
         self.design_button.setToolTip(
-            "Change the preview layout for all assigned conditions. "
+            "This timed screen uses its calibrated position during playback. "
+            "Use Edit screen to change it." if timed_scene else
+            "Change the layout for all assigned conditions. "
             "Use Make independent to edit only this condition."
-            if count > 1 else "Edit the preview layout for this screen."
+            if count > 1 else "Edit the layout for this screen."
         )
         if modifier.kind == ConditionModifierKind.BACKWARD_COUNTING:
             phase_copy = (
@@ -2223,6 +2242,29 @@ class ConditionModifierDialog(WorkspaceDialog):
                 modules.append(task)
         project = self._project.model_copy(update={"task_modules": modules})
         return apply_modifier_draft(project, self._definitions, self._scopes)
+
+    @property
+    def child_style(self) -> ParticipantStyle | None:
+        for key, scope in self._scopes.items():
+            if self._condition_id in scope:
+                masking = self._definitions[key].modifier.masking
+                if masking:
+                    return scene_style(self.project_style, masking.background_rgb)
+        return self.project_style
+
+    def _edit_project_style(self) -> None:
+        if self._active_task or not self._save_fields():
+            return
+        dialog = ProjectStyleDialog(self.project_style, self)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted or dialog.value == self.project_style:
+                return
+            self.project_style = dialog.value
+            self._project = self._project.model_copy(update={"participant_style": dialog.value})
+            self._refresh_apply_target()
+            self._present_page()
+        finally:
+            dialog.deleteLater()
 
     def _open_advanced(self) -> None:
         if not self._save_fields():

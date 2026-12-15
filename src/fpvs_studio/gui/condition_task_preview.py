@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.assets import bundled_task_font_path
+from fpvs_studio.core.participant_design import ParticipantStyle
 from fpvs_studio.gui.condition_task_drafts import (
     TaskOptionDraft,
     TaskStepDraft,
@@ -62,6 +63,7 @@ class TaskParticipantPreview(QWidget):
         self.setMinimumSize(250, 260)
         self.board: DesignerBoard | None = None
         self._last_page: tuple[str, str] | None = None
+        self.project_style: ParticipantStyle | None = None
         self._designed_images: PictureCache = {}
         self._page = "step"
         self._error = ""
@@ -78,7 +80,7 @@ class TaskParticipantPreview(QWidget):
         self._page = page or "step"
         self._error = ""
         self._refresh.stop()
-        if step is not None and self._page in step.screen_designs:
+        if step is not None and (self.project_style or self._page in step.screen_designs):
             if self.board is not None and self._last_page != (step.step_id, self._page):
                 self.board.hide()
             self._last_page = (step.step_id, self._page)
@@ -98,7 +100,7 @@ class TaskParticipantPreview(QWidget):
     def _render_design(self) -> None:
         """Render only the authored page. Coalesce control changes while the draft settles."""
         step = self._step
-        if step is None or self._page not in step.screen_designs:
+        if step is None or (not self.project_style and self._page not in step.screen_designs):
             return
         try:
             from fpvs_studio.gui.designer_board import DesignerBoard
@@ -112,7 +114,7 @@ class TaskParticipantPreview(QWidget):
                 step = replace(step, questions=[
                     q for q in step.questions if q.question_id == self._page
                 ])
-            design = default_design(step, step.screen_designs[self._page])
+            design = default_design(step, step.screen_designs.get(self._page), self.project_style)
             elements = layout(step, self._page, design)
             self.board.pictures.clear()
             self.board.pictures.update(
@@ -136,7 +138,9 @@ class TaskParticipantPreview(QWidget):
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if self._step is not None and self._page in self._step.screen_designs:
+        if self._step is not None and (
+            self.project_style or self._page in self._step.screen_designs
+        ):
             painter.fillRect(self.rect(), self.palette().window())
             painter.setPen(self.palette().windowText().color())
             if self._error:

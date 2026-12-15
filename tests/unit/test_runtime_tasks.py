@@ -17,6 +17,7 @@ from fpvs_studio.core.compiler import compile_run_spec, compile_session_plan
 from fpvs_studio.core.enums import PresentationUnit
 from fpvs_studio.core.task_models import (
     TaskBranchOperator,
+    TaskBranchRule,
     TaskDisplayItem,
     TaskFontFamily,
     TaskItemModality,
@@ -1813,6 +1814,59 @@ def test_choice_grid_records_last_allowed_key_without_ending_mouse_screen(
     assert result.reaction_time_s == pytest.approx(0.1)
     assert result.key_reaction_time_s == pytest.approx(0.04)
     assert result.key_duration_s == pytest.approx(0.02)
+
+
+@pytest.mark.parametrize(("operator", "tick", "threshold", "skip"), [
+    ("greater_than", 4, 0, True),
+    ("less_than", 2, 0, True),
+    ("less_than", 3, 0, False),
+    ("greater_than", 3, 0, False),
+    ("less_than", 3, 0.1, True),
+    ("greater_than", 4, 1, False),
+    ("equals", 4, None, True),
+    ("contains", 4, None, True),
+    ("not_equals", 4, None, False),
+    ("answered", 3, None, True),
+])
+def test_rating_branch_uses_scale_for_thresholds_and_ids_for_selection_rules(
+    sample_project, sample_project_root, operator, tick, threshold, skip,
+):
+    label = f"rating-{tick}"
+    rating = TaskStepSpec(
+        step_id="rate", kind="questionnaire", random_seed=1,
+        questions=[TaskQuestion(
+            question_id="confidence", kind="rating", prompt="How certain?",
+            min_value=-1, max_value=1, step=0.5,
+        )],
+        branch_rules=[TaskBranchRule(
+            rule_id="jump", question_id="confidence", operator=operator, next_step_id="done",
+            expected_numeric=threshold,
+            expected_values=(
+                ["rating-4"] if operator in ("equals", "not_equals", "contains") else []
+            ),
+        )],
+    )
+    followups = [
+        TaskStepSpec(step_id=name, kind="instruction", random_seed=1,
+                     text=name, continue_key="space") for name in ("followup", "done")
+    ]
+    # Use the same completion path as a PsychoPy mouse response.
+    answer = _completed_input(
+        ResolvedTaskStep("recognition", "rate", "questionnaire", response_kind="rating"),
+        key="mouse-submit", selected_item_ids=[label], response_text="", reaction_time_s=0.7,
+        displayed_item_ids=tuple(f"rating-{i}" for i in range(1, 6)),
+    )
+    assert answer is not None
+    outcome = run_task_modules(
+        _TaskEngine([answer, TaskEngineInput(key="space"), TaskEngineInput(key="space")]),
+        [_module(rating, *followups)], project_root=sample_project_root,
+        run_spec=_compiled_run(sample_project, sample_project_root),
+        block_index=0, global_order_index=0,
+    )
+    first = outcome.responses[0]
+    assert first.selected_option_ids == [label] and first.numeric_value == (tick - 3) * 0.5
+    ids = [r.step_id for r in outcome.responses]
+    assert ids == (["rate", "done"] if skip else ["rate", "followup", "done"])
 
 
 def test_branch_contains_and_multi_value_equality_have_stable_semantics() -> None:

@@ -279,6 +279,8 @@ class PostQuestionsDialog(WorkspaceDialog):
         available = self.screen().availableGeometry().size() - QSize(24, 48)
         self.resize(QSize(1360, 840).boundedTo(available))
         self._project = project.model_copy(deep=True)
+        if not isinstance(parent, WorkspaceDialog):
+            self.project_style = project.participant_style
         self._project_root = project_root
         self._condition_id = condition_id
         self.project_result: ProjectFile | None = None
@@ -328,6 +330,7 @@ class PostQuestionsDialog(WorkspaceDialog):
         draft = step_to_draft(step)
         self._screen_designs = draft.screen_designs
         self.canvas = QuestionCanvas(draft, self)
+        self.canvas.project_style = self.project_style
         self.editor = QuestionnaireEditor(self, simple=True, canvas=self.canvas)
         self.editor.set_questions(draft.questions)
         self._page_ids = {q.question_id for q in draft.questions}
