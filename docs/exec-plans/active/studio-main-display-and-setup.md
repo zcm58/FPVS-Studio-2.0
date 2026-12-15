@@ -20,7 +20,46 @@ separate. No release or hardware qualification is implied by a source change.
 - [x] Verify focused, visible desktop and precommit checks. Compare the existing
   scientific outputs and preserve existing schedules, modulation and recording formats.
 
-## One project comparison CSV
+## Manual review of image order
+
+- [x] Keep one project CSV through Diagnostics and Test Mode. Show image
+  positions down the page and simple run columns next to the reference.
+  Use filenames and roles, with only the condition detail needed to keep
+  presentations distinct. Never show unplayed planned images as displayed.
+- [x] Preserve chronological order within a condition and repeat regardless
+  of shuffled scheduling. Keep the first complete sequence as reference.
+  Retain internal identity, recovery and history without exposing IDs in the
+  report. Migrate existing reports without losing sessions or creating more CSVs.
+- [x] Verify the old report, repeated and interrupted launches, filename
+  collisions, write failures, compact and full exports and visible Qt
+  Diagnostics. Check the sample, update the instructions and run precommit.
+
+### Manual comparison verification
+
+- On local Windows with Python 3.10, the sample from `a1b89b2` converted
+  from 749 columns to seven. All 5,840 reference positions matched Run 2.
+  The only flags in Run 3 were the two intentionally swapped images.
+- The 15 visible Qt checks included Home and Run Test Mode launches using
+  isolated settings, a stub engine and a stub spreadsheet association. Menu
+  and window checks covered both themes at minimum and default sizes.
+- The four atomic exit probes and retries passed on disposable fixtures.
+  Earlier exits left only the probe's staging file, cleaned by the probe.
+  A separate failure between history and CSV publication preserved the old
+  report and Diagnostics restored the new one. A real Windows file lock
+  covering two more synthetic launches recovered both in one CSV.
+- With 100 simulated launches of eight runs of 730 images, the shared-order
+  CSV measured 9.8 MB. Updating it took 442 ms and looking up the unchanged
+  file averaged 1.1 ms. The earlier wide layout measured 34 MB, 834 ms and
+  2.7 ms in the same scale check. These timings exclude opening a spreadsheet.
+  Repeated openings inspect the short header. Every update verifies the content.
+- A fresh process recovered a deferred run after a Windows file lock.
+  A second project stayed byte-identical. A repeated write of that run
+  did not add another column. Accented filenames survived the round trip.
+- The runtime checks passed 1,264 tests with five Windows symlink skips.
+  All 210 GUI support checks, 13 docs checks and both type checks passed.
+  The repository precommit run passed 6,950 tests with 42 skips.
+
+## Initial project comparison CSV (layout superseded by manual review)
 
 - [x] Replace the visit picker and per-visit image order files with one
   `logs/image_order.csv` for the open project. Keep other detailed CSVs optional.

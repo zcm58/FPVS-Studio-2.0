@@ -370,17 +370,14 @@ def test_image_order_records_the_frame_prefix_and_preserves_repeats(
     path = tmp_path / "logs" / "image_order.csv"
     assert list(tmp_path.rglob("image_order.csv")) == [path]
     rows = _read_csv_rows(path)
-    assert [row["run_id"] for row in rows] == [entry.run_id for entry in plan.ordered_entries()]
-    assert rows[0]["condition"] == "'=Name, quoted"
-    assert rows[0]["playback"] == "ABORTED"
-    assert rows[0]["completed_images"] == rows[0]["partial_frames"] == "1"
-    assert all(row["comparison"] == "INCOMPLETE" for row in rows)
-    assert all(row["playback"] == "NO RESULT" and row["completed_images"] == ""
-               for row in rows[1:])
-    assert len({entry.run_id for entry in others if entry.condition_id == first.condition_id}) > 0
-    assert {row["repeat"] for row in rows if row["condition_id"] == first.condition_id} == {
-        "1", "2",
-    }
+    assert rows[0]["Condition"] == "'=Name, quoted"
+    assert rows[0]["Incomplete 1"] == Path(events[0].image_path).name
+    assert rows[1]["Incomplete 1"] == f"{Path(events[1].image_path).name} (partial)"
+    assert [row["Position"] for row in rows[:2]] == ["1", "2"]
+    assert all(row["Reference"] == "" for row in rows)
+    assert all(row["Incomplete 1"] == "No result" for row in rows[2:])
+    assert len(rows) == len(others) + 2
+    assert {row["Repeat"] for row in rows} == {"1", "2"}
     original = path.read_bytes()
     record_session_orders(tmp_path, plan, summary, "interrupted")
     assert path.read_bytes() == original
@@ -430,17 +427,19 @@ def test_test_mode_compares_repeated_visits_in_one_file(
     path = root / "logs" / "image_order.csv"
     assert list(root.rglob("image_order.csv")) == [path]
     records = _read_csv_rows(path)
-    assert len(records) == 3 * plan.total_runs
-    assert {row["mode"] for row in records} == {"Test"}
-    same_run = [row for row in records if row["run_id"] == first.run_id]
-    assert [row["visit"] for row in same_run] == [f"P0_session0{i}" for i in (1, 2, 3)]
-    assert [row["comparison"] for row in same_run] == ["REFERENCE", "MATCH", "DIFFERENT"]
-    assert [row["reference_visit"] for row in same_run] == ["", "P0_session01", "P0_session01"]
-    assert same_run[2]["first_difference"] == "1"
-    assert same_run[2]["reference_image"] == same_run[0]["image_1"]
-    assert same_run[2]["run_image"] == same_run[2]["image_1"]
-    assert same_run[1]["order_id"] == same_run[0]["order_id"] != same_run[2]["order_id"]
-    assert sum(row["comparison"] == "DIFFERENT" for row in records) == 1
+    expected = [
+        event for entry in plan.ordered_entries() for event in entry.run_spec.stimulus_sequence
+        if event.image_path and not event.is_blank
+    ]
+    assert list(records[0]) == [
+        "Condition", "Repeat", "Position", "Type", "Reference", "Run 2", "Run 3",
+    ]
+    assert [row["Reference"] for row in records] == [Path(e.image_path).name for e in expected]
+    assert all(row["Reference"] == row["Run 2"] for row in records)
+    assert records[0]["Condition"] == first.condition_name
+    assert records[0]["Position"] == "1"
+    assert records[0]["Run 3"] == "! " + Path(events[0].image_path).name
+    assert sum(row["Run 3"] != row["Reference"] for row in records) == 2
 
 
 def test_damaged_report_preserves_test_visits_and_completed_acquisition(
@@ -473,8 +472,7 @@ def test_damaged_report_preserves_test_visits_and_completed_acquisition(
     path.write_bytes(good)
     assert project_image_order(root) == path
     rows = _read_csv_rows(path)
-    assert len(rows) == 2 * plan.total_runs
-    assert all(row["comparison"] == "MATCH" for row in rows[plan.total_runs:])
+    assert rows and all(row["Reference"] == row["Run 2"] for row in rows)
     assert list(root.rglob("image_order.csv")) == [path]
 
 
@@ -549,12 +547,11 @@ def test_session_export_captures_seed_and_runtime_logs(
     path = multi_condition_project_root / "logs" / "image_order.csv"
     assert list(multi_condition_project_root.rglob("image_order.csv")) == [path]
     audit = _read_csv_rows(path)
-    assert audit and all(row["playback"] == "COMPLETE" for row in audit)
+    assert audit and "Run 2" not in audit[0]
     assert [
-        (row["run_id"], row[f"image_{i}"])
-        for row in audit for i in range(1, int(row["image_count"]) + 1)
+        (row["Type"], row["Reference"]) for row in audit
     ] == [
-        (event["run_id"], f"{event['role']} | {event['image_path']}")
+        (event["role"].capitalize(), Path(event["image_path"]).name)
         for event in event_rows if event["image_path"]
     ]
     fixation_rows = _read_csv_rows(session_output_dir / "fixation_events.csv")

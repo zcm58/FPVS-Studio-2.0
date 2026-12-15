@@ -141,28 +141,29 @@ Under **Settings > General**, turn on **Enable experiment test mode**. Launch
 the same condition twice without changing its images or timing. With
 **Randomized**, differences between launches are expected.
 
-Each row is one presentation of a condition. Read **comparison** first.
+Read down **Reference** to see the first complete run. Read across a row to
+compare the same position in later runs. Find `!` to jump to a difference.
 
-| Result | Meaning |
-| --- | --- |
-| REFERENCE | First complete run of that condition and repeat in this mode. |
-| MATCH | Every image path and base or oddball role matches the reference in order. |
-| DIFFERENT | Check `first_difference`, `reference_image` and `run_image`. Positions start at 1. |
-| INCOMPLETE | Playback stopped, ended early or has no result. The run cannot verify a match. |
+| Condition | Position | Type | Reference | Run 2 |
+| --- | ---: | --- | --- | --- |
+| Faces | 1 | Base | face03.png | face03.png |
+| Faces | 2 | Base | face01.png | ! face02.png |
+| Faces | 3 | Oddball | fear07.png | fear07.png |
 
-For example, compare `P0_session01` and `P0_session02` to check two Test Mode
-visits. Studio compares the first presentation of a condition with the first
-presentation on other visits, even if condition order changed. Test, pilot and
-participant visits have separate references. To compare any two complete runs
-directly, check whether their **order_group** numbers match within the file.
-Scroll right to inspect `image_1`, `image_2` and the remaining planned images.
+- Each condition starts at position 1. **Repeat** appears when a condition
+  has multiple presentations. Studio compares like repeats across launches,
+  even if the conditions were shuffled. Run numbers count complete runs of
+  that condition and repeat. A test can supply the reference.
+- **Type** shows Base or Oddball. A change of type or a different folder with
+  the same filename is marked in the affected cell. **! Missing** means a
+  complete run was shorter than the reference.
+- **Incomplete** columns show only the images reached before a stop. A partial
+  image is labeled. Use timing records to investigate dropped frames.
 
-The report checks the recorded schedule and software completion. Use timing
-records for dropped frames. If your spreadsheet app locks the CSV, close it
-and open it again from Diagnostics. Studio merges any pending visits.
-Keep the original CSV unchanged. If an edit prevents updates, restore the
-original and reopen it from Diagnostics.
-Older compact sessions without recorded image orders cannot be reconstructed.
+Keep the original CSV unchanged. If a spreadsheet locks it, close the file and
+reopen it from Diagnostics to include pending runs. If you edited the file,
+restore the original before retrying. Archive the entire project so Studio
+retains the history needed for comparisons.
 
 ### Group results
 

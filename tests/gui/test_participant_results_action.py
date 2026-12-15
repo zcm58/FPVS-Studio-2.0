@@ -166,6 +166,9 @@ def test_test_mode_from_both_launch_surfaces_opens_one_combined_csv(
     document, window = open_created_project(controller, qtbot, tmp_path, "Image order test")
     qtbot.waitUntil(lambda: not controller.welcome_window.isVisible())
     prepare_compile_ready_project(window, tmp_path / "order-test")
+    document.update_randomization_settings(
+        mode="fixed", condition_order_seed=22, stimulus_seed=11, fixation_seed=33,
+    )
     controller.set_experiment_test_mode_enabled(True)
     qtbot.waitUntil(lambda: window._session_seed_ready)
     assert document.session_export_mode == "compact"
@@ -208,13 +211,12 @@ def test_test_mode_from_both_launch_surfaces_opens_one_combined_csv(
     assert opened == [report]
     assert list(document.project_root.rglob("image_order.csv")) == [report]
     with report.open(encoding="utf-8", newline="") as handle:
-        first, second = csv.DictReader(handle)
-    assert first["mode"] == second["mode"] == "Test"
-    assert [first["visit"], second["visit"]] == ["P0_session01", "P0_session02"]
-    assert second["reference_visit"] == first["visit"]
-    same = all(first[k] == second[k] for k in first if k.startswith("image_"))
-    expected = "MATCH" if same else "DIFFERENT"
-    assert second["comparison"] == expected
+        rows = list(csv.DictReader(handle))
+    assert list(rows[0]) == ["Condition", "Position", "Type", "Reference", "Run 2"]
+    assert {row["Type"] for row in rows} == {"Base", "Oddball"}
+    assert [int(row["Position"]) for row in rows] == list(range(1, len(rows) + 1))
+    assert all(row["Reference"] == row["Run 2"] != "" for row in rows)
+    assert all(Path(row["Reference"]).name == row["Reference"] for row in rows)
 
 
 def test_diagnostics_opens_one_report_directly_and_respects_busy_state(

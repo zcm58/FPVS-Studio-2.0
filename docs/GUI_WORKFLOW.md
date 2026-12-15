@@ -1015,7 +1015,8 @@ itself produce a separate warning. They do not invalidate playback.
 Visible check at 760×520 and 1120×720 in both themes. Verify the command fits,
 then try a new project without data. Launch the same selected image condition
 twice in Test Mode, once through Home and once through Run. Confirm that the
-same file lists both test visits, with a reference then a comparison.
+same file lists each image position once with **Reference** beside **Run 2**.
+For the same pseudorandom pattern, both columns should have identical filenames.
 Check the unavailable application, locked file and window handoff cases.
 
 ### Attentional Blink accuracy

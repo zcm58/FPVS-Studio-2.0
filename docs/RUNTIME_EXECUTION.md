@@ -1554,34 +1554,38 @@ launches use the same report. No per-run or per-session order CSV is emitted.
 Words, masking scenes and Attentional Blink keep their existing outputs.
 [Diagnostics](GUI_WORKFLOW.md#image-order-diagnostics) opens the file.
 
-- A row identifies the visit and run. A numbered visit retains the participant
-  digits and session number. Standalone launches include the execution ID.
-  Repeating a write for the same visit and run replaces that row.
-- The reference is the first complete run per stable condition ID, occurrence
-  and launch mode. Use the compiled presentation index, falling back to the
-  chronological occurrence within that condition. Shuffling the condition
-  positions does not realign different repeats. Tests and pilots have their
-  own references.
-- Compare all nonblank image roles and relative paths in sequence, including
-  duplicates. `DIFFERENT` reports the first one-based difference, including
-  the end of a shorter sequence. `order_group` groups complete sequences across
-  all modes and repeats within this report. `order_id` is the SHA-256 of the
-  NUL-separated UTF-8 image cells. A cell contains the role, a space, a vertical
-  bar, a space and the path. Compare sequences directly for the match result.
-- `image_1` onward lists the planned order. `completed_images` counts whole
-  on-intervals in the software frame prefix. `partial_frames` gives the frames
-  completed in an unfinished interval. Aborted runs, short prefixes and
-  missing results cannot match or serve as references. A missing result leaves
-  completion blank. This comparison cannot verify image bytes, physical
-  display timing or dropped frames.
-- The project reporting lock serializes updates. Replacement is atomic.
-  A blocked or damaged CSV leaves a private pending checkpoint. Studio retries
-  it at the next image visit or Diagnostics request. A report error cannot
-  change committed acquisition status. If the checkpoint itself cannot be saved,
-  the launch warning says the image order was not saved.
-- The first consolidation imports previous `runs/<visit>/image_order.csv` files
-  as Legacy and preserves them. Earlier compact sessions without a saved order
-  are unavailable.
+- `runtime/image_order_report.py` emits one row per nonblank image position.
+  **Condition**, optional **Repeat**, **Position**, **Type** and **Reference**
+  precede **Run 2** and later runs. Each condition and repeat uses its first
+  complete sequence as the reference, including Test Mode. Group internally by
+  stable condition ID and compiled presentation index, with chronological
+  occurrence as the fallback. This keeps shuffled or selected conditions aligned.
+  A run number counts complete presentations in that group, never participants.
+- Compare exact relative paths and base/oddball roles, retaining duplicates.
+  Use only spreadsheet-safe filenames in the report. Prefix differences with
+  `!`, marking missing positions, role changes and basename collisions explicitly.
+  Leave cells blank for runs that do not exist. **Type** uses the reference role
+  or an available role where there is no reference image.
+- Incomplete attempts have separate columns and cannot set the reference.
+  Report only whole on-intervals and a labeled partial interval reached by the
+  software frame prefix. Mark absent evidence as **No result**. Planned but
+  unreached filenames stay out of the CSV. This does not verify image bytes,
+  physical display timing or dropped frames.
+- `runtime/image_order_exports.py` retains the visit and run keys, evidence
+  and ordered relative paths in the project's private `logs/.image-order.jsonl`.
+  A shared catalog and deduplicated sequences keep repeated orders compact.
+  Retries replace the same visit and run in place. The earlier wide project CSV
+  is read and converted on first use. Earlier detailed visit files are imported
+  when there is no project report or history, preserving the source files.
+  Earlier compact sessions without a recorded order remain unavailable.
+- The project reporting lock covers both atomic replacements. After staging
+  the CSV, save history with the previous and staged file hashes before
+  publishing the CSV. A missing or interrupted publication can be rebuilt.
+  File identity, length and timestamp allow fast read-only lookup. Updates
+  verify the prior CSV and history checksums. An unexpected CSV edit prevents
+  replacement. A blocked update retains a private pending checkpoint for the
+  next launch or Diagnostics request. Report failures leave committed
+  acquisition status intact and warn when the order itself could not be saved.
 
 ### Event files
 
