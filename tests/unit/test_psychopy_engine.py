@@ -580,6 +580,88 @@ def test_measure_refresh_hz_probes_once_across_windows_session_reopens(monkeypat
     ]
 
 
+@pytest.mark.parametrize("secondary_hz", [100, 240])
+def test_secondary_probe_and_image_size_follow_the_same_output_after_reordering(
+    monkeypatch, sample_project, sample_project_root, secondary_hz,
+):
+    """Use the real launch, preflight and engine with synthetic Windows and Pyglet outputs."""
+    from fpvs_studio.runtime import display_mode, display_refresh, launcher, windows_display
+
+    for module in (display_mode, display_refresh, launcher):
+        set_module_platform(monkeypatch, module, "win32")
+    primary, selected = r"\\.\DISPLAY1", r"\\.\DISPLAY2"
+    rates = {primary: 240, selected: secondary_hz}
+    screens = [
+        SimpleNamespace(get_device_name=lambda: primary, width=1920, height=1080),
+        SimpleNamespace(get_device_name=lambda: selected, width=3840, height=2160),
+    ]
+    engine = PsychoPyEngine()
+    captures = {}
+    fake = _build_fake_psychopy(
+        captures, flip_times=[i / secondary_hz for i in range(1, 501)],
+    )
+    detect_size = psychopy_window_module._detect_fullscreen_size_px
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+    monkeypatch.setattr(psychopy_window_module, "_detect_fullscreen_size_px", detect_size)
+    monkeypatch.setattr(psychopy_window_module, "_pyglet_screens", lambda: screens)
+    monkeypatch.setattr(launcher, "create_engine", lambda _: engine)
+    monkeypatch.setattr(engine, "_show_text_screen", lambda **_: False)
+    monkeypatch.setattr(windows_display, "_load_user32", object)
+    monkeypatch.setattr(windows_display, "_query_active_display_paths", lambda _: [
+        windows_display._ActiveDisplayPath(name, hz, 1, False) for name, hz in rates.items()
+    ])
+    monkeypatch.setattr(windows_display, "query_primary_windows_display_mode",
+                        lambda: pytest.fail("A selected output must bypass primary-mode lookup"))
+
+    windows = []
+    measured = []
+    create = fake.visual.Window
+
+    def open_window(**kwargs):
+        window = create(**kwargs)
+        window.size = np.asarray(kwargs["size"])
+        window.frameBufferSize = window.size
+        window.winHandle._hwnd = len(windows) + 1
+        window.device = screens[window.screen].get_device_name()
+        windows.append(window)
+        return window
+
+    def measure(window, **kwargs):
+        measured.append(window.device)
+        screens.reverse()  # The subsequent playback window must resolve the name again.
+        return rates[window.device]
+
+    fake.visual.Window = open_window
+    monkeypatch.setattr(_FakeWindow, "getActualFrameRate", measure)
+    monkeypatch.setattr(windows_display, "windows_window_device_name",
+                        lambda hwnd: windows[hwnd - 1].device)
+    sample_project.settings.protocol.base_hz = 5.0
+    sample_project.settings.display.use_current_screen_resolution = True
+    sample_project.settings.fixation_task.enabled = False
+    sample_project.conditions[0].oddball_cycle_repeats_per_sequence = 1
+    run = compile_run_spec(sample_project, project_root=sample_project_root,
+                           refresh_hz=secondary_hz, random_seed=317)
+    result = launcher.launch_run(
+        sample_project_root, run, participant_number="0",
+        launch_settings=launcher.LaunchSettings(
+            display_device_name=selected, experiment_test_mode=True, serial_enabled=False,
+            verify_refresh_rate=True, verify_graphics_memory=False, timing_warmup_frames=0,
+        ),
+    )
+
+    assert not result.aborted and result.completed_frames == run.display.total_frames
+    assert measured == [selected]
+    assert [(w.screen, w.device) for w in windows] == [(1, selected), (0, selected)]
+    assert all(w.kwargs["fullscr"] and not w.kwargs["checkTiming"] and w.closed for w in windows)
+    expected = visual_angle_width_px(
+        degrees=run.display.stimulus_width_degrees,
+        viewing_distance_cm=run.display.viewing_distance_cm,
+        screen_width_cm=run.display.screen_width_cm,
+        screen_width_px=3840,
+    )
+    assert {stim.size for stim in _image_stims(captures)} == {(expected, expected)}
+
+
 @pytest.mark.parametrize("case", ["probe", "move", "playback", "changed", "ok"])
 def test_realized_windows_output_must_match_probe_and_playback(monkeypatch, case):
     from fpvs_studio.runtime import display_mode, windows_display

@@ -135,6 +135,20 @@ Use **Check refresh rate** for an explicit observation.
   No participant session or EEG output was involved. No physical 100/240 Hz
   combination, tearing, optical timing or packaged build is qualified.
 
+**December 15 confirmation before push.** The sizing fix is in `c05c82c`.
+The integrated regression in `tests/unit/test_psychopy_engine.py` drives
+`launch_run` through native mode lookup, the fullscreen probe and image
+drawing with simulated Windows and Pyglet outputs. It selects a 3840 × 2160
+secondary beside a 1920 × 1080, 240 Hz primary. Only the secondary gets
+a measurement, both at 100 Hz and when both outputs run at 240 Hz. Reversing
+the Pyglet order after measurement still gives the selected output and the
+4K image geometry during playback. All 439 focused tests passed.
+
+On the one connected monitor, a separate check read the Windows device name
+from the actual fullscreen window handle at the measurement call. It matched
+Display 1 and the 1920 × 1080 drawable. PsychoPy measured 60.003318 Hz against
+60 Hz native. Physical secondary-display verification remains open.
+
 **Next hardware pass.** Follow the [manual checks](../../GUI_WORKFLOW.md#launch)
 with two independent outputs at 240 and 100 Hz. Check 5 Hz (20 frames at
 100 Hz, 48 at 240 Hz) and uniform continuous 6 Hz (17 frames at 100 Hz,
