@@ -4277,3 +4277,131 @@ def test_playback_cadence_only_measures_regular_planned_oddballs(
     assert cadence.status == "measured"
     assert cadence.observed_duration_s == pytest.approx(2.5)
     assert cadence.observed_oddball_hz is None
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_explicit_detection_native_trial_offsets_and_responses(
+    monkeypatch, sample_project, sample_project_root, interrupt,
+):
+    from fpvs_studio.core.special_conditions import ExplicitDetection
+    from fpvs_studio.runtime.preflight import preflight_run_spec
+
+    design = ExplicitDetection(mouse=False)
+    sample_project.conditions[0].special_condition = design
+    run = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    captures = {}
+    engine = PsychoPyEngine()
+    fake = _build_fake_psychopy(captures, flip_times=[])
+    fake.visual.Rect = fake.visual.ShapeStim
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+    monkeypatch.setattr(engine, "show_transition_screen", lambda **_: False)
+    monkeypatch.setattr(engine, "show_completion_screen", lambda **_: None)
+    order = design.trial_order()
+    seen = {True: 0, False: 0}
+    decisions = []
+    pending = False
+
+    def keys(self, *, keyList, **kwargs):
+        nonlocal pending
+        if "y" not in keyList:
+            return []
+        if not pending:
+            pending = True
+            return ["y"]  # Stale input before the question flip.
+        pending = False
+        captures["window"]._last_flip_time += 4
+        if interrupt and len(decisions) == 3:
+            return ["escape"]
+        present = order[len(decisions)]
+        seen[present] += 1
+        decisions.append(seen[present] % 2 == 1)
+        return ["y" if decisions[-1] else "n"]
+
+    monkeypatch.setattr(_FakeKeyboard, "getKeys", keys)
+    options = {"experiment_test_mode": True, "timing_warmup_frames": 0}
+    preflight_run_spec(
+        sample_project_root, run, engine=engine, runtime_options=options,
+        verify_connected_refresh=False,
+    )
+    summary = RuntimeWorker(engine).execute(
+        sample_project_root, run, sample_project_root / "out", participant_number="0",
+        runtime_options=options,
+    )
+    assert summary.aborted is interrupt
+    count = 4 if interrupt else 40
+    assert summary.completed_frames == count * 9 * 10
+    assert len(summary.frame_intervals) == summary.completed_frames
+    assert max(f.interval_s for f in summary.frame_intervals) == pytest.approx(1 / 60)
+    assert len(summary.trigger_log) == 1 + sum(order[:count])
+    scores = summary.detection
+    with (sample_project_root / scores.results_file).open(encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == count
+    for index, row in enumerate(rows):
+        assert int(row["trial"]) == index + 1 and row["mode"] == "test"
+        assert row["oddball_position"] == ("5" if order[index] else "")
+        assert row["image_5"] == Path(run.stimulus_sequence[index * 9 + 4].image_path).name
+        if index < len(decisions):
+            assert row["source"] == "keyboard" and float(row["rt_ms"]) >= 0
+            assert int(row["correct"]) == (order[index] == decisions[index])
+    if interrupt:
+        assert scores.omissions == 1
+        assert rows[-1]["outcome"] == "omission"
+        assert rows[-1]["answer"] == rows[-1]["correct"] == rows[-1]["rt_ms"] == ""
+    else:
+        assert scores.hits == scores.misses == 10
+        assert scores.false_alarms == scores.correct_rejections == 10
+        assert scores.accuracy == 0.5 and scores.omissions == 0
+
+
+@pytest.mark.parametrize("mixed", [True, False])
+def test_detection_in_session(
+    monkeypatch, sample_project, sample_project_root,
+    multi_condition_project, multi_condition_project_root, mixed,
+):
+    from fpvs_studio.core.compiler import compile_session_plan
+    from fpvs_studio.core.special_conditions import ExplicitDetection
+    from fpvs_studio.runtime import preflight
+
+    project, root = (
+        (multi_condition_project, multi_condition_project_root) if mixed
+        else (sample_project, sample_project_root)
+    )
+    for condition in project.conditions:
+        condition.oddball_cycle_repeats_per_sequence = 2
+    project.settings.fixation_task.enabled = False
+    project.conditions[0].special_condition = ExplicitDetection(
+        mouse=False, trials=3, images_per_trial=2, oddball_position=1, target_trials=3,
+    )
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60)
+    captures = {}
+    engine = PsychoPyEngine()
+    fake = _build_fake_psychopy(captures, flip_times=[])
+    fake.visual.Rect = fake.visual.ShapeStim
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+    monkeypatch.setattr(engine, "show_transition_screen", lambda **_: False)
+    monkeypatch.setattr(engine, "show_completion_screen", lambda **_: False)
+    monkeypatch.setattr(preflight, "_verify_connected_refresh_rate", lambda *_, **__: None)
+    monkeypatch.setattr(
+        _FakeKeyboard, "getKeys", lambda self, keyList, **_: ["y"] if "y" in keyList else [],
+    )
+    options = {"experiment_test_mode": True, "timing_warmup_frames": 0}
+    preflight.preflight_session_plan(root, plan, engine=engine, runtime_options=options)
+    summary = RuntimeWorker(engine).execute_session(
+        root, plan, root / "runs" / "test", participant_number="0",
+        participant_session_number=1, runtime_options=options,
+    )
+    assert not summary.aborted and len(summary.run_results) == len(plan.ordered_entries())
+    results = [result for result in summary.run_results if result.detection is not None]
+    assert results and len(results) == sum(
+        entry.run_spec.detection is not None for entry in plan.ordered_entries()
+    )
+    assert (len(summary.run_results) > len(results)) == mixed
+    for result in results:
+        assert result.detection.hits == 3
+        assert result.playback_cadence.observed_oddball_hz is None
+        assert result.trigger_log[0].frame_index == -1
+        with (root / result.detection.results_file).open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert len(rows) == 3 and rows[0]["visit"] == "1"
+        assert rows[0]["session"] == plan.session_id

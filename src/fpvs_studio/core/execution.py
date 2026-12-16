@@ -538,6 +538,23 @@ class AttentionalBlinkBurstRecord(FPVSBaseModel):
         return self.participant_number in {"0", "00"}
 
 
+class DetectionSummary(FPVSBaseModel):
+    """Trial outcomes. Accuracy excludes interrupted prompts."""
+
+    results_file: str
+    hits: int = Field(ge=0)
+    misses: int = Field(ge=0)
+    false_alarms: int = Field(ge=0)
+    correct_rejections: int = Field(ge=0)
+    omissions: int = Field(ge=0)
+    accuracy: float | None = Field(ge=0, le=1)
+
+    @field_validator("results_file")
+    @classmethod
+    def validate_results_file(cls, value: str) -> str:
+        return validate_project_relative_path(value)
+
+
 class RunExecutionSummary(FPVSBaseModel):
     """Execution result for one `RunSpec` playback."""
 
@@ -568,6 +585,7 @@ class RunExecutionSummary(FPVSBaseModel):
     playback_cadence: PlaybackCadence | None = None
     frame_intervals: list[FrameIntervalRecord] = Field(default_factory=list)
     fixation_target_onsets: list[FixationTargetOnsetRecord] = Field(default_factory=list)
+    detection: DetectionSummary | None = None
     attentional_blink_onsets: list[AttentionalBlinkOnsetRecord] | None = None
     fixation_responses: list[FixationResponseRecord] = Field(default_factory=list)
     fixation_task_summary: FixationTaskSummary | None = None
@@ -583,6 +601,8 @@ class RunExecutionSummary(FPVSBaseModel):
         payload: dict[str, Any] = handler(self)
         if self.randomization is None:
             payload.pop("randomization", None)
+        if self.detection is None:
+            payload.pop("detection", None)
         if self.playback_cadence is None:
             payload.pop("playback_cadence", None)
         return payload

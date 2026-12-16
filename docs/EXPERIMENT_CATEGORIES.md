@@ -20,7 +20,7 @@ projects retain their saved categories and settings.
 
 On experimental, [Explicit detection](GUI_WORKFLOW.md#special-conditions) is an
 FPVS-Oddball image condition. A project can contain just this preset or include
-ordinary conditions alongside it. Projects containing the preset are setup only.
+ordinary conditions alongside it. Each trial ends with a Yes/No question.
 
 Enter the project name and save location on the next page. Studio uses the built-in
 starter settings for the selected category. Author conditions and timing in Setup.

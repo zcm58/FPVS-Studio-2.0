@@ -49,6 +49,7 @@ from fpvs_studio.core.randomization import (
     configured_randomization_seeds,
     effective_randomization_mode,
     generate_randomization_seeds,
+    needs_detection_draw,
     participant_randomization_seeds,
     supports_independent_randomization,
 )
@@ -587,7 +588,7 @@ class ProjectDocument(
     def _randomization_signature(project: ProjectFile) -> tuple[object, ...]:
         session = project.settings.session
         return (supports_independent_randomization(project), session.randomization_mode,
-                session.randomization_modes,
+                session.randomization_modes, needs_detection_draw(project),
                 session.session_seed, session.stimulus_seed, session.fixation_seed,
                 tuple(session.saved_condition_order) if session.saved_condition_order is not None
                 else None)
@@ -655,7 +656,8 @@ class ProjectDocument(
                 return seeds
         seeds = (
             configured_randomization_seeds(self._project)
-            if effective_randomization_mode(self._project) == "fixed" else
+            if effective_randomization_mode(self._project) == "fixed"
+            and not needs_detection_draw(self._project) else
             participant_randomization_seeds(self._project, generate_randomization_seeds())
         )
         self._pending_randomization = (key, signature, seeds)

@@ -168,6 +168,9 @@ def measure_playback_cadence(
 
 
 def _measure_oddball_hz(run_spec: RunSpec, durations: list[float]) -> float | None:
+    if run_spec.detection is not None:
+        # Even equally spaced targets are separated by self-paced questions.
+        return None
     frames = [
         event.frame_index for event in run_spec.trigger_events if event.label == "oddball_onset"
     ]

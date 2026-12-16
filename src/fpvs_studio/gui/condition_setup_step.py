@@ -52,6 +52,7 @@ from fpvs_studio.core.models import (
 )
 from fpvs_studio.core.paths import stimuli_dir
 from fpvs_studio.core.project_separation import SeparatedProjects, separate_legacy_mixed_project
+from fpvs_studio.core.randomization import effective_randomization_modes
 from fpvs_studio.core.task_models import TaskPhase
 from fpvs_studio.core.validation import (
     StimulusRepeatRoleGuidance,
@@ -1202,7 +1203,7 @@ class ConditionSetupStep(QWidget):
             return
 
         self.condition_scope_label.setText(
-            "Explicit detection · Setup only" if recipe else
+            "Explicit detection" if recipe else
             f"Condition {self.condition_list.currentRow() + 1} of {self.condition_list.count()}"
         )
         self.condition_scope_label.setToolTip(condition.name)
@@ -1428,7 +1429,10 @@ class ConditionSetupStep(QWidget):
         current = None if create else self._current_condition()
         if not create and (current is None or current.special_condition is None):
             return
-        dialog = ExplicitDetectionDialog(self, current.special_condition if current else None)
+        dialog = ExplicitDetectionDialog(
+            self, current.special_condition if current else None,
+            project_image_mode=effective_randomization_modes(self._document.project).stimulus,
+        )
         try:
             if not dialog.exec() or dialog.design is None:
                 return

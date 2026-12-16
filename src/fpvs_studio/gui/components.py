@@ -438,12 +438,13 @@ def _system_motion_enabled() -> bool:
     return True
 
 
-def widget_animation_duration(widget: QWidget, maximum_ms: int) -> int:
+def widget_animation_duration(widget: QWidget | None, maximum_ms: int) -> int:
     """Honor Studio and OS motion preferences before starting an animation."""
     app = QApplication.instance()
     if app is not None and app.property("studioReduceMotion"):
         return 0
-    duration = widget.style().styleHint(QStyle.StyleHint.SH_Widget_Animation_Duration, None, widget)
+    style = widget.style() if widget is not None else QApplication.style()
+    duration = style.styleHint(QStyle.StyleHint.SH_Widget_Animation_Duration, None, widget)
     return min(duration, maximum_ms) if duration > 0 and _system_motion_enabled() else 0
 
 
@@ -1330,7 +1331,7 @@ TextRole = Literal[
 ]
 
 
-def mark_trial_role(label: QLabel, present: bool | None) -> None:
+def mark_trial_role(label: QWidget, present: bool | None) -> None:
     """Distinguish target, base-only and unused cells in a trial preview."""
 
     role = None if present is None else "oddball" if present else "base"
@@ -1570,17 +1571,29 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         background-color: {theme.border_soft};
         border: none;
     }}
-    QLabel[trialRole="oddball"] {{
+    QToolButton[trialCell="true"] {{
+        background-color: transparent;
+        border: none;
+        padding: 0;
+        font-size: {FONT_SIZE_BODY}px;
+    }}
+    QLabel[trialRole="oddball"], QToolButton[trialRole="oddball"] {{
         background-color: {theme.primary};
         color: {theme.selected_text};
         border-radius: 4px;
         padding: 0;
     }}
-    QLabel[trialRole="base"] {{
+    QLabel[trialRole="base"], QToolButton[trialRole="base"] {{
         border: 1px solid {theme.border};
         color: {theme.text_primary};
         border-radius: 4px;
         padding: 0;
+    }}
+    QToolButton[trialCell="true"]:enabled:hover, QToolButton[trialCell="true"]:focus {{
+        border: 2px solid {theme.focus_ring};
+    }}
+    QToolButton[trialCell="true"]:checked {{
+        border: 3px solid {theme.focus_ring};
     }}
     QFrame#settings_sidebar {{
         background-color: {theme.surface};

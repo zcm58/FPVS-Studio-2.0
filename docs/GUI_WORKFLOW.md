@@ -641,7 +641,9 @@ Reduce motion applies immediately and persists for this computer in
 `appearance/reduce_motion`. It stops Studio interface transitions and repeating effects,
 including the reminder ticker and progress indicators. The reminder and progress state
 remain visible. With the option off, Studio still honors system motion preferences.
-This setting does not affect experiment presentation, stimulus timing or previews.
+Detection editor motion and the pointer outline on detection questions respect
+this preference. Participant input, authored stimulus timing and stimulus
+previews remain unchanged.
 
 If the theme callback fails, Settings restores the previous selected button and shows
 `Theme could not be saved. Try again.` inline. Successful selection clears that error;
@@ -2530,7 +2532,9 @@ Registered Qt coverage is maintained separately from the default non-Qt checks.
 On experimental, create an FPVS-Oddball project and choose **Conditions → Special
 conditions → Explicit detection…**. Add this as the first and only condition or
 alongside ordinary conditions. Select the Base and Oddball image folders as usual.
-Use **Trial design** to revise the recipe. Cancel leaves the project untouched.
+Use **Trial design** to revise the recipe. Type or paste whole numbers directly
+into the four fields. Clearing a field shows the allowed range and keeps the
+unaffected preview available. Cancel leaves the project untouched.
 
 The default plan contains 40 trials of nine images. In 20 trials, all images come
 from Base. In the other 20, only image 5 comes from Oddball. The preview counts
@@ -2547,36 +2551,76 @@ on either side of the oddball. Image shuffling and fixation sit below these
 patterns. Invalid counts or positions show the allowed range in the affected
 preview. Clearing the question keeps both diagrams visible.
 
-**Trial order** reads left to right, then top to bottom. A filled number marks
-an oddball trial and an outline marks an all-base trial. Hover for the trial
-number and type. Use the arrows to review more than 40 trials. **Shuffle again**
-changes the placement of oddball trials, preserving the two counts and leaving
-image order settings alone. The project saves the order seed for this condition.
-Reopening the editor restores the same sequence. Cancelling discards a reshuffle.
+**Image order** and **Trial order** apply to this condition independently.
+New detection conditions start with **Pseudorandom — same for every participant**
+on both. Display & Session controls the ordinary conditions in a mixed project.
 
-Trial and image shuffling are independent and enabled by default. Without trial
-shuffling the planner spaces target trials evenly. Without image shuffling it
-cycles through each pool in source order. Fixation starts off for this condition.
+- **Pseudorandom** saves the pattern. **Shuffle again** replaces the saved
+  trial pattern when you apply the changes. Cancelling restores the original.
+- **Randomized — new for each participant** draws a fresh pattern at launch.
+  The numbered grid shows an example. **New example** changes only this preview.
+  A retry of the pending launch keeps the same draw.
+- For images, **Sequential — filename or list order** plays each folder in
+  filename order. Number files with leading zeroes to choose the order manually.
+  Base and Oddball restart separately after the last file in each folder.
+- For trials, **Manual — choose trials with an oddball** starts from the visible
+  pattern. Select one filled and one outlined trial to swap their roles, even
+  on different pages. Press Space on a focused trial for keyboard editing.
+  Selecting the same trial again cancels the first selection. Reducing the
+  count keeps the earliest selected trials. New targets fill from the end.
+
+The grid reads left to right, then top to bottom. Filled numbers mark oddball
+trials. Outlined numbers mark all-base trials. Use the arrows to review more
+than 40 trials. Position changes move the dot between slots. Underlines briefly
+mark trials that changed roles. A randomized trial order can change the combined
+image sequence even if the two image pools each repeat their own order.
+
+Fixation starts off for this condition.
 Select one or more response methods. Y/N and mouse clicks start enabled. Gamepad
-is optional. These preferences are saved with the recipe. No buttons are mapped
-and no participant responses are collected in this version.
+is optional. These preferences are saved with the recipe. Timing shows image
+time only. Review shows one condition including all its trials. Save and reopen
+the project on experimental (schema 1.18.0). The simplified Toolbox config
+cannot represent this task. Studio skips that
+handoff for the whole project, including any ordinary conditions in it.
 
-**Setup only.** Save the project in Studio and reopen on experimental (schema
-1.18.0). Timing shows the image time at the selected frequency, excluding answers.
-Review shows one row for the condition. A project containing the preset cannot
-launch a session or export a simplified project config. This prevents losing the
-question or treating a trial series as one continuous stream.
+On Windows, connect the Logitech controller before launch. In **Explicit
+detection**, open **Gamepad setup…** and select the device. Press and release
+the button for Yes, then a different button for No. Each indicator fills
+halfway when assigned and fully when you repeat the press to verify it.
+After verifying both, choose **Save buttons**. This enables Gamepad in the editor. Apply the
+condition and save the project. Button assignments stay on this computer.
+If the device is missing, reconnect it, choose **Refresh** and verify the
+buttons. A project with Gamepad enabled requires that controller at preflight.
+The mapping applies to detection questions. Continue screens still use Space.
+
+After every trial, including the last, the question stays up until the
+participant answers. Moving the pointer over a clickable answer outlines it.
+It clears on exit and resets for each question. The outline gives no accuracy
+feedback. Use a fresh press on an enabled method. Escape interrupts
+the run. A disconnected controller stops collection. Completed answers remain
+in the project under `logs/explicit_detection/`. Each run writes one CSV,
+including in Experiment Test Mode. See [trial results](RUNTIME_EXECUTION.md#explicit-detection)
+for scoring and timing.
 
 For a visible smoke check in both themes, open Setup at 1120×820. Check the editor
 at 720×520 and 810×610. Try seven oddball trials out of 31. Shuffle, check the
 seven filled numbers and confirm the order persists after saving and reopening.
-Raise the total to 43 and check the last three numbers on the second page.
+Change the oddball position twice quickly. Check the final slot, reshuffle,
+then switch pages while the comparison is visible. Repeat with Reduce motion
+on. Raise the total to 43 and check the last three numbers on the second page.
+Switch to Manual, swap two different roles across pages and check that the
+count stays at seven. Switch to Randomized, try New example and confirm that
+switching back to Manual restores the swap. In a detection-only study check
+that Display & Session points to Trial design. In a mixed study confirm that
+the ordinary image order remains editable.
 At 1,000 trials, check the final page, shuffle controls and the full prompt
 on hover. Tab through settings, preview controls, prompt, answers and actions.
 Check error contrast and the allowed ranges after reducing either total.
 Cancel and reopen. Save a gamepad-only preference, reopen the project and duplicate
 the condition. Add an ordinary condition. Check its cycles still work independently
-and that launch reports **Setup only**. See `tests/gui/test_special_conditions.py`.
+and verify a missing controller blocks launch. With Gamepad off, run three
+trials in Experiment Test Mode and check the CSV against the preview. See
+`tests/gui/test_special_conditions.py` and `tests/unit/test_detection_playback.py`.
 
 ### Per-condition stream duration
 

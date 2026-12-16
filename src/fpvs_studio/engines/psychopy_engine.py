@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from importlib import import_module
-from itertools import chain
+from itertools import chain, islice
 from pathlib import Path
 from typing import Any
 
@@ -36,6 +36,7 @@ from fpvs_studio.core.experiment_categories import RETIRED_IMAGE_PAIR_MESSAGE
 from fpvs_studio.core.paths import resolve_project_relative_path
 from fpvs_studio.core.run_spec import FixationEvent, RunSpec, TriggerEvent
 from fpvs_studio.engines.base import (
+    DetectionHooks,
     FixationTutorialAttemptResult,
     PresentationEngine,
     ResolvedTaskStep,
@@ -50,6 +51,7 @@ from fpvs_studio.engines.graphics_readiness import (
     observe_windows_graphics_budget,
     probe_renderer_from_gl,
 )
+from fpvs_studio.engines.psychopy_detection import DetectionPrompt
 from fpvs_studio.engines.psychopy_graphics_lifetime import (
     GraphicsLifetime,
     release_failed_graphics_frames,
@@ -149,6 +151,7 @@ class PsychoPyEngine(PresentationEngine):
         self._visual: Any | None = None
         self._core: Any | None = None
         self._event: Any | None = None
+        self._pointer_fade_ms = 0
         self._keyboard_module: Any | None = None
         self._psychopy_logging: Any | None = None
         self._window: Any | None = None
@@ -491,7 +494,10 @@ class PsychoPyEngine(PresentationEngine):
         *,
         runtime_options: Mapping[str, object] | None = None,
         trigger_backend: TriggerBackend | None = None,
+        detection_hooks: DetectionHooks | None = None,
     ) -> RunExecutionSummary:
+        if (run_spec.detection is None) != (detection_hooks is None):
+            raise ValueError("Detection playback requires a matching response recorder.")
         if trigger_backend is None:
             raise ValueError(
                 "Runtime must supply a connected trigger backend before playback. "
@@ -578,6 +584,18 @@ class PsychoPyEngine(PresentationEngine):
             cache_unique_variant_count = len(resources.stimuli)
             graphics_readiness = prepared.graphics_readiness
             playback_plan = prepared.playback_plan
+            prompt = None
+            trial_count = 1
+            trial_frames = run_spec.display.total_frames
+            if run_spec.detection is not None and detection_hooks is not None:
+                recipe = run_spec.detection
+                trial_count = recipe.trials
+                trial_frames = recipe.images_per_trial * run_spec.display.frames_per_stimulus
+                prompt = DetectionPrompt(
+                    recipe=recipe, hooks=detection_hooks, keyboard=keyboard, window=window,
+                    visual=self._require_visual(), event=self._event, aborted=lambda: self._aborted,
+                    pointer_fade_ms=self._pointer_fade_ms,
+                )
             pre_stream_trigger = next(
                 (event for event in run_spec.trigger_events if event.frame_index == -1), None,
             )
@@ -680,7 +698,7 @@ class PsychoPyEngine(PresentationEngine):
                             -1,
                         )
                         # One neutral flip keeps the condition byte separate from
-                        # the first distractor byte without shifting stream frames.
+                        # the first image marker without shifting stream frames.
                         marker_flip_time = flip()
                         warmup_last_flip_has_timestamp = marker_flip_time is not None
                         warmup_last_flip_time = (
@@ -688,124 +706,148 @@ class PsychoPyEngine(PresentationEngine):
                             if marker_flip_time is not None else run_clock_get_time()
                         )
 
-                    last_flip_time: float | None = None
-                    last_flip_has_timestamp = False
-                    for frame_index, frame_plan in enumerate(playback_plan):
-                        if self._aborted:
-                            break
-                        (
-                            stimulus_draw,
-                            fixation_draw,
-                            trigger_events,
-                            target_onset_events,
-                        ) = frame_plan
-                        if stimulus_draw is not None:
-                            stimulus_draw()
-                        if fixation_draw is not None:
-                            fixation_draw()
+                    frames = enumerate(playback_plan)
+                    for trial in range(1, trial_count + 1):
+                        # End each trial on a measured offset flip. Response time and
+                        # inter-trial work must never extend a stimulus frame interval.
+                        segment = frames if prompt is None else islice(frames, trial_frames)
+                        last_flip_time: float | None = None
+                        last_flip_has_timestamp = False
+                        for frame_index, frame_plan in segment:
+                            if self._aborted:
+                                break
+                            (
+                                stimulus_draw,
+                                fixation_draw,
+                                trigger_events,
+                                target_onset_events,
+                            ) = frame_plan
+                            if stimulus_draw is not None:
+                                stimulus_draw()
+                            if fixation_draw is not None:
+                                fixation_draw()
 
-                        # Trigger writes are the only experiment callbacks on a timed
-                        # flip; fixation timing uses the returned flip timestamp.
-                        for trigger_event in trigger_events:
-                            call_on_flip(
-                                self._emit_trigger,
-                                trigger_backend,
-                                trigger_event.code,
-                                trigger_event.label,
-                                frame_index,
-                            )
-                        flip_time = flip()
-                        current_has_timestamp = flip_time is not None
-                        if current_has_timestamp:
-                            current_time_s = float(flip_time)
-                        else:
-                            current_time_s = run_clock_get_time()
-                            flip_timestamps_complete = False
-                        if frame_index == 0 and current_has_timestamp:
-                            first_stream_flip_time = current_time_s
-                        ab_index = ab_onset_indices.get(frame_index)
-                        if (
-                            ab_index is not None and current_has_timestamp
-                            and first_stream_flip_time is not None
-                        ):
-                            ab_onset_times[ab_index] = current_time_s - first_stream_flip_time
-                        if (
-                            target_onset_events
-                            and current_has_timestamp
-                            and keyboard_flip_time_offset is not None
-                        ):
-                            target_onset_time_s = current_time_s + keyboard_flip_time_offset
-                            raw_fixation_target_onsets.extend(
-                                (
-                                    fixation_event.event_index,
+                            # Trigger writes are the only experiment callbacks on a timed
+                            # flip; fixation timing uses the returned flip timestamp.
+                            for trigger_event in trigger_events:
+                                call_on_flip(
+                                    self._emit_trigger,
+                                    trigger_backend,
+                                    trigger_event.code,
+                                    trigger_event.label,
                                     frame_index,
-                                    target_onset_time_s,
                                 )
-                                for fixation_event in target_onset_events
-                            )
-                        if (
-                            frame_index == 0
-                            and warmup_last_flip_time is not None
-                            and warmup_last_flip_has_timestamp
-                            and current_has_timestamp
-                        ):
-                            stream_onset_interval_s = current_time_s - warmup_last_flip_time
-                        if (
-                            last_flip_time is not None
-                            and last_flip_has_timestamp == current_has_timestamp
-                        ):
-                            raw_frame_intervals[frame_index - 1] = (
-                                current_time_s - last_flip_time
-                            )
-                        last_flip_time = current_time_s
-                        last_flip_has_timestamp = current_has_timestamp
-                        completed_frames = frame_index + 1
+                            flip_time = flip()
+                            current_has_timestamp = flip_time is not None
+                            if current_has_timestamp:
+                                current_time_s = float(flip_time)
+                            else:
+                                current_time_s = run_clock_get_time()
+                                flip_timestamps_complete = False
+                            if frame_index == 0 and current_has_timestamp:
+                                first_stream_flip_time = current_time_s
+                            ab_index = ab_onset_indices.get(frame_index)
+                            if (
+                                ab_index is not None and current_has_timestamp
+                                and first_stream_flip_time is not None
+                            ):
+                                ab_onset_times[ab_index] = current_time_s - first_stream_flip_time
+                            if (
+                                target_onset_events
+                                and current_has_timestamp
+                                and keyboard_flip_time_offset is not None
+                            ):
+                                target_onset_time_s = current_time_s + keyboard_flip_time_offset
+                                raw_fixation_target_onsets.extend(
+                                    (
+                                        fixation_event.event_index,
+                                        frame_index,
+                                        target_onset_time_s,
+                                    )
+                                    for fixation_event in target_onset_events
+                                )
+                            if (
+                                frame_index == 0
+                                and warmup_last_flip_time is not None
+                                and warmup_last_flip_has_timestamp
+                                and current_has_timestamp
+                            ):
+                                stream_onset_interval_s = current_time_s - warmup_last_flip_time
+                            if (
+                                last_flip_time is not None
+                                and last_flip_has_timestamp == current_has_timestamp
+                            ):
+                                raw_frame_intervals[frame_index - 1] = (
+                                    current_time_s - last_flip_time
+                                )
+                            last_flip_time = current_time_s
+                            last_flip_has_timestamp = current_has_timestamp
+                            completed_frames = frame_index + 1
 
-                        if self._aborted:
-                            break
-                        abort_reason = self._capture_response_batch(
-                            get_keys(
-                                keyList=response_keys,
-                                waitRelease=False,
-                                clear=True,
-                            ),
-                            frame_index=frame_index,
-                            raw_responses=raw_responses,
-                            abort_reason=abort_reason,
-                            capture_timestamps=capture_key_timestamps,
-                        )
-                        if self._aborted:
-                            break
-
-                    if completed_frames > 0 and last_flip_time is not None:
-                        # This is an offset boundary, not another compiled frame. It
-                        # removes a continuous final image and closes a final blank_50
-                        # interval without changing the compiled cadence or triggers.
-                        if default_fixation_stim is not None:
-                            default_fixation_stim.draw()
-                        terminal_flip_time = flip()
-                        terminal_has_timestamp = terminal_flip_time is not None
-                        if terminal_has_timestamp:
-                            terminal_time_s = float(terminal_flip_time)
-                        else:
-                            terminal_time_s = run_clock_get_time()
-                            flip_timestamps_complete = False
-                        if last_flip_has_timestamp == terminal_has_timestamp:
-                            raw_frame_intervals[completed_frames - 1] = (
-                                terminal_time_s - last_flip_time
-                            )
-                        if not self._aborted:
+                            if self._aborted:
+                                break
                             abort_reason = self._capture_response_batch(
                                 get_keys(
                                     keyList=response_keys,
                                     waitRelease=False,
                                     clear=True,
                                 ),
-                                frame_index=completed_frames - 1,
+                                frame_index=frame_index,
                                 raw_responses=raw_responses,
                                 abort_reason=abort_reason,
                                 capture_timestamps=capture_key_timestamps,
                             )
+                            if self._aborted:
+                                break
+
+                        if completed_frames > 0 and last_flip_time is not None:
+                            # This is an offset boundary, not another compiled frame. It
+                            # removes a continuous final image and closes a final blank_50
+                            # interval without changing the compiled cadence or triggers.
+                            if default_fixation_stim is not None:
+                                default_fixation_stim.draw()
+                            terminal_flip_time = flip()
+                            terminal_has_timestamp = terminal_flip_time is not None
+                            if terminal_has_timestamp:
+                                terminal_time_s = float(terminal_flip_time)
+                            else:
+                                terminal_time_s = run_clock_get_time()
+                                flip_timestamps_complete = False
+                            if last_flip_has_timestamp == terminal_has_timestamp:
+                                raw_frame_intervals[completed_frames - 1] = (
+                                    terminal_time_s - last_flip_time
+                                )
+                            if not self._aborted:
+                                abort_reason = self._capture_response_batch(
+                                    get_keys(
+                                        keyList=response_keys,
+                                        waitRelease=False,
+                                        clear=True,
+                                    ),
+                                    frame_index=completed_frames - 1,
+                                    raw_responses=raw_responses,
+                                    abort_reason=abort_reason,
+                                    capture_timestamps=capture_key_timestamps,
+                                )
+
+                        if self._aborted or prompt is None or detection_hooks is None:
+                            break
+                        if gc_was_enabled:
+                            gc.enable()
+                        decision = prompt.ask(trial)
+                        # Keep an accepted response even if the next swap fails.
+                        detection_hooks.record(trial, decision)
+                        flip()
+                        if decision.answer is None:
+                            self._aborted = True
+                            abort_reason = "Aborted during the detection question."
+                            break
+                        if trial < trial_count:
+                            if gc_was_enabled:
+                                gc.disable()
+                            if default_fixation_stim is not None:
+                                default_fixation_stim.draw()
+                            flip()
             finally:
                 if gc_was_enabled:
                     gc.enable()

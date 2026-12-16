@@ -19,6 +19,7 @@ from fpvs_studio.core.enums import InterConditionMode, StimulusModality
 from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.run_spec import StimulusEvent, StimulusRole, TriggerEvent
 from fpvs_studio.core.session_plan import InterConditionTransitionSpec
+from fpvs_studio.core.special_conditions import ExplicitDetection, detection_trials
 from fpvs_studio.core.trigger_codes import validate_event_trigger_code
 
 ItemT = TypeVar("ItemT")
@@ -245,6 +246,31 @@ class _ActiveBalancedBag(Generic[ItemT, KeyT]):
         self._remaining.remove(selected_key)
         self._size -= 1
         return self._items[selected_index]
+
+
+def build_detection_sequence(
+    recipe: ExplicitDetection, *, base: list[StimulusScheduleItem],
+    oddball: list[StimulusScheduleItem], image_seed: int, on_frames: int, off_frames: int,
+) -> list[StimulusEvent]:
+    """Keep one condition clock and one ordered image list across response boundaries."""
+
+    pools = [{item.stimulus_id: item for item in pool} for pool in (base, oddball)]
+    if len(pools[0]) != len(base) or len(pools[1]) != len(oddball):
+        raise CompileError("Detection image IDs must be unique within each source.")
+    events: list[StimulusEvent] = []
+    trials = detection_trials(recipe, list(pools[0]), list(pools[1]), image_seed=image_seed)
+    for trial in trials:
+        check_compilation_cancelled(trial.number - 1)
+        for position, identifier in enumerate(trial.images, 1):
+            target = position == trial.oddball_position
+            item = pools[int(target)][identifier]
+            events.append(StimulusEvent(
+                sequence_index=len(events), role="oddball" if target else "base",
+                stimulus_modality=item.stimulus_modality, stimulus_id=item.stimulus_id,
+                image_path=item.image_path, on_start_frame=len(events) * (on_frames + off_frames),
+                on_frames=on_frames, off_frames=off_frames,
+            ))
+    return events
 
 
 def build_stimulus_sequence(
@@ -1006,6 +1032,7 @@ def build_trigger_events(
     oddball_trigger_code: int,
     t2_trigger_code: int | None = None,
     distractor_trigger_code: int | None = None,
+    detection: bool = False,
 ) -> list[TriggerEvent]:
     """Build frame-accurate condition and oddball trigger events."""
 
@@ -1031,6 +1058,7 @@ def build_trigger_events(
     trigger_events: list[TriggerEvent] = [
         TriggerEvent(
             frame_index=(-1 if distractor_trigger_code is not None
+                         or (detection and stimulus_sequence[0].role == "oddball")
                          else stimulus_sequence[0].on_start_frame),
             code=validate_event_trigger_code(
                 condition_trigger_code,

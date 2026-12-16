@@ -47,6 +47,15 @@ def effective_randomization_modes(project: ProjectFile) -> RandomizationModes:
     )
 
 
+def needs_detection_draw(project: ProjectFile) -> bool:
+    """A fresh detection order may be requested even when ordinary images are fixed."""
+
+    return any(
+        recipe is not None and (recipe.image_order == "new" or recipe.trial_order_mode == "new")
+        for recipe in (condition.special_condition for condition in project.conditions)
+    )
+
+
 def participant_randomization_seeds(
     project: ProjectFile, fresh: RandomizationSeeds,
 ) -> RandomizationSeeds:
@@ -54,11 +63,14 @@ def participant_randomization_seeds(
 
     configured = configured_randomization_seeds(project)
     modes = effective_randomization_modes(project)
-    return RandomizationSeeds(**{
-        field: getattr(fresh if getattr(modes, domain) == "new" else configured, field)
-        for domain, field in (("condition_order", "condition_order_seed"),
-                              ("stimulus", "stimulus_seed"), ("fixation", "fixation_seed"))
-    })
+    return RandomizationSeeds(
+        condition_order_seed=(fresh.condition_order_seed if modes.condition_order == "new"
+                              else configured.condition_order_seed),
+        stimulus_seed=(fresh if modes.stimulus == "new" else configured).stimulus_seed,
+        fixation_seed=(fresh if modes.fixation == "new" else configured).fixation_seed,
+        detection_seed=(fresh.stimulus_seed if modes.stimulus != "new"
+                        and needs_detection_draw(project) else None),
+    )
 
 
 def derive_schedule_seed(
@@ -123,6 +135,10 @@ def resolve_randomization_seeds(
             **resolved.model_dump(), "condition_order_seed": condition_order_seed,
         })
     modes = effective_randomization_modes(project)
+    if resolved.detection_seed is not None and (
+        modes.stimulus == "new" or not needs_detection_draw(project)
+    ):
+        raise CompileError("Unexpected independent detection seed.")
     for domain, field in (("condition_order", "condition_order_seed"),
                           ("stimulus", "stimulus_seed"), ("fixation", "fixation_seed")):
         if (getattr(modes, domain) != "new"
@@ -158,6 +174,38 @@ def run_randomization_spec(
     )
 
 
+def detection_order_seeds(
+    project: ProjectFile, condition: Condition, provenance: RunRandomizationSpec | None,
+    run_seed: int,
+) -> tuple[int, int]:
+    """Use the normal stimulus namespace and an independent trial permutation."""
+
+    recipe = condition.special_condition
+    assert recipe is not None
+    index = provenance.condition_presentation_index if provenance else 1
+    fresh_seed = run_seed
+    if provenance is not None and provenance.seeds.detection_seed is not None:
+        fresh_seed = derive_schedule_seed(
+            provenance.seeds.detection_seed, domain="stimulus-order",
+            condition_id=condition.condition_id, presentation_index=index,
+        )
+    image_seed = run_seed
+    if recipe.image_order == "fixed":
+        image_seed = derive_schedule_seed(
+            configured_randomization_seeds(project).stimulus_seed, domain="stimulus-order",
+            condition_id=condition.condition_id, presentation_index=index,
+        )
+    elif recipe.image_order == "new":
+        image_seed = fresh_seed
+    trial_seed = recipe.trial_seed
+    if recipe.trial_order_mode == "new":
+        trial_seed = derive_schedule_seed(
+            fresh_seed, domain="detection-trials", condition_id=condition.condition_id,
+            presentation_index=index,
+        )
+    return image_seed, trial_seed
+
+
 def randomization_protocol_identity(project: ProjectFile) -> dict[str, object] | None:
     """Include fixed authored seeds; fresh seed values are execution provenance only."""
 
@@ -179,4 +227,10 @@ def randomization_protocol_identity(project: ProjectFile) -> dict[str, object] |
                                   ("stimulus", "stimulus_seed"), ("fixation", "fixation_seed"))
             if getattr(modes, domain) == "fixed"
         }
+    if modes.stimulus != "fixed" and any(
+        c.special_condition is not None and c.special_condition.image_order == "fixed"
+        for c in project.conditions
+    ):
+        seeds = configured_randomization_seeds(project)
+        identity["detection_fixed_image_seed"] = seeds.stimulus_seed
     return identity

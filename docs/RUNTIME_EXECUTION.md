@@ -1073,6 +1073,33 @@ authored config.
 Toolbox verifies the metadata and lets the researcher register the raw recording;
 Studio does not start/stop Recorder, read EEG, overwrite raw files or perform HTTP.
 
+## Explicit detection
+
+After each trial's offset flip, runtime drains pending markers and accepts
+a single response. Questions are self-paced. Keyboard, left click and
+Windows controller inputs can be combined. Controller buttons must be
+released before a new press. A missing mapping or controller blocks a
+gamepad-enabled start. Losing the controller at a prompt stops the run.
+
+`logs/explicit_detection/<mode>_<unique id>.csv` is relative to the project.
+It is created separately for each condition run, even with detailed exports
+off. Modes are test, pilot and recording. Rows are flushed after each
+decision. They identify the participant, visit, session, run, condition,
+one-based trial, zero-based inclusive stimulus frame range, prompt, target
+presence and one-based position if present, answer, source, control,
+reaction time in milliseconds, correctness, outcome and image names in order.
+
+Yes with a target is a hit. No with a target is a miss. Yes without a
+target is a false alarm. No without a target is a correct rejection.
+Escape or controller loss at an unanswered question records an omission
+with empty answer, latency and correctness. Unpresented trials have no row.
+`RunExecutionSummary.detection` stores the relative file, counts and fraction
+correct among answered trials, or null accuracy when none were answered.
+
+Reaction time measures prompt flip callback to software input detection.
+Device latency and refresh can influence it. The stimulus cadence excludes
+inter-trial pauses. No periodic oddball frequency is inferred across questions.
+
 ## Fixation logging
 
 With PsychoPy's PTB or ioHub keyboard backend, the engine captures raw response-key and

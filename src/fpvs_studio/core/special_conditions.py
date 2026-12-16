@@ -9,11 +9,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-DRAFT_NOTICE = (
-    "Explicit detection is available for setup only. "
-    "Trial playback and response collection are not available yet."
-)
-
 
 class ExplicitDetection(BaseModel):
     """One question after each short image stream. Image positions are one-based."""
@@ -27,8 +22,10 @@ class ExplicitDetection(BaseModel):
     target_trials: StrictInt = Field(default=20, ge=0, le=1000)
     trial_seed: StrictInt = Field(default=0, ge=0, lt=2**31)
     question: str = Field(default="Did you see fear?", min_length=1, max_length=500)
-    shuffle_trials: StrictBool = True
-    shuffle_images: StrictBool = True
+    trial_order_mode: Literal["fixed", "new", "manual"] = "fixed"
+    manual_targets: tuple[StrictInt, ...] | None = None
+    # An earlier shuffled draft followed the session's image seed policy.
+    image_order: Literal["fixed", "new", "sequential"] | None = "fixed"
     show_fixation: StrictBool = False
     keyboard: StrictBool = True
     mouse: StrictBool = True
@@ -36,12 +33,23 @@ class ExplicitDetection(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def read_percentage_draft(cls, value: Any) -> Any:
-        """The first experimental editor stored only exact whole percentages."""
+    def read_earlier_draft(cls, value: Any) -> Any:
+        """Preserve the earlier shuffle switches and exact whole percentages."""
 
-        if not isinstance(value, dict) or "oddball_percent" not in value:
+        if not isinstance(value, dict):
             return value
-        if "target_trials" in value:
+        data = dict(value)
+        for old, field, enabled, disabled in (
+            ("shuffle_trials", "trial_order_mode", "fixed", "manual"),
+            ("shuffle_images", "image_order", None, "sequential"),
+        ):
+            if old in data:
+                if field in data or type(data[old]) is not bool:
+                    raise ValueError(f"Invalid or conflicting {old} setting.")
+                data[field] = enabled if data.pop(old) else disabled
+        if "oddball_percent" not in data:
+            return data
+        if "target_trials" in data:
             raise ValueError("A trial design cannot specify both a count and a percentage.")
         total = value.get("trials", 40)
         percent = value["oddball_percent"]
@@ -50,7 +58,6 @@ class ExplicitDetection(BaseModel):
         count, remainder = divmod(total * percent, 100)
         if remainder:
             raise ValueError("The saved oddball percentage gives a partial trial.")
-        data = dict(value)
         del data["oddball_percent"]
         data["target_trials"] = count
         return data
@@ -61,6 +68,11 @@ class ExplicitDetection(BaseModel):
             raise ValueError("The oddball position must fit within the trial.")
         if self.target_trials > self.trials:
             raise ValueError("Trials with an oddball cannot exceed the total number of trials.")
+        if self.manual_targets is not None:
+            if (self.trial_order_mode != "manual" or len(self.manual_targets) != self.target_trials
+                    or len(set(self.manual_targets)) != self.target_trials
+                    or any(not 1 <= index <= self.trials for index in self.manual_targets)):
+                raise ValueError("Select the requested number of distinct trials with an oddball.")
         if not (self.keyboard or self.mouse or self.gamepad):
             raise ValueError("Choose at least one way to answer.")
         return self
@@ -72,18 +84,35 @@ class ExplicitDetection(BaseModel):
     def trial_order(self, seed: int | None = None) -> tuple[bool, ...]:
         """Distribute exactly the chosen number, then optionally shuffle the flags."""
 
+        if self.manual_targets is not None:
+            targets = set(self.manual_targets)
+            return tuple(i in targets for i in range(1, self.trials + 1))
         count = self.target_trials
         flags = [
             (index + 1) * count // self.trials != index * count // self.trials
             for index in range(self.trials)
         ]
-        if self.shuffle_trials:
+        if self.trial_order_mode != "manual":
             seed = self.trial_seed if seed is None else seed
             random.Random(f"detection:trials:{seed}").shuffle(flags)
         return tuple(flags)
 
     def is_oddball(self, position: int, *, target_present: bool) -> bool:
         return target_present and position == self.oddball_position
+
+
+def fit_manual_targets(
+    targets: tuple[int, ...], trials: int, count: int,
+) -> tuple[int, ...]:
+    """Keep existing positions first. Fill new targets from the end of the trial list."""
+
+    kept = {index for index in targets if index <= trials}
+    if len(kept) < count:
+        for index in range(trials, 0, -1):
+            kept.add(index)
+            if len(kept) == count:
+                break
+    return tuple(sorted(kept)[:count])
 
 
 @dataclass(frozen=True)
@@ -120,8 +149,9 @@ def detection_trials(
         raise ValueError("Choose base images for these trials.")
     if recipe.target_trials and not oddball:
         raise ValueError("Choose oddball images for these trials.")
-    bases = _deck(base, seed=f"detection:base:{image_seed}", shuffle=recipe.shuffle_images)
-    targets = _deck(oddball, seed=f"detection:target:{image_seed}", shuffle=recipe.shuffle_images)
+    shuffle = recipe.image_order != "sequential"
+    bases = _deck(base, seed=f"detection:base:{image_seed}", shuffle=shuffle)
+    targets = _deck(oddball, seed=f"detection:target:{image_seed}", shuffle=shuffle)
     for number, present in enumerate(recipe.trial_order(trial_seed), start=1):
         position = recipe.oddball_position if present else None
         images = tuple(

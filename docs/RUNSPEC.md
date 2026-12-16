@@ -139,6 +139,34 @@ compilation, runtime preflight rejects old runs, and direct engine launch reject
 before opening a window. No image-pair compiler or ISI authoring route remains.
 Native character streams use `AttentionalBlinkStreamRunSpec` and onset-to-onset SOAs.
 
+## Explicit detection
+
+RunSpec 1.8.0 carries the resolved `detection` recipe. Manual trial order uses
+the one-based `manual_targets` list. Older unshuffled trials without a list
+use even spacing. Pseudorandom trials use the authored trial seed. Randomized
+trials replace that seed on the run copy only, using a separate
+`detection-trials` draw for the condition and presentation.
+
+`detection_image_seed` records the actual image draw. Older runs use the
+run seed. Sequential images follow the standard source filename order.
+Pseudorandom images use the configured stimulus root and Randomized images
+use the pending participant draw. Both use the normal `stimulus-order`
+namespace. When the session fixes ordinary image order, a fresh detection
+draw is carried in the optional `detection_seed` of the resolved seed
+snapshot. The three ordinary roots are unchanged. Each pool is exhausted
+before reuse and shuffled pools avoid repeating a file across passes.
+The total count of oddball trials stays exact in every mode.
+
+Split the flat sequence every `images_per_trial` images. One-based position
+`oddball_position` is an oddball only on a target-present trial. All other
+positions are base images. The cycle count records the exact target count.
+Ordinary protocol frequency fields do not define target placement here.
+Total frames cover image presentation only. Each actual target has an
+oddball marker, with a single condition start on frame zero or on the
+preceding flip (frame −1) if the very first image is an oddball.
+Optional fixation is a static cross. There are no fixation targets or
+fixation accuracy responses during these trials.
+
 ## Main fields
 
 ### `DisplayRunSpec`

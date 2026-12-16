@@ -294,6 +294,17 @@ Use the registered `test_participant_playback.py`, `test_participant_input.py`
 and `test_participant_pages.py` for visible Qt coverage and
 `test_participant_engine.py` for the worker and graphics lifetime.
 
+## Explicit detection trials
+
+A detection RunSpec requires runtime-provided `DetectionHooks`. PsychoPy
+retains the native window, keyboard and prepared image resources for the
+condition. Each trial closes on its own offset flip. Trigger draining,
+the self-paced prompt, answer recording and preparation for the next
+trial take place outside measured image intervals. The engine returns
+a raw decision to runtime. Only runtime scores and writes the response.
+Regular participant pages before and after the condition keep the existing
+Qt handoff. Ordinary conditions require no hooks.
+
 ## Modular task rendering
 
 The following details describe the PsychoPy renderer. For live Windows GUI

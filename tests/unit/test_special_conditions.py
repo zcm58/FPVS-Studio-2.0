@@ -3,13 +3,14 @@
 import pytest
 from pydantic import ValidationError
 
-from fpvs_studio.core.compiler import CompileError, compile_run_spec, compile_session_plan
+from fpvs_studio.core.compiler import compile_run_spec, compile_session_plan
 from fpvs_studio.core.condition_timing import (
     propose_condition_timing,
     resolve_condition_stream_timing,
 )
-from fpvs_studio.core.models import ProjectFile
+from fpvs_studio.core.models import ProjectFile, RandomizationModes, RandomizationSeeds
 from fpvs_studio.core.project_config import ProjectConfigError, export_project_config
+from fpvs_studio.core.randomization import participant_randomization_seeds
 from fpvs_studio.core.special_conditions import ExplicitDetection, detection_trials
 from fpvs_studio.core.validation import condition_stimulus_repeat_guidance
 
@@ -24,7 +25,8 @@ def _trials(design, trial_seed=1, image_seed=2):
 def test_default_exact_roles_and_question_after_each_trial():
     recipe = ExplicitDetection()
     trials = _trials(recipe)
-    assert recipe.shuffle_trials and recipe.shuffle_images and not recipe.show_fixation
+    assert recipe.trial_order_mode == recipe.image_order == "fixed"
+    assert not recipe.show_fixation
     assert len(trials) == 40 and sum(t.oddball_position == 5 for t in trials) == 20
     roles = [image.split("-")[0] for t in trials for image in t.images]
     assert roles.count("base") == 340 and roles.count("fear") == 20
@@ -51,6 +53,10 @@ def test_independent_randomization_and_unshuffled_order():
     fixed = ExplicitDetection(shuffle_images=False, shuffle_trials=False)
     assert _trials(fixed) == _trials(fixed, trial_seed=98, image_seed=99)
     assert fixed.trial_order(0) == (False, True) * 20
+    assert fixed.image_order == "sequential" and fixed.trial_order_mode == "manual"
+    legacy = ExplicitDetection.model_validate({"shuffle_trials": True, "shuffle_images": True})
+    assert legacy.image_order is None and legacy.trial_order_mode == "fixed"
+    assert ExplicitDetection.model_validate_json(legacy.model_dump_json()) == legacy
     assert _trials(fixed)[0].images == tuple(f"base-{i}" for i in range(9))
 
 
@@ -114,11 +120,108 @@ def test_draft_timing_and_guardrails(multi_condition_project):
     assert [row.presentation_count for row in rows[:2]] == [340, 20]
     with pytest.raises(ValueError, match="number of trials"):
         propose_condition_timing(project, cycle_counts={condition.condition_id: 24}, refresh_hz=60)
-    with pytest.raises(CompileError, match="setup only"):
-        compile_run_spec(project, condition_id=condition.condition_id, refresh_hz=60)
-    with pytest.raises(CompileError, match="setup only"):
-        compile_session_plan(project, refresh_hz=60)
+    run = compile_run_spec(project, condition_id=condition.condition_id, refresh_hz=60)
+    assert run.detection == condition.special_condition
+    assert not run.fixation.show_cross and not run.fixation_events
+    assert len(run.stimulus_sequence) == 360 and len(run.trigger_events) == 21
+    assert tuple(e.role == "oddball" for e in run.stimulus_sequence[4::9]) == (
+        run.detection.trial_order()
+    )
+    plan = compile_session_plan(project, refresh_hz=60)
+    assert {e.condition_id for e in plan.ordered_entries() if e.run_spec.detection} == {
+        condition.condition_id
+    }
     with pytest.raises(ProjectConfigError, match="Explicit detection"):
         export_project_config(project, None)
     normal = project.conditions[1]
     assert compile_run_spec(project, condition_id=normal.condition_id, refresh_hz=60)
+
+
+@pytest.mark.parametrize("count", [0, 3, 7])
+def test_frame_zero_detection_and_static_cross(multi_condition_project, count):
+    from fpvs_studio.runtime.preflight import _validate_trigger_timing
+
+    project = multi_condition_project
+    condition = project.conditions[0]
+    condition.special_condition = ExplicitDetection(
+        trials=7, target_trials=count, images_per_trial=3, oddball_position=1,
+        show_fixation=True, shuffle_trials=False,
+    )
+    run = compile_run_spec(project, condition_id=condition.condition_id, refresh_hz=60)
+    assert run.fixation.show_cross and not run.fixation.accuracy_task_enabled
+    assert run.trigger_events[0].frame_index == (-1 if count == 7 else 0)
+    assert len(run.trigger_events) == count + 1
+    _validate_trigger_timing(run)
+    assert type(run).model_validate_json(run.model_dump_json()) == run
+    run.stimulus_sequence[1].role = "oddball"
+    with pytest.raises(ValidationError, match="trial order"):
+        type(run).model_validate_json(run.model_dump_json())
+
+
+@pytest.mark.parametrize("invalid", [
+    {"manual_targets": [1, 2]}, {"trial_order_mode": "manual", "manual_targets": [1]},
+    {"trial_order_mode": "manual", "manual_targets": [1, 1]},
+    {"trial_order_mode": "manual", "manual_targets": [1, 5]},
+    {"trial_order_mode": "manual", "manual_targets": [0, 1]},
+    {"trial_order_mode": "manual", "manual_targets": [True, 2]},
+    {"image_order": "fixed", "shuffle_images": True}, {"shuffle_trials": "false"},
+    {"image_order": "unknown"},
+])
+def test_invalid_manual_or_ambiguous_order(invalid):
+    with pytest.raises(ValidationError):
+        ExplicitDetection(trials=4, target_trials=2, **invalid)
+
+
+@pytest.mark.parametrize("session_mode", ["fixed", "new", "sequential"])
+@pytest.mark.parametrize("image_mode", ["fixed", "new", "sequential"])
+@pytest.mark.parametrize("trial_mode", ["fixed", "new", "manual"])
+def test_mixed_visit_orders_are_independent(
+    multi_condition_project, session_mode, image_mode, trial_mode,
+):
+    project = multi_condition_project
+    modes = RandomizationModes(stimulus=session_mode, fixation="fixed", condition_order="fixed")
+    project.settings.session = project.settings.session.model_copy(update={
+        "session_seed": 33, "stimulus_seed": 76, "fixation_seed": 151,
+        "randomization_mode": modes.aggregate, "randomization_modes": modes, "block_count": 1,
+    })
+    condition = project.conditions[0]
+    manual = (1, 3, 8, 9, 11, 12) if trial_mode == "manual" else None
+    condition.special_condition = ExplicitDetection(
+        trials=12, target_trials=6, manual_targets=manual, trial_order_mode=trial_mode,
+        image_order=image_mode, trial_seed=71,
+    )
+    project = ProjectFile.model_validate_json(project.model_dump_json())
+
+    def visit(seed):
+        roots = participant_randomization_seeds(project, RandomizationSeeds(
+            condition_order_seed=seed, fixation_seed=seed, stimulus_seed=seed,
+        ))
+        plan = compile_session_plan(project, refresh_hz=60, resolved_seeds=roots)
+        runs = [entry.run_spec for entry in plan.ordered_entries()]
+        detection = next(run for run in runs if run.detection)
+        ordinary = next(run for run in runs if not run.detection)
+        assert type(detection).model_validate_json(detection.model_dump_json()) == detection
+        return detection, ordinary
+
+    a, first = visit(423)
+    b, second = visit(931)
+    assert (first.stimulus_sequence != second.stimulus_sequence) == (session_mode == "new")
+    assert first.fixation_events == second.fixation_events
+    assert (a.detection.trial_order() != b.detection.trial_order()) == (trial_mode == "new")
+    assert sum(a.detection.trial_order()) == sum(b.detection.trial_order()) == 6
+    if manual:
+        assert tuple(i for i, v in enumerate(a.detection.trial_order(), 1) if v) == manual
+    if trial_mode != "new":
+        assert a.detection.trial_order() == condition.special_condition.trial_order()
+    for role in ("base", "oddball"):
+        left = [e.image_path for e in a.stimulus_sequence if e.role == role]
+        right = [e.image_path for e in b.stimulus_sequence if e.role == role]
+        if role == "base":
+            assert (left != right) == (image_mode == "new")
+        if image_mode != "new":
+            assert left == right
+        if image_mode == "sequential":
+            pool = sorted(set(left))
+            assert left == [pool[i % len(pool)] for i in range(len(left))]
+    assert a == visit(423)[0]
+    assert project.conditions[0].special_condition == condition.special_condition

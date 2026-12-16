@@ -31,6 +31,7 @@ from fpvs_studio.core.compiler_presentation import (
     build_interleaved_text_height_values,
 )
 from fpvs_studio.core.compiler_schedules import (
+    build_detection_sequence,
     build_stimulus_sequence,
     build_trigger_events,
     compile_transition_spec,
@@ -85,6 +86,7 @@ from fpvs_studio.core.models import (
 from fpvs_studio.core.presentation import resolve_pre_stream_fixation_seconds
 from fpvs_studio.core.randomization import (
     RANDOMIZATION_ALGORITHM_VERSION,
+    detection_order_seeds,
     effective_randomization_mode,
     resolve_randomization_seeds,
     run_randomization_spec,
@@ -109,7 +111,6 @@ from fpvs_studio.core.session_ordering import (
     validate_condition_presentation_counts,
 )
 from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan
-from fpvs_studio.core.special_conditions import DRAFT_NOTICE
 from fpvs_studio.core.task_models import TaskPhase, task_requires_text_alignment_schema
 from fpvs_studio.core.trigger_codes import validate_oddball_trigger_code_policy
 from fpvs_studio.preprocessing.models import StimulusManifest
@@ -137,8 +138,6 @@ def compile_run_spec(
     except ValueError as exc:
         raise CompileError(str(exc)) from exc
     condition = select_condition(project, condition_id)
-    if condition.special_condition is not None:
-        raise CompileError(DRAFT_NOTICE)
     randomization = None
     if resolved_seeds is not None or project.settings.session.randomization_mode is not None:
         if not supports_independent_randomization(project, [condition]):
@@ -215,7 +214,20 @@ def _compile_prepared_run(
     presentation = prepared.presentation.model_copy(deep=True)
     resolved_role_presentations = prepared.role_presentations
     attentional_blink: AttentionalBlinkStreamRunSpec | None = None
-    if isinstance(condition.attentional_blink, AttentionalBlinkStreamSettings):
+    recipe = condition.special_condition
+    detection_image_seed = None
+    if recipe is not None:
+        detection_image_seed, trial_seed = detection_order_seeds(
+            project, condition, randomization, random_seed,
+        )
+        if recipe.trial_order_mode == "new":
+            recipe = recipe.model_copy(update={"trial_seed": trial_seed})
+        stimulus_sequence = build_detection_sequence(
+            recipe, base=inputs.stimulus_items(base_set, condition.stimulus_variant),
+            oddball=inputs.stimulus_items(oddball_set, condition.stimulus_variant),
+            image_seed=detection_image_seed, on_frames=on_frames, off_frames=off_frames,
+        )
+    elif isinstance(condition.attentional_blink, AttentionalBlinkStreamSettings):
         stimulus_sequence, attentional_blink, presentation = (
             compile_attentional_blink_stream_sequence(
                 project, condition, base_set=base_set, t1_set=oddball_set,
@@ -249,6 +261,12 @@ def _compile_prepared_run(
         )
 
     fixation_settings = project.settings.fixation_task
+    if recipe is not None:
+        fixation_settings = fixation_settings.model_copy(update={
+            "show_cross": recipe.show_fixation, "enabled": False,
+            "participant_tutorial_enabled": False, "accuracy_task_enabled": False,
+        })
+        realized_target_count = 0
     target_duration_frames = milliseconds_to_frames(
         fixation_settings.target_duration_ms,
         refresh_hz,
@@ -270,7 +288,7 @@ def _compile_prepared_run(
     )
     count_rng = (random.Random(randomization.fixation_count_seed)
                  if randomization is not None else run_rng)
-    if randomization is not None and realized_target_count is not None:
+    if recipe is None and randomization is not None and realized_target_count is not None:
         expected_count = resolve_realized_target_count(
             fixation_settings, rng=random.Random(randomization.fixation_count_seed),
             previous_count=None, max_supported_count=max_supported_count,
@@ -342,7 +360,9 @@ def _compile_prepared_run(
     )
 
     return RunSpec(
+        detection=recipe, detection_image_seed=detection_image_seed,
         schema_version=(
+            "1.8.0" if recipe is not None else
             "1.7.0" if randomization is not None else
             "1.6.0" if condition.stream_duration_seconds is not None else "1.3.0"
             if isinstance(attentional_blink, AttentionalBlinkStreamRunSpec)
@@ -421,6 +441,7 @@ def _compile_prepared_run(
         fixation_events=fixation_events,
         trigger_events=build_trigger_events(
             stimulus_sequence=stimulus_sequence,
+            detection=recipe is not None,
             condition_trigger_code=condition.trigger_code,
             oddball_trigger_code=_project_oddball_trigger_code(project),
             t2_trigger_code=(attentional_blink.t2_trigger_code if attentional_blink else None),
@@ -500,8 +521,6 @@ def _compile_session_plan(
     except ValueError as exc:
         raise CompileError(str(exc)) from exc
     selected_conditions = select_conditions(project, condition_ids)
-    if any(item.special_condition is not None for item in selected_conditions):
-        raise CompileError(DRAFT_NOTICE)
     try:
         validate_condition_presentation_counts(project, selected_conditions)
     except ValueError as exc:
@@ -686,15 +705,18 @@ def _compile_session_plan(
                 min_gap_frames=min_gap_frames,
             )
             try:
-                realized_target_count = resolve_realized_target_count(
-                    fixation_settings,
-                    rng=(random.Random(randomization.fixation_count_seed)
-                         if randomization is not None else block_rng),
-                    previous_count=(None if randomization is not None
-                                    else previous_realized_target_count),
-                    max_supported_count=max_supported_count,
-                )
-                if (randomization is not None and fixation_settings.enabled
+                realized_target_count = 0
+                if condition.special_condition is None:
+                    realized_target_count = resolve_realized_target_count(
+                        fixation_settings,
+                        rng=(random.Random(randomization.fixation_count_seed)
+                             if randomization is not None else block_rng),
+                        previous_count=(None if randomization is not None
+                                        else previous_realized_target_count),
+                        max_supported_count=max_supported_count,
+                    )
+                if (condition.special_condition is None and randomization is not None
+                        and fixation_settings.enabled
                         and fixation_settings.target_count_mode == "randomized"
                         and fixation_settings.no_immediate_repeat_count
                         and realized_target_count == previous_realized_target_count):
@@ -777,7 +799,8 @@ def _compile_session_plan(
                     ),
                 )
             )
-            if fixation_settings.enabled and fixation_settings.target_count_mode == "randomized":
+            if (condition.special_condition is None and fixation_settings.enabled
+                    and fixation_settings.target_count_mode == "randomized"):
                 previous_realized_target_count = realized_target_count
             global_order_index += 1
 

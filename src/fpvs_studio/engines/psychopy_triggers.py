@@ -18,6 +18,11 @@ def build_trigger_lookup(run_spec: RunSpec) -> dict[int, tuple[TriggerEvent, ...
         isinstance(timing, AttentionalBlinkStreamRunSpec)
         and timing.distractor_trigger_code is not None
     )
+    detection_starts_on_target = (
+        run_spec.detection is not None
+        and bool(run_spec.stimulus_sequence)
+        and run_spec.stimulus_sequence[0].role == "oddball"
+    )
     for trigger_event in run_spec.trigger_events:
         validate_event_trigger_code(trigger_event.code, label=trigger_event.label)
         if not trigger_event.label.strip():
@@ -25,14 +30,16 @@ def build_trigger_lookup(run_spec: RunSpec) -> dict[int, tuple[TriggerEvent, ...
         if trigger_event.frame_index < 0 and (
             trigger_event.frame_index != -1
             or trigger_event.label != "condition_start"
-            or not distractor_markers
+            or not (distractor_markers or detection_starts_on_target)
         ):
-            raise ValueError("Only an opted-in AB condition marker may use pre-stream frame -1.")
+            raise ValueError("Only a condition with a frame-zero event may start on frame -1.")
         if trigger_event.frame_index in trigger_lookup:
             raise ValueError(
                 "A compiled display frame may contain at most one trigger marker."
             )
         trigger_lookup.setdefault(trigger_event.frame_index, []).append(trigger_event)
+    if detection_starts_on_target and -1 not in trigger_lookup:
+        raise ValueError("An initial oddball requires a separate pre-stream condition marker.")
     if distractor_markers and -1 not in trigger_lookup:
         raise ValueError("AB distractor markers require a separate pre-stream condition marker.")
     return {frame_index: tuple(events) for frame_index, events in trigger_lookup.items()}

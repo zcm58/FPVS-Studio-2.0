@@ -3,7 +3,7 @@
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget
 from tests.gui.helpers import assert_visible_children_within_parent
 
 from fpvs_studio.core.special_conditions import ExplicitDetection, detection_trials
@@ -46,23 +46,23 @@ def test_editor_bounds_and_recovery(qtbot, color, size):
     assert dialog.preview.isVisible()
     assert dialog.width() == size[0] and dialog.height() == size[1]
     assert_visible_children_within_parent(dialog)
-    dialog.numbers["trials"].setValue(41)
+    dialog.numbers["trials"].setText("41")
     assert dialog.design.target_trials == 20
     assert dialog.order_preview.next.isVisible()
-    dialog.numbers["trials"].setValue(19)
+    dialog.numbers["trials"].setText("19")
     assert not dialog.apply.isEnabled()
     QApplication.processEvents()
     assert "cannot exceed" in dialog.error.text()
     assert contrast_ratio(dialog.error.palette().windowText().color().name(), color) >= 4.5
     assert dialog.preview.isVisible() and dialog.order_preview.hint.isVisible()
     assert "19" in dialog.order_preview.hint.text()
-    dialog.numbers["trials"].setValue(20)
-    dialog.numbers["images_per_trial"].setValue(3)
+    dialog.numbers["trials"].setText("20")
+    dialog.numbers["images_per_trial"].setText("3")
     assert not dialog.apply.isEnabled()
     assert dialog.position_hint.isVisible()
     assert "3" in dialog.position_hint.text()
     assert len(dialog.order_preview.order) == 20
-    dialog.numbers["oddball_position"].setValue(2)
+    dialog.numbers["oddball_position"].setText("2")
     dialog.options["keyboard"].setChecked(False)
     dialog.options["mouse"].setChecked(False)
     assert not dialog.apply.isEnabled()
@@ -75,6 +75,54 @@ def test_editor_bounds_and_recovery(qtbot, color, size):
     dialog.question.setText("Did you see the target?")
     assert dialog.design.gamepad and dialog.apply.isEnabled()
     assert_visible_children_within_parent(dialog)
+
+
+def test_design_fields_accept_only_typed_or_pasted_digits(qtbot):
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = ExplicitDetectionDialog(parent)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    QApplication.processEvents()
+    initial = dialog.design
+    action_rect = dialog.apply.geometry()
+    for key, field in dialog.numbers.items():
+        assert isinstance(field, QLineEdit)
+        field.setFocus()
+        field.selectAll()
+        qtbot.keyClicks(field, "word+-.")
+        assert field.text() == field.selectedText() and dialog.design == initial
+        qtbot.keyClick(field, Qt.Key.Key_Up)
+        assert dialog.design == initial
+        field.clear()
+        QApplication.processEvents()
+        assert dialog.apply.geometry() == action_rect
+        assert not dialog.apply.isEnabled() and dialog.design is None
+        assert dialog.preview.isVisible() == (key in ("trials", "target_trials"))
+        assert dialog.order_preview.hint.isVisible() == dialog.preview.isVisible()
+        qtbot.keyClicks(field, str(getattr(initial, key)))
+        assert dialog.design == initial
+
+    trials = dialog.numbers["trials"]
+    # Exercise a paste as one edit without disturbing the workstation clipboard.
+    trials.selectAll()
+    trials.insert("200 trials")
+    assert trials.text() == "40" and dialog.design == initial
+    trials.selectAll()
+    trials.insert("10000")
+    assert dialog.design is None and not dialog.apply.isEnabled()
+    assert "1000" in dialog.order_preview.hint.text()
+    trials.selectAll()
+    trials.insert("1000")
+    assert dialog.design.trials == 1000
+
+    dialog.numbers["target_trials"].setText("0")
+    assert dialog.design.target_trials == 0
+    dialog.numbers["oddball_position"].setText("0")
+    assert dialog.design is None and dialog.position_hint.isVisible()
+    assert len(dialog.order_preview.order) == 1000
+    dialog.numbers["oddball_position"].setText("9")
+    assert dialog.apply.isEnabled() and dialog.design.oddball_position == 9
 
 
 def test_numbered_order_matches_planner_and_retains_shuffle(qtbot, monkeypatch):
@@ -107,13 +155,13 @@ def test_numbered_order_matches_planner_and_retains_shuffle(qtbot, monkeypatch):
     preview.shuffle.click()
     changed = preview.order
     assert changed != initial.trial_order() and sum(changed) == 11
-    dialog.options["shuffle_images"].click()
+    dialog.image_order.setCurrentIndex(dialog.image_order.findData("sequential"))
     dialog.question.setText("Was there a fearful face?")
     assert preview.order == changed
-    dialog.options["shuffle_trials"].click()
+    dialog.trial_order.setCurrentIndex(dialog.trial_order.findData("manual"))
     assert not preview.shuffle.isEnabled()
-    assert preview.order == initial.model_copy(update={"shuffle_trials": False}).trial_order()
-    dialog.options["shuffle_trials"].click()
+    assert preview.order == changed
+    dialog.trial_order.setCurrentIndex(dialog.trial_order.findData("fixed"))
     assert preview.order == changed
     restored = ExplicitDetection.model_validate_json(dialog.design.model_dump_json())
     assert restored.trial_order() == changed
@@ -136,15 +184,15 @@ def test_trial_order_extremes_and_last_page(qtbot):
     QApplication.processEvents()
     assert preview.cells[-1].text() == "1000"
     assert preview.range_label.text() == "961–1000"
-    for widget in (preview.range_label, preview.shuffle, dialog.options["shuffle_trials"]):
+    for widget in (preview.range_label, preview.shuffle, dialog.trial_order):
         assert widget.width() >= widget.sizeHint().width(), widget.text()
     assert preview.cells[-1].width() >= preview.cells[-1].fontMetrics().horizontalAdvance("1000")
-    dialog.numbers["target_trials"].setValue(1000)
+    dialog.numbers["target_trials"].setText("1000")
     assert all(preview.order) and not preview.shuffle.isEnabled()
     assert preview.cells[-1].accessibleName() == "Trial 1000 · With oddball"
     assert_visible_children_within_parent(dialog)
-    dialog.numbers["target_trials"].setValue(7)
-    dialog.numbers["trials"].setValue(31)
+    dialog.numbers["target_trials"].setText("7")
+    dialog.numbers["trials"].setText("31")
     assert sum(preview.order) == 7 and len(preview.order) == 31
     assert not preview.next.isVisible() and preview.cells[0].text() == "1"
     assert preview.shuffle.isEnabled()
@@ -164,11 +212,10 @@ def test_tab_order_and_reshuffle_in_long_study(qtbot):
     assert dialog.question.toolTip() == initial.question
     assert dialog.question.cursorPosition() == 0
     controls = [
-        *dialog.numbers.values(), dialog.options["shuffle_images"],
-        dialog.options["show_fixation"], preview.previous, preview.next,
-        dialog.options["shuffle_trials"], preview.shuffle, dialog.question,
+        *dialog.numbers.values(), dialog.options["show_fixation"], dialog.image_order,
+        dialog.trial_order, preview.shuffle, preview.previous, preview.next, dialog.question,
         dialog.options["keyboard"], dialog.options["mouse"], dialog.options["gamepad"],
-        dialog.cancel, dialog.apply,
+        dialog.gamepad_setup, dialog.cancel, dialog.apply,
     ]
     controls[0].setFocus()
     for current, following in zip(controls, controls[1:], strict=False):
@@ -224,7 +271,8 @@ def test_add_edit_cancel_and_reopen(qtbot, tmp_path, monkeypatch, mixed):
     reopened = ProjectDocument.open_existing(document.project_root)
     assert reopened.get_condition(key).special_condition == edited
     assert reopened.project.schema_version.value == "1.18.0"
-    assert _launcher_readiness_report(reopened, refresh_hz=60).status_label == "Setup only"
+    report = _launcher_readiness_report(reopened, refresh_hz=60)
+    assert report.status_label == "Missing Required Assets"
     table = ConditionTimingTable(reopened)
     qtbot.addWidget(table)
     assert table.cycle_spins[key].text() == "20 trials"
@@ -240,3 +288,263 @@ def test_add_edit_cancel_and_reopen(qtbot, tmp_path, monkeypatch, mixed):
     assert edited.question in rows[0].stream.tooltip
     clone = reopened.duplicate_condition(key)
     assert reopened.get_condition(clone).special_condition == edited
+
+
+def test_gamepad_setup_verifies_both_buttons_before_saving(qtbot, monkeypatch):
+    from fpvs_studio.gui import gamepad_dialog as gui
+
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    device = gui.Gamepad(0, "Logitech", "test", 10)
+    devices = []
+    monkeypatch.setattr(gui, "connected_gamepads", lambda: devices.copy())
+    monkeypatch.setattr(gui.GamepadDialog, "isActiveWindow", lambda _: True)
+    saved = []
+    monkeypatch.setattr(gui, "save_mapping", saved.append)
+    dialog = gui.GamepadDialog(parent)
+    qtbot.addWidget(dialog)
+    assert not dialog.picker.isEnabled() and not dialog.reset.isEnabled()
+    devices.append(device)
+    dialog._refresh()
+    assert dialog.picker.isEnabled() and dialog.reset.isEnabled()
+    dialog.timer.stop()
+    dialog.show()
+    for mask in (1, 0, 1, 1, 0, 1, 0, 4, 0, 4, 0, 1, 0, 4):
+        assert not dialog.save.isEnabled()
+        monkeypatch.setattr(gui.Gamepad, "read", lambda _, value=mask: value)
+        dialog._poll()
+    assert dialog.save.isEnabled()
+    dialog.save.click()
+    assert len(saved) == 1 and (saved[0].yes, saved[0].no) == (1, 3)
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+def test_saved_detection_project_reaches_session_launcher(qtbot, tmp_path, monkeypatch, mixed):
+    from PIL import Image
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Pilot")
+    document.update_display_settings(preferred_refresh_hz=60)
+    special = document.create_condition(special=ExplicitDetection())
+    conditions = [special]
+    if mixed:
+        conditions.append(document.create_condition(name="Ordinary"))
+    for role in ("base", "oddball"):
+        source = tmp_path / role
+        source.mkdir()
+        for index in range(4):
+            Image.new("RGB", (64, 64), (index, 1, int(role == "base"))).save(
+                source / f"{role}-{index}.png",
+            )
+        for key in conditions:
+            document.import_condition_stimulus_folder(key, role=role, source_dir=source)
+    document.save()
+    reopened = ProjectDocument.open_existing(document.project_root)
+    reopened.set_experiment_test_mode_enabled(True)
+    assert _launcher_readiness_report(reopened, refresh_hz=60).status_label.startswith("Ready")
+    plan = reopened.compile_session(refresh_hz=60)
+    launches = []
+
+    def capture(root, session, **kwargs):
+        launches.append((root, session, kwargs["launch_settings"]))
+        return object()
+
+    monkeypatch.setattr("fpvs_studio.gui.document.launch_session", capture)
+    monkeypatch.setattr(
+        "fpvs_studio.runtime.macos_session_process.launch_macos_test_session", capture,
+    )
+    reopened.launch_compiled_session(plan, participant_number="0", display_index=None)
+    (root, session, settings), = launches
+    assert root == document.project_root and session is plan
+    assert settings.experiment_test_mode and settings.toolbox_handoff_config is None
+    assert any(e.run_spec.detection is not None for e in session.ordered_entries())
+
+
+def test_motion_retargets_and_clears_only_changed_roles(qtbot, monkeypatch):
+    from fpvs_studio.gui import detection_motion, special_condition_dialog
+
+    monkeypatch.setattr(detection_motion, "widget_animation_duration", lambda _, ms: ms)
+    monkeypatch.setattr(special_condition_dialog, "widget_animation_duration", lambda _, ms: ms)
+    monkeypatch.setattr(special_condition_dialog, "randbelow", lambda _: 29)
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = ExplicitDetectionDialog(parent, ExplicitDetection(trials=49, trial_seed=17))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    QApplication.processEvents()
+    marker = dialog.preview.marker
+    field = dialog.numbers["oddball_position"]
+    assert marker.value == 5
+    field.setText("8")
+    marker.setCurrentTime(50)
+    in_flight = marker.value
+    assert 5 < in_flight < 8 and dialog.design.oddball_position == 8
+    field.setText("2")
+    assert marker.value == pytest.approx(in_flight) and dialog.design.oddball_position == 2
+    marker.setCurrentTime(marker.duration())
+    assert marker.value == 2
+    field.setText("9")
+    dialog.numbers["images_per_trial"].setText("99")
+    assert marker.value == 9
+    field.setText("44")
+    assert marker.value == 44  # The compact renderer groups the intervening slots.
+
+    grid = dialog.order_preview
+    before = grid.order
+    rects = [cell.geometry() for cell in grid.cells]
+    qtbot.keyClick(grid.shuffle, Qt.Key.Key_Space)
+    grid._highlight.setCurrentTime(150)
+    assert grid.order == dialog.design.trial_order()
+    for i, cell in enumerate(grid.cells):
+        assert cell.geometry() == rects[i]
+        assert bool(cell.emphasis) == (before[i] != grid.order[i])
+    grid.next.click()
+    assert not any(cell.emphasis for cell in grid.cells)
+    grid.shuffle.click()
+    assert all(cell.emphasis == 0 for cell in grid.cells[9:])
+    dialog.reject()
+    assert not any(cell.emphasis for cell in grid.cells)
+
+
+def test_reduce_motion_keeps_comparison_and_settles_mapping(qtbot, monkeypatch):
+    from fpvs_studio.gui import components, gamepad_dialog, special_condition_dialog
+
+    app = QApplication.instance()
+    original = app.property("studioReduceMotion")
+    monkeypatch.setattr(components, "_system_motion_enabled", lambda: True)
+    monkeypatch.setattr(special_condition_dialog, "randbelow", lambda _: 29)
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = ExplicitDetectionDialog(parent, ExplicitDetection(trial_seed=17))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    QApplication.processEvents()
+    try:
+        components.apply_studio_reduce_motion(app, False)
+        duration = components.widget_animation_duration(dialog, 180)
+        label = gamepad_dialog._BindingLabel("No", parent)
+        label.setWindowFlag(Qt.WindowType.Window)
+        label.show()
+        label.show_button(3)
+        if duration:
+            label.progress.setCurrentTime(duration // 2)
+            assert 0 < label.progress.value < 0.5
+            label.progress.setCurrentTime(duration)
+        assert label.progress.value == 0.5
+        label.show_button(3, verified=True)
+        dialog.numbers["oddball_position"].setText("6")
+        components.apply_studio_reduce_motion(app, True)
+        assert dialog.preview.marker.value == 6 and label.progress.value == 1
+        label.show_button()
+        assert label.progress.value == 0
+        label.close()
+        dialog.numbers["oddball_position"].setText("7")
+        assert dialog.preview.marker.value == 7
+        grid = dialog.order_preview
+        before = grid.order
+        grid.shuffle.click()
+        assert grid._clear.isActive() and before != grid.order
+        assert [bool(cell.emphasis) for cell in grid.cells] == [
+            a != b for a, b in zip(before, grid.order, strict=True)
+        ]
+        grid._clear.timeout.emit()
+        assert not any(cell.emphasis for cell in grid.cells)
+    finally:
+        app.setProperty("studioReduceMotion", original)
+
+
+def test_manual_trial_swap_across_pages_and_example_isolation(qtbot, monkeypatch):
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    initial = ExplicitDetection(trials=63, target_trials=25, trial_seed=888)
+    dialog = ExplicitDetectionDialog(parent, initial)
+    qtbot.addWidget(dialog)
+    dialog.resize(720, 520)
+    dialog.show()
+    QApplication.processEvents()
+    order = dialog.order_preview
+    combo = dialog.trial_order
+    assert dialog.image_order.currentText() == "Pseudorandom — same for every participant"
+    assert combo.currentText() == dialog.image_order.currentText()
+    before = order.order
+    combo.setCurrentIndex(combo.findData("manual"))
+    assert order.order == before and not order.shuffle.isVisible()
+    qtbot.mouseClick(order.cells[0], Qt.MouseButton.LeftButton)
+    assert order.cells[0].isChecked() and "trial 1 " in order.guide.text()
+    order.next.click()
+    other = next(i for i in range(40, 63) if before[i] != before[0])
+    qtbot.keyClick(order.cells[other - 40], Qt.Key.Key_Space)
+    after = order.order
+    assert [i for i in range(63) if before[i] != after[i]] == [0, other]
+    assert sum(after) == 25
+    assert not order.cells[other - 40].isChecked()
+    assert_visible_children_within_parent(dialog)
+    saved = ExplicitDetection.model_validate_json(dialog.design.model_dump_json())
+    assert saved.trial_order() == after
+    combo.setCurrentIndex(combo.findData("new"))
+    assert "Example" in order.guide.text()
+    monkeypatch.setattr("fpvs_studio.gui.special_condition_dialog.randbelow", lambda _: 33)
+    order.shuffle.click()
+    assert order.order != before and dialog.design.trial_seed == initial.trial_seed
+    combo.setCurrentIndex(combo.findData("fixed"))
+    assert order.order == before
+    combo.setCurrentIndex(combo.findData("manual"))
+    assert order.order == after
+    dialog.numbers["trials"].setText("25")
+    assert all(order.order)
+    dialog.numbers["trials"].setText("63")
+    assert order.order == after
+    dialog.numbers["target_trials"].setText("0")
+    assert not any(order.order) and not any(c.isEnabled() for c in order.cells)
+    dialog.numbers["target_trials"].setText("25")
+    assert order.order == after
+    dialog.cancel.click()
+    assert initial.trial_order() == before
+
+
+def test_order_scope_and_legacy_defaults(qtbot, tmp_path):
+    from fpvs_studio.gui.randomization_editor import RandomizationEditor
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Orders")
+    editor = RandomizationEditor(document)
+    qtbot.addWidget(editor)
+    editor.show()
+    combo = editor.mode_combos["stimulus"]
+    assert combo.isVisible()
+    document.create_condition(special=ExplicitDetection())
+    assert combo.isHidden() and "Trial design" in editor.heading_labels["stimulus"].text()
+    document.create_condition(name="Ordinary")
+    assert combo.isVisible() and "ordinary" in editor.heading_labels["stimulus"].text()
+    legacy = ExplicitDetection.model_validate({"shuffle_trials": False, "shuffle_images": True})
+    dialog = ExplicitDetectionDialog(editor, legacy, project_image_mode="new")
+    qtbot.addWidget(dialog)
+    assert [combo.itemText(i) for i in range(combo.count())] == [
+        dialog.image_order.itemText(i) for i in range(dialog.image_order.count())
+    ]
+    assert dialog.image_order.currentData() == "new"
+    assert dialog.trial_order.currentData() == "manual"
+    assert dialog.order_preview.order == (False, True) * 20
+    dialog.trial_order.setCurrentIndex(dialog.trial_order.findData("fixed"))
+    dialog.trial_order.setCurrentIndex(dialog.trial_order.findData("manual"))
+    assert dialog.order_preview.order == (False, True) * 20
+
+
+def test_new_detection_draw_reuses_pending_launch_with_fixed_session(qtbot, tmp_path, monkeypatch):
+    from fpvs_studio.core.models import RandomizationSeeds
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Order")
+    key = document.create_condition(special=ExplicitDetection(image_order="new"))
+    document.update_randomization_settings(mode="fixed")
+    roots = iter([23, 47])
+    monkeypatch.setattr(
+        "fpvs_studio.gui.document.generate_randomization_seeds",
+        lambda: RandomizationSeeds(condition_order_seed=1, fixation_seed=2,
+                                   stimulus_seed=next(roots)),
+    )
+    one = document.prepare_participant_randomization("0", 1)
+    assert one.detection_seed == 23
+    assert document.prepare_participant_randomization("0", 1) == one
+    document.finish_participant_randomization()
+    two = document.prepare_participant_randomization("0", 2)
+    assert two.detection_seed == 47 and two.stimulus_seed == one.stimulus_seed
+    document.update_condition(key, special_condition=ExplicitDetection())
+    assert document.prepare_participant_randomization("0", 2).detection_seed is None

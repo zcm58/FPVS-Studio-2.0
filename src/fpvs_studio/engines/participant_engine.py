@@ -125,6 +125,7 @@ class ParticipantEngine(PsychoPyEngine):
             self._viewport = self._presenter.open(
                 self._runtime_options, on_interrupt=self._display_interrupted,
             )
+            self._pointer_fade_ms = getattr(self._presenter, "pointer_fade_ms", 0)
         except BaseException:
             self._presenter.close()
             raise

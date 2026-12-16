@@ -318,6 +318,14 @@ Pending retries reuse their resolved snapshot. Concrete compiled schedules remai
 recovery. Native AB, specialized masking and pre/post-task randomness retain their prior
 contracts and are outside these three controls.
 
+[Explicit detection](RUNSPEC.md#explicit-detection) can request a fresh trial or
+image order even when ordinary stimuli are fixed or sequential. For those visits
+the resolved snapshot additionally stores `detection_seed`. Pending retries reuse
+this draw. When ordinary stimuli are randomized, detection can reuse that fresh
+stimulus root. Fixed detection images always use the configured stimulus root.
+The condition's local choices leave ordinary ordering, timing and fixation
+unchanged. Projects without this extra draw omit the optional field.
+
 ## Explicit randomized condition blocks
 
 `SessionSettings.condition_ordering="randomized_blocks"` selects the explicit block

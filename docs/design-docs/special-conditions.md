@@ -37,6 +37,32 @@ The editor inherits the parent palette, so its labels and chart retain contrast
 when the application theme differs from the system theme. No raster assets ship
 with this editor.
 
-**Verdict** — Ready for experimental authoring. Participant use remains blocked
-until playback, answers, scoring and device checks pass. See the
+**Verdict** — Experimental playback uses a single question and two equal-size
+choices after every trial. Enabled method labels appear beside the answers.
+Physical controller and acquisition checks remain in the
 [roadmap](../exec-plans/active/studio-researcher-roadmap.md).
+
+## Detection motion
+
+Operate mode. Researchers need to see exactly what changed after an edit.
+
+- [x] Track the oddball across its numbered slots. Preserve the final role
+  and number when edits interrupt one another or a compact range replaces slots.
+- [x] Mark only visible trial numbers that changed role. Never move the numbers
+  or queue pages. Keep the comparison visible briefly with reduced motion.
+- [x] Show each controller assignment and verification immediately. Use the
+  two halves of the button indicator to distinguish these stages.
+- [x] Keep participant choices neutral until fresh pointer motion. Ease in a
+  stationary outline on the current answer only. Use the existing mouse redraw
+  loop. No extra flips, input delays, correctness cues or stimulus animation.
+- [x] Verify both themes, reduced motion, actual rendered transitions, rapid
+  changes, keyboard access and frame/answer parity before handoff.
+
+**Motion review** — Ship the reviewed marker, changed-role indicators,
+controller progress and pointer feedback. Light 810×610 and dark 720×520
+editor captures covered normal and reduced motion. Rapid retargeting,
+page changes and enabling reduced motion during transitions have focused
+tests. Two windowed synthetic mixed sessions each recorded 470 image
+frames and three responses with matching scores. Warmup intervals above
+25 ms were logged in both modes. These checks do not qualify fullscreen
+acquisition, physical gamepad latency, or EEG timing.

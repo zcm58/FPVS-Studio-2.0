@@ -17,6 +17,7 @@ from fpvs_studio.core.randomization import (
 from fpvs_studio.gui.components import PAGE_SECTION_GAP, mark_error_text, mark_secondary_action
 from fpvs_studio.gui.condition_order_dialog import ConditionOrderDialog
 from fpvs_studio.gui.document import ProjectDocument
+from fpvs_studio.gui.order_choices import populate_order_choices
 from fpvs_studio.support.error_explanations import describe_error
 
 if TYPE_CHECKING:
@@ -55,10 +56,7 @@ class RandomizationEditor(QWidget):
             combo = QComboBox(self)
             combo.setObjectName(f"{domain}_randomization_mode_combo")
             combo.setAccessibleName(title)
-            combo.addItem("Randomized — new for each participant", "new")
-            combo.addItem("Pseudorandom — same for every participant", "fixed")
-            if domain == "stimulus":
-                combo.addItem("Sequential — filename or list order", "sequential")
+            populate_order_choices(combo, images=domain == "stimulus")
             label.setBuddy(combo)
             self.mode_combos[domain] = combo
             self.heading_labels[domain] = label
@@ -178,6 +176,18 @@ class RandomizationEditor(QWidget):
         self.setVisible(eligible)
         if not eligible:
             return
+        conditions = self._document.project.conditions
+        local = [item for item in conditions if item.special_condition is not None
+                 and item.special_condition.image_order is not None]
+        only_detection = bool(local) and len(local) == len(conditions)
+        title = "Image / word display order"
+        if only_detection:
+            title = "Set image order in Conditions → Trial design"
+        elif local:
+            title += " (ordinary conditions)"
+        self.heading_labels["stimulus"].setText(title)
+        self.mode_combos["stimulus"].setAccessibleName(title)
+        self.mode_combos["stimulus"].setVisible(not only_detection)
         if not self.has_pending_edits():
             modes = effective_randomization_modes(self._document.project)
             self._syncing = True

@@ -10,8 +10,9 @@ can proceed independently once its timing dependencies are defined.
 
 **Current checkpoint, December 16.** Phase 1 is complete at `65dcdbc`.
 The researcher deferred the Phase 2 dual-monitor and image-fidelity checks.
-Phase 3 is complete in both source checkouts. Phase 4 authoring and planning
-are ready on experimental. Next, implement trial playback, answers and scoring.
+Phase 3 is complete in both source checkouts. Phase 4 authoring, playback and scoring
+passed a windowed synthetic pilot on experimental. Test the physical Logitech
+controller, fullscreen display and hardware markers before lab collection.
 Keep the six-phase participant designer plan separate from this seven-phase roadmap.
 
 ## Phase 3 timing and contrast work, December 16
@@ -259,9 +260,16 @@ Use a local condition preset, never a new immutable project category.
   a non-divisible ratio, long orders, revising and cancelling a draft.
 
 The saved condition owns a trial seed. The preview and planner use the same
-trial-order function. Confirm the live pilot uses the saved order before
-enabling playback. A future option for fresh trial orders per participant
-would need a separate label and an auditable record of the actual order.
+trial-order function. The windowed pilot matched every saved trial role.
+
+**Detection order controls**
+
+- [x] Share Setup's order labels and seed resolution. Keep image selection
+  independent of target placement and leave ordinary conditions unchanged.
+- [x] Preserve existing recipes, clearly distinguish saved orders from examples
+  and keep the exact target count, including all-base and all-target runs.
+- [x] Check launch retries, repeat visits, mixed sessions, playback and scores.
+  Verify saving, reopening and keyboard editing at both dialog sizes and themes.
 
 **Editor layout**
 
@@ -279,12 +287,6 @@ uses the existing recipe and planner. Focused verification covered nine visible
 editor tests, 214 GUI checks and 13 documentation checks. The narrow last page
 and the light-theme error label both needed corrections during visual review.
 
-**Remaining work**
-
-- [ ] Next, implement trial presentation, prompt and scoring. Bind gamepad
-  buttons per workstation by pressing Yes then No, test both and handle
-  disconnects and held inputs before lab acceptance.
-
 **December 16 verification on experimental/python-3.11.** The precommit suite
 passed 7,301 tests with 43 skips after the count revision. All 6,200 valid
 legacy count and percentage pairs yielded identical schedules at the same seed.
@@ -294,8 +296,44 @@ shuffle. Visible Qt checks covered both palettes, editing,
 cancellation, mixed and detection-only projects, save, reopen and duplication.
 Fixed a hidden hint taking up space in the word editor and reran the combined
 layout and special-condition checks (49 passed). See the
-[Setup contract](../../GUI_WORKFLOW.md#special-conditions). The Logitech device,
-response timing and live trial playback still need a pilot.
+[Setup contract](../../GUI_WORKFLOW.md#special-conditions).
+
+### Playback implementation checkpoints
+
+- [x] Compile the saved role order and separate image draws into one auditable
+  image stream. Reject mismatched frame, role, fixation and marker schedules.
+- [x] Keep the native display and image cache alive across trials. End each
+  stream with a real offset flip, drain triggers, then show one self-paced
+  question. Keep response time out of frame intervals.
+- [x] Accept enabled Y/N keys, mouse or mapped controller inputs. Check the
+  controller before the visit, require release, reject unplug and handle Escape.
+- [x] Persist per-trial evidence and score four detection outcomes. Preserve
+  answers on interruption and keep test and participant results identifiable.
+- [x] Exercise synthetic playback, input, checkpoints and both project types.
+  Report physical gamepad, display and marker verification separately.
+
+**Playback evidence, December 16.** Experiment Test Mode, participant 0,
+windowed 960×600, strict timing off, synthetic images and input, null markers.
+The 40-trial run matched every saved role. All 360 images and 3,600 intervals
+completed at approximately 60 Hz. Intervals ranged from 16.19 to 17.40 ms.
+All 40 prompts were answered using keyboard, mouse and simulated controller
+buttons. The test deliberately produced ten of each outcome. Separate tests
+covered Escape, missing and disconnected devices, stale keys and held buttons.
+A saved and reopened mixed study completed ordinary → detection → ordinary
+through the document launcher with Qt instructions and completion. One
+native window and image cache serve all questions in the detection run.
+
+Studio keeps trial results under `logs/explicit_detection/`. Its simplified
+Toolbox config cannot describe the recipe. The document launcher skips
+this handoff for projects containing detection, including mixed projects.
+Keep participant studies on experimental. The existing acquisition and
+protocol checks remain in effect.
+
+Precommit passed 7,313 tests with 43 skips. A separate visible Qt selection
+passed 159 checks. The 18 ordinary plan fingerprints at 60 and 120 Hz
+matched `9aa575c`. Mock frame intervals, cadence and markers also matched.
+Repeated mock playback medians overlapped (25.95 ms baseline, 26.05 ms local).
+These measurements do not establish fullscreen, controller or EEG timing.
 
 ### Pilot acceptance
 

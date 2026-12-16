@@ -644,13 +644,21 @@ class TriggerSettings(FPVSBaseModel):
 
 
 class RandomizationSeeds(FPVSBaseModel):
-    """One immutable, resolved snapshot of the three independent seed domains."""
+    """Resolved session roots, including an optional independent detection draw."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     condition_order_seed: StrictInt = Field(ge=0, lt=2**31)
     stimulus_seed: StrictInt = Field(ge=0, lt=2**31)
     fixation_seed: StrictInt = Field(ge=0, lt=2**31)
+    detection_seed: StrictInt | None = Field(default=None, ge=0, lt=2**31)
+
+    @model_serializer(mode="wrap")
+    def serialize_seeds(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.detection_seed is None:
+            payload.pop("detection_seed", None)
+        return payload
 
 
 RandomizationAlgorithmVersion = Annotated[StrictInt, Field(ge=1, le=1)]

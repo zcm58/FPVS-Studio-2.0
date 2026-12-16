@@ -28,7 +28,7 @@ from fpvs_studio.core.models import ProjectRecordingSettings
 from fpvs_studio.core.paths import filesystem_path, project_json_path
 from fpvs_studio.core.project_config import export_project_config
 from fpvs_studio.core.project_service import discover_project_roots
-from fpvs_studio.core.randomization import supports_independent_randomization
+from fpvs_studio.core.randomization import needs_detection_draw, supports_independent_randomization
 from fpvs_studio.data_sharing.client import DataSharingClient
 from fpvs_studio.data_sharing.errors import (
     DataSharingCancelled,
@@ -1382,6 +1382,7 @@ def test_launch_hash_and_layouts_belong_to_current_compiled_plan_only(
         "_toolbox_handoff_config": lambda *_args: {"synthetic": True},
         "category_conflict_condition_ids": lambda _project: (),
         "supports_independent_randomization": supports_independent_randomization,
+        "needs_detection_draw": needs_detection_draw,
     })
     document = SimpleNamespace(
         _project=sample_project, _project_root=sample_project_root, _last_session_plan=None,

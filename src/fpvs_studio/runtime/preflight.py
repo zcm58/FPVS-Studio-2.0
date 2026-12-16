@@ -39,6 +39,7 @@ from fpvs_studio.runtime.display_refresh import (
     DisplayRefreshVerificationError,
     verify_primary_display_refresh,
 )
+from fpvs_studio.runtime.gamepad import ControllerError, open_gamepad
 from fpvs_studio.runtime.recording import (
     RecordingConfigurationError,
     validate_recording_trigger_schedule,
@@ -106,7 +107,8 @@ def _verify_connected_refresh_rate(
 
 
 def _validate_display_refresh_timing(run_spec: RunSpec) -> None:
-    if run_spec.randomization is not None or run_spec.schema_version == "1.7.0":
+    if (run_spec.randomization is not None or run_spec.detection is not None
+            or run_spec.schema_version in {"1.7.0", "1.8.0"}):
         try:
             RunSpec.model_validate(run_spec)
         except ValueError as exc:
@@ -484,8 +486,10 @@ def _validate_trigger_timing(run_spec: RunSpec) -> None:
         pre_stream_start = (
             trigger_event.frame_index == -1
             and trigger_event.label == "condition_start"
-            and isinstance(run_spec.attentional_blink, AttentionalBlinkStreamRunSpec)
-            and run_spec.attentional_blink.distractor_trigger_code is not None
+            and (run_spec.detection is not None or (
+                isinstance(run_spec.attentional_blink, AttentionalBlinkStreamRunSpec)
+                and run_spec.attentional_blink.distractor_trigger_code is not None
+            ))
         )
         if (
             trigger_event.frame_index < 0 and not pre_stream_start
@@ -755,6 +759,11 @@ def _preflight_run_spec(
             "Run preflight failed because strict timing does not support variable-refresh displays."
         )
 
+    if run_spec.detection is not None and run_spec.detection.gamepad:
+        try:
+            open_gamepad()
+        except (ControllerError, OSError) as exc:
+            raise PreflightError(str(exc)) from exc
     _validate_sinusoidal_presentation(run_spec)
     _validate_image_assets(project_paths, run_spec, decode=decode_image_assets)
     if (

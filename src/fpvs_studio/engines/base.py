@@ -6,7 +6,7 @@ sequencing, fixation scoring, or export writing."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -16,6 +16,23 @@ from fpvs_studio.core.models import DisplayValidationReport
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.validation import validate_display_refresh
 from fpvs_studio.triggers.base import TriggerBackend
+
+
+@dataclass(frozen=True)
+class DetectionAnswer:
+    answer: bool | None
+    source: Literal["keyboard", "mouse", "gamepad", "abort", "disconnect"]
+    control: str = ""
+    reaction_time_s: float | None = None
+
+
+@dataclass(frozen=True)
+class DetectionHooks:
+    before_prompt: Callable[[], None]
+    record: Callable[[int, DetectionAnswer], None]
+    next_button: Callable[[], int | None] | None
+    yes_button: int | None
+    no_button: int | None
 
 
 @dataclass(frozen=True)
@@ -236,6 +253,7 @@ class PresentationEngine(ABC):
         *,
         runtime_options: Mapping[str, object] | None = None,
         trigger_backend: TriggerBackend | None = None,
+        detection_hooks: DetectionHooks | None = None,
     ) -> RunExecutionSummary:
         """Execute a compiled condition run."""
 

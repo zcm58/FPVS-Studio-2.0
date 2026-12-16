@@ -40,6 +40,7 @@ from fpvs_studio.core.models import (
     validate_slug,
 )
 from fpvs_studio.core.scene_models import SceneStreamSpec
+from fpvs_studio.core.special_conditions import ExplicitDetection
 
 StimulusRole = Literal["base", "oddball"]
 AttentionalBlinkPhase = Literal["base", "t1", "separator", "t2"]
@@ -416,6 +417,8 @@ class RunSpec(FPVSBaseModel):
     fixation: FixationStyleSpec
     presentation: ConditionPresentationSpec | None = None
     attentional_blink: AttentionalBlinkRunSpec | AttentionalBlinkStreamRunSpec | None = None
+    detection: ExplicitDetection | None = None
+    detection_image_seed: StrictInt | None = Field(default=None, ge=0)
     scene_stream: SceneStreamSpec | None = None
     pre_stream_fixation_frames: int = Field(default=0, ge=0)
     stimulus_sequence: list[StimulusEvent] = Field(default_factory=list)
@@ -427,6 +430,10 @@ class RunSpec(FPVSBaseModel):
         self, handler: SerializerFunctionWrapHandler,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = handler(self)
+        if self.detection is None:
+            payload.pop("detection", None)
+        if self.detection_image_seed is None:
+            payload.pop("detection_image_seed", None)
         if self.scene_stream is None:
             payload.pop("scene_stream", None)
         if self.randomization is None:
@@ -435,9 +442,15 @@ class RunSpec(FPVSBaseModel):
 
     @model_validator(mode="after")
     def validate_stream_schema(self) -> RunSpec:
+        if (self.detection is not None) != (self.schema_version == "1.8.0"):
+            raise ValueError("Explicit detection requires RunSpec schema 1.8.0 and a trial design.")
+        if self.detection is not None:
+            self.validate_detection_schedule()
+        elif self.detection_image_seed is not None:
+            raise ValueError("A detection image seed requires an explicit detection condition.")
         if self.randomization is not None:
             RunRandomizationSpec.model_validate(self.randomization.model_dump())
-            if self.schema_version != "1.7.0":
+            if self.schema_version not in {"1.7.0", "1.8.0"}:
                 raise ValueError("Independent randomization requires RunSpec schema 1.7.0.")
             if self.attentional_blink is not None or self.scene_stream is not None:
                 raise ValueError("Independent randomization is unavailable for native AB/masking.")
@@ -493,8 +506,46 @@ class RunSpec(FPVSBaseModel):
             raise ValueError("Letter-stream execution requires RunSpec schema 1.3.0.")
         return self
 
+    def validate_detection_schedule(self) -> None:
+        recipe = self.detection
+        assert recipe is not None
+        events = self.stimulus_sequence
+        if (self.scene_stream or self.attentional_blink or self.fixation_events
+                or self.fixation.show_cross != recipe.show_fixation
+                or self.fixation.accuracy_task_enabled or self.fixation.response_keys
+                or self.fixation.participant_tutorial_enabled or self.fixation.realized_target_count
+                or self.condition.stimulus_modality != StimulusModality.IMAGE
+                or self.condition.total_oddball_cycles != recipe.target_trials
+                or self.condition.total_stimuli != recipe.image_count
+                or len(events) != recipe.image_count
+                or self.display.total_frames != (
+                    recipe.image_count * self.display.frames_per_stimulus)):
+            raise ValueError("Detection stream and trial design disagree.")
+        order = recipe.trial_order()
+        frames = []
+        for index, event in enumerate(events):
+            trial, slot = divmod(index, recipe.images_per_trial)
+            target = recipe.is_oddball(slot + 1, target_present=order[trial])
+            if (event.stimulus_modality != StimulusModality.IMAGE or event.is_blank
+                    or event.role != ("oddball" if target else "base")
+                    or event.on_start_frame != index * self.display.frames_per_stimulus):
+                raise ValueError("Detection image sequence disagrees with the saved trial order.")
+            if target:
+                frames.append(event.on_start_frame)
+        if not self.trigger_events:
+            raise ValueError("Missing detection markers.")
+        start, *markers = self.trigger_events
+        if (start.label != "condition_start" or start.code != self.condition.trigger_code
+                or start.frame_index != (-1 if frames and frames[0] == 0 else 0)
+                or [marker.frame_index for marker in markers] != frames
+                or any(marker.label != "oddball_onset" for marker in markers)
+                or len({marker.code for marker in markers}) > 1):
+            raise ValueError("Detection markers disagree with the image schedule.")
+
     @model_validator(mode="after")
     def validate_distractor_markers(self) -> RunSpec:
+        if self.detection is not None:
+            return self  # Detection markers have their own exact position checks.
         timing = self.attentional_blink
         if (not isinstance(timing, AttentionalBlinkStreamRunSpec)
                 or timing.distractor_trigger_code is None):

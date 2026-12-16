@@ -33,6 +33,7 @@ from fpvs_studio.runtime.attentional_blink_report import AttentionalBlinkSession
 from fpvs_studio.runtime.backward_counting import BackwardCountingSession
 from fpvs_studio.runtime.condition_recovery import ConditionRecoveryRecorder
 from fpvs_studio.runtime.data_sharing import SharingCapture
+from fpvs_studio.runtime.explicit_detection import DetectionRecorder
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
 from fpvs_studio.runtime.fixation import build_fixation_task_summary, score_fixation_responses
 from fpvs_studio.runtime.image_order_exports import record_session_orders, record_standalone_order
@@ -97,6 +98,30 @@ class RuntimeWorker:
 
     def __init__(self, engine: PresentationEngine) -> None:
         self._engine = engine
+
+    def _play_condition(
+        self, spec: RunSpec, root: Path, *, participant_number: str,
+        runtime_options: Mapping[str, object] | None, trigger_backend: LoggedTriggerBackend,
+        session_id: str | None = None, visit: int | None = None,
+    ) -> RunExecutionSummary:
+        if spec.detection is None:
+            return self._engine.run_condition(
+                spec, root, runtime_options=runtime_options, trigger_backend=trigger_backend,
+            )
+
+        def drain() -> None:
+            trigger_backend.finish_pending_output()
+            _finish_triggerbox_pulse(trigger_backend)
+
+        recorder = DetectionRecorder(
+            spec, root, participant=participant_number, visit=visit, session=session_id,
+            options=runtime_options, drain=drain,
+        )
+        result = self._engine.run_condition(
+            spec, root, runtime_options=runtime_options, trigger_backend=trigger_backend,
+            detection_hooks=recorder.hooks,
+        )
+        return result.model_copy(update={"detection": recorder.summary(aborted=result.aborted)})
 
     def execute(
         self,
@@ -165,9 +190,10 @@ class RuntimeWorker:
                     )
                 else:
                     try:
-                        run_summary = self._engine.run_condition(
+                        run_summary = self._play_condition(
                             run_spec,
                             project_root,
+                            participant_number=participant_number,
                             runtime_options=runtime_options,
                             trigger_backend=trigger_backend,
                         )
@@ -524,9 +550,11 @@ class RuntimeWorker:
             )
             if ordered_entries:
                 _validate_configured_display_resolution(self._engine, ordered_entries[0].run_spec)
-                tutorial_outcome = self._show_participant_tutorial(
-                    ordered_entries[0].run_spec
+                tutorial_spec = next(
+                    (e.run_spec for e in ordered_entries if e.run_spec.detection is None),
+                    ordered_entries[0].run_spec,
                 )
+                tutorial_outcome = self._show_participant_tutorial(tutorial_spec)
                 warnings.extend(tutorial_outcome.warnings)
                 if tutorial_outcome.aborted:
                     abort_reason = "Session aborted during the participant tutorial."
@@ -659,9 +687,12 @@ class RuntimeWorker:
                     recovery.stage("playback")
                 playback_completed = False
                 try:
-                    run_summary = self._engine.run_condition(
+                    run_summary = self._play_condition(
                         entry.run_spec,
                         project_root,
+                        participant_number=participant_number,
+                        visit=participant_session_number,
+                        session_id=session_plan.session_id,
                         runtime_options=runtime_options,
                         trigger_backend=trigger_backend,
                     )

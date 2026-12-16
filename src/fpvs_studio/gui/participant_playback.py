@@ -31,6 +31,7 @@ from PySide6.QtQuick import QQuickWindow
 
 from fpvs_studio.core.participant_design import ParticipantStyle
 from fpvs_studio.engines.base import ResolvedTaskStep, TaskEngineInput
+from fpvs_studio.gui.components import widget_animation_duration
 from fpvs_studio.gui.monitor_selection_dialog import windows_monitor_screen
 from fpvs_studio.gui.participant_appearance import Appearances
 from fpvs_studio.gui.participant_input import TaskView, key_name
@@ -46,6 +47,7 @@ class _Viewport:
     physical: tuple[int, int]
     scale: float
     fullscreen: bool
+    pointer_fade_ms: int = 0
 
 
 def _display(options: Mapping[str, object]) -> tuple[QScreen, _Viewport]:
@@ -84,7 +86,8 @@ def _display(options: Mapping[str, object]) -> tuple[QScreen, _Viewport]:
     else:
         physical = cast(tuple[int, int], options.get("windowed_size_px", (1280, 720)))
         size = QSize(round(physical[0] / scale), round(physical[1] / scale))
-    return screen, _Viewport(size, physical, scale, fullscreen)
+    fade_ms = widget_animation_duration(None, 110)
+    return screen, _Viewport(size, physical, scale, fullscreen, fade_ms)
 
 
 class _Stage(QObject):
@@ -386,6 +389,7 @@ class QtPresenter:
         self._viewport = cast(
             _Viewport, self._call(lambda host: host.initialize(runtime_options, self._families)),
         )
+        self.pointer_fade_ms = self._viewport.pointer_fade_ms
         return self._viewport.physical
 
     def show_text(

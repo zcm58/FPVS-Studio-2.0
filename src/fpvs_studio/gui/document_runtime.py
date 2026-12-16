@@ -83,7 +83,11 @@ def _sharing_protocol(
 def _toolbox_handoff_config(
     project: ProjectFile, project_root: Path, protocol_sha256: str | None,
     recording_configuration: dict[str, object],
-) -> dict[str, object]:
+) -> dict[str, object] | None:
+    # A periodic Toolbox config cannot represent interrupted trial streams.
+    # Keep Studio's full plan, acquisition evidence and response files instead.
+    if any(condition.special_condition for condition in project.conditions):
+        return None
     project = project.model_copy(update={
         "settings": project.settings.model_copy(update={
             "recording": ProjectRecordingSettings.model_validate(recording_configuration),
