@@ -14,11 +14,13 @@ from tests.unit.runtime_launcher_helpers import (
     PARTICIPANT_NUMBER,
     StubEngine,
     _read_csv_rows,
+    _read_image_order,
     _read_participant_summary_rows,
 )
 
 from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.execution import (
+    AcquisitionEvidence,
     FixationResponseRecord,
     FrameIntervalRecord,
     ParticipantMetadata,
@@ -335,6 +337,147 @@ def test_weighted_rt_keeps_missing_and_nonpositive_hit_exclusions(participant_co
     assert _weighted_mean_rt_ms(rows[2:], **options) is None
 
 
+def test_image_order_records_the_frame_prefix_and_preserves_repeats(
+    multi_condition_project, multi_condition_project_root, tmp_path, monkeypatch,
+):
+    from fpvs_studio.runtime import research_io
+
+    multi_condition_project.settings.session.block_count = 2
+    plan = compile_session_plan(
+        multi_condition_project, project_root=multi_condition_project_root,
+        refresh_hz=60.0, random_seed=77,
+    )
+    first, *others = plan.ordered_entries()
+    run = first.run_spec
+    run.condition.name = "=Name, quoted"
+    events = run.stimulus_sequence
+    assert len(events) > 2 and events[1].on_frames > 1
+    result = RunExecutionSummary(
+        project_id=plan.project_id, run_id=first.run_id, condition_id=first.condition_id,
+        condition_name=first.condition_name, engine_name="stub", run_mode="test",
+        aborted=True, completed_frames=events[1].on_start_frame + 1,
+    )
+    from fpvs_studio.runtime.image_order_exports import record_session_orders
+
+    write_run_artifacts(tmp_path / "single", run, result)
+    assert not (tmp_path / "single" / "image_order.xlsx").exists()
+    result.session_id = plan.session_id
+    summary = SessionExecutionSummary(
+        project_id=plan.project_id, session_id=plan.session_id, engine_name="stub",
+        run_mode="session", run_results=[result], aborted=True,
+    )
+    write_session_artifacts(tmp_path / "session", plan, summary)
+    record_session_orders(tmp_path, plan, summary, "interrupted")
+    path = tmp_path / "logs" / "image_order.xlsx"
+    assert list(tmp_path.rglob("image_order.xlsx")) == [path]
+    rows = _read_image_order(path)
+    assert rows[0]["Condition"] == "=Name, quoted"
+    assert rows[0]["Incomplete 1"] == Path(events[0].image_path).name
+    assert rows[1]["Incomplete 1"] == f"{Path(events[1].image_path).name} (partial)"
+    assert [row["Position"] for row in rows[:2]] == ["1", "2"]
+    assert all(row["Reference"] == "" for row in rows)
+    assert all(row["Incomplete 1"] == "No result" for row in rows[2:])
+    assert len(rows) == len(others) + 2
+    assert {row["Repeat"] for row in rows} == {"1", "2"}
+    original = path.read_bytes()
+    record_session_orders(tmp_path, plan, summary, "interrupted")
+    assert path.read_bytes() == original
+
+    def deny_audit(source, destination):
+        raise PermissionError("Audit is locked")
+
+    monkeypatch.setattr(research_io, "replace_file_atomically", deny_audit)
+    record_session_orders(tmp_path, plan, summary, "another")
+    assert "Close it" in summary.warnings[-1]
+    assert path.read_bytes() == original
+    assert not list(path.parent.glob(".image_order.xlsx.*.tmp"))
+
+
+def test_test_mode_compares_repeated_visits_in_one_file(
+    multi_condition_project, multi_condition_project_root,
+):
+    root = multi_condition_project_root
+    plan = compile_session_plan(
+        multi_condition_project, project_root=root, refresh_hz=60.0, random_seed=77,
+    )
+    first = plan.ordered_entries()[0]
+    changed = plan.model_copy(deep=True)
+    events = changed.ordered_entries()[0].run_spec.stimulus_sequence
+    different = next(
+        event for event in events[1:]
+        if event.image_path != events[0].image_path and event.role == events[0].role
+    )
+    events[0].image_path, different.image_path = different.image_path, events[0].image_path
+    events[0].stimulus_id, different.stimulus_id = different.stimulus_id, events[0].stimulus_id
+    register_engine("stub-comparison", lambda: StubEngine({}))
+    try:
+        for visit, schedule in enumerate((plan, plan, changed), 1):
+            result = launch_session(
+                root, schedule, participant_number="0",
+                launch_settings=LaunchSettings(
+                    experiment_test_mode=True, serial_enabled=False, engine_name="stub-comparison",
+                    export_mode=EXPORT_MODE_COMPACT,
+                ),
+            )
+            assert not result.aborted
+            assert result.participant_session_number == visit
+            assert not (root / "runs").exists()
+    finally:
+        unregister_engine("stub-comparison")
+
+    path = root / "logs" / "image_order.xlsx"
+    assert list(root.rglob("image_order.xlsx")) == [path]
+    assert not list(root.rglob("image_order.csv"))
+    records = _read_image_order(path)
+    expected = [
+        event for entry in plan.ordered_entries() for event in entry.run_spec.stimulus_sequence
+        if event.image_path and not event.is_blank
+    ]
+    assert list(records[0]) == [
+        "Condition", "Repeat", "Position", "Type", "Reference", "Run 2", "Run 3",
+    ]
+    assert [row["Reference"] for row in records] == [Path(e.image_path).name for e in expected]
+    assert all(row["Reference"] == row["Run 2"] for row in records)
+    assert records[0]["Condition"] == first.condition_name
+    assert records[0]["Position"] == "1"
+    assert records[0]["Run 3"] == "! " + Path(events[0].image_path).name
+    assert sum(row["Run 3"] != row["Reference"] for row in records) == 2
+
+
+def test_damaged_report_preserves_test_visits_and_completed_acquisition(
+    sample_project, sample_project_root,
+):
+    from fpvs_studio.runtime.image_order_exports import IMAGE_ORDER_RETRY, project_image_order
+
+    root = sample_project_root
+    plan = compile_session_plan(sample_project, project_root=root, refresh_hz=60, random_seed=77)
+    settings = LaunchSettings(
+        experiment_test_mode=True, serial_enabled=False, engine_name="stub-retry",
+        export_mode=EXPORT_MODE_COMPACT,
+    )
+    path = root / "logs" / "image_order.xlsx"
+    register_engine("stub-retry", lambda: StubEngine({}))
+    try:
+        launch_session(root, plan, participant_number="0", launch_settings=settings)
+        good = path.read_bytes()
+        path.write_bytes(b"edited header\n")
+        summary = launch_session(root, plan, participant_number="0", launch_settings=settings)
+        assert not summary.aborted and IMAGE_ORDER_RETRY in summary.warnings
+        assert path.read_bytes() == b"edited header\n"
+        assert (path.parent / "participant_summary.xlsx").is_file()
+        receipts = list((path.parent / "acquisition").glob("*.acquisition-v1.json"))
+        assert len(receipts) == 2
+        assert all(read_json_file(p, AcquisitionEvidence).state == "completed" for p in receipts)
+    finally:
+        unregister_engine("stub-retry")
+
+    path.write_bytes(good)
+    assert project_image_order(root) == path
+    rows = _read_image_order(path)
+    assert rows and all(row["Reference"] == row["Run 2"] for row in rows)
+    assert list(root.rglob("image_order.xlsx")) == [path]
+
+
 def test_session_export_captures_seed_and_runtime_logs(
     multi_condition_project,
     multi_condition_project_root,
@@ -403,6 +546,16 @@ def test_session_export_captures_seed_and_runtime_logs(
 
     conditions_rows = _read_csv_rows(session_output_dir / "conditions.csv")
     event_rows = _read_csv_rows(session_output_dir / "events.csv")
+    path = multi_condition_project_root / "logs" / "image_order.xlsx"
+    assert list(multi_condition_project_root.rglob("image_order.xlsx")) == [path]
+    audit = _read_image_order(path)
+    assert audit and "Run 2" not in audit[0]
+    assert [
+        (row["Type"], row["Reference"]) for row in audit
+    ] == [
+        (event["role"].capitalize(), Path(event["image_path"]).name)
+        for event in event_rows if event["image_path"]
+    ]
     fixation_rows = _read_csv_rows(session_output_dir / "fixation_events.csv")
     response_rows = _read_csv_rows(session_output_dir / "responses.csv")
     trigger_rows = _read_csv_rows(session_output_dir / "trigger_log.csv")
@@ -595,6 +748,9 @@ def test_compact_session_export_updates_summary_logs_without_runs_folder(
     assert summary.output_dir is None
     assert all(run_result.output_dir is None for run_result in summary.run_results)
     assert not (multi_condition_project_root / "runs").exists()
+    assert list(multi_condition_project_root.rglob("image_order.xlsx")) == [
+        multi_condition_project_root / "logs" / "image_order.xlsx",
+    ]
     assert (multi_condition_project_root / "logs" / "session_condition_history.csv").is_file()
     assert not (multi_condition_project_root / "logs" / "participant_summary.csv").exists()
     assert (multi_condition_project_root / "logs" / "participant_summary.xlsx").is_file()

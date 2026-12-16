@@ -946,7 +946,7 @@ def test_conditions_advanced_editor_uses_flat_horizontal_master_detail_layout(
     assert detail_stack_layout.itemAt(1).widget() is conditions_page.stimulus_sources_card
 
 
-def test_setup_wizard_stepper_is_passive_during_first_time_setup(
+def test_first_setup_step_jumps_flush_drafts_and_keep_launch_checks(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -956,8 +956,23 @@ def test_setup_wizard_stepper_is_passive_during_first_time_setup(
     window.show_setup_wizard()
     QApplication.processEvents()
 
-    qtbot.mouseClick(guide.progress_steps.step_circles[3], Qt.MouseButton.LeftButton)
+    description = guide.project_overview_editor.project_description_edit
+    description.setPlainText("Incomplete study draft")
+    assert window.document.project.meta.description == ""
+    for key in ("response", "review", "conditions", "project"):
+        index = guide._step_index_for_key(key)
+        qtbot.mouseClick(guide.progress_steps.step_items[index], Qt.MouseButton.LeftButton)
+        assert guide.step_stack.currentIndex() == index
+        assert window.document.project.meta.description == "Incomplete study draft"
+        assert not guide.is_launch_ready()
+        if key == "review":
+            circles = guide.progress_steps.step_circles
+            assert circles[0].text() == "\u2713"
+            assert circles[guide._step_index_for_key("conditions")].text() == "3"
+    assert description.toPlainText() == "Incomplete study draft"
 
+    window.show_incomplete_setup_wizard()
+    qtbot.mouseClick(guide.progress_steps.step_items[0], Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.project_step_surface
 
 

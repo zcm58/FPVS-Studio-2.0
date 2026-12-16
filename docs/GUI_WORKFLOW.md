@@ -208,13 +208,12 @@ above the paired image folders or word lists. The lower section groups presentat
 appearance, participant screens and instructions. The list and word editors grow
 with the window. At smaller heights, spacing tightens to keep the controls in view.
 
-Timing owns the FPVS frequency, duration and presentation table plus oddball cadence.
+Timing owns FPVS frequency, oddball cycles, derived duration, presentations and cadence.
 For FPVS and masking, refresh, **Shared stimulus frequency** and **Show an oddball every**
 share one toolbar above the expanding condition table. **Discard** and **Apply timing**
 sit beside the fields. The table reserves room for condition names, numeric editors,
-total stimulation and **Use shared**. **Source** identifies whether the frequency
-is shared or custom. Long names retain their full text on hover. Frequency and
-duration omit trailing zeros while retaining their original editing precision.
+total stimulation and **Use shared**. **Shared** indicates an inherited frequency.
+Long names retain their full text on hover. Duration tooltips show the frame calculation.
 Masking timing and RGB fields use the same compact display, preserving nine
 decimal places and the system decimal separator.
 Cadence keeps its existing document binding and persists immediately; changing its
@@ -1005,9 +1004,11 @@ sheets distinguish reserved test-participant IDs from Test Mode and Pilot Mode l
 flags. The original Participant Summary inclusion rules remain unchanged. Detailed
 interpretation and source ownership belong to [runtime exports](RUNTIME_EXECUTION.md#exports).
 
-Fresh GUI preferences use compact output. Settings can opt into detailed run folders
-and timing/trigger/event CSVs; existing saved Full preferences stay effective. Both modes
-write the main workbook. Existing outputs are preserved, while the duplicate
+Fresh GUI preferences use compact output. **Settings > General > Run exports**
+offers **Save detailed timing, event and trigger CSVs**. Existing Full preferences
+stay effective. Both modes write the main workbook and automatically update
+[image order diagnostics](#image-order-diagnostics) for FPVS image streams.
+Existing outputs are preserved, while the duplicate
 `participant_summary.csv` is no longer regenerated. Compact mode uses the workbook for
 question answers; explicit Rebuild responses remains available for the legacy
 post-condition CSV.
@@ -1020,6 +1021,28 @@ that its modification time is unchanged. With Excel closed, move a synthetic
 test project's workbook out of its logs folder and confirm the command recreates it.
 Verify the no-data, stale workbook, Excel-lock retry and open failure states.
 Registered GUI coverage stubs the workbook service and spreadsheet launcher.
+
+### Image order diagnostics
+
+Choose **Diagnostics > Open Image Order Workbook** or search Find Action for
+`image_order.xlsx`. A worker checks the open project's [single comparison
+report](RUNTIME_EXECUTION.md#image-order-comparison) in `logs` before the desktop
+opens it. The command works with detailed exports disabled. If the report is
+missing, Studio checks for saved order history and earlier image order CSVs.
+It explains when no recorded orders are available. A spreadsheet lock during a visit leaves a retry message
+in the launch summary. Close the spreadsheet and reopen the report from
+Diagnostics to include saved visits. Errors that prevent saving the order
+itself produce a separate warning. They do not invalidate playback.
+
+Visible check at 760×520 and 1120×720 in both themes. Verify the command fits,
+then try a new project without data. Launch the same selected image condition
+twice in Test Mode, once through Home and once through Run. Confirm that the
+same file lists each image position once with **Reference** beside **Run 2**.
+For the same pseudorandom pattern, both columns should have identical filenames.
+Verify the header stays visible when scrolling, the reference stays visible
+when scrolling right and the filters cover every row. A third launch with
+two swapped images should highlight only those two cells in **Run 3**.
+Check the unavailable application, locked file and window handoff cases.
 
 ### Attentional Blink accuracy
 
@@ -1100,7 +1123,7 @@ The authoring window is organized around two user-facing modes:
 
 - `Home`
   - daily-use launch surface for ready projects
-  - keeps the main `File`, `View`, and `Tools` menus available in that order while
+  - keeps `File`, `View`, `Tools`, `Diagnostics` and `Help` available in that order while
     preserving the same centered launch-card placement used by the menu-free home
     surface
   - a centered project card with project title, description, inline launch readiness, condition count, block
@@ -1137,8 +1160,8 @@ The authoring window is organized around two user-facing modes:
   - image import, normalization and display verification still disable `Next` while
     busy and show separate concise status; existing validation and image-readiness
     gates remain active
-  - **Edit Setup** permits direct jumps after flushing pending edits. Initial
-    setup uses Back and Next. The participant shortcut becomes available in
+  - Setup permits direct jumps after flushing pending edits on first use and
+    when editing an existing project. The participant shortcut becomes available in
     Conditions and shares the selected condition, busy guards and draft handling
     of its local button. With no selection, choose or add a condition first.
   - the sidebar, title and footer stay in place while the form changes. Setup
@@ -1161,15 +1184,15 @@ The authoring window is organized around two user-facing modes:
     for the full draft-based presentation editor
   - Display exposes an approved monitor-refresh dropdown (`59.94`, `60`,
     `60.02`, `100`, `120`, `144`, or `240 Hz`), optional `Check refresh rate`, and presentation background
-    (`Black`, `Dark Gray`, or `Neutral Gray`). Timing owns `Show an oddball every` for image
-    and word experiments; rate/frame recaps are available through tooltips. Neutral Gray is
-    required when any image condition uses Contrast Modulation. Timing owns
+    (`Black`, `Dark Gray`, `Neutral Gray` or `Custom…`). Image Contrast Modulation
+    fades to the selected color. Canceling the picker preserves the previous value.
+    Timing owns `Show an oddball every` for image and word experiments,
     the shared stimulus presentation frequency and inherited/custom rates for image
     and word conditions. A condition override
     requires the explicit Yes/No warning (No by default); Use shared restores inheritance.
     Shared edits preserve custom rates. Apply validates every affected condition before
-    committing, preserving its stream duration at the selected refresh target. Invalid
-    changes retain the project and show valid duration alternatives. Setup can advance
+    committing, preserving its oddball cycles when the frequency changes. Invalid
+    changes retain the project and the draft for correction. Setup can advance
     without running the optional fullscreen refresh check; a visible notice explains its
     effect before activation. Changing the dropdown clears the prior check. Uniform-rate
     projects retain requested-versus-realized approximation warnings; mixed image rates
@@ -1377,6 +1400,9 @@ The authoring window is organized around two user-facing modes:
     timing, and the fixation-only lead-in shown after Space but before condition onset;
     new projects default to randomized 8–13 color changes per condition, a 300 ms color
     change duration, and a two-second lead-in, while migrated legacy projects retain zero
+  - **Default color** and **Change color** each offer presets and **Custom…**.
+    Pick an opaque RGB color or enter a hex value. Cancel keeps the previous
+    selection. Compare both swatches against the study background in the preview.
   - Response exposes accuracy tracking, response key/window, appearance, and a live
     preview on the current display background; accuracy tracking is enabled by default
     for new projects and by the one-time migration of older projects
@@ -1402,12 +1428,19 @@ The authoring window is organized around two user-facing modes:
 - `View > Open Participant Results Workbook`
   - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
+- `Diagnostics > Open Image Order Workbook`
+  - opens the [image order comparison](#image-order-diagnostics) for the current project
 - `Tools > Image Resizer`
   - in-window utility for optimizing an arbitrary folder of source images
   - primary action is `Resize Images`
   - outputs center-cropped PNG copies at `512x512` by default, with secondary
-    `256x256` and `1024x1024` choices
-  - suggests a sibling output folder named `<source-folder>-fpvs-optimized`
+    `256x256` and `1024x1024` choices. **Custom** exposes width and height in
+    pixels (1 to 8192) with aspect-preserving center crop. In-project
+    normalization keeps its original presets and pixel calculations.
+  - automatically creates the displayed sibling folder named
+    `<source-folder>-fpvs-optimized` on resize. Custom dimensions append
+    `-<width>x<height>`. An explicitly chosen destination takes precedence.
+    Existing files are skipped. Changing dimensions clears stale results.
   - explains why optimization is unavailable when required folders are missing or
     invalid
   - after a successful batch, exposes `Open Folder` and `Copy Folder Path`. A short
@@ -1780,8 +1813,9 @@ explicit acknowledgement and a `Condition to run` selector. The selector default
 condition passes its stable condition ID only to that accepted launch. The selection is
 not saved in app settings or the project, and no dedicated selector field is added to
 compiled contracts; the resulting ordinary `SessionPlan` contains only the compiled
-condition entries. A selected condition still runs once per configured block with its
-ordinary pre/post tasks, timing, preflight, and output behavior. Test mode uses reserved
+condition entries. A selected condition uses its saved presentation count, or the
+legacy block count when no override applies. Its ordinary tasks, timing,
+preflight and output behavior still apply. Test mode uses reserved
 participant ID `0`, skips manual-electrode
 project updates, suppresses the Recording Reminder gate, uses logged null-trigger output,
 and disables connected-display refresh verification. Fullscreen playback, frame
@@ -1811,12 +1845,12 @@ sizes are `860x680` / `940x760`. Both source and standard packaged builds includ
 feature. See [developer publishing](EXPERIMENT_LIBRARY.md#developer-publishing-in-studio)
 for authorization, cancellation and recovery.
 
-The top-level menu order is `File`, `View`, `Tools`. The `File` menu groups
-manage-projects, `Import` and `Export` submenus, settings, and help/update actions with
-native separators. `View` starts with `Experiment Library...`, then a separator and
+The top-level menu order is `File`, `View`, `Tools`, `Diagnostics`, `Help`. The
+`File` menu groups project management, `Import`, `Export`, Find Action and Settings.
+`View` starts with `Experiment Library...`, the participant workbook and
 `T1 and T2 Accuracy...` for Attentional Blink or `Fixation Task Accuracy...` for other
-categories. These actions are disabled
-with other project actions during bundle processing. `Import > Project Bundle...` first
+categories. These actions and Image Order are disabled with other project
+actions during bundle processing. `Import > Project Bundle...` first
 shows a review dialog with bundle identity, manifest file count/size, the receiving
 project path, collision-safe naming guidance, and included/excluded content. Confirming
 the review imports a
@@ -2425,7 +2459,7 @@ The overview does not resolve a participant’s branch choices.
 
 Settings summary retains project, conditions/task bindings, Timing, Image Size,
 Session, and Fixation/Response, with effective tutorial status in Project. Edit actions
-on the summary follow ready-project step-jump permissions. Review's completion actions use the shared
+are available on first use and when editing a saved project. Review's completion actions use the shared
 bottom navigation below the summaries, with Return Home Without Saving on the left and
 Back and Save and Return Home on the right. Other steps retain Return Home, Back, and
 Next in that row. Saving returns Home with the existing nonmodal status-bar confirmation;
@@ -2493,17 +2527,21 @@ Registered Qt coverage is maintained separately from the default non-Qt checks.
 
 ### Per-condition stream duration
 
-Timing groups stimulus frequency and stream duration (seconds) per image
-or word condition. Duration applies to one continuous stimulation stream, excluding
-lead-in and all participant screens/tasks. Edit a duration alone or coordinate it
-with a frequency draft, then Apply timing. Failed validation preserves every saved
-value and the draft; valid alternatives require explicit selection. Legacy conditions
-without a selected refresh target show unresolved seconds and keep their saved counts.
+Enter **Oddball cycles** for one presentation of an image or word condition.
+**Duration** shows read-only seconds. The tooltip shows the resolved frame calculation.
+**Presentations** repeats that entire stream with its own tasks. **Total** counts
+stimulation only. Changing the frequency, cadence or display rate updates seconds.
+The standard count is 146. Analysis cropping remains downstream.
 
-Visible acceptance: at 1120x820 in both themes, give two conditions different valid
-lengths, reject an incompatible length, select a suggested duration at 59.94 Hz, then
-save/reopen. Change frequency with a coordinated duration draft and confirm atomic
-failure/recovery. Check long names, wrapped errors, keyboard focus and session totals.
+Older seconds-based conditions and defaults convert in the editable copy when the
+saved duration fits complete cycles at the selected refresh. Opening a project
+leaves the file untouched. Select a refresh for **Set Hz** or choose an explicit
+count for **Review**. No incompatible duration is silently rounded.
+
+At minimum and default size in both themes, edit a count and change frequency.
+Verify seconds and totals, apply, save and reopen. Check an unresolved study
+at 59.94 Hz. In Display & Session, choose a custom color, cancel a second choice
+and confirm that fixation preview and Run retain the first color.
 
 ### Per-condition presentation counts
 

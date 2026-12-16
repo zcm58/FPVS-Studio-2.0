@@ -535,7 +535,10 @@ class StudioController(QObject):
         )
         if isinstance(raw_export_mode, str) and raw_export_mode in VALID_EXPORT_MODES:
             return raw_export_mode
-        self.save_run_export_mode(EXPORT_MODE_COMPACT)
+        try:
+            self.save_run_export_mode(EXPORT_MODE_COMPACT)
+        except OSError:
+            _LOGGER.warning("Could not reset invalid run export preference")
         return EXPORT_MODE_COMPACT
 
     def save_run_export_mode(self, export_mode: str) -> None:
@@ -544,8 +547,10 @@ class StudioController(QObject):
         if export_mode not in VALID_EXPORT_MODES:
             valid_values = "', '".join(sorted(VALID_EXPORT_MODES))
             raise ValueError(f"Run export mode must be one of '{valid_values}'.")
-        self._settings.setValue(_RUN_EXPORT_MODE_KEY, export_mode)
-        self._settings.sync()
+        self._save_preference(
+            _RUN_EXPORT_MODE_KEY, export_mode,
+            "Could not save the run export preference. Check Settings access and retry.",
+        )
         if self.main_window is not None:
             self.main_window.document.set_session_export_mode(export_mode)
 

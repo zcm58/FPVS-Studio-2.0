@@ -97,8 +97,9 @@ def test_condition_editor_round_trip(
     assert condition.duty_cycle_mode == DutyCycleMode.BLANK_50
 
 
-def test_contrast_modulation_and_neutral_background_round_trip(
-    qtbot,
+@pytest.mark.parametrize("background", ["#808080", "#000000", "#2357AB"])
+def test_contrast_modulation_and_background_round_trip(
+    qtbot, monkeypatch, background,
     controller: StudioController,
     tmp_path: Path,
 ) -> None:
@@ -114,9 +115,15 @@ def test_contrast_modulation_and_neutral_background_round_trip(
     assert sinusoidal_index >= 0
     step.timing_template_combo.setCurrentIndex(sinusoidal_index)
     background_combo = guide.runtime_settings_editor.runtime_background_color_combo
-    neutral_gray_index = background_combo.findData("#808080")
-    assert neutral_gray_index >= 0
-    background_combo.setCurrentIndex(neutral_gray_index)
+    index = background_combo.findData(background)
+    if index < 0:
+        monkeypatch.setattr(
+            "fpvs_studio.gui.runtime_settings_page.QColorDialog.getColor",
+            lambda *_args: QColor(background),
+        )
+        index = background_combo.findText("Custom…")
+    assert index >= 0
+    background_combo.setCurrentIndex(index)
     QApplication.processEvents()
 
     assert window.save_project() is True
@@ -128,14 +135,18 @@ def test_contrast_modulation_and_neutral_background_round_trip(
     reopened_condition = reopened.document.get_condition(condition_id)
     assert reopened_condition is not None
     assert reopened_condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-    assert reopened.document.project.settings.display.background_color == "#808080"
+    assert reopened.document.project.settings.display.background_color == background
     reopened.show_setup_wizard(step_key="conditions")
     reopened_step = reopened.setup_wizard_page.condition_setup_step
     assert reopened_step.timing_template_combo.currentData() == DutyCycleMode.SINUSOIDAL
     reopened.show_setup_wizard(step_key="display")
     reopened_editor = reopened.setup_wizard_page.runtime_settings_editor
-    assert reopened_editor.runtime_background_color_combo.currentData() == "#808080"
+    assert reopened_editor.runtime_background_color_combo.currentData() == background
     assert reopened_editor.contrast_background_note_label.isVisible()
+    reopened.show_setup_wizard(step_key="response")
+    fixation = reopened.setup_wizard_page.fixation_response_editor
+    assert fixation.preview_widget.preview_state()[0] == background
+    assert reopened.run_page.runtime_background_color_combo.currentData() == background
 
 
 def test_condition_instructions_strip_bidi_controls_during_edit(
@@ -230,6 +241,46 @@ def test_session_and_fixation_settings_round_trip(
     assert fixation.response_keys == ["f"]
     assert fixation.cross_size_px == 52
     assert fixation.line_width_px == 6
+
+
+@pytest.mark.parametrize("size", [(1120, 820), (1180, 860)])
+def test_custom_fixation_colors_preview_cancel_and_reopen(
+    qtbot, controller, tmp_path, monkeypatch, size,
+):
+    _, window = _open_created_project(controller, qtbot, tmp_path, "Custom fixation")
+    window.show_setup_wizard(step_key="response")
+    window.resize(*size)
+    page = window.setup_wizard_page.fixation_response_editor
+    window.document.update_fixation_settings(base_color=(13, 39, 80), target_color="#F0C23F")
+    page.refresh()
+    page.line_width_spin.setValue(4)
+    assert window.document.project.settings.fixation_task.base_color == (13, 39, 80)
+    assert page.preview_widget.preview_state()[1:3] == ("#0D2750", "#F0C23F")
+
+    choices = iter([QColor(), QColor("#008675"), QColor("#B42F90")])
+    monkeypatch.setattr(
+        "fpvs_studio.gui.fixation_settings_page.QColorDialog.getColor",
+        lambda *_args: next(choices),
+    )
+    base, target = page.base_color_combo, page.target_color_combo
+    base.setCurrentIndex(base.findText("Custom…"))
+    assert base.currentData() == "#0D2750"
+    assert window.document.project.settings.fixation_task.base_color == (13, 39, 80)
+    for combo in (base, target):
+        combo.setCurrentIndex(combo.findText("Custom…"))
+        assert combo.currentText() == combo.currentData()
+        assert combo.isVisible()
+        assert combo.width() >= combo.fontMetrics().horizontalAdvance(combo.currentText()) + 46
+    assert page.preview_widget.preview_state()[1:3] == ("#008675", "#B42F90")
+    assert window.save_project()
+    saved = load_project_file(window.document.project_file_path).settings.fixation_task
+    assert (saved.base_color, saved.target_color) == ("#008675", "#B42F90")
+    controller.open_project(window.document.project_root)
+    reopened = controller.main_window
+    qtbot.addWidget(reopened)
+    reopened.show_setup_wizard(step_key="response")
+    after = reopened.setup_wizard_page.fixation_response_editor
+    assert after.preview_widget.preview_state()[1:3] == ("#008675", "#B42F90")
 
 
 def test_fixation_cross_settings_page_maps_fixed_target_count_mode_to_backend(

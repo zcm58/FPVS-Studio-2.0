@@ -2,18 +2,65 @@
 
 Status: Active
 
-Agreed December 15, 2026. Phase 1 and the start of Phase 2 are authorized.
+Agreed December 15, 2026. Phase 3 source work is complete on both branches.
 The explicit detection study needs to be usable in the **first week of
 January 2027**. Reserve a pilot before that week. Revisit priorities if the
 display lab or the production release is delayed. Work on the detection study
 can proceed independently once its timing dependencies are defined.
 
-**Current checkpoint, December 15.** Phase 1 is complete at `65dcdbc`.
-Phase 2 is in progress on `experimental/python-3.11`. Continue with
-the image-fidelity comparison and real dual-monitor matrix below. Preserve
-the distinction between the original six-phase participant designer plan
-and this seven-phase roadmap.
+**Current checkpoint, December 16.** Phase 1 is complete at `65dcdbc`.
+The researcher deferred the Phase 2 dual-monitor and image-fidelity checks.
+Phase 3 is complete in the two source checkouts. Next is the Phase 4 explicit
+detection pilot on experimental. Keep the six-phase participant designer
+plan separate from this seven-phase roadmap.
 
+## Phase 3 timing and contrast work, December 16
+
+- [x] Use positive whole oddball cycles in Timing and show read-only seconds
+  from the resolved frame grid. Preserve independent presentations and the
+  standard 146 cycles. Keep the downstream FFT crop outside Studio.
+- [x] Convert older seconds-based projects on opening the editable copy.
+  Save only on normal persistence. Never round an incompatible duration.
+- [x] Support the chosen background through validation, modulation and preview.
+  Verify the waveform and preserve the existing gray rendering path.
+- [x] Check both branches, existing studies, visible Setup, tests and reports.
+  Integrate the earlier Phase 3 conveniences into experimental. Physical
+  qualification and the deferred soft-image investigation remain separate.
+
+
+### Phase 3 evidence
+
+- A standard 6 Hz stream with a fifth-image oddball on a 60 Hz grid is
+  146 cycles, 730 images and 7,300 frames (121.6667 seconds). Keep the
+  144-cycle crop aligned to the first trigger in downstream analysis.
+- Replayed 120 synthetic legacy schedules per branch with 24, 144 and 146
+  cycles at 5 and 6 Hz across all seven supported display rates. Included
+  continuous, sinusoidal and compatible half-blank streams. The 62,800
+  image events, displays, triggers, fixation and lead-in matched before and
+  after conversion and between branches. Median one-condition conversion
+  time was below 0.4 ms. Existing research files were not batch rewritten.
+- Checked the actual PsychoPy back buffer on both branches with a solid
+  RGB (210, 70, 32) image against black, #2357AB, white and #808080.
+  Three passes of 12 and 17 frames per color gave 348 samples per branch.
+  Channel error was at most one level, including the historical 127 gray
+  trough against 128. Use Studio's texture cleanup between images. Direct
+  deletion in an early standalone probe allowed a stale texture deletion.
+  Windowed checks establish pixel behavior only. Optical timing, EEG and
+  the deferred dual-monitor and image-fidelity checks remain separate.
+- Visible Qt runs passed 150 and 108 tests in overlapping selections, including
+  both themes at minimum size, timing drafts, save/reopen, custom color
+  cancellation, fixation preview and Run. The saved-order lifecycle test
+  now exercises integer cycles. Documentation checks passed (13 tests).
+- The scientific comparison matched all 24 compiled artifacts, decoded
+  pixels, participant data and normalized reports. Against each branch's
+  own baseline (main 56c6e77, experimental 7258eee), encoded images and
+  protocol fingerprints also matched. Raw report files include timestamps.
+  Across Python environments, nine regenerated PNGs differed in encoding
+  only. Reuse retained the study fingerprint. Regenerating four rotated
+  variants can trigger a study review. The researcher accepted pixel parity.
+- Experimental precommit passed 7,274 tests and 24 subtests with
+  43 skips. Verification configuration passed for all 15 scopes. Main
+  precommit passed 6,967 tests with 42 skips.
 ## How to resume
 
 Start at the first unchecked checkpoint in the current phase. Record the
@@ -159,22 +206,22 @@ Do not alter the original study or collect participant data for diagnostics.
 
 ## 3. Production quality of life and shared experiment rules (5–9, 15)
 
-- [ ] Let researchers jump directly between Setup steps on first use,
+- [x] Let researchers jump directly between Setup steps on first use,
   preserve drafts and keep final validation. Check both main's step bar and
   experimental's sidebar. Confirm Image Resizer creates its default sibling
   folder, expose the destination and support custom dimensions (5, 6).
-- [ ] Offer custom resting and target fixation colors with a preview (8).
+- [x] Offer custom resting and target fixation colors with a preview (8).
   Make pseudorandom presentation order easy to audit in a file, using
   existing detailed events where available. Distinguish planned and observed
   images and account for aborts, repeats and export permissions (9, starred).
-- [ ] Enter whole oddball cycles and display read-only seconds computed from
+- [x] Enter whole oddball cycles and display read-only seconds computed from
   cycles × images per cycle × frames per image ÷ refresh Hz. Keep condition
   repetitions separate. Preserve older time-based projects without rounding
   their schedules on open (15).
-- [ ] Allow any background, including black, with contrast modulation (7).
+- [x] Allow any background, including black, with contrast modulation (7).
   Specify the trough, test pixel values and the waveform, retain historical
   gray behavior, and document implications before shipping.
-- [ ] Deliver independently verified changes to main in small groups,
+- [x] Deliver independently verified changes to main in small groups,
   integrate into experimental and check old studies and exported results.
 
 **Done when** each delivered improvement works in its intended interface,

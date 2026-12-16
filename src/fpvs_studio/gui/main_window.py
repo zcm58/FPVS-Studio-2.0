@@ -74,6 +74,7 @@ from fpvs_studio.gui.processing_page import (
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
+from fpvs_studio.gui.run_exports import image_order_notice
 from fpvs_studio.gui.run_page import (
     TEST_MODE_PARTICIPANT_NUMBER,
     BioSemiRecordingConfirmationDialog,
@@ -99,6 +100,7 @@ from fpvs_studio.runtime.condition_recovery import (
     build_recovery_session_plan,
     build_replacement_session_plan,
 )
+from fpvs_studio.runtime.image_order_exports import IMAGE_ORDER_FILENAME, project_image_order
 from fpvs_studio.runtime.participant_workbooks import (
     GROUP_SUMMARY_XLSX_FILENAME,
     ensure_participant_summary,
@@ -203,6 +205,7 @@ class StudioMainWindow(QMainWindow):
         self._auto_workspace_size: tuple[int, int] | None = None
         self._active_bundle_export_task: BackgroundTask | None = None
         self._participant_results_task: BackgroundTask | None = None
+        self._image_order_task: BackgroundTask | None = None
         self._participant_results_notice: QMessageBox | None = None
         self._bundle_export_previous_widget: QWidget | None = None
         self._bundle_export_progress_bridge: ProgressSignalBridge | None = None
@@ -409,7 +412,7 @@ class StudioMainWindow(QMainWindow):
         self,
         *,
         step_key: str | None = None,
-        allow_step_jumps: bool = False,
+        allow_step_jumps: bool = True,
         first_incomplete: bool = False,
     ) -> None:
         if self._project_update_reload_failed:
@@ -790,6 +793,9 @@ class StudioMainWindow(QMainWindow):
             "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
         )
         self.participant_results_action.triggered.connect(self.open_participant_results)
+        self.image_order_action = QAction("Open Image Order Workbook", self)
+        self.image_order_action.setObjectName("image_order_action")
+        self.image_order_action.triggered.connect(self.show_image_order)
         self.home_action = action("Home", self._return_home_from_palette)
         self.setup_action = action("Complete Setup", self._open_setup_from_palette)
         self.find_action_action = QAction("Find Action...", self)
@@ -844,6 +850,9 @@ class StudioMainWindow(QMainWindow):
                 "recording eeg brainvision biosemi egi din ant eego mylab ttl",
             ),
             ActionEntry(self.condition_figure_action, "Tools", "fpvs sequence image 600 dpi png"),
+            ActionEntry(
+                self.image_order_action, "Diagnostics", "image_order.xlsx excel sequence runs",
+            ),
             ActionEntry(self.check_updates_action, "Help", "software version update"),
             ActionEntry(self.tutorials_action, "Help", "help tutorials getting started"),
             ActionEntry(self.report_bug_action, "Help", "help bug support issue"),
@@ -900,6 +909,7 @@ class StudioMainWindow(QMainWindow):
         self.file_menu = self.menuBar().addMenu("File")
         self.view_menu = self.menuBar().addMenu("View")
         self.tools_menu = self.menuBar().addMenu("Tools")
+        self.diagnostics_menu = self.menuBar().addMenu("Diagnostics")
         self.help_menu = self.menuBar().addMenu("Help")
         self.menuBar().setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.file_menu.addAction(self.manage_projects_action)
@@ -954,6 +964,7 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.trigger_tester_action)
         self.tools_menu.addAction(self.recording_companion_action)
         self.tools_menu.addAction(self.condition_figure_action)
+        self.diagnostics_menu.addAction(self.image_order_action)
 
         # Native menus collapse neighboring separators around hidden actions.
         for menu in (
@@ -967,6 +978,60 @@ class StudioMainWindow(QMainWindow):
             self.show_attentional_blink_data()
         else:
             self.show_fixation_cross_data()
+
+    def show_image_order(self) -> None:
+        """Open one project report, consolidating earlier visit files in a worker."""
+        if self.is_launch_busy() or self._launch_after_session_seed_ready:
+            self.statusBar().showMessage("Finish the launch before opening Image Order.", 4000)
+            return
+        if self._image_order_task is not None:
+            return
+        root = self.document.project_root
+        task = BackgroundTask(parent_widget=self, callback=lambda: project_image_order(root))
+        self._image_order_task = task
+        self.image_order_action.setEnabled(False)
+        task.succeeded.connect(self._on_image_order_ready)
+        task.failed.connect(self._on_image_order_failed)
+        task.finished.connect(self._on_image_order_finished)
+        task.start()
+
+    @Slot(object)
+    def _on_image_order_ready(self, path: object) -> None:
+        if not self.isVisible() or update_lifecycle().is_shutting_down:
+            return
+        if path is None:
+            self._show_participant_results_notice(
+                "Image Order",
+                "No image orders recorded yet. Run an FPVS image session in Test Mode "
+                "or with a participant. Studio saves the comparison automatically.",
+            )
+            return
+        if path != logs_dir(self.document.project_root) / IMAGE_ORDER_FILENAME:
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            self._show_participant_results_notice(
+                "Image Order", f"Open this file with a spreadsheet app.\n\n{path}",
+                warning=True,
+            )
+
+    @Slot(object)
+    def _on_image_order_failed(self, error: object) -> None:
+        if not self.isVisible() or update_lifecycle().is_shutting_down:
+            return
+        LOGGER.warning("Image order report unavailable (%s)", type(error).__name__)
+        self._show_participant_results_notice(
+            "Image Order",
+            "Could not read the image order report. Close the workbook, check access to the "
+            "project folder and try again.",
+            warning=True, details=str(error),
+        )
+
+    @Slot()
+    def _on_image_order_finished(self) -> None:
+        self._image_order_task = None
+        self.image_order_action.setEnabled(
+            self._active_bundle_export_task is None and not self._bundle_import_processing_active
+        )
 
     def open_participant_results(self) -> None:
         """Check the project workbook away from the GUI thread, then open it."""
@@ -1556,6 +1621,7 @@ class StudioMainWindow(QMainWindow):
         result: LaunchTaskResult,
     ) -> None:
         summary = result.summary
+        pending = image_order_notice(summary.warnings)
         output_line = (
             f"Output Dir: {summary.output_dir}"
             if summary.output_dir
@@ -1577,7 +1643,8 @@ class StudioMainWindow(QMainWindow):
                 "Completed Conditions: "
                 f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
                 f"{output_line}\n\n"
-                + "Review saved results with View > Open Participant Results Workbook.",
+                + "Review saved results with View > Open Participant Results Workbook."
+                + pending,
             )
             self.statusBar().showMessage(
                 (
@@ -1593,7 +1660,7 @@ class StudioMainWindow(QMainWindow):
             "Launch Complete",
             session_line + "The experiment finished. "
             "Choose View > Open Participant Results Workbook for demographics, "
-            "fixation accuracy, reaction times and task answers.",
+            "fixation accuracy, reaction times and task answers." + pending,
         )
         self.statusBar().showMessage(
             (
@@ -1778,6 +1845,7 @@ class StudioMainWindow(QMainWindow):
             self.project_update_action,
             self.fixation_cross_data_action,
             self.participant_results_action,
+            self.image_order_action,
             self.interrupted_sessions_action,
             self.data_sharing_action,
             self.image_resizer_action,

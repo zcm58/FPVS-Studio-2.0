@@ -19,7 +19,10 @@ from typing import Any
 
 from PIL import Image
 
-from fpvs_studio.core.contrast_modulation import sinusoidal_contrast_envelope
+from fpvs_studio.core.contrast_modulation import (
+    is_sinusoidal_neutral_background,
+    sinusoidal_contrast_envelope,
+)
 from fpvs_studio.core.enums import DutyCycleMode, EngineName, RunMode, StimulusModality
 from fpvs_studio.core.execution import (
     AttentionalBlinkOnsetRecord,
@@ -124,6 +127,17 @@ def _draw_image_with_contrast(
     """Apply one precomputed contrast sample immediately before drawing an image."""
 
     stimulus.contrast = contrast
+    stimulus_draw()
+
+
+def _draw_image_over_background(
+    stimulus: Any,
+    stimulus_draw: Any,
+    opacity: float,
+) -> None:
+    """Blend a full-contrast image with the cleared window at this sample."""
+
+    stimulus.opacity = opacity
     stimulus_draw()
 
 
@@ -1091,6 +1105,14 @@ class PsychoPyEngine(PresentationEngine):
             if sinusoidal_mode
             else None
         )
+        # Keep the original gray-centered contrast path for existing studies.
+        # Select once while preparing draws, outside timed playback.
+        modulated_draw = (
+            _draw_image_with_contrast
+            if contrast_envelope is None
+            or is_sinusoidal_neutral_background(run_spec.display.background_color)
+            else _draw_image_over_background
+        )
         trigger_lookup = self._build_trigger_lookup(run_spec)
         draw_by_stimulus_identity: dict[int, Any] = {}
         prepared_draw_sequence: list[Any] = []
@@ -1142,7 +1164,7 @@ class PsychoPyEngine(PresentationEngine):
                     )
                     if stimulus_draw is None:
                         stimulus_draw = partial(
-                            _draw_image_with_contrast,
+                            modulated_draw,
                             prepared_stimulus,
                             prepared_stimulus_draw,
                             contrast_envelope[local_frame],

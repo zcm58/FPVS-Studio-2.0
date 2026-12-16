@@ -25,8 +25,9 @@ C:\FPVS Studio
 
 ## A Project Is Not Ready to Launch
 
-Open the project and choose **Complete Setup** or **Edit Setup**. Review each
-Setup Wizard step.
+Open **Complete Setup** or **Edit Setup**. Click any numbered step, even on
+your first pass. Use **Review** to find missing settings. You can save a
+draft and return later. The project still needs to pass the launch checks.
 
 Common blockers are:
 

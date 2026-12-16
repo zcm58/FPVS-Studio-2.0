@@ -84,6 +84,12 @@ as PsychoPy. Runtime owns flow and calls engines through
 - Engines apply sinusoidal contrast only when the explicit compiled image presentation
   mode requests it. The envelope is core-owned and frame-count-derived; engines must not
   infer it from the full-cycle on/off split or recompute it from a nominal frequency.
+  For neutral gray (`#808080`), keep PsychoPy's original image contrast assignment.
+  For any other presentation background, set image opacity to the same sample
+  before drawing over the cleared window. For an opaque source and sample `a`,
+  the expected RGB channel is `background × (1 − a) + image × a`, subject to
+  framebuffer rounding. Fixation draws separately. A non-gray background can
+  introduce luminance or color modulation. This is not a luminance calibration.
 - A compiled pre-stream fixation phase is rendered after the participant gate and
   before the stream clock starts. Frame-zero stimuli and condition triggers retain
   their existing alignment by default. Opted-in AB distractor marking uses one

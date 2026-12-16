@@ -727,7 +727,9 @@ def test_order_save_validates_frequency_duration_and_count_drafts_together(
     table = ConditionTimingTable(document)
     qtbot.addWidget(table)
     table.frequency_spins[first].setValue(4)
-    table.duration_spins[first].setValue(seconds)
+    table.cycle_spins[first].setValue(16)
+    if not seconds:
+        table.frequency_spins[first].setValue(120)
     table.presentation_count_spins[first].setValue(3)
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
     dialog, _table = _open_dialog(qtbot, document, table=table)
@@ -736,13 +738,13 @@ def test_order_save_validates_frequency_duration_and_count_drafts_together(
     if seconds == 0:
         assert document.project == before
         assert document.project_file_path.read_bytes() == saved_bytes
-        assert "stream duration" in dialog.error_label.text().lower()
+        assert dialog.error_label.text()
         assert table.has_pending_edits()
     else:
         reopened = ProjectDocument.open_existing(document.project_root)
         condition = reopened.get_condition(first)
         assert condition.base_hz == 4
-        assert condition.stream_duration_seconds == 20
+        assert condition.oddball_cycle_repeats_per_sequence == 16
         assert condition.presentation_count == 3
         assert reopened.project.settings.session.randomization_modes.condition_order == "fixed"
 

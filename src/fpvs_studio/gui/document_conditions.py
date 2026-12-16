@@ -493,6 +493,7 @@ class DocumentConditionMixin:
         self, *, shared_base_hz: float | None = None,
         overrides: Mapping[str, float | None] | None = None,
         durations: Mapping[str, float] | None = None,
+        cycle_counts: Mapping[str, int] | None = None,
         presentation_counts: Mapping[str, int] | None = None,
         saved_condition_order: Sequence[str] | None = None,
         order_seeds: RandomizationSeeds | None = None,
@@ -505,7 +506,7 @@ class DocumentConditionMixin:
         try:
             project = propose_condition_timing(
                 self._project, shared_base_hz=shared_base_hz, overrides=overrides,
-                durations=durations,
+                durations=durations, cycle_counts=cycle_counts,
                 presentation_counts=presentation_counts,
                 saved_condition_order=saved_condition_order, order_seeds=order_seeds,
                 clear_saved_condition_order=clear_saved_condition_order,

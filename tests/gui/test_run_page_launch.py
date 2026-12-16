@@ -318,7 +318,7 @@ def test_preview_uses_real_validation_without_accepting_a_participant(qtbot):
     ]
 
 
-def test_background_color_control_is_run_tab_presets_only(
+def test_background_color_control_offers_presets_and_custom_color(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -336,7 +336,8 @@ def test_background_color_control_is_run_tab_presets_only(
         QComboBox, "runtime_background_color_combo"
     )
     assert runtime_background_combo is not None
-    assert runtime_background_combo.count() == 3
+    assert runtime_background_combo.count() == 4
+    assert runtime_background_combo.itemText(3) == "Custom…"
     assert runtime_background_combo.itemText(0) == "Black"
     assert runtime_background_combo.itemData(0) == "#000000"
     assert runtime_background_combo.itemText(1) == "Dark Gray"
@@ -350,7 +351,7 @@ def test_background_color_control_is_run_tab_presets_only(
     assert scope_label.text() == "Used during FPVS image presentation."
 
 
-def test_run_page_refresh_normalizes_legacy_background_to_black_and_marks_dirty(
+def test_run_page_refresh_preserves_custom_background_without_marking_dirty(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -382,9 +383,9 @@ def test_run_page_refresh_normalizes_legacy_background_to_black_and_marks_dirty(
 
     run_page = window.run_page
 
-    assert window.document.project.settings.display.background_color == "#000000"
-    assert window.document.dirty is True
-    assert run_page.runtime_background_color_combo.currentText() == "Black"
+    assert window.document.project.settings.display.background_color == "#123456"
+    assert window.document.dirty is False
+    assert run_page.runtime_background_color_combo.currentText() == "#123456"
 
 
 def test_run_page_readiness_and_launch_feedback_is_updated_on_launch(

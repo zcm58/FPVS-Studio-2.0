@@ -152,8 +152,8 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
         for label in review_card.findChildren(QLabel)
         if label.property("reviewCheckIcon") == "true"
     ]
-    assert not any(item.edit_button.isVisible() for item in guide._review_summary_widgets)
-    assert not any(item.fixation_edit_button.isVisible() for item in guide._review_summary_widgets)
+    assert any(item.edit_button.isVisible() for item in guide._review_summary_widgets)
+    assert any(item.fixation_edit_button.isVisible() for item in guide._review_summary_widgets)
     assert_visible_children_within_parent(review_card)
 
     window.document.update_display_settings(preferred_refresh_hz=120)

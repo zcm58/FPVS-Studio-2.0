@@ -13,6 +13,36 @@ Confirm that:
 - participant response devices are connected if fixation accuracy tracking is on
 - the project is not stored in a synced folder such as OneDrive or Dropbox
 
+### Choose the participant display
+
+On Windows, use **Check refresh rate** in Setup to choose and measure the
+participant monitor. With multiple displays, check the number, resolution and
+refresh rate before you continue. Studio remembers the choice while the project
+window stays open. Use the same screen for the full-screen Image Size preview.
+
+A normal acquisition checks refresh once before stimulation. On Windows,
+Test and Pilot skip the automatic measurement. Use the Setup check for those
+modes. If a monitor is disconnected or its mode changes, confirm the display
+again before continuing.
+
+### Check stimulation length and background
+
+In **Timing**, enter **Oddball cycles** for one presentation. Studio calculates
+**Duration** in seconds using the selected display rate. At 60 Hz, a 6 Hz
+stream with an oddball every fifth image and 146 cycles takes about 121.67
+seconds. **Presentations** repeats the entire condition. The total excludes
+instructions, questions, lead-in and breaks.
+
+When you open an older project, Studio converts compatible lengths to cycles
+and keeps the original file until you save. If a row says **Set Hz**, select a
+display rate. If it says **Review**, check the saved seconds before choosing
+a whole number of cycles.
+
+For image **Contrast Modulation**, choose a background in **Display & Session**.
+Use **Custom…** for a specific RGB color. The image fades to that color every
+cycle. Neutral gray preserves the original contrast behavior. Other backgrounds
+can also change the average brightness or color during each cycle.
+
 ## Launch
 
 ### Recording Setup
@@ -84,7 +114,7 @@ confirmation does not start a session.
 
 ## During Playback
 
-Playback opens fullscreen on the default display.
+Playback opens fullscreen on the selected participant display.
 
 Use:
 
@@ -95,9 +125,8 @@ Use:
 If the participant tutorial is enabled, FPVS Studio shows a short fixation
 practice before the first condition.
 
-Condition order is randomized automatically for each launch. Participant screens
-use generic condition numbers, while the real condition names are saved in the
-run files.
+Studio follows the project's condition order settings. Participant screens
+use generic condition numbers. The output files retain the condition names.
 
 ## Outputs
 
@@ -110,29 +139,57 @@ runs\
   P1_session02\
 ```
 
-Project-level history and summaries are saved under:
+Studio keeps project summaries in `logs` even when detailed exports are off.
 
-```text
-logs\
-```
+- `participant_summary.xlsx` identifies visits by **PID** and **Session Number**.
+- `session_condition_history.csv` records the same pair as `participant_number`
+  and `participant_session_number`.
+- `image_order.xlsx` compares FPVS image runs across visits, including tests.
 
-Useful summary files include:
+### Check the image order
 
-- `logs\session_condition_history.csv`
-- `logs\participant_summary.xlsx`
-- `logs\participant_summary.csv`
+After an FPVS image session, choose **Diagnostics > Open Image Order Workbook**.
+Studio updates one workbook, `logs/image_order.xlsx`, for the project.
+This works in **Experiment Test Mode** and compact mode. You can leave detailed
+timing and trigger exports off.
 
-The participant summary CSV and Excel workbook include both **PID** and
-**Session Number**. Use the pair to identify a visit, for example PID `1`, Session
-Number `2`. The condition history CSV records these as `participant_number` and
-`participant_session_number` for new sessions. Compact export mode keeps the
-project-level logs and summaries without creating detailed session folders.
+To check a repeatable order before a study, open **Display & Session**. Set
+**Image / word display order** to **Pseudorandom — same for every participant**.
+Under **Settings > General**, turn on **Enable experiment test mode**. Launch
+the same condition twice without changing its images or timing. With
+**Randomized**, differences between launches are expected.
 
-You can also create a group-level workbook from the app with:
+Read down **Reference** to see the first complete run. Read across a row to
+compare the same position in later runs. The header and reference stay in
+view as you scroll. Studio highlights differences in bold on a peach background
+and marks them with `!`. To see only the differences in one run, open that
+column's filter and choose **Filter by Color** in Excel.
 
-```text
-File > Export > Group Summary...
-```
+| Condition | Position | Type | Reference | Run 2 |
+| --- | ---: | --- | --- | --- |
+| Faces | 1 | Base | face03.png | face03.png |
+| Faces | 2 | Base | face01.png | ! face02.png |
+| Faces | 3 | Oddball | fear07.png | fear07.png |
+
+- Each condition starts at position 1. **Repeat** appears when a condition
+  has multiple presentations. Studio compares like repeats across launches,
+  even if the conditions were shuffled. Run numbers count complete runs of
+  that condition and repeat. A test can supply the reference.
+- **Type** shows Base or Oddball. A change of type or a different folder with
+  the same filename is marked in the affected cell. **! Missing** means a
+  complete run was shorter than the reference.
+- **Incomplete** columns show only the images reached before a stop. A partial
+  image is labeled. Use timing records to investigate dropped frames.
+
+Close the workbook without saving your filters or edits. To keep a filtered
+view, save a copy. If the file was open during a run, close it and reopen it
+from Diagnostics to include pending runs. If you changed the original, restore
+it before retrying. Archive the entire project to keep the comparison history.
+Studio leaves older CSVs in place and updates only the workbook.
+
+### Group results
+
+Use **File > Export > Group Summary...** to create a group workbook.
 
 Keep the whole project folder, including `runs\` and `logs\`, when archiving or
 transferring study data.

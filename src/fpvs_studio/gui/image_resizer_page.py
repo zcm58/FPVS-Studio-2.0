@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QSizePolicy,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
@@ -34,6 +35,7 @@ from fpvs_studio.gui.components import (
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
 from fpvs_studio.gui.workers import ProgressTask
 from fpvs_studio.preprocessing.normalization import (
+    MAX_RESIZER_DIMENSION,
     ImageFolderOptimizationResult,
     optimize_image_folder_for_fpvs,
 )
@@ -130,10 +132,31 @@ class ImageResizerPage(QWidget):
         self.size_combo.addItem("512 × 512", userData=512)
         self.size_combo.addItem("256 × 256", userData=256)
         self.size_combo.addItem("1024 × 1024", userData=1024)
+        self.size_combo.addItem("Custom")
+        self.size_combo.setToolTip("Images are center-cropped to fit without stretching.")
         size_label = _field_label("Output size (px)", controls_panel)
         size_label.setBuddy(self.size_combo)
         form.addWidget(size_label, 2, 0)
         form.addWidget(self.size_combo, 2, 1, 1, 2)
+        self.dimensions = QWidget(controls_panel)
+        dimensions_layout = QHBoxLayout(self.dimensions)
+        dimensions_layout.setContentsMargins(0, 0, 0, 0)
+        self.width_spin = QSpinBox(self.dimensions)
+        self.height_spin = QSpinBox(self.dimensions)
+        for label, field in (("Width", self.width_spin), ("Height", self.height_spin)):
+            field.setRange(1, MAX_RESIZER_DIMENSION)
+            field.setValue(512)
+            field.setObjectName(f"image_resizer_{label.lower()}_px")
+            field.setAccessibleName(f"{label} in pixels")
+            field.setKeyboardTracking(False)
+            field.valueChanged.connect(self._size_changed)
+            caption = _field_label(label, self.dimensions)
+            caption.setBuddy(field)
+            dimensions_layout.addWidget(caption)
+            dimensions_layout.addWidget(field, 1)
+        form.addWidget(self.dimensions, 3, 0, 1, 3)
+        self.dimensions.hide()
+        self.size_combo.currentIndexChanged.connect(self._size_changed)
         controls_layout.addLayout(form)
 
         self.optimize_button = QPushButton("Resize Images", controls_panel)
@@ -263,13 +286,29 @@ class ImageResizerPage(QWidget):
         self._refresh_paths()
         self._refresh_enabled_state()
 
+    @Slot()
+    def _size_changed(self) -> None:
+        self.dimensions.setVisible(self.size_combo.currentData() is None)
+        self._successful_output_dir = None
+        if not self._output_was_user_selected:
+            self._output_dir = self._suggested_output_dir()
+        self._refresh_paths()
+        self._refresh_enabled_state()
+
     def _suggested_output_dir(self) -> Path | None:
         if self._source_dir is None:
             return None
         folder_name = self._source_dir.name or "fpvs-optimized-images"
+        suffix = ""
+        if self.size_combo.currentData() is None:
+            suffix = f"-{self.width_spin.value()}x{self.height_spin.value()}"
         if self._source_dir.parent == self._source_dir:
-            return self._source_dir / "fpvs-optimized-images"
-        return self._source_dir.parent / f"{folder_name}-fpvs-optimized"
+            return self._source_dir / f"fpvs-optimized-images{suffix}"
+        return self._source_dir.parent / f"{folder_name}-fpvs-optimized{suffix}"
+
+    def _set_inputs_enabled(self, enabled: bool) -> None:
+        for widget in (self.source_button, self.output_button, self.size_combo, self.dimensions):
+            widget.setEnabled(enabled)
 
     def _refresh_paths(self) -> None:
         source_text = str(self._source_dir) if self._source_dir is not None else "Not selected"
@@ -313,7 +352,11 @@ class ImageResizerPage(QWidget):
             return
         self._successful_output_dir = None
         self._refresh_output_actions()
-        target_size = int(self.size_combo.currentData() or 512)
+        preset = self.size_combo.currentData()
+        target_size = (
+            int(preset) if preset is not None
+            else (self.width_spin.value(), self.height_spin.value())
+        )
         source_dir = self._source_dir
         output_dir = self._output_dir
         task = ProgressTask(
@@ -327,6 +370,7 @@ class ImageResizerPage(QWidget):
             window_title="Resizing Images",
         )
         self._active_task = task
+        self._set_inputs_enabled(False)
         self.optimize_button.setEnabled(False)
         self.result_label.setText("Resizing images…")
         task.succeeded.connect(self._on_optimization_succeeded)
@@ -356,6 +400,7 @@ class ImageResizerPage(QWidget):
     @Slot()
     def _on_optimization_finished(self) -> None:
         self._active_task = None
+        self._set_inputs_enabled(True)
         self.optimize_button.setEnabled(self._disabled_reason() is None)
         if self._result_feedback_pending:
             self._result_feedback_pending = False
@@ -396,7 +441,8 @@ def _format_result(result: ImageFolderOptimizationResult) -> str:
     image_count = result.processed_count
     image_label = "image" if image_count == 1 else "images"
     size = result.target_size
-    parts = [f"Resized {image_count} {image_label} to {size} × {size} px."]
+    width, height = size if isinstance(size, tuple) else (size, size)
+    parts = [f"Resized {image_count} {image_label} to {width} × {height} px."]
     if result.skipped_files:
         parts.append(f"Files skipped: {len(result.skipped_files)}")
     if result.failed_files:

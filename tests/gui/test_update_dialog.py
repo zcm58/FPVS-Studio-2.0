@@ -97,7 +97,9 @@ def test_main_window_menu_groups_fit(
     QApplication.processEvents()
     assert window.size().toTuple() == size
     menu_bar = window.menuBar()
-    assert [action.text() for action in menu_bar.actions()] == ["File", "View", "Tools", "Help"]
+    assert [action.text() for action in menu_bar.actions()] == [
+        "File", "View", "Tools", "Diagnostics", "Help",
+    ]
     anchor = menu_bar.mapToGlobal(QPoint(0, menu_bar.height()))
 
     menus = (
@@ -109,6 +111,7 @@ def test_main_window_menu_groups_fit(
             "Data Collection Complete", None, "Update Project Version...",
             "Experiment version history…",
         ]),
+        (window.diagnostics_menu, ["Open Image Order Workbook"]),
         (window.help_menu, [
             "Tutorials", "Report a Bug...", "Request a Feature...", None, "Check for Updates",
             "About",
@@ -119,7 +122,7 @@ def test_main_window_menu_groups_fit(
         ]),
         (window.tools_menu, [
             "Image Resizer", "Image Equalizer", "Trigger Tester",
-            "Recording Companion", "Condition Figure",
+            "Recording Companion (experimental)", "Condition Figure",
         ]),
         (window.import_menu, ["Project Bundle...", "Project Config..."]),
         (window.export_menu, [

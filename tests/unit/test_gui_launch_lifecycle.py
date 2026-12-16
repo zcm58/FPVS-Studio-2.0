@@ -118,7 +118,7 @@ def test_next_keeps_timing_drafts_until_display_choices_are_accepted(
 ):
     start_index = [key for key, _ in wizard_steps].index(start_key)
     wizard = SimpleNamespace(
-        _active_step_index=start_index, _next_navigation_busy=lambda: False,
+        _active_step_index=start_index, _completed_steps=set(), _next_navigation_busy=lambda: False,
         _document=SimpleNamespace(project=SimpleNamespace(settings=SimpleNamespace(
             display=SimpleNamespace(preferred_refresh_hz=60.0),
         ))),
@@ -132,6 +132,7 @@ def test_next_keeps_timing_drafts_until_display_choices_are_accepted(
     )
     wizard._go_next()
     assert wizard._active_step_index == start_index + 1
+    assert wizard._completed_steps == {start_index}
     wizard.flush_pending_edits.assert_called_once_with(defer_timing=deferred)
 
 
@@ -166,7 +167,7 @@ def test_persisted_order_mismatch_does_not_block_timing_count_feasibility(multi_
 
 @pytest.mark.parametrize("state", [
     "valid", "staged_counts", "persisted_mismatch",
-    "invalid_duration", "invalid_counts", "inactive",
+    "invalid_cycles", "invalid_counts", "inactive",
 ])
 def test_saved_order_blocker_classifies_only_order_conflicts_without_mutation(
     multi_condition_project, state,
@@ -190,13 +191,13 @@ def test_saved_order_blocker_classifies_only_order_conflicts_without_mutation(
         "saved_condition_order": [item.condition_id for item in project.conditions] * 2,
     })
     first = project.conditions[0].condition_id
-    durations, counts = {}, {}
+    cycles, counts = {}, {}
     if state == "staged_counts":
         counts[first] = 3
     elif state == "persisted_mismatch":
         project.conditions.pop()
-    elif state == "invalid_duration":
-        durations[first] = 0.0
+    elif state == "invalid_cycles":
+        cycles[first] = 0
         counts[first] = 3
     elif state == "invalid_counts":
         counts[first] = 8
@@ -207,7 +208,7 @@ def test_saved_order_blocker_classifies_only_order_conflicts_without_mutation(
     table = SimpleNamespace(
         _document=SimpleNamespace(project=project), _shared_dirty=False,
         shared_frequency_spin=SimpleNamespace(value=lambda: 6.0),
-        _overrides={}, _durations=durations, _presentation_counts=counts,
+        _overrides={}, _cycles=cycles, _presentation_counts=counts,
     )
     _bind_methods(
         table, "condition_timing_table.py", "ConditionTimingTable", ["saved_order_blocker"],

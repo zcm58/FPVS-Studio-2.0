@@ -6,7 +6,6 @@ from collections.abc import Mapping
 
 from fpvs_studio.core.compiler_support import CompileError
 from fpvs_studio.core.condition_timing import effective_condition_base_hz
-from fpvs_studio.core.contrast_modulation import is_sinusoidal_neutral_background
 from fpvs_studio.core.enums import DutyCycleMode, StimulusModality
 from fpvs_studio.core.models import Condition, ProjectFile, StimulusSet
 from fpvs_studio.core.validation import (
@@ -114,13 +113,6 @@ def validate_selected_condition(
             raise CompileError(
                 f"Condition '{condition.name}' cannot use Contrast Modulation with word "
                 "stimuli; sinusoidal contrast modulation currently supports images only."
-            )
-        if not is_sinusoidal_neutral_background(
-            project.settings.display.background_color
-        ):
-            raise CompileError(
-                f"Condition '{condition.name}' uses Contrast Modulation, which requires "
-                "the presentation background to be Neutral Gray (#808080)."
             )
     if base_set.modality == StimulusModality.IMAGE:
         if base_set.image_count <= 0:

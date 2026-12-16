@@ -35,7 +35,10 @@ For the cleanest setup:
 - use clear file names
 
 The source image size does not have to match the on-screen display size. The
-on-screen size is set in the Experiment step.
+on-screen size is set in **Image Size**. To check fixation visibility, select
+**Response and Appearance**. Use **Custom…** under **Default color** or **Change
+color** to choose a color or enter its hex value, then compare the two crosses
+against the experiment background.
 
 ## Fix Image Folders During Setup
 
@@ -62,8 +65,13 @@ Open it from:
 Tools > Image Resizer
 ```
 
-The tool creates optimized PNG copies in a new sibling folder. The default output
-size is `512x512`, with `256x256` and `1024x1024` also available.
+Use **Output size (px)** to select a square preset (512 by default, 256 or
+1024) or **Custom** to enter width and height from 1 to 8192 pixels. Studio
+center-crops the image to fit. Check the edges of your stimuli after resizing.
+
+**Resize Images** creates the output folder shown beside the source folder.
+For a custom size, the folder name includes the dimensions. If you choose your
+own folder, Studio keeps it when you switch sizes and skips existing files.
 
 The Image Resizer does not change any open project. After it finishes, select the
 new output folder when you set up a condition.

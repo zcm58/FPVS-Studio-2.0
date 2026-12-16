@@ -315,6 +315,7 @@ tests = [
   "tests/unit/test_runtime_fixation.py",
   "tests/unit/test_runtime_fixation_report.py",
   "tests/unit/test_runtime_attentional_blink_report.py",
+  "tests/unit/test_runtime_image_order_exports.py",
   "tests/unit/test_runtime_launcher_export.py",
   "tests/unit/test_runtime_launcher_feedback_abort.py",
   "tests/unit/test_runtime_launcher_flow.py",

@@ -32,7 +32,6 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.attentional_blink_stream import describe_attentional_blink_stream
-from fpvs_studio.core.contrast_modulation import is_sinusoidal_neutral_background
 from fpvs_studio.core.enums import (
     DutyCycleMode,
     ExperimentCategory,
@@ -1220,17 +1219,11 @@ class ConditionSetupStep(QWidget):
         trigger_ready = is_guided_trigger_code(condition.trigger_code)
         base_ready = self._stimulus_ready(base_set)
         oddball_ready = self._stimulus_ready(oddball_set)
-        needs_neutral_background = (
+        self.presentation_mode_help.setText("Fades to the background set in Display & Session.")
+        self.presentation_mode_help.setVisible(
             condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-            and not is_sinusoidal_neutral_background(
-                self._document.project.settings.display.background_color,
-            )
         )
-        self.presentation_mode_help.setText(
-            "Choose Neutral Gray in Display & Session." if needs_neutral_background else ""
-        )
-        self.presentation_mode_help.setVisible(needs_neutral_background)
-        if needs_neutral_background:
+        if condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL:
             self.presentation_mode_help.setMinimumHeight(
                 self.presentation_mode_help.fontMetrics().height()
             )

@@ -93,6 +93,16 @@ def make_session_run_id(
     return f"run-{global_order_index + 1:03d}-{condition_id}"
 
 
+def display_background_color(value: str | tuple[int, int, int]) -> str:
+    """Use full hex for RGB and shorthand colors in the presentation window."""
+
+    if isinstance(value, tuple):
+        return "#" + "".join(f"{channel:02X}" for channel in value)
+    if value.startswith("#") and len(value) == 4:
+        return "#" + "".join(channel * 2 for channel in value[1:])
+    return value
+
+
 def color_to_string(value: str | tuple[int, int, int]) -> str:
     """Normalize persisted color values into a runtime-friendly string form."""
 

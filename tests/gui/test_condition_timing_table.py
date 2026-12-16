@@ -45,15 +45,12 @@ def test_timing_compact_display_preserves_frequency_and_duration_precision(qtbot
     QApplication.processEvents()
 
     frequency = editor.frequency_spins[first]
-    duration = editor.duration_spins[first]
     assert frequency.cleanText() == "6"
-    assert duration.cleanText() == "10"
+    assert editor.duration_labels[first].text() == "10 s"
     frequency.setValue(5.1234)
-    duration.setValue(9.123456789)
-    for spin, digits in ((frequency, 4), (duration, 9)):
-        assert spin.decimals() == digits
-        assert spin.cleanText() == spin.locale().toString(spin.value(), "f", digits)
-        assert spin.valueFromText(spin.text()) == spin.value()
+    assert frequency.decimals() == 4
+    assert frequency.valueFromText(frequency.text()) == frequency.value()
+    assert editor.duration_labels[first].text() == "12 s"
     assert editor.has_pending_edits()
     assert document.project.model_dump() == before
     editor.discard_pending_edits()
@@ -142,7 +139,7 @@ def test_timing_can_select_shared_display_rate_and_resolve_legacy_durations(
             assert display.refresh_hz_combo.currentIndex() == -1
             assert display.refresh_hz_combo.placeholderText() == "60 Hz (default)"
             assert display.current_refresh_hz() == 60.0
-            assert not table.duration_spins[first].isEnabled()
+            assert not table.duration_labels[first].isEnabled()
             assert table.total_stimulation_labels[first].text() == "Unresolved"
         elif initial_refresh == 75.0:
             assert "not approved" in combo.currentText()
@@ -152,7 +149,7 @@ def test_timing_can_select_shared_display_rate_and_resolve_legacy_durations(
         QApplication.processEvents()
         assert document.project.settings.display.preferred_refresh_hz == 60.0
         assert display.refresh_hz_combo.currentData() == 60.0
-        assert table.duration_spins[first].isEnabled()
+        assert table.duration_labels[first].isEnabled()
         assert table.total_stimulation_labels[first].text() != "Unresolved"
         for refresh_combo in (combo, display.refresh_hz_combo):
             assert tuple(
@@ -246,8 +243,9 @@ def test_frequency_override_requires_exact_warning_and_preserves_other_condition
     if answer == QMessageBox.StandardButton.Yes:
         changed = document.get_condition(target)
         assert changed.base_hz == 4
-        assert changed.oddball_cycle_repeats_per_sequence == 8  # Still ten seconds at 60 Hz.
-        assert editor.source_labels[target].text() == "Custom"
+        assert changed.oddball_cycle_repeats_per_sequence == 12
+        assert editor.duration_labels[target].text() == "15 s"
+        assert editor.reset_buttons[target].text() == "Use shared"
         other = second if target == first else first
         assert document.get_condition(other) == next(
             item for item in original.conditions if item.condition_id == other
@@ -271,14 +269,14 @@ def test_shared_frequency_preserves_custom_values_and_reset_restores_inheritance
     assert editor.apply_pending_edits()
     assert document.project.settings.protocol.base_hz == 3
     assert document.get_condition(first).base_hz == 4
-    assert document.get_condition(first).oddball_cycle_repeats_per_sequence == 8
+    assert document.get_condition(first).oddball_cycle_repeats_per_sequence == 12
     assert document.get_condition(second).base_hz is None
-    assert document.get_condition(second).oddball_cycle_repeats_per_sequence == 6
+    assert document.get_condition(second).oddball_cycle_repeats_per_sequence == 12
     editor.reset_buttons[first].click()
     assert editor.apply_pending_edits()
     assert document.get_condition(first).base_hz is None
-    assert document.get_condition(first).oddball_cycle_repeats_per_sequence == 6
-    assert editor.source_labels[first].text() == "Shared"
+    assert document.get_condition(first).oddball_cycle_repeats_per_sequence == 12
+    assert editor.reset_buttons[first].text() == "Shared"
 
 
 def test_invalid_frequency_draft_has_no_partial_edits_and_can_be_discarded(
@@ -289,11 +287,11 @@ def test_invalid_frequency_draft_has_no_partial_edits_and_can_be_discarded(
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: pytest.fail("Draft is invalid"))
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
-    editor.shared_frequency_spin.setValue(7)
+    editor.shared_frequency_spin.setValue(120)
     editor.frequency_spins[first].setValue(3)
     assert not editor.apply_pending_edits()
     assert document.project == original
-    assert "Valid durations" in editor.error_label.text()
+    assert editor.error_label.text()
     editor.discard_button.click()
     assert not editor.has_pending_edits()
     assert editor.shared_frequency_spin.value() == 6
@@ -306,15 +304,15 @@ def test_frequency_change_requires_an_explicit_display_rate(qtbot, tmp_path):
     original = document.project.model_copy(deep=True)
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
-    assert not editor.duration_spins[first].isEnabled()
-    assert editor.duration_spins[first].specialValueText() == "Select display rate"
+    assert not editor.duration_labels[first].isEnabled()
+    assert editor.duration_labels[first].text() == "—"
     editor.shared_frequency_spin.setValue(4)
     assert not editor.apply_pending_edits()
     assert "Select a monitor refresh rate" in editor.error_label.text()
     assert document.project == original
     document.update_display_settings(preferred_refresh_hz=60)
-    assert editor.duration_spins[first].isEnabled()
-    assert editor.duration_spins[first].value() == 10
+    assert editor.duration_labels[first].isEnabled()
+    assert editor.duration_labels[first].text() == "15 s"
     assert document.get_condition(first).stream_duration_seconds is None
 
 
@@ -324,28 +322,28 @@ def test_image_and_word_durations_apply_together_without_changing_exposure_targe
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
     assert editor.apply_button.text() == "Apply timing"
-    editor.duration_spins[first].setValue(20)
-    editor.duration_spins[second].setValue(30)
+    editor.cycle_spins[first].setValue(24)
+    editor.cycle_spins[second].setValue(36)
     assert document.get_condition(first).stream_duration_seconds is None
     assert editor.apply_pending_edits()
-    assert document.get_condition(first).stream_duration_seconds == 20
-    assert document.get_condition(second).stream_duration_seconds == 30
+    assert document.get_condition(first).stream_duration_seconds is None
+    assert document.get_condition(second).stream_duration_seconds is None
     for condition_id, expected in ((first, 20), (second, 30)):
         timing = resolve_condition_stream_timing(
             document.project, document.get_condition(condition_id), 60,
         )
         assert timing.duration_seconds == expected
     assert document.project.settings.condition_defaults.target_repeats_per_image == exposure_target
-    assert "Excludes lead-in" in editor.duration_spins[first].toolTip()
+    assert "Excludes lead-in" in editor.duration_labels[first].toolTip()
 
 
-def test_explicit_seconds_replace_legacy_continuous_count_divisibility(qtbot, tmp_path):
+def test_cycles_replace_legacy_continuous_count_divisibility(qtbot, tmp_path):
     document, first, _second = _document(tmp_path)
     document.update_condition(first, sequence_count=2)
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
-    assert editor.duration_spins[first].value() == 20
-    editor.duration_spins[first].setValue(17.5)
+    assert editor.duration_labels[first].text() == "20 s"
+    editor.cycle_spins[first].setValue(21)
     assert editor.apply_pending_edits()
     timing = resolve_condition_stream_timing(document.project, document.get_condition(first), 60)
     assert timing.duration_seconds == 17.5
@@ -359,48 +357,54 @@ def test_frequency_and_seconds_are_one_atomic_draft(qtbot, monkeypatch, tmp_path
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
     editor.frequency_spins[first].setValue(7)
-    editor.duration_spins[first].setValue(10.5)
-    editor.duration_spins[second].setValue(0)
+    editor.cycle_spins[first].setValue(14)
+    editor.frequency_spins[second].setValue(120)
     assert not editor.apply_pending_edits()
     assert document.project == original
     assert editor.frequency_spins[first].value() == 7
-    assert editor.duration_spins[first].value() == 10.5
-    editor.duration_spins[second].setValue(10)
+    assert editor.duration_labels[first].text() == "10.5 s"
+    editor.frequency_spins[second].setValue(6)
     assert editor.apply_pending_edits()
     assert document.get_condition(first).base_hz == 7
-    assert document.get_condition(first).stream_duration_seconds == 10.5
+    assert document.get_condition(first).stream_duration_seconds is None
     assert document.get_condition(second) == original.conditions[1]
 
 
-@pytest.mark.parametrize("choose", ["button", "typed_display_text"])
-def test_5994_duration_alternatives_are_explicit_and_displayed_values_are_usable(
-    qtbot, tmp_path, choose,
-):
-    document, first, _second = _document(tmp_path)
+def test_fractional_display_uses_whole_frames_for_read_only_seconds(qtbot, tmp_path):
+    document, first, _ = _document(tmp_path)
     document.update_display_settings(preferred_refresh_hz=59.94)
-    original = document.project.model_copy(deep=True)
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
-    editor.show()
-    editor.duration_spins[first].setValue(12)
-    assert not editor.apply_pending_edits()
-    assert document.project == original
-    assert editor.duration_spins[first].value() == 12
-    assert editor.duration_choice_buttons
-    button = editor.duration_choice_buttons[0]
-    displayed = button.text().removeprefix("Use ").removesuffix(" s")
-    if choose == "button":
-        button.click()
-    else:
-        edit = editor.duration_spins[first].lineEdit()
-        assert edit is not None
-        edit.selectAll()
-        qtbot.keyClicks(edit, displayed)
-        qtbot.keyClick(edit, Qt.Key.Key_Return)
+    editor.cycle_spins[first].setValue(146)
+    assert isinstance(editor.duration_labels[first], QLabel)
+    assert float(editor.duration_labels[first].text().split()[0]) == pytest.approx(7300 / 59.94)
     assert editor.apply_pending_edits()
     timing = resolve_condition_stream_timing(document.project, document.get_condition(first), 59.94)
-    assert timing.total_oddball_cycles == 14
-    assert timing.duration_seconds == pytest.approx(float(displayed), abs=1e-9)
+    assert timing.total_stimuli == 730
+    assert timing.total_frames == 7300
+    assert document.get_condition(first).stream_duration_seconds is None
+
+
+def test_old_project_converts_on_open_and_normal_save_only(qtbot, tmp_path):
+    from fpvs_studio.core.serialization import load_project_file, save_project_file
+
+    document, first, second = _document(tmp_path)
+    legacy = document.project.model_copy(deep=True)
+    legacy.conditions[0].stream_duration_seconds = 20
+    legacy.conditions[1].stream_duration_seconds = 30
+    save_project_file(legacy, document.project_file_path)
+    original = document.project_file_path.read_bytes()
+    reopened = ProjectDocument.open_existing(document.project_root)
+    assert document.project_file_path.read_bytes() == original
+    editor = ConditionTimingTable(reopened)
+    qtbot.addWidget(editor)
+    assert editor.cycle_spins[first].value() == 24
+    assert editor.cycle_spins[second].value() == 36
+    assert not editor.has_pending_edits()
+    reopened.save()
+    saved = load_project_file(document.project_file_path)
+    assert [c.oddball_cycle_repeats_per_sequence for c in saved.conditions] == [24, 36]
+    assert all(c.stream_duration_seconds is None for c in saved.conditions)
 
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
@@ -432,12 +436,13 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
     wizard.open_wizard(step_key="experiment", allow_step_jumps=True)
     table = wizard.condition_timing_table
     if state == "invalid":
-        table.shared_frequency_spin.setValue(7)
+        table.shared_frequency_spin.setValue(120)
         assert not wizard.flush_pending_edits()
     elif state == "duration_invalid":
-        table.duration_spins[first].setValue(10.1)
+        table.cycle_spins[first].setValue(1)
+        table.shared_frequency_spin.setValue(120)
         assert not wizard.flush_pending_edits()
-        assert table.duration_choice_buttons
+        assert table.cycle_spins[first].value() == 1
     elif state == "count_invalid":
         table.presentation_count_spins[first].setValue(3)
         table.presentation_count_spins[second].setValue(1)
@@ -466,7 +471,7 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
             else:
                 assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
     assert table.table.item(0, 0).toolTip() == document.get_condition(first).name
-    assert table.source_labels[second].text() == "Shared"
+    assert table.reset_buttons[second].text() == "Shared"
     assert table.table.columnCount() == 7
     assert not wizard.session_structure_editor.block_count_spin.isVisible()
     assert table.table.horizontalScrollBar().maximum() == 0
@@ -482,12 +487,9 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
         assert table.total_stimulation_labels[first].text() == "30 s"
         assert wizard.session_structure_editor.presentation_total_label.text() == "5 total"
     if state == "unresolved":
-        assert not table.duration_spins[first].isEnabled()
+        assert not table.duration_labels[first].isEnabled()
         assert all("Stimulation total:" not in line
                    for line in wizard._review_timing_estimate_lines())
-    for button in table.duration_choice_buttons:
-        if button.isVisible():
-            assert button.width() >= button.sizeHint().width()
     if state == "custom":
         review = " ".join(line for _name, _title, lines in wizard._review_checklist_sections()
                           for line in lines)
@@ -667,8 +669,8 @@ def test_total_presentation_counts_apply_with_frequency_and_duration_atomically(
     qtbot.addWidget(editor)
     editor.show()
     editor.shared_frequency_spin.setValue(3)
-    editor.duration_spins[first].setValue(20)
-    editor.duration_spins[second].setValue(30)
+    editor.cycle_spins[first].setValue(12)
+    editor.cycle_spins[second].setValue(18)
     editor.presentation_count_spins[first].setValue(3)
     editor.presentation_count_spins[second].setValue(1)
     assert editor.total_stimulation_labels[first].text() == "60 s"
@@ -676,16 +678,15 @@ def test_total_presentation_counts_apply_with_frequency_and_duration_atomically(
     assert document.project == original
     assert editor.has_pending_edits()
     assert editor.shared_frequency_spin.value() == 3
-    assert editor.duration_spins[first].value() == 20
+    assert editor.duration_labels[first].text() == "20 s"
     assert editor.presentation_count_spins[first].value() == 3
     assert "Image presentation" in editor.error_label.text()
-    assert not editor.duration_choice_buttons
 
     editor.presentation_count_spins[second].setValue(2)
     assert editor.apply_pending_edits()
     assert document.project.settings.protocol.base_hz == 3
-    assert document.get_condition(first).stream_duration_seconds == 20
-    assert document.get_condition(second).stream_duration_seconds == 30
+    assert document.get_condition(first).stream_duration_seconds is None
+    assert document.get_condition(second).stream_duration_seconds is None
     assert document.get_condition(first).presentation_count == 3
     assert effective_condition_presentation_count(
         document.project, document.get_condition(second),
@@ -701,7 +702,7 @@ def test_count_only_edit_keeps_unresolved_legacy_stream_and_supports_discard(qtb
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
     assert editor.presentation_count_spins[first].value() == 2
-    assert not editor.duration_spins[first].isEnabled()
+    assert not editor.duration_labels[first].isEnabled()
     editor.presentation_count_spins[first].setValue(3)
     editor.discard_button.click()
     assert editor.presentation_count_spins[first].value() == 2
@@ -729,7 +730,7 @@ def test_three_total_presentations_compile_as_three_separate_streams_after_reloa
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
     for condition_id in (first, second):
-        editor.duration_spins[condition_id].setValue(60)
+        editor.cycle_spins[condition_id].setValue(72)
     editor.presentation_count_spins[first].setValue(3)
     editor.presentation_count_spins[second].setValue(2)
     editor.apply_button.click()
@@ -742,7 +743,7 @@ def test_three_total_presentations_compile_as_three_separate_streams_after_reloa
     assert [entry.condition_id for entry in entries] == [first, second, first, second, first]
     assert len({entry.run_id for entry in entries}) == 5
     assert all(entry.run_spec.display.total_frames == 3600 for entry in entries)
-    assert all(entry.run_spec.condition.requested_duration_seconds == 60 for entry in entries)
+    assert all(entry.run_spec.condition.requested_duration_seconds is None for entry in entries)
 
 
 def test_single_condition_repeats_apply_and_advance_to_session(
@@ -796,7 +797,8 @@ def test_next_reports_invalid_duration_draft_once_and_preserves_it(
     table = wizard.condition_timing_table
     before = document.project.model_copy(deep=True)
     messages = record_setup_validation_dialogs(monkeypatch)
-    table.duration_spins[first].setValue(10.1)
+    table.cycle_spins[first].setValue(1)
+    table.shared_frequency_spin.setValue(120)
     QApplication.processEvents()
     assert wizard.setup_wizard_next_button.isEnabled()
     assert messages == []
@@ -806,9 +808,9 @@ def test_next_reports_invalid_duration_draft_once_and_preserves_it(
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
     assert document.project == before
-    assert table.duration_spins[first].value() == pytest.approx(10.1)
+    assert table.cycle_spins[first].value() == 1
     assert table.has_pending_edits()
-    assert "Valid durations" in table.error_label.text()
+    assert table.error_label.text()
     assert messages == [("Complete this setup step", table.error_label.text())]
 
 
@@ -910,8 +912,8 @@ def test_masking_keeps_group_repeat_control_and_disables_independent_counts(
     assert all(not spin.isEnabled() for spin in table.presentation_count_spins.values())
     assert table.presentation_count_spins[catch_id].value() == 1
     assert "variant and catch grouping" in table.presentation_count_spins[catch_id].toolTip()
-    duration_draft = table.duration_spins["color-1"].value() + 1
-    table.duration_spins["color-1"].setValue(duration_draft)
+    duration_draft = table.cycle_spins["color-1"].value() + 1
+    table.cycle_spins["color-1"].setValue(duration_draft)
 
     wizard.open_wizard(step_key="session", allow_step_jumps=True)
     QApplication.processEvents()
@@ -933,4 +935,4 @@ def test_masking_keeps_group_repeat_control_and_disables_independent_counts(
     assert table.isVisible()
     assert table.presentation_count_spins["color-1"].value() == 4
     assert table.presentation_count_spins[catch_id].value() == 1
-    assert table.duration_spins["color-1"].value() == duration_draft
+    assert table.cycle_spins["color-1"].value() == duration_draft

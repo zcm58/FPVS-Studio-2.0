@@ -79,12 +79,13 @@ def test_tools_menu_exposes_in_window_image_resizer(
         "File",
         "View",
         "Tools",
+        "Diagnostics",
         "Help",
     ]
     assert [
         action.text() for action in window.tools_menu.actions() if not action.isSeparator()
     ] == [
-        "Image Resizer", "Image Equalizer", "Trigger Tester", "Recording Companion",
+        "Image Resizer", "Image Equalizer", "Trigger Tester", "Recording Companion (experimental)",
         "Condition Figure",
     ]
 
@@ -200,6 +201,47 @@ def test_image_resizer_source_selection_suggests_output_folder(
     assert page._source_dir == source_dir
     assert page._output_dir == expected_output
     assert page.optimize_button.isEnabled()
+
+
+@pytest.mark.parametrize("size", [(960, 640), (1120, 720)])
+def test_custom_dimensions_create_a_separate_sibling_and_keep_manual_output(
+    qtbot, tmp_path, monkeypatch, size,
+):
+    monkeypatch.setattr("fpvs_studio.gui.image_resizer_page.ProgressTask", _ImmediateProgressTask)
+    page = ImageResizerPage()
+    qtbot.addWidget(page)
+    page.resize(*size)
+    page.show()
+    source = tmp_path / "faces"
+    source.mkdir()
+    Image.new("RGB", (193, 144), "green").save(source / "one.png")
+    page._set_source_dir(source)
+    assert not page.dimensions.isVisible()
+    page.optimize_button.click()
+    default = tmp_path / "faces-fpvs-optimized"
+    assert len(list(default.glob("*.png"))) == 1
+    page.size_combo.setCurrentIndex(page.size_combo.findText("Custom"))
+    page.width_spin.setValue(421)
+    page.height_spin.setValue(219)
+    QApplication.processEvents()
+    assert page.dimensions.isVisible()
+    assert not page.open_output_button.isVisible()
+    _assert_visible_children_within_parent(page.dimensions)
+    expected = tmp_path / "faces-fpvs-optimized-421x219"
+    assert page._output_dir == expected
+    assert not expected.exists()
+    page.optimize_button.click()
+    with Image.open(next(expected.glob("*.png"))) as image:
+        assert image.size == (421, 219)
+    assert "421 × 219 px" in page.result_label.text()
+    assert page.open_output_button.isVisible()
+    assert page.size_combo.isEnabled()
+    manual = tmp_path / "manual"
+    page._set_output_dir(manual, user_selected=True)
+    page.width_spin.setValue(500)
+    page.size_combo.setCurrentIndex(0)
+    assert page._output_dir == manual
+    assert not page.dimensions.isVisible()
 
 
 def test_image_resizer_disabled_state_explains_unavailable_optimization(

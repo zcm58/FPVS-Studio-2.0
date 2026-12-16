@@ -341,7 +341,7 @@ def test_preflight_accepts_valid_sinusoidal_image_run(
     preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
 
 
-def test_preflight_rejects_sinusoidal_run_with_non_neutral_background(
+def test_preflight_accepts_sinusoidal_run_with_black_background(
     sample_project,
     sample_project_root,
 ) -> None:
@@ -355,8 +355,7 @@ def test_preflight_rejects_sinusoidal_run_with_non_neutral_background(
     )
     run_spec.display.background_color = "#000000"
 
-    with pytest.raises(PreflightError, match=r"Neutral Gray \(#808080\)"):
-        preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
+    preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
 
 
 def test_preflight_rejects_sinusoidal_run_with_word_modality(

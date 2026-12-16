@@ -166,17 +166,11 @@ def test_refresh_validation_rejects_degenerate_sinusoidal_cycle() -> None:
     assert any("at least 4 frames" in message for message in report.errors)
 
 
-def test_project_validation_requires_neutral_gray_for_sinusoidal_mode(sample_project) -> None:
+def test_project_validation_accepts_custom_sinusoidal_background(sample_project) -> None:
     sample_project.conditions[0].duty_cycle_mode = DutyCycleMode.SINUSOIDAL
-
+    sample_project.settings.display.background_color = "#203040"
     report = validate_project(sample_project)
-
-    assert report.is_valid is False
-    assert any(
-        issue.location == "settings.display.background_color"
-        and "Neutral Gray (#808080)" in issue.message
-        for issue in report.issues
-    )
+    assert report.is_valid, report.issues
 
 
 def test_project_validation_rejects_sinusoidal_word_condition(sample_project) -> None:

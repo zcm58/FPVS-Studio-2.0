@@ -17,7 +17,6 @@ from fpvs_studio.core.attentional_blink_stream import (
     GRID_TOLERANCE,
     preview_attentional_blink_stream,
 )
-from fpvs_studio.core.contrast_modulation import is_sinusoidal_neutral_background
 from fpvs_studio.core.enums import BLOCK_ORDERING_POLICIES, DutyCycleMode, StimulusModality
 from fpvs_studio.core.experiment_categories import RETIRED_IMAGE_PAIR_MESSAGE
 from fpvs_studio.core.paths import ProjectPathResolver
@@ -156,11 +155,6 @@ def _validate_sinusoidal_presentation(run_spec: RunSpec) -> None:
     ):
         raise PreflightError(
             "Run preflight failed because Contrast Modulation supports image stimuli only."
-        )
-    if not is_sinusoidal_neutral_background(run_spec.display.background_color):
-        raise PreflightError(
-            "Run preflight failed because Contrast Modulation requires the presentation "
-            "background to be Neutral Gray (#808080)."
         )
     if (
         run_spec.display.on_frames != run_spec.display.frames_per_stimulus

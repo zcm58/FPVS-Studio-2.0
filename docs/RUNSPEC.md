@@ -69,7 +69,8 @@ For each condition's effective base rate:
   - contrast for local frame `k` is sampled from
     `0.5 * (1 - cos(2*pi*k/frames_per_stimulus))`, with odd-frame samples normalized
     so their displayed peak is exactly `1.0`
-  - the background must be neutral gray (`#808080`)
+  - the trough is the selected background. Neutral gray (`#808080`) retains the
+    original contrast operation. Other colors use the same envelope as image opacity.
 
 Exact ratios such as 144 Hz / 6 Hz compile without a warning. Non-integral ratios
 such as 59.94 Hz / 6 Hz compile to the nearest whole-frame cadence and produce a
@@ -101,7 +102,9 @@ not recompute protocol logic from `ProjectFile`.
 The editable project stores shared `ProtocolSettings.base_hz` (6 Hz by default),
 integer `oddball_every_n`, and optional `Condition.base_hz` overrides. A null override
 inherits the shared frequency. `core/condition_timing.py` owns effective-rate
-resolution, duration resolution and atomic timing proposals. Optional
+resolution, duration resolution and atomic timing proposals. Setup uses positive
+whole oddball cycles per presentation (146 by default). Duration in seconds equals
+cycles × oddball cadence × frames per stimulus ÷ selected refresh Hz. Optional
 `Condition.stream_duration_seconds` stores requested stream-only seconds for one
 presentation. Without it, saved continuous sequence/cycle counts retain their meaning;
 legacy seconds remain unresolved until a valid refresh target is known.
@@ -109,10 +112,14 @@ legacy seconds remain unresolved until a valid refresh target is known.
 Explicit seconds must fit whole frames and complete oddball cycles at the effective
 frequency. Incompatible values are rejected with neighboring valid durations, without
 rounding or partial mutation. The stream includes blank halves and contrast modulation
-but excludes lead-in, instructions, tasks, waiting and feedback. Frequency edits preserve
-requested seconds, or the legacy duration resolved at the selected refresh target.
+but excludes lead-in, instructions, tasks, waiting and feedback. Setup frequency
+edits preserve the cycle count and update seconds. Explicit seconds remain supported
+for older inputs. On opening the editable copy, Studio converts compatible seconds
+and condition defaults using the selected refresh and effective stimulus frequency.
+Unresolved values remain in seconds until a target is selected or the researcher
+chooses a valid count. Saving persists the conversion. Native AB timing is separate.
 `ConditionRunSpec.requested_duration_seconds` retains authored seconds in RunSpec
-schema 1.6.0 (omitted for legacy runs); resolved timing remains frame-based. Project
+schema 1.6.0 (omitted for count-based runs). Resolved timing remains frame-based. Project
 schema 1.12.0 carries explicit seconds; frequency-only overrides retain project
 1.11.0. Historical config revisions were 1.10.0 and 1.9.0 respectively; current
 configs use the shared [revision-2 format](PROJECT_CONFIG.md).

@@ -28,6 +28,19 @@ def _read_csv_rows(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
+def _read_image_order(path: Path) -> list[dict[str, str]]:
+    workbook = load_workbook(path, read_only=True)
+    try:
+        rows = workbook["Image Order"].iter_rows(values_only=True)
+        header = next(rows)
+        return [
+            dict(zip(header, ("" if v is None else str(v) for v in row), strict=True))
+            for row in rows
+        ]
+    finally:
+        workbook.close()
+
+
 def _read_participant_summary_rows(path: Path) -> list[dict[str, str]]:
     """Read the preserved summary sheet with its displayed numeric formatting."""
 

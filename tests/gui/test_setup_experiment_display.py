@@ -17,6 +17,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QPaintEvent, QPalette
 from PySide6.QtWidgets import (
     QApplication,
+    QColorDialog,
     QLabel,
     QPushButton,
     QStyle,
@@ -331,6 +332,7 @@ def test_oddball_cadence_is_directly_editable_and_survives_reopen(
 
 
 def test_contrast_modulation_background_guidance_fits_setup_minimum(
+    monkeypatch,
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -351,7 +353,7 @@ def test_contrast_modulation_background_guidance_fits_setup_minimum(
     assert [
         editor.runtime_background_color_combo.itemText(index)
         for index in range(editor.runtime_background_color_combo.count())
-    ] == ["Black", "Dark Gray", "Neutral Gray"]
+    ] == ["Black", "Dark Gray", "Neutral Gray", "Custom…"]
     editor.runtime_background_color_combo.setCurrentIndex(neutral_gray_index)
     QApplication.processEvents()
 
@@ -359,7 +361,7 @@ def test_contrast_modulation_background_guidance_fits_setup_minimum(
     assert editor.timing_report().duty_cycle_mode == DutyCycleMode.SINUSOIDAL
     note = editor.contrast_background_note_label
     assert note.isVisible()
-    assert note.text() == "Contrast Modulation requires Neutral Gray (#808080)."
+    assert note.text() == "Contrast Modulation fades images to this background."
     required_note_height = note.fontMetrics().boundingRect(
         QRect(0, 0, max(1, note.contentsRect().width()), 1000),
         Qt.TextFlag.TextWordWrap,
@@ -367,6 +369,22 @@ def test_contrast_modulation_background_guidance_fits_setup_minimum(
     ).height()
     assert note.contentsRect().height() >= required_note_height
     _assert_visible_children_within_parent(editor)
+
+    combo = editor.runtime_background_color_combo
+    colors = iter([QColor(), QColor("#12AB34"), QColor("#BD4567")])
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *_args: next(colors))
+    combo.setCurrentIndex(combo.count() - 1)
+    assert combo.currentData() == "#808080"
+    assert guide._document.project.settings.display.background_color == "#808080"
+    for expected in ("#12AB34", "#BD4567"):
+        combo.setCurrentIndex(combo.count() - 1)
+        QApplication.processEvents()
+        assert combo.currentData() == expected
+        assert combo.count() == 5
+        assert guide._document.project.settings.display.background_color == expected
+        _assert_visible_children_within_parent(editor)
+    combo.setCurrentIndex(0)
+    assert guide._document.project.settings.display.background_color == "#000000"
 
 
 def test_fixation_limit_and_automatic_adjustment_fit_setup_minimum(

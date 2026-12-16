@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, QTimer
-from PySide6.QtGui import QTextCursor
+from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -63,14 +63,23 @@ _LAUNCH_INTERSTITIAL_DURATION_MS = 700
 _PAGE_WIDTH_PRESETS: dict[str, int] = CONTENT_MAX_WIDTHS
 
 
-def _canonical_runtime_background_hex(background_color: str) -> str | None:
-    """Return the canonical preset hex when one runtime background preset matches."""
+def _color_text(value: str | tuple[int, int, int]) -> str:
+    return value if isinstance(value, str) else QColor(*value).name().upper()
 
-    normalized = background_color.strip().lower()
-    for _label, preset_hex in _RUNTIME_BACKGROUND_COLOR_PRESETS:
-        if preset_hex.lower() == normalized:
-            return preset_hex
-    return None
+
+def _select_color_combo_value(combo: QComboBox, color: str) -> None:
+    with QSignalBlocker(combo):
+        index = combo.findData(color)
+        if index < 0:
+            # Keep a single custom value, including imported colors, before Custom.
+            index = int(combo.property("presetCount"))
+            if combo.count() == index + 1:
+                combo.insertItem(index, color, userData=color)
+            else:
+                combo.setItemText(index, color)
+                combo.setItemData(index, color)
+            combo.setItemData(index, QColor(color), Qt.ItemDataRole.DecorationRole)
+        combo.setCurrentIndex(index)
 
 
 def _show_error_dialog(
@@ -155,8 +164,7 @@ def _sync_timing_template_combo(
 
     if modality == StimulusModality.IMAGE:
         guidance = (
-            "Sinusoidal Contrast Modulation is available for image conditions and requires "
-            "Neutral Gray (#808080) in Experiment settings."
+            "Sinusoidal Contrast Modulation fades images to the selected background."
         )
     else:
         guidance = (

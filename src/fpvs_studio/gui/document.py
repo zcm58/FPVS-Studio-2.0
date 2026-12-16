@@ -12,7 +12,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 
-from fpvs_studio.core.condition_timing import propose_condition_timing
+from fpvs_studio.core.condition_timing import cycle_based_project, propose_condition_timing
 from fpvs_studio.core.demographics import DemographicsQuestion
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.experiment_categories import category_conflict_condition_ids
@@ -168,7 +168,7 @@ class ProjectDocument(
         self._display_resolution_save_requested.connect(
             self._save_display_resolution_for_launch, Qt.ConnectionType.BlockingQueuedConnection,
         )
-        self._project = project
+        self._project = cycle_based_project(project)
         self.project_changed.connect(self.companion.sync)
         # Edits are staged on the live model. Keep the actual opened revision
         # separate so a new review cannot silently adopt another editor's save.
@@ -431,7 +431,8 @@ class ProjectDocument(
             display=display,
             presentation=presentation,
         )
-        self._apply_project_update(settings=settings)
+        updated = _validated_copy(self._project, settings=settings)
+        self._replace_project(cycle_based_project(updated))
 
     def save_display_resolution(self, width_px: int, height_px: int) -> None:
         """Persist explicit pixel dimensions before adopting them in the document."""
@@ -830,6 +831,7 @@ class ProjectDocument(
     ) -> ProjectFile:
         """Use the normal atomic save workflow before adopting a validated draft."""
 
+        project = cycle_based_project(project)
         consistency_issues = validate_condition_repeat_cycle_consistency(project)
         if consistency_issues:
             raise DocumentError(
@@ -895,7 +897,7 @@ class ProjectDocument(
             or project.experiment_category != self.project.experiment_category
         ):
             raise DocumentError("The updated models do not belong to this project.")
-        self._project = project
+        self._project = cycle_based_project(project)
         self._saved_project = project.model_copy(deep=True)
         self._manifest = manifest
         self._last_session_plan = None

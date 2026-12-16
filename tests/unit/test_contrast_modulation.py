@@ -106,13 +106,16 @@ def test_compiler_resolves_sinusoidal_mode_from_frequency_to_frames(
     assert sinusoidal.fixation_events == continuous.fixation_events
 
 
-def test_compiler_rejects_sinusoidal_mode_without_neutral_gray(
-    sample_project,
-) -> None:
+@pytest.mark.parametrize(("color", "expected"), [
+    ("#000000", "#000000"), ("#123456", "#123456"),
+    ("#abc", "#aabbcc"), ((17, 34, 255), "#1122FF"),
+])
+def test_compiler_preserves_sinusoidal_background(sample_project, color, expected) -> None:
     sample_project.conditions[0].duty_cycle_mode = DutyCycleMode.SINUSOIDAL
-
-    with pytest.raises(CompileError, match=r"Neutral Gray \(#808080\)"):
-        compile_run_spec(sample_project, refresh_hz=60.0)
+    sample_project.settings.display.background_color = color
+    run = compile_run_spec(sample_project, refresh_hz=60.0)
+    assert run.display.background_color == expected
+    assert run.display.off_frames == 0
 
 
 def test_compiler_rejects_sinusoidal_word_condition(sample_project) -> None:

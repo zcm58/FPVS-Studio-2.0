@@ -121,7 +121,10 @@ class SetupNavigation(QFrame):
             button.setEnabled(enabled)
             button.setToolTip(label.text() if enabled else f"{label.text()} · Use Back or Next")
 
-    def set_active_index(self, index: int) -> None:
+    def set_active_index(self, index: int, *, completed_steps: set[int] | None = None) -> None:
+        for i, number in enumerate(self.step_circles):
+            done = i < index and completed_steps is not None and i in completed_steps
+            number.setText("\u2713" if done else str(i + 1))
         if index == self._active:
             return
         for i in (self._active, index):

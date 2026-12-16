@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import os
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -31,7 +32,9 @@ def read_research_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:
     return header, rows
 
 
-def save_workbook_atomically(workbook: Any, path: Path) -> None:
+def save_workbook_atomically(
+    workbook: Any, path: Path, *, before_replace: Callable[[Path], None] | None = None,
+) -> None:
     """Keep the previous workbook until its replacement has been completely written."""
     temporary_path: Path | None = None
     try:
@@ -41,6 +44,8 @@ def save_workbook_atomically(workbook: Any, path: Path) -> None:
         workbook.save(temporary_path)
         with temporary_path.open("r+b") as handle:
             os.fsync(handle.fileno())
+        if before_replace is not None:
+            before_replace(temporary_path)
         replace_file_atomically(temporary_path, path)
     finally:
         workbook.close()

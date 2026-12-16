@@ -244,9 +244,10 @@ image decoding is reserved for preprocessing/manual deep preflight and engine st
 preparation. Word events require non-empty text and do not require filesystem assets.
 Unknown modalities, missing payload fields, missing image files, or reused stimulus ids
 with conflicting payloads fail before launch instead of falling back to image behavior.
-Sinusoidal contrast runs additionally require image events and the compiled neutral-gray
-background; runtime rejects incompatible compiled copies instead of treating their
-full-cycle on/off timing as continuous presentation.
+Sinusoidal contrast runs require image events and a full-cycle draw schedule.
+The selected display background defines the trough. The engine chooses the drawing
+operation before playback. Timing, event positions and fixation remain unchanged.
+See [the engine contract](ENGINE_INTERFACE.md) for the blending rule.
 
 Attentional-Blink runs use the native character-stream contract. Preflight checks
 its exact frame grid, target onsets and markers. Retired within-slot image-pair
@@ -1356,8 +1357,9 @@ Run export modes:
   - does not automatically generate `post_condition_responses.csv`; retained original
     contexts/journals and the explicit Rebuild responses action remain available
 
-Ordinary compact sessions therefore maintain two shared CSV/Excel files, or three
-when tasks collect answers (the raw task CSV is research evidence). Category-specific
+Both modes update [one image order report](#image-order-comparison) for ordinary
+FPVS images, including in Test Mode. Compact sessions still keep the workbook,
+condition history and any task answers in separate research files. Category-specific
 AB/Masking reports remain separate. Full diagnostics retain their detailed CSV formats
 and legacy automatic post-condition CSV projection. The standalone runtime launch
 API keeps its existing full-output default. Changing preferences does not delete or
@@ -1564,6 +1566,57 @@ and RT. Incomplete responses remain unscored; study and partial selections survi
 abort checkpoints. Existing compact CSV headers are migrated before appending new
 columns. See [Condition modifiers](CONDITION_MODIFIERS.md) for the workflow and
 project/preset ownership boundaries.
+
+### Image order comparison
+
+After playback, ordinary FPVS image runs update one local
+`logs/image_order.xlsx` per project. Compact, full, Test Mode and standalone
+launches use the same workbook. Studio no longer writes image order CSVs.
+Words, masking scenes and Attentional Blink keep their existing outputs.
+[Diagnostics](GUI_WORKFLOW.md#image-order-diagnostics) opens the file.
+
+- `runtime/image_order_report.py` emits one row per nonblank image position.
+  **Condition**, optional **Repeat**, **Position**, **Type** and **Reference**
+  precede **Run 2** and later runs. Each condition and repeat uses its first
+  complete sequence as the reference, including Test Mode. Group internally by
+  stable condition ID and compiled presentation index, with chronological
+  occurrence as the fallback. This keeps shuffled or selected conditions aligned.
+  A run number counts complete presentations in that group, never participants.
+- Compare exact relative paths and base/oddball roles, retaining duplicates.
+  Display filenames as literal text. Prefix differences with
+  `!`, marking missing positions, role changes and basename collisions explicitly.
+  Leave cells blank for runs that do not exist. **Type** uses the reference role
+  or an available role where there is no reference image.
+- Incomplete attempts have separate columns and cannot set the reference.
+  Report only whole on-intervals and a labeled partial interval reached by the
+  software frame prefix. Mark absent evidence as **No result**. Planned but
+  unreached filenames stay out of the workbook. This does not verify image bytes,
+  physical display timing or dropped frames.
+- `runtime/image_order_workbook.py` freezes the header and columns through
+  **Reference**, fits and wraps text, preserves numeric positions and repeats,
+  and filters the full sheet. Excel conditional formatting highlights nonblank
+  run cells that differ from the reference. Incomplete columns highlight only
+  recorded mismatches. Absence of evidence and partial status alone do not
+  indicate a changed sequence. Filenames and labels never become formulas.
+- `runtime/image_order_exports.py` retains the visit and run keys, evidence
+  and ordered relative paths in the project's private `logs/.image-order.jsonl`.
+  A shared catalog and deduplicated sequences keep repeated orders compact.
+  Retries replace the same visit and run in place. Version 2 tracks workbook
+  publication. Version 1 history from the compact CSV supplies the same orders.
+  With no history or workbook, Studio imports an earlier wide project CSV or
+  detailed visit CSVs. Source CSVs are preserved. The compact CSV by itself
+  lacks the run identities needed to reconstruct history.
+  Earlier compact sessions without a recorded order remain unavailable.
+- The project reporting lock covers both atomic replacements. After staging
+  the workbook, save history with the previous and staged file hashes before
+  publishing the workbook. A missing or interrupted publication can be rebuilt.
+  File identity, length and timestamp allow fast read-only lookup. Updates
+  verify the prior workbook and history checksums. An unexpected edit prevents
+  replacement. A blocked update retains a private pending checkpoint for the
+  next launch or Diagnostics request. Report failures leave committed
+  acquisition status intact and warn when the order itself could not be saved.
+
+### Event files
 
 Run and session `events.csv` exports include neutral stimulus columns:
 `stimulus_modality`, `stimulus_id`, `stimulus_value`, `image_path`, and `text`.
@@ -1800,7 +1853,8 @@ does not change accuracy inclusion or the reserved test-ID convention.
 Compiled streams retain optional requested seconds alongside resolved display frames.
 Full-session `conditions.csv` and project-level `logs/session_condition_history.csv`
 include `requested_stream_duration_seconds` and `resolved_stream_duration_seconds`.
-Legacy count-based runs leave requested seconds blank; resolved seconds equal stream
+Count-based runs, including converted projects, leave requested seconds blank.
+Resolved seconds equal stream
 frames divided by the compiled refresh rate. These are planned stream lengths;
 see [playback cadence reporting](#playback-cadence-reporting) for measured playback.
 Lead-in, participant tasks, transitions and feedback are excluded. Existing history
