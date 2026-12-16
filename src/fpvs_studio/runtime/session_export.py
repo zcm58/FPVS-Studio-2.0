@@ -10,7 +10,7 @@ import hashlib
 import io
 import json
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -294,10 +294,7 @@ _TRIGGER_LOG_HEADER = [
 ]
 
 
-def _write_csv(
-    path: Path, header: Iterable[str], rows: Iterable[Iterable[object]] = (), *,
-    before_replace: Callable[[Path], None] | None = None,
-) -> None:
+def _write_csv(path: Path, header: Iterable[str], rows: Iterable[Iterable[object]] = ()) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path: Path | None = None
     try:
@@ -311,8 +308,6 @@ def _write_csv(
             writer.writerows(rows)
             handle.flush()
             os.fsync(handle.fileno())
-        if before_replace is not None:
-            before_replace(temporary_path)
         replace_file_atomically(temporary_path, path)
     finally:
         if temporary_path is not None:

@@ -20,7 +20,60 @@ separate. No release or hardware qualification is implied by a source change.
 - [x] Verify focused, visible desktop and precommit checks. Compare the existing
   scientific outputs and preserve existing schedules, modulation and recording formats.
 
-## Manual review of image order
+## Excel image order review
+
+- [x] Replace the project CSV with one automatically updated Excel workbook.
+  Keep one row per image, the first complete reference, Test Mode and the
+  existing Diagnostics workflow. Preserve old exports during migration.
+- [x] Provide bold filterable headers, fitted widths, a frozen reference and
+  a clear highlight on differing run cells. Preserve literal filenames,
+  incomplete evidence and one private project history.
+- [x] Verify Test Mode, migration, actual workbook formatting and filtering,
+  interruption and retry, representative scale and the repository checks.
+  No frame-loop or schedule changes.
+
+### Workbook verification
+
+- Tested locally on Windows with Python 3.10, using the CSV implementation
+  at `aa74946` as the baseline. A three-launch comparison matched all 5,840
+  reference rows from the earlier report. Run 2 matched throughout. Run 3
+  changed only the two deliberately swapped images. Home and Run Test Mode
+  both updated one workbook with detailed exports off. The 15 visible Qt
+  checks covered Diagnostics in both themes at 760×520 and 1120×720. Six
+  additional settings checks passed.
+- Desktop Excel opened the sample read-only. The header was bold, the
+  filter range was A1:G5841 and the frozen pane started at F2. Filtering
+  Run 3 by highlight color isolated just the swapped pair. An in-memory
+  change to a matching cell activated the highlight and restoring the name
+  cleared it. The saved workbook was byte-identical after the check.
+  A second case with 31 complete runs and two incomplete attempts flagged
+  exactly the expected role, path, missing and extra images, leaving partial
+  status and unavailable evidence unhighlighted. Formula-like labels stayed
+  literal in Excel.
+- All four standard publication probes passed. Four more disposable workbook
+  writers exited immediately before or after first publication and replacement.
+  The prior version survived before replacement. A fresh process recovered
+  the new version and retried without duplicate columns in all four cases.
+  Early exits left a staging file only inside the disposable fixture.
+  A real Windows lock across two additional launches preserved the old file
+  and both pending orders. A separate control project stayed byte-identical.
+- Twelve paired Test Mode studies after warmup used the same seeded plan,
+  source images and stub engine in alternating order. All 5,840 positions
+  matched per study. For the first three launches, median times for the
+  order export alone were 25.1, 30.8 and 35.5 ms with CSV and 31.2, 35.2
+  and 37.7 ms with Excel. The median total time across those three launches
+  was 2.019 s for CSV and 2.078 s for Excel, including unrelated launch work.
+  The new format adds a small fixed cost after playback. It avoids rebuilding
+  cell objects for every image in every run. With 100 matching launches the
+  workbook took about 0.26 s to update and used 2.2 MB, compared with 10 MB
+  for CSV. An alternate compact representation omitted explicit cell addresses
+  and failed import in a second spreadsheet reader. Keep explicit addresses.
+- 1,268 focused runtime checks passed with five skips. The 210 GUI support
+  checks, documentation checks and both platform type checks passed. The
+  repository precommit passed 6,954 tests with 42 skips. The runs used synthetic evidence and a stub engine.
+  Stimulus presentation, physical display timing and EEG were outside this change.
+
+## Manual review of image order (CSV layout before the Excel upgrade)
 
 - [x] Keep one project CSV through Diagnostics and Test Mode. Show image
   positions down the page and simple run columns next to the reference.

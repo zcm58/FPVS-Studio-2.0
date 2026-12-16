@@ -126,12 +126,12 @@ Studio keeps project summaries in `logs` even when detailed exports are off.
 - `participant_summary.xlsx` identifies visits by **PID** and **Session Number**.
 - `session_condition_history.csv` records the same pair as `participant_number`
   and `participant_session_number`.
-- `image_order.csv` compares FPVS image runs across visits, including tests.
+- `image_order.xlsx` compares FPVS image runs across visits, including tests.
 
 ### Check the image order
 
-After an FPVS image session, choose **Diagnostics > Open Image Order CSV**.
-Studio automatically updates one file, `logs/image_order.csv`, for the project.
+After an FPVS image session, choose **Diagnostics > Open Image Order Workbook**.
+Studio updates one workbook, `logs/image_order.xlsx`, for the project.
 This works in **Experiment Test Mode** and compact mode. You can leave detailed
 timing and trigger exports off.
 
@@ -142,7 +142,10 @@ the same condition twice without changing its images or timing. With
 **Randomized**, differences between launches are expected.
 
 Read down **Reference** to see the first complete run. Read across a row to
-compare the same position in later runs. Find `!` to jump to a difference.
+compare the same position in later runs. The header and reference stay in
+view as you scroll. Studio highlights differences in bold on a peach background
+and marks them with `!`. To see only the differences in one run, open that
+column's filter and choose **Filter by Color** in Excel.
 
 | Condition | Position | Type | Reference | Run 2 |
 | --- | ---: | --- | --- | --- |
@@ -160,10 +163,11 @@ compare the same position in later runs. Find `!` to jump to a difference.
 - **Incomplete** columns show only the images reached before a stop. A partial
   image is labeled. Use timing records to investigate dropped frames.
 
-Keep the original CSV unchanged. If a spreadsheet locks it, close the file and
-reopen it from Diagnostics to include pending runs. If you edited the file,
-restore the original before retrying. Archive the entire project so Studio
-retains the history needed for comparisons.
+Close the workbook without saving your filters or edits. To keep a filtered
+view, save a copy. If the file was open during a run, close it and reopen it
+from Diagnostics to include pending runs. If you changed the original, restore
+it before retrying. Archive the entire project to keep the comparison history.
+Studio leaves older CSVs in place and updates only the workbook.
 
 ### Group results
 

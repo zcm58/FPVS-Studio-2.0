@@ -31,8 +31,8 @@ def run_export_checkbox(
     checkbox.setObjectName("detailed_run_exports_checkbox")
     checkbox.setToolTip(
         "Participant results are always saved in logs/participant_summary.xlsx. "
-        "FPVS image sessions also update logs/image_order.csv in compact and detailed mode. "
-        "Choose Diagnostics > Open Image Order CSV to compare runs."
+        "FPVS image sessions also update logs/image_order.xlsx in compact and detailed mode. "
+        "Choose Diagnostics > Open Image Order Workbook to compare runs."
     )
     checkbox.setChecked(enabled)
 

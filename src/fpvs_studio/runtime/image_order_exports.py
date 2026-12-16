@@ -20,21 +20,22 @@ from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.serialization import atomic_text_write
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.runtime.image_order_report import ImageOrder, image_order_table
+from fpvs_studio.runtime.image_order_workbook import save_image_order_workbook
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 from fpvs_studio.runtime.research_io import read_research_csv
-from fpvs_studio.runtime.session_export import _write_csv
 
 _LOGGER = logging.getLogger(__name__)
-IMAGE_ORDER_FILENAME = "image_order.csv"
+IMAGE_ORDER_FILENAME = "image_order.xlsx"
+_LEGACY_CSV = "image_order.csv"
 IMAGE_ORDER_PENDING = (
-    "The image order CSV is in use. Close it and choose Diagnostics > Open Image Order CSV "
-    "to include the saved run."
+    "The image order workbook is in use. Close it and choose Diagnostics > "
+    "Open Image Order Workbook to include the saved run."
 )
 
 IMAGE_ORDER_RETRY = (
-    "The image order CSV could not be updated. This visit is saved for retry. "
+    "The image order workbook could not be updated. This visit is saved for retry. "
     "If you edited the report, restore the original file, then choose "
-    "Diagnostics > Open Image Order CSV."
+    "Diagnostics > Open Image Order Workbook."
 )
 IMAGE_ORDER_UNSAVED = (
     "Studio could not save this visit's image order. Check access to the project's logs "
@@ -165,7 +166,7 @@ def _legacy(root: Path) -> Iterator[ImageOrder]:
     for folder in filesystem_path(runs).iterdir():
         if not stat.S_ISDIR(_local_info(folder).st_mode):
             continue
-        path = folder / IMAGE_ORDER_FILENAME
+        path = folder / _LEGACY_CSV
         if _regular(path):
             visits.append((_local_info(path).st_mtime_ns, path))
     for _, path in sorted(visits):
@@ -269,7 +270,7 @@ def _stamp(path: Path) -> list[int]:
 def _save_history(
     history: Path, orders: Iterable[ImageOrder], previous: str | None, staged: Path,
 ) -> None:
-    """Keep the exact inputs privately so the one visible CSV needs no identifiers."""
+    """Keep the exact inputs privately so the visible workbook needs no identifiers."""
     # Share long paths and repeated sequences across launches.
     catalog: dict[str, int] = {}
     sequences: dict[str, list[int]] = {}
@@ -286,7 +287,7 @@ def _save_history(
         ensure_ascii=False, separators=(",", ":"),
     )
     header = json.dumps({
-        "version": 1, "report": _fingerprint(staged), "previous": previous,
+        "version": 2, "report": _fingerprint(staged), "previous": previous,
         "stamp": _stamp(staged), "checksum": hashlib.sha256(data.encode()).hexdigest(),
     })
     atomic_text_write(history, header + "\n" + data + "\n", newline="")
@@ -294,19 +295,23 @@ def _save_history(
 
 def _history(
     history: Path, path: Path, *, published: bool, updating: bool,
-) -> tuple[list[ImageOrder], str | None] | None:
+) -> tuple[list[ImageOrder], str | None, bool] | None:
     with history.open("rb") as stream:
         header = json.loads(stream.readline(4096))
-        if header["version"] != 1:
+        # Version 1 describes the earlier project CSV. Its private orders are
+        # sufficient for conversion even if that CSV has been moved.
+        if header["version"] not in (1, 2):
             raise ValueError("Unsupported image order history. The file was preserved.")
+        if published and header["version"] == 1:
+            raise ValueError("An unrecognized image order workbook already exists.")
         # Fast lookup only. Every write verifies the full published file and history.
         if not updating and published and header["stamp"] == _stamp(path):
             return None
         visible = _fingerprint(path) if published else None
-        # A lock or writer exit can leave the last published CSV beside newer history.
+        # A lock or writer exit can leave the last published workbook beside newer history.
         if published and visible not in (header["report"], header["previous"]):
             raise ValueError("Stored image order is inconsistent. The file was preserved.")
-        if not updating and visible == header["report"]:
+        if published and not updating and visible == header["report"]:
             return None
         payload = stream.read().rstrip(b"\r\n")
     if hashlib.sha256(payload).hexdigest() != header["checksum"]:
@@ -326,7 +331,7 @@ def _history(
         orders.append(order)
     if not orders:
         raise ValueError("Empty image order history. The file was preserved.")
-    return orders, visible
+    return orders, visible, published and visible == header["report"]
 
 
 def _checked_order(record: dict, images: tuple[str, ...], digest: str) -> ImageOrder:
@@ -376,18 +381,24 @@ def _update(
         try:
             history = path.with_name(".image-order.jsonl")
             published = _regular(path)
+            current = False
             if _regular(history):
                 saved = _history(history, path, published=published, updating=bool(orders))
                 if saved is None:
                     return result
-                previous, visible = saved
+                previous, visible, current = saved
             elif published:
-                visible = _fingerprint(path)
-                previous = list(_read(path, _width(path)))
+                raise ValueError("Missing image order history. The workbook was preserved.")
             else:
                 visible = None
-                previous = list(_legacy(root))
+                legacy = path.with_name(_LEGACY_CSV)
+                if _regular(legacy):
+                    previous = list(_read(legacy, _width(legacy)))
+                else:
+                    previous = list(_legacy(root))
             merged = {(item.visit, item.run_id): item for item in previous}
+            if current and not retry and all(merged.get(k) == v for k, v in orders.items()):
+                return result
             merged.update(orders)
             if not merged:
                 return None
@@ -396,11 +407,11 @@ def _update(
                 _save_history(history, merged.values(), visible, staged)
 
             header, rows = image_order_table(merged.values())
-            _write_csv(path, header, rows, before_replace=retain)
+            save_image_order_workbook(path, header, rows, before_replace=retain)
         except (OSError, ValueError, csv.Error, KeyError, IndexError, TypeError) as exc:
             if not incoming or warnings is None:
                 raise
-            # Excel can hold the CSV across several sessions. Keep only uncommitted
+            # Excel can hold the workbook across several sessions. Keep only uncommitted
             # visits in a private checkpoint, including compact and test launches.
             atomic_text_write(pending, json.dumps([
                 {**asdict(order), "digest": order.digest} for order in orders.values()

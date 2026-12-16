@@ -781,7 +781,7 @@ class StudioMainWindow(QMainWindow):
             "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
         )
         self.participant_results_action.triggered.connect(self.open_participant_results)
-        self.image_order_action = QAction("Open Image Order CSV", self)
+        self.image_order_action = QAction("Open Image Order Workbook", self)
         self.image_order_action.setObjectName("image_order_action")
         self.image_order_action.triggered.connect(self.show_image_order)
         self.home_action = QAction("Home", self)
@@ -840,7 +840,7 @@ class StudioMainWindow(QMainWindow):
             ),
             ActionEntry(self.condition_figure_action, "Tools", "fpvs sequence image 600 dpi png"),
             ActionEntry(
-                self.image_order_action, "Diagnostics", "image_order.csv sequence run exports",
+                self.image_order_action, "Diagnostics", "image_order.xlsx excel sequence runs",
             ),
             ActionEntry(self.check_updates_action, "Help", "software version update"),
             ActionEntry(self.tutorials_action, "Help", "help tutorials getting started"),
@@ -1009,7 +1009,7 @@ class StudioMainWindow(QMainWindow):
         LOGGER.warning("Image order report unavailable (%s)", type(error).__name__)
         self._show_participant_results_notice(
             "Image Order",
-            "Could not read the image order report. Close the CSV, check access to the "
+            "Could not read the image order report. Close the workbook, check access to the "
             "project folder and try again.",
             warning=True, details=str(error),
         )

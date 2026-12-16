@@ -7,8 +7,6 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 
-from fpvs_studio.runtime.research_io import safe_csv_text
-
 
 @dataclass(frozen=True)
 class ImageOrder:
@@ -68,6 +66,12 @@ def image_order_table(
                 return "No result" if order.playback == "NO RESULT" else "Stopped"
             return ""
         image = order.images[i]
+        return display(image, reference, role, bool(order.partial and i == order.complete))
+
+    @lru_cache(maxsize=4096)
+    def display(image: str, reference: str | None, role: str, partial: bool) -> str:
+        if image == reference and not partial:
+            return label(image)[1]
         kind, name = label(image)
         if reference is not None and image != reference:
             if reference and (kind, name) == label(reference):
@@ -75,27 +79,41 @@ def image_order_table(
             name = "! " + name
         if kind != role:
             name += f" ({kind})"
-        if order.partial and i == order.complete:
+        if partial:
             name += " (partial)"
-        return safe_csv_text(name)
+        return name
 
     def rows() -> Iterator[list[object]]:
         for runs, stopped in groups.values():
             group = runs + stopped
             first = group[0]
-            prefix = [safe_csv_text(first.condition)]
+            prefix: list[object] = [first.condition]
             if repeats:
                 prefix.append(first.repeat)
             longest = max(group, key=lambda order: order.shown)
+            # The usual repeatable order matches once for the entire sequence.
+            comparisons = [None if run.images == first.images else run for run in runs]
+            matching = all(run is None for run in comparisons)
             for i in range(max(1, longest.shown)):
                 reference = first.images[i] if runs and i < first.shown else ""
                 image = reference or (longest.images[i] if longest.shown else "")
-                role = label(image)[0] if image else ""
+                role, name = label(image) if image else ("", "")
+                if not reference:
+                    name = ""
                 row = [*prefix, i + 1 if image else "", role]
-                row.extend(cell(run, i, reference, role) for run in runs)
-                row.extend([""] * (run_count - len(runs)))
-                row.extend(cell(run, i, reference if runs else None, role) for run in stopped)
-                row.extend([""] * (interrupted_count - len(stopped)))
+                if matching:
+                    row.extend([name] * len(runs))
+                else:
+                    row.extend(
+                        name if run is None else cell(run, i, reference, role)
+                        for run in comparisons
+                    )
+                if len(runs) < run_count:
+                    row.extend([""] * (run_count - len(runs)))
+                if interrupted_count:
+                    ref = reference if runs else None
+                    row.extend(cell(run, i, ref, role) for run in stopped)
+                    row.extend([""] * (interrupted_count - len(stopped)))
                 yield row
 
     return header, rows()

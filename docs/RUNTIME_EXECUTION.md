@@ -1549,8 +1549,8 @@ project/preset ownership boundaries.
 ### Image order comparison
 
 After playback, ordinary FPVS image runs update one local
-`logs/image_order.csv` per project. Compact, full, Test Mode and standalone
-launches use the same report. No per-run or per-session order CSV is emitted.
+`logs/image_order.xlsx` per project. Compact, full, Test Mode and standalone
+launches use the same workbook. Studio no longer writes image order CSVs.
 Words, masking scenes and Attentional Blink keep their existing outputs.
 [Diagnostics](GUI_WORKFLOW.md#image-order-diagnostics) opens the file.
 
@@ -1562,27 +1562,35 @@ Words, masking scenes and Attentional Blink keep their existing outputs.
   occurrence as the fallback. This keeps shuffled or selected conditions aligned.
   A run number counts complete presentations in that group, never participants.
 - Compare exact relative paths and base/oddball roles, retaining duplicates.
-  Use only spreadsheet-safe filenames in the report. Prefix differences with
+  Display filenames as literal text. Prefix differences with
   `!`, marking missing positions, role changes and basename collisions explicitly.
   Leave cells blank for runs that do not exist. **Type** uses the reference role
   or an available role where there is no reference image.
 - Incomplete attempts have separate columns and cannot set the reference.
   Report only whole on-intervals and a labeled partial interval reached by the
   software frame prefix. Mark absent evidence as **No result**. Planned but
-  unreached filenames stay out of the CSV. This does not verify image bytes,
+  unreached filenames stay out of the workbook. This does not verify image bytes,
   physical display timing or dropped frames.
+- `runtime/image_order_workbook.py` freezes the header and columns through
+  **Reference**, fits and wraps text, preserves numeric positions and repeats,
+  and filters the full sheet. Excel conditional formatting highlights nonblank
+  run cells that differ from the reference. Incomplete columns highlight only
+  recorded mismatches. Absence of evidence and partial status alone do not
+  indicate a changed sequence. Filenames and labels never become formulas.
 - `runtime/image_order_exports.py` retains the visit and run keys, evidence
   and ordered relative paths in the project's private `logs/.image-order.jsonl`.
   A shared catalog and deduplicated sequences keep repeated orders compact.
-  Retries replace the same visit and run in place. The earlier wide project CSV
-  is read and converted on first use. Earlier detailed visit files are imported
-  when there is no project report or history, preserving the source files.
+  Retries replace the same visit and run in place. Version 2 tracks workbook
+  publication. Version 1 history from the compact CSV supplies the same orders.
+  With no history or workbook, Studio imports an earlier wide project CSV or
+  detailed visit CSVs. Source CSVs are preserved. The compact CSV by itself
+  lacks the run identities needed to reconstruct history.
   Earlier compact sessions without a recorded order remain unavailable.
 - The project reporting lock covers both atomic replacements. After staging
-  the CSV, save history with the previous and staged file hashes before
-  publishing the CSV. A missing or interrupted publication can be rebuilt.
+  the workbook, save history with the previous and staged file hashes before
+  publishing the workbook. A missing or interrupted publication can be rebuilt.
   File identity, length and timestamp allow fast read-only lookup. Updates
-  verify the prior CSV and history checksums. An unexpected CSV edit prevents
+  verify the prior workbook and history checksums. An unexpected edit prevents
   replacement. A blocked update retains a private pending checkpoint for the
   next launch or Diagnostics request. Report failures leave committed
   acquisition status intact and warn when the order itself could not be saved.

@@ -1002,12 +1002,12 @@ Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
 ### Image order diagnostics
 
-Choose **Diagnostics > Open Image Order CSV** or search Find Action for
-`image_order.csv`. A worker checks the open project's [single comparison
+Choose **Diagnostics > Open Image Order Workbook** or search Find Action for
+`image_order.xlsx`. A worker checks the open project's [single comparison
 report](RUNTIME_EXECUTION.md#image-order-comparison) in `logs` before the desktop
 opens it. The command works with detailed exports disabled. If the report is
-missing, Studio checks for previous detailed image orders and explains when
-none are available. A spreadsheet lock during a visit leaves a retry message
+missing, Studio checks for saved order history and earlier image order CSVs.
+It explains when no recorded orders are available. A spreadsheet lock during a visit leaves a retry message
 in the launch summary. Close the spreadsheet and reopen the report from
 Diagnostics to include saved visits. Errors that prevent saving the order
 itself produce a separate warning. They do not invalidate playback.
@@ -1017,6 +1017,9 @@ then try a new project without data. Launch the same selected image condition
 twice in Test Mode, once through Home and once through Run. Confirm that the
 same file lists each image position once with **Reference** beside **Run 2**.
 For the same pseudorandom pattern, both columns should have identical filenames.
+Verify the header stays visible when scrolling, the reference stays visible
+when scrolling right and the filters cover every row. A third launch with
+two swapped images should highlight only those two cells in **Run 3**.
 Check the unavailable application, locked file and window handoff cases.
 
 ### Attentional Blink accuracy
@@ -1381,7 +1384,7 @@ The authoring window is organized around two user-facing modes:
 - `View > Open Participant Results Workbook`
   - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
-- `Diagnostics > Open Image Order CSV`
+- `Diagnostics > Open Image Order Workbook`
   - opens the [image order comparison](#image-order-diagnostics) for the current project
 - `Tools > Image Resizer`
   - in-window utility for optimizing an arbitrary folder of source images

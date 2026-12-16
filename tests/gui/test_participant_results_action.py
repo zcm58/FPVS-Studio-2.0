@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import csv
 import sys
 from pathlib import Path
 
@@ -154,11 +153,11 @@ def test_open_failure_notice_is_nonmodal_and_keeps_full_path_accessible(
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="macOS runs a separate presentation process")
-def test_test_mode_from_both_launch_surfaces_opens_one_combined_csv(
+def test_test_mode_from_both_launch_surfaces_opens_one_combined_workbook(
     qtbot, controller, tmp_path, monkeypatch,
 ):
     from tests.gui.helpers import ImmediateProgressTask, prepare_compile_ready_project
-    from tests.unit.runtime_launcher_helpers import StubEngine
+    from tests.unit.runtime_launcher_helpers import StubEngine, _read_image_order
 
     from fpvs_studio.gui.run_page import TestModeLaunchSelection
     from fpvs_studio.runtime.launcher import launch_session
@@ -207,11 +206,11 @@ def test_test_mode_from_both_launch_surfaces_opens_one_combined_csv(
 
     window.image_order_action.trigger()
     qtbot.waitUntil(lambda: window._image_order_task is None)
-    report = document.project_root / "logs" / "image_order.csv"
+    report = document.project_root / "logs" / "image_order.xlsx"
     assert opened == [report]
-    assert list(document.project_root.rglob("image_order.csv")) == [report]
-    with report.open(encoding="utf-8", newline="") as handle:
-        rows = list(csv.DictReader(handle))
+    assert list(document.project_root.rglob("image_order.xlsx")) == [report]
+    assert not list(document.project_root.rglob("image_order.csv"))
+    rows = _read_image_order(report)
     assert list(rows[0]) == ["Condition", "Position", "Type", "Reference", "Run 2"]
     assert {row["Type"] for row in rows} == {"Base", "Oddball"}
     assert [int(row["Position"]) for row in rows] == list(range(1, len(rows) + 1))
@@ -225,7 +224,7 @@ def test_diagnostics_opens_one_report_directly_and_respects_busy_state(
     document, window = _window(qtbot, controller, tmp_path, monkeypatch)
     assert window.image_order_action in window.diagnostics_menu.actions()
     assert any(
-        entry.action is window.image_order_action and "image_order.csv" in entry.keywords
+        entry.action is window.image_order_action and "image_order.xlsx" in entry.keywords
         for entry in window._action_palette_entries()
     )
     window._set_bundle_processing_busy(True)
@@ -233,7 +232,7 @@ def test_diagnostics_opens_one_report_directly_and_respects_busy_state(
     window._set_bundle_processing_busy(False)
     opened = []
     calls = []
-    path = document.project_root / "logs" / "image_order.csv"
+    path = document.project_root / "logs" / "image_order.xlsx"
     monkeypatch.setattr(
         "fpvs_studio.gui.main_window.project_image_order",
         lambda root: calls.append(root) or path,
@@ -271,7 +270,7 @@ def test_image_order_no_sessions_shows_automatic_test_mode_guidance(
     assert notice is not None and notice.isVisible()
     assert "Test Mode" in notice.text()
     assert "automatically" in notice.text()
-    assert not list(document.project_root.rglob("image_order.csv"))
+    assert not list(document.project_root.rglob("image_order.xlsx"))
     assert_visible_children_within_parent(notice)
     notice.close()
 
@@ -280,7 +279,7 @@ def test_image_order_failure_and_unavailable_desktop_handler_allow_retry(
     qtbot, controller, tmp_path, monkeypatch,
 ):
     document, window = _window(qtbot, controller, tmp_path, monkeypatch)
-    path = document.project_root / "logs" / "image_order.csv"
+    path = document.project_root / "logs" / "image_order.xlsx"
 
     def deny(root):
         raise PermissionError("Spreadsheet is open")
@@ -288,7 +287,7 @@ def test_image_order_failure_and_unavailable_desktop_handler_allow_retry(
     monkeypatch.setattr("fpvs_studio.gui.main_window.project_image_order", deny)
     window.image_order_action.trigger()
     _DeferredTask.instances[-1].complete()
-    assert "Close the CSV" in window._participant_results_notice.text()
+    assert "Close the workbook" in window._participant_results_notice.text()
     assert window.image_order_action.isEnabled()
     window._participant_results_notice.close()
     monkeypatch.setattr("fpvs_studio.gui.main_window.project_image_order", lambda root: path)
