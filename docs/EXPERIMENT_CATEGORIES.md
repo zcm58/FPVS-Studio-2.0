@@ -18,6 +18,10 @@ FPVS-Oddball experiment and assign the [Backward counting modifier](CONDITION_MO
 or a condition pre-task. Existing Cognitive Load FPVS and supported Attentional-Blink
 projects retain their saved categories and settings.
 
+On experimental, [Explicit detection](GUI_WORKFLOW.md#special-conditions) is an
+FPVS-Oddball image condition. A project can contain just this preset or include
+ordinary conditions alongside it. Projects containing the preset are setup only.
+
 Enter the project name and save location on the next page. Studio uses the built-in
 starter settings for the selected category. Author conditions and timing in Setup.
 Cancel creates no project. The category locks when the experiment is created and

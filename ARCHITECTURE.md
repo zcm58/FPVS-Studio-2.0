@@ -15,14 +15,13 @@ Test Mode starts disabled.
 [Setup](docs/GUI_WORKFLOW.md#frameless-setup-layout-and-copy) retains Timing drafts
 and shares Core demographics with launch. `gui/participant_sequence.py` organizes screens.
 
-Core owns randomized block membership and occurrence identity; see the
-[block contract](docs/SESSION_PLAN.md#explicit-randomized-condition-blocks).
+Core owns [randomized blocks](docs/SESSION_PLAN.md#explicit-randomized-condition-blocks) and occurrence identity.
 
 ## Package Map
 
 | Owner | Responsibility |
 | --- | --- |
-| `src/fpvs_studio/app/` | Thin startup entry points and wiring |
+| `src/fpvs_studio/app/` | Startup and wiring |
 | `src/fpvs_studio/assets/` | Packaged branding and licensed task fonts |
 | `src/fpvs_studio/core/` | Editable models, validation ([service origins](src/fpvs_studio/core/library_origin.py)), compilation, portable contracts and project services |
 | `src/fpvs_studio/data_sharing/` | Consent, protected credentials, durable outbox, delivery and comparisons |
@@ -74,6 +73,7 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | [Companion](companion/README.md) | `gui/recording_companion_dialog.py`, `companion_installer.py`, `recording_companion.py`, `companion/` |
 | Windows participant pages | `gui/participant_appearance.py`, `gui/participant_playback.py`, `engines/participant_engine.py` and the [handoff contract](docs/ENGINE_INTERFACE.md#windows-studio-participant-pages) |
 | Windows/Mac presentation monitor | `gui/monitor_selection_dialog.py`, `runtime/windows_display.py`, `runtime/macos_display.py`, `runtime/display_refresh.py`, `runtime/macos_session_process.py`, `engines/psychopy_window.py`; [launch contract](docs/GUI_WORKFLOW.md#launch) |
+| [Special conditions](docs/GUI_WORKFLOW.md#special-conditions) | `core/special_conditions.py`, `gui/special_condition_dialog.py` |
 | Trigger Tester | `gui/trigger_tester.py`, `triggers/manual.py`, `triggers/unicorn_udp_backend.py`, port discovery |
 | Interrupted occurrence recovery | `runtime/condition_recovery.py` |
 | Participant results | `runtime/image_order_exports.py`, `runtime/session_export.py`, `runtime/participant_results.py`, [workbooks](src/fpvs_studio/runtime/participant_workbooks.py), [I/O](src/fpvs_studio/runtime/research_io.py); [contract](docs/RUNTIME_EXECUTION.md#exports) |

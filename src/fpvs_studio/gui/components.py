@@ -142,6 +142,8 @@ __all__ = [
     "mark_primary_action",
     "mark_secondary_action",
     "mark_text_role",
+    "mark_trial_role",
+    "TextRole",
     "mark_destructive_action",
     "mark_welcome_action",
     "set_action_link_text",
@@ -1328,6 +1330,14 @@ TextRole = Literal[
 ]
 
 
+def mark_trial_role(label: QLabel, present: bool | None) -> None:
+    """Distinguish target, base-only and unused cells in a trial preview."""
+
+    role = None if present is None else "oddball" if present else "base"
+    if label.property("trialRole") != role:
+        _set_widget_property(label, "trialRole", role)
+
+
 def mark_text_role(label: QLabel, role: TextRole, *, refresh: bool = False) -> None:
     """Assign type during construction and inherit the surface's active theme."""
     if label.property("studioTextRole") != role:
@@ -1555,6 +1565,22 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         background-color: {theme.page_background};
         color: {theme.text_primary};
         font-size: {FONT_SIZE_BODY}px;
+    }}
+    QFrame[trialDivider="true"] {{
+        background-color: {theme.border_soft};
+        border: none;
+    }}
+    QLabel[trialRole="oddball"] {{
+        background-color: {theme.primary};
+        color: {theme.selected_text};
+        border-radius: 4px;
+        padding: 0;
+    }}
+    QLabel[trialRole="base"] {{
+        border: 1px solid {theme.border};
+        color: {theme.text_primary};
+        border-radius: 4px;
+        padding: 0;
     }}
     QFrame#settings_sidebar {{
         background-color: {theme.surface};

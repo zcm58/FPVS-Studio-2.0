@@ -2525,6 +2525,59 @@ Edit Oddball every directly in an image-only project and a word project; save/re
 must retain the cadence without changing either condition's modality.
 Registered Qt coverage is maintained separately from the default non-Qt checks.
 
+### Special conditions
+
+On experimental, create an FPVS-Oddball project and choose **Conditions → Special
+conditions → Explicit detection…**. Add this as the first and only condition or
+alongside ordinary conditions. Select the Base and Oddball image folders as usual.
+Use **Trial design** to revise the recipe. Cancel leaves the project untouched.
+
+The default plan contains 40 trials of nine images. In 20 trials, all images come
+from Base. In the other 20, only image 5 comes from Oddball. The preview counts
+340 base and 20 oddball presentations and one “Did you see fear?” question per trial.
+Set **Total trials** and **Trials with oddball** independently. For example, seven
+out of 31 leaves 24 all-base trials. Zero and all are valid. A count above the
+total blocks saving until corrected. Opening an earlier percentage-based draft
+converts it to a whole count without rounding. The question, images per trial
+and one-based oddball position are editable.
+
+**Image sequence** aligns both patterns on one axis beside **Trial design**.
+The dot marks the oddball. Longer sequences show position ranges and counts
+on either side of the oddball. Image shuffling and fixation sit below these
+patterns. Invalid counts or positions show the allowed range in the affected
+preview. Clearing the question keeps both diagrams visible.
+
+**Trial order** reads left to right, then top to bottom. A filled number marks
+an oddball trial and an outline marks an all-base trial. Hover for the trial
+number and type. Use the arrows to review more than 40 trials. **Shuffle again**
+changes the placement of oddball trials, preserving the two counts and leaving
+image order settings alone. The project saves the order seed for this condition.
+Reopening the editor restores the same sequence. Cancelling discards a reshuffle.
+
+Trial and image shuffling are independent and enabled by default. Without trial
+shuffling the planner spaces target trials evenly. Without image shuffling it
+cycles through each pool in source order. Fixation starts off for this condition.
+Select one or more response methods. Y/N and mouse clicks start enabled. Gamepad
+is optional. These preferences are saved with the recipe. No buttons are mapped
+and no participant responses are collected in this version.
+
+**Setup only.** Save the project in Studio and reopen on experimental (schema
+1.18.0). Timing shows the image time at the selected frequency, excluding answers.
+Review shows one row for the condition. A project containing the preset cannot
+launch a session or export a simplified project config. This prevents losing the
+question or treating a trial series as one continuous stream.
+
+For a visible smoke check in both themes, open Setup at 1120×820. Check the editor
+at 720×520 and 810×610. Try seven oddball trials out of 31. Shuffle, check the
+seven filled numbers and confirm the order persists after saving and reopening.
+Raise the total to 43 and check the last three numbers on the second page.
+At 1,000 trials, check the final page, shuffle controls and the full prompt
+on hover. Tab through settings, preview controls, prompt, answers and actions.
+Check error contrast and the allowed ranges after reducing either total.
+Cancel and reopen. Save a gamepad-only preference, reopen the project and duplicate
+the condition. Add an ordinary condition. Check its cycles still work independently
+and that launch reports **Setup only**. See `tests/gui/test_special_conditions.py`.
+
 ### Per-condition stream duration
 
 Enter **Oddball cycles** for one presentation of an image or word condition.

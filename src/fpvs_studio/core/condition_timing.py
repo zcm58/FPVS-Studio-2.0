@@ -67,6 +67,14 @@ def resolve_condition_stream_timing(
     rate = effective_condition_base_hz(project, condition)
     cadence = project.settings.protocol.oddball_every_n
     frame_count = frames_per_stimulus(refresh_hz, rate)
+    recipe = condition.special_condition
+    if recipe is not None:
+        frames = recipe.image_count * frame_count
+        return ConditionStreamTiming(
+            total_oddball_cycles=recipe.target_trials, total_stimuli=recipe.image_count,
+            frames_per_stimulus=frame_count, total_frames=frames,
+            duration_seconds=frames / refresh_hz,
+        )
     cycle_frames = cadence * frame_count
     if condition.stream_duration_seconds is None:
         cycles = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
@@ -225,6 +233,10 @@ def propose_condition_timing(
     for condition_id in edited_ids:
         if condition_id not in by_id:
             raise ValueError(f"Unknown condition '{condition_id}'.")
+        if by_id[condition_id].special_condition is not None and (
+            condition_id in (durations or {}) or condition_id in (cycle_counts or {})
+        ):
+            raise ValueError("Edit the number of trials in Conditions.")
         updates: dict[str, object] = {}
         if condition_id in (overrides or {}):
             updates["base_hz"] = (overrides or {})[condition_id]
@@ -303,6 +315,8 @@ def propose_condition_timing(
         masking = condition_masking(draft, condition)
         if masking is not None:
             masking_frame_counts(masking, refresh_hz=refresh_hz, base_hz=after)
+        if condition.special_condition is not None:
+            continue  # Timing can change the rate, never the trial recipe.
         if cycle_counts is not None:
             # Setup edits preserve count when frequency changes. An unresolved
             # legacy duration must be corrected explicitly before changing rate.

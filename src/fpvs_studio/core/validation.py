@@ -519,6 +519,12 @@ def condition_stimulus_repeat_guidance(
             "base": oddball_presentations * (oddball_every_n - 1),
             "oddball": oddball_presentations,
         }
+        if condition.special_condition is not None:
+            recipe = condition.special_condition
+            role_presentations = {
+                "base": recipe.image_count - recipe.target_trials,
+                "oddball": recipe.target_trials,
+            }
         role_set_ids = {
             "base": condition.base_stimulus_set_id,
             "oddball": condition.oddball_stimulus_set_id,

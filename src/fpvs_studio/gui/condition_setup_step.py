@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -91,6 +92,7 @@ from fpvs_studio.gui.setup_outline import (
     WARNING_ROLE,
     OutlineDelegate,
 )
+from fpvs_studio.gui.special_condition_dialog import ExplicitDetectionDialog
 from fpvs_studio.gui.window_helpers import (
     DebouncedTextCommitter,
     _coerce_exception,
@@ -345,6 +347,14 @@ class ConditionSetupStep(QWidget):
         self.add_condition_button.setObjectName("setup_wizard_add_condition_button")
         self.add_condition_button.clicked.connect(self._add_condition)
         mark_primary_action(self.add_condition_button)
+        self.add_special_button = QPushButton("Special conditions", self)
+        self.add_special_button.setObjectName("setup_add_special_condition")
+        mark_secondary_action(self.add_special_button)
+        mark_compact_action(self.add_special_button)
+        special_menu = QMenu(self.add_special_button)
+        self.add_detection_action = special_menu.addAction("Explicit detection…")
+        self.add_detection_action.triggered.connect(lambda: self._edit_detection(create=True))
+        self.add_special_button.setMenu(special_menu)
         self.duplicate_condition_button = QPushButton("Duplicate", self)
         self.duplicate_condition_button.setObjectName("setup_wizard_duplicate_condition_button")
         self.duplicate_condition_button.clicked.connect(self._duplicate_condition)
@@ -385,15 +395,16 @@ class ConditionSetupStep(QWidget):
         action_grid.setHorizontalSpacing(8)
         action_grid.setVerticalSpacing(8)
         action_grid.addWidget(self.add_condition_button, 0, 0, 1, 2)
-        action_grid.addWidget(self.add_catch_condition_button, 1, 0, 1, 2)
-        action_grid.addWidget(self.duplicate_condition_button, 2, 0)
-        action_grid.addWidget(self.remove_condition_button, 2, 1)
+        action_grid.addWidget(self.add_special_button, 1, 0, 1, 2)
+        action_grid.addWidget(self.add_catch_condition_button, 2, 0, 1, 2)
+        action_grid.addWidget(self.duplicate_condition_button, 3, 0)
+        action_grid.addWidget(self.remove_condition_button, 3, 1)
         self.separate_conditions_button = QPushButton("Separate oddball conditions...", self)
         self.separate_conditions_button.setObjectName("setup_separate_conditions_button")
         mark_secondary_action(self.separate_conditions_button)
         mark_compact_action(self.separate_conditions_button)
         self.separate_conditions_button.clicked.connect(self._separate_conditions)
-        action_grid.addWidget(self.separate_conditions_button, 3, 0, 1, 2)
+        action_grid.addWidget(self.separate_conditions_button, 4, 0, 1, 2)
         action_grid.setColumnStretch(0, 1)
         action_grid.setColumnStretch(1, 1)
         list_layout.addLayout(action_grid)
@@ -582,6 +593,14 @@ class ConditionSetupStep(QWidget):
         catch_summary_policy.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
         self.catch_schedule_summary.setSizePolicy(catch_summary_policy)
         form.addRow(self.catch_schedule_title, self.catch_schedule_summary)
+        self.detection_label = QLabel("Trial design", self)
+        self.edit_detection_button = QPushButton("Edit trials…", self)
+        self.edit_detection_button.setObjectName("setup_edit_detection")
+        self.detection_label.setBuddy(self.edit_detection_button)
+        self.edit_detection_button.clicked.connect(lambda: self._edit_detection(create=False))
+        mark_secondary_action(self.edit_detection_button)
+        mark_compact_action(self.edit_detection_button, inline=True)
+        form.addRow(self.detection_label, self.edit_detection_button)
         self.presentation_mode_label = QLabel("Presentation mode", self)
         self.presentation_mode_label.setBuddy(self.timing_template_combo)
         form.addRow(self.presentation_mode_label, mode_row)
@@ -735,6 +754,7 @@ class ConditionSetupStep(QWidget):
         self.add_condition_button.setIcon(workspace_icon("plus", theme.selected_text))
         for button in (self.base_import_button, self.oddball_import_button):
             button.setIcon(workspace_icon("folder", theme.primary))
+        self.edit_detection_button.setIcon(workspace_icon("edit", theme.primary))
         self.task_button.setIcon(workspace_icon("screens", theme.primary))
         self.presentation_button.setIcon(workspace_icon("size", theme.primary))
         self.instructions_button.setIcon(workspace_icon("edit", theme.primary))
@@ -859,6 +879,9 @@ class ConditionSetupStep(QWidget):
                     summary = f"{timing_label} · {settings.soa_ms:g} ms SOA"
                 else:
                     summary = f"{status} · {timing_label}"
+                if condition.special_condition is not None:
+                    summary = f"{condition.special_condition.trials} trials · {status}"
+                    item.setToolTip(f"{condition.name}\n{summary}\n{status}")
                 if masking and warning:
                     summary = f"{status} · {summary}"
                 item.setSizeHint(QSize(0, 52))
@@ -1062,6 +1085,22 @@ class ConditionSetupStep(QWidget):
         self.condition_list.setEnabled(not self.is_busy())
         self.condition_search_edit.setEnabled(not self.is_busy())
         self.add_condition_button.setEnabled(not self.is_busy())
+        self.add_special_button.setVisible(
+            self._document.project.experiment_category == ExperimentCategory.FPVS_ODDBALL
+        )
+        self.add_special_button.setEnabled(not self.is_busy())
+        recipe = condition.special_condition if condition else None
+        self.detection_label.setVisible(recipe is not None)
+        self.edit_detection_button.setVisible(recipe is not None)
+        self.edit_detection_button.setEnabled(enabled)
+        if recipe is not None:
+            self.edit_detection_button.setText(
+                f"{recipe.trials} trials × {recipe.images_per_trial} images · Edit…"
+            )
+            self.edit_detection_button.setToolTip(
+                f"{recipe.target_trials} trials with an oddball at image "
+                f"{recipe.oddball_position}. {recipe.question}"
+            )
         ab = self._document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
         stream = condition is not None and isinstance(
             condition.attentional_blink, AttentionalBlinkStreamSettings,
@@ -1090,12 +1129,12 @@ class ConditionSetupStep(QWidget):
             catch_block_reason or "Add one target-absent condition to this variant block."
         )
         self.sources_row.hide()
-        self.modality_label.setVisible(not ab and masking is None)
-        self.modality_combo.setVisible(not ab and masking is None)
+        self.modality_label.setVisible(not ab and masking is None and recipe is None)
+        self.modality_combo.setVisible(not ab and masking is None and recipe is None)
         self.presentation_mode_label.setVisible(not ab and masking is None)
         self.presentation_mode_row.setVisible(not ab and masking is None)
-        self.all_conditions_section.setVisible(not ab and masking is None)
-        self.repeats_rule.setVisible(not ab and masking is None)
+        self.all_conditions_section.setVisible(not ab and masking is None and recipe is None)
+        self.repeats_rule.setVisible(not ab and masking is None and recipe is None)
         self.instructions_label.setVisible(masking is None)
         self.instructions_row.setVisible(masking is None)
         self.duplicate_condition_button.setToolTip(
@@ -1163,6 +1202,7 @@ class ConditionSetupStep(QWidget):
             return
 
         self.condition_scope_label.setText(
+            "Explicit detection · Setup only" if recipe else
             f"Condition {self.condition_list.currentRow() + 1} of {self.condition_list.count()}"
         )
         self.condition_scope_label.setToolTip(condition.name)
@@ -1219,11 +1259,12 @@ class ConditionSetupStep(QWidget):
         trigger_ready = is_guided_trigger_code(condition.trigger_code)
         base_ready = self._stimulus_ready(base_set)
         oddball_ready = self._stimulus_ready(oddball_set)
-        self.presentation_mode_help.setText("Fades to the background set in Display & Session.")
-        self.presentation_mode_help.setVisible(
-            condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
+        modulated = condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
+        self.presentation_mode_help.setText(
+            "Fades to the background set in Display & Session." if modulated else ""
         )
-        if condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL:
+        self.presentation_mode_help.setVisible(modulated)
+        if modulated:
             self.presentation_mode_help.setMinimumHeight(
                 self.presentation_mode_help.fontMetrics().height()
             )
@@ -1378,6 +1419,31 @@ class ConditionSetupStep(QWidget):
         except Exception as error:
             _show_error_dialog(self, "Condition Error", error)
             return
+        self._select_condition(condition_id)
+
+    def _edit_detection(self, *, create: bool) -> None:
+        if self.is_busy():
+            return
+        self.flush_pending_edits()
+        current = None if create else self._current_condition()
+        if not create and (current is None or current.special_condition is None):
+            return
+        dialog = ExplicitDetectionDialog(self, current.special_condition if current else None)
+        try:
+            if not dialog.exec() or dialog.design is None:
+                return
+            if current is None:
+                condition_id = self._document.create_condition(special=dialog.design)
+            else:
+                condition_id = current.condition_id
+                self._document.update_condition(condition_id, special_condition=dialog.design)
+        except Exception as error:
+            _show_error_dialog(self, "Explicit detection", error)
+            return
+        finally:
+            dialog.deleteLater()
+        self.condition_search_edit.clear()
+        self.refresh()
         self._select_condition(condition_id)
 
     def _duplicate_condition(self) -> None:

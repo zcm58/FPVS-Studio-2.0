@@ -49,6 +49,7 @@ from fpvs_studio.core.paths import (
     to_project_relative_posix,
 )
 from fpvs_studio.core.randomization import RandomizationSeeds
+from fpvs_studio.core.special_conditions import ExplicitDetection
 from fpvs_studio.core.task_assets import copy_task_asset
 from fpvs_studio.core.task_models import (
     TaskBinding,
@@ -156,9 +157,13 @@ class DocumentConditionMixin:
         settings = validated_copy(self._project.settings, supported_variants=ordered_variants)
         self._apply_project_update(settings=settings)
 
-    def create_condition(self, *, name: str | None = None) -> str:
+    def create_condition(
+        self, *, name: str | None = None, special: ExplicitDetection | None = None,
+    ) -> str:
         """Create a condition with the sources required by its locked experiment type."""
 
+        if special and self._project.experiment_category != ExperimentCategory.FPVS_ODDBALL:
+            raise DocumentError("Special conditions require an FPVS-Oddball project.")
         if self._project.experiment_category == ExperimentCategory.FPVS:
             raise DocumentError("Standard FPVS is coming soon.")
         if is_attentional_blink_stream_project(self._project):
@@ -167,7 +172,7 @@ class DocumentConditionMixin:
             raise DocumentError(RETIRED_IMAGE_PAIR_MESSAGE)
         ordered_conditions = self.ordered_conditions()
         defaults = self._project.settings.condition_defaults
-        display_name = name or self._next_condition_name()
+        display_name = name or ("Explicit detection" if special else self._next_condition_name())
         existing_condition_ids = {condition.condition_id for condition in self._project.conditions}
         existing_set_ids = {stimulus_set.set_id for stimulus_set in self._project.stimulus_sets}
         condition_id = self._unique_slug(display_name, existing_condition_ids)
@@ -180,10 +185,13 @@ class DocumentConditionMixin:
             name=display_name,
             base_stimulus_set_id=base_set_id,
             oddball_stimulus_set_id=oddball_set_id,
-            sequence_count=defaults.sequence_count,
-            oddball_cycle_repeats_per_sequence=defaults.oddball_cycle_repeats_per_sequence,
-            stream_duration_seconds=defaults.stream_duration_seconds,
-            presentation_count=defaults.presentation_count,
+            special_condition=special,
+            sequence_count=1 if special else defaults.sequence_count,
+            oddball_cycle_repeats_per_sequence=(
+                1 if special else defaults.oddball_cycle_repeats_per_sequence
+            ),
+            stream_duration_seconds=None if special else defaults.stream_duration_seconds,
+            presentation_count=1 if special else defaults.presentation_count,
             duty_cycle_mode=defaults.duty_cycle_mode,
             trigger_code=self._next_condition_trigger(preferred=len(ordered_conditions) + 1),
             order_index=len(ordered_conditions),

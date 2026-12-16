@@ -37,6 +37,7 @@ from fpvs_studio.core.models import (
     ProjectFile,
 )
 from fpvs_studio.core.session_ordering import effective_condition_presentation_count
+from fpvs_studio.core.special_conditions import DRAFT_NOTICE
 from fpvs_studio.gui.design_system import (
     CONTENT_MAX_WIDTHS,
     elide_middle,
@@ -337,6 +338,11 @@ def _launcher_readiness_report(
     document: ProjectDocument, *, refresh_hz: float
 ) -> LauncherReadinessReport:
     ordered_conditions = document.ordered_conditions()
+    if any(condition.special_condition is not None for condition in ordered_conditions):
+        return LauncherReadinessReport(
+            status_label="Setup only", badge_state="warning", status_summary=DRAFT_NOTICE,
+            readiness_items=(), first_blocker=DRAFT_NOTICE,
+        )
     validation = document.validation_report(refresh_hz=refresh_hz)
     blocking_issues = [
         issue for issue in validation.issues if issue.severity == ValidationSeverity.ERROR

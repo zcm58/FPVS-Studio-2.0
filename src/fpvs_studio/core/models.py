@@ -53,6 +53,7 @@ from fpvs_studio.core.recording_hardware import (
     inactive_ttl_fields,
     validate_electrode_montage,
 )
+from fpvs_studio.core.special_conditions import ExplicitDetection
 from fpvs_studio.core.task_models import (
     TaskBinding,
     TaskModule,
@@ -977,12 +978,15 @@ class Condition(FPVSBaseModel):
     pre_task_bindings: list[TaskBinding] = Field(default_factory=list)
     post_task_bindings: list[TaskBinding] = Field(default_factory=list)
     masking_catch: bool = False
+    special_condition: ExplicitDetection | None = None
 
     @model_serializer(mode="wrap")
     def serialize_optional_masking_catch(
         self, handler: SerializerFunctionWrapHandler,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = handler(self)
+        if self.special_condition is None:
+            payload.pop("special_condition", None)
         if not self.masking_catch:
             payload.pop("masking_catch", None)
         if self.base_hz is None:
@@ -1030,6 +1034,11 @@ class Condition(FPVSBaseModel):
 
     @model_validator(mode="after")
     def validate_unique_task_bindings(self) -> Condition:
+        if self.special_condition is not None and (
+            self.attentional_blink is not None or self.masking_catch
+            or self.stream_duration_seconds is not None
+        ):
+            raise ValueError("Explicit detection uses its own image trials.")
         if ((self.base_hz is not None or self.stream_duration_seconds is not None)
                 and self.attentional_blink is not None):
             raise ValueError("Condition timing overrides are unavailable for Attentional-Blink.")
@@ -1175,7 +1184,7 @@ class ProjectFile(FPVSBaseModel):
                 )
             if self.schema_version not in {
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 self.schema_version = ProjectSchemaVersion.V1_13
         has_duration = self.settings.condition_defaults.stream_duration_seconds is not None or any(
@@ -1189,13 +1198,13 @@ class ProjectFile(FPVSBaseModel):
             if has_duration and self.schema_version not in {
                 ProjectSchemaVersion.V1_13, ProjectSchemaVersion.V1_14,
                 ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 self.schema_version = ProjectSchemaVersion.V1_12
             elif self.schema_version not in {
                 ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 self.schema_version = ProjectSchemaVersion.V1_11
         if any(isinstance(item.attentional_blink, AttentionalBlinkStreamSettings)
@@ -1207,7 +1216,7 @@ class ProjectFile(FPVSBaseModel):
                    ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                    ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15,
                    ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
                }:
             raise ValueError("Letter-stream projects require project schema 1.5.0.")
         if (self.condition_modifiers or any(task.image_memory for task in self.task_modules)) and (
@@ -1216,7 +1225,7 @@ class ProjectFile(FPVSBaseModel):
                 ProjectSchemaVersion.V1_9, ProjectSchemaVersion.V1_10, ProjectSchemaVersion.V1_11,
                 ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }
         ):
             raise ValueError("Condition modifiers and image memory require project schema 1.6.0.")
@@ -1264,7 +1273,7 @@ class ProjectFile(FPVSBaseModel):
                 ProjectSchemaVersion.V1_10, ProjectSchemaVersion.V1_11,
                 ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 raise ValueError("Masking and native task scenes require project schema 1.7.0.")
         if any(modifier.masking is not None and modifier.masking.catch_trial is not None
@@ -1274,7 +1283,7 @@ class ProjectFile(FPVSBaseModel):
                 ProjectSchemaVersion.V1_11,
                 ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 raise ValueError("Masking catch trials require project schema 1.8.0.")
         if any(condition.masking_catch for condition in self.conditions):
@@ -1282,7 +1291,7 @@ class ProjectFile(FPVSBaseModel):
                 ProjectSchemaVersion.V1_9, ProjectSchemaVersion.V1_10, ProjectSchemaVersion.V1_11,
                 ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 raise ValueError("Explicit masking catch conditions require project schema 1.9.0.")
         if any(task_requires_text_alignment_schema(task) for task in self.task_modules):
@@ -1290,7 +1299,7 @@ class ProjectFile(FPVSBaseModel):
                 ProjectSchemaVersion.V1_9, ProjectSchemaVersion.V1_10, ProjectSchemaVersion.V1_11,
                 ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 raise ValueError("Task text alignment requires project schema 1.9.0.")
         if any(modifier.masking is not None and modifier.masking.event_triggers is not None
@@ -1299,9 +1308,24 @@ class ProjectFile(FPVSBaseModel):
                 ProjectSchemaVersion.V1_10, ProjectSchemaVersion.V1_11,
                 ProjectSchemaVersion.V1_12, ProjectSchemaVersion.V1_13,
                 ProjectSchemaVersion.V1_14, ProjectSchemaVersion.V1_15, ProjectSchemaVersion.V1_16,
-                ProjectSchemaVersion.V1_17,
+                ProjectSchemaVersion.V1_17, ProjectSchemaVersion.V1_18,
             }:
                 raise ValueError("Masking event triggers require project schema 1.10.0.")
+        special = [item for item in self.conditions if item.special_condition is not None]
+        if special:
+            from fpvs_studio.core.masking import condition_masking
+
+            if self.experiment_category != ExperimentCategory.FPVS_ODDBALL:
+                raise ValueError("Special conditions require an FPVS-Oddball project.")
+            modalities = {pool.set_id: pool.modality for pool in self.stimulus_sets}
+            for item in special:
+                if condition_masking(self, item) is not None:
+                    raise ValueError("Explicit detection cannot use a masking modifier.")
+                if any(modalities.get(key) != StimulusModality.IMAGE for key in (
+                    item.base_stimulus_set_id, item.oddball_stimulus_set_id,
+                )):
+                    raise ValueError("Explicit detection requires two image sources.")
+            self.schema_version = ProjectSchemaVersion.V1_18
         return self
 
 

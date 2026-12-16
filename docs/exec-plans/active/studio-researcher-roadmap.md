@@ -10,9 +10,9 @@ can proceed independently once its timing dependencies are defined.
 
 **Current checkpoint, December 16.** Phase 1 is complete at `65dcdbc`.
 The researcher deferred the Phase 2 dual-monitor and image-fidelity checks.
-Phase 3 is complete in the two source checkouts. Next is the Phase 4 explicit
-detection pilot on experimental. Keep the six-phase participant designer
-plan separate from this seven-phase roadmap.
+Phase 3 is complete in both source checkouts. Phase 4 authoring and planning
+are ready on experimental. Next, implement trial playback, answers and scoring.
+Keep the six-phase participant designer plan separate from this seven-phase roadmap.
 
 ## Phase 3 timing and contrast work, December 16
 
@@ -228,6 +228,76 @@ Do not alter the original study or collect participant data for diagnostics.
 old studies replay unchanged and scientific changes have explicit acceptance.
 
 ## 4. Explicit detection pilot on experimental (13)
+
+### Special condition scaffold
+
+A researcher can start an FPVS-Oddball project with only Explicit detection
+or mix it with ordinary conditions. Keep one Conditions list, the same media
+import, ordering, duplication and save workflows. Keep this on experimental.
+Use a local condition preset, never a new immutable project category.
+
+- [x] Author and persist a typed trial recipe. Preserve existing project bytes
+  for ordinary studies. Reject incompatible settings, including an oddball
+  trial count larger than the total.
+- [x] Show the two trial patterns and exact totals in a Qt editor. Edit trial
+  count, image count, target position, oddball count, question, independent
+  shuffles, fixation and response methods. Verify cancel, reopen and mixing.
+- [x] Resolve deterministic trial roles and image selections. Separate trial
+  and image order from session order. Show stimulation-only time in Timing.
+- [x] Protect the draft from ordinary continuous playback and lossy exports.
+  Check both themes, the authoring flow and regression coverage.
+
+**Trial count and order revision**
+
+- [x] Replace the percentage with an exact count (20 out of 40 by default).
+  Load earlier percentage recipes without rounding. Validate the full range
+  from zero to all trials and reject counts larger than the trial total.
+- [x] Show every trial number and whether it contains the oddball. Keep the
+  preview stable across edits, save and reopen. Let researchers reshuffle the
+  trial order independently of image order. Preserve ordinary schedules.
+- [x] Check the preview against the planned roles, including both themes,
+  a non-divisible ratio, long orders, revising and cancelling a draft.
+
+The saved condition owns a trial seed. The preview and planner use the same
+trial-order function. Confirm the live pilot uses the saved order before
+enabling playback. A future option for fresh trial orders per participant
+would need a separate label and an auditable record of the actual order.
+
+**Editor layout**
+
+- [x] Pair total and oddball counts, then image count and position, beside the
+  two sequence examples. Keep both previews visible with the default settings.
+- [x] Group order controls and answer options with their respective previews.
+  Preserve the full order at 40 trials, paging, keyboard focus and draft isolation.
+- [x] Inspect both themes at 720×520 and 810×610, including invalid counts,
+  a long question and 1,000 trials. Confirm the same planner output and save path.
+
+The editor now pairs the four numeric controls with a common position axis.
+The full-width trial order has its own shuffle controls. Response choices sit
+below the prompt and the footer shows the totals before saving. The editor
+uses the existing recipe and planner. Focused verification covered nine visible
+editor tests, 214 GUI checks and 13 documentation checks. The narrow last page
+and the light-theme error label both needed corrections during visual review.
+
+**Remaining work**
+
+- [ ] Next, implement trial presentation, prompt and scoring. Bind gamepad
+  buttons per workstation by pressing Yes then No, test both and handle
+  disconnects and held inputs before lab acceptance.
+
+**December 16 verification on experimental/python-3.11.** The precommit suite
+passed 7,301 tests with 43 skips after the count revision. All 6,200 valid
+legacy count and percentage pairs yielded identical schedules at the same seed.
+A mixed project saved and reopened with seven oddballs in 31 trials. All
+31 cells matched the planned fifth image, including after cancelling a new
+shuffle. Visible Qt checks covered both palettes, editing,
+cancellation, mixed and detection-only projects, save, reopen and duplication.
+Fixed a hidden hint taking up space in the word editor and reran the combined
+layout and special-condition checks (49 passed). See the
+[Setup contract](../../GUI_WORKFLOW.md#special-conditions). The Logitech device,
+response timing and live trial playback still need a pilot.
+
+### Pilot acceptance
 
 - [ ] Author one condition with 40 trials of nine images. Positions 1–4 and
   6–9 are neutral. Only position 5 can be fearful. Randomize exactly 20

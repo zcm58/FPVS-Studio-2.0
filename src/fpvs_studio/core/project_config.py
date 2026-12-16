@@ -139,6 +139,10 @@ def export_project_config(
 ) -> ProjectConfigFile:
     """Build a setup or completed project config without mutating project state."""
 
+    if any(item.special_condition is not None for item in project.conditions):
+        raise ProjectConfigError(
+            "This config format cannot represent Explicit detection. Save the project instead."
+        )
     require_config_category(project)
     resolved_manifest = _resolve_manifest(project_root, manifest)
     session_plan = (

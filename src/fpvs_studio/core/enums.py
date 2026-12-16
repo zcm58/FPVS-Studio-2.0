@@ -58,6 +58,7 @@ class ProjectSchemaVersion(StrEnum):
     V1_15 = "1.15.0"
     V1_16 = "1.16.0"
     V1_17 = "1.17.0"
+    V1_18 = "1.18.0"
 
 
 class ExperimentCategory(StrEnum):

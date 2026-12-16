@@ -109,6 +109,7 @@ from fpvs_studio.core.session_ordering import (
     validate_condition_presentation_counts,
 )
 from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan
+from fpvs_studio.core.special_conditions import DRAFT_NOTICE
 from fpvs_studio.core.task_models import TaskPhase, task_requires_text_alignment_schema
 from fpvs_studio.core.trigger_codes import validate_oddball_trigger_code_policy
 from fpvs_studio.preprocessing.models import StimulusManifest
@@ -136,6 +137,8 @@ def compile_run_spec(
     except ValueError as exc:
         raise CompileError(str(exc)) from exc
     condition = select_condition(project, condition_id)
+    if condition.special_condition is not None:
+        raise CompileError(DRAFT_NOTICE)
     randomization = None
     if resolved_seeds is not None or project.settings.session.randomization_mode is not None:
         if not supports_independent_randomization(project, [condition]):
@@ -497,6 +500,8 @@ def _compile_session_plan(
     except ValueError as exc:
         raise CompileError(str(exc)) from exc
     selected_conditions = select_conditions(project, condition_ids)
+    if any(item.special_condition is not None for item in selected_conditions):
+        raise CompileError(DRAFT_NOTICE)
     try:
         validate_condition_presentation_counts(project, selected_conditions)
     except ValueError as exc:

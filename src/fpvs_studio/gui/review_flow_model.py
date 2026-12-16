@@ -307,7 +307,9 @@ def _row(
             if node.page and node.page.step and node.page.step.step_id == "masking-break-fixation":
                 after.append(after.pop(i))
                 break
-    if not block.variant and project.settings.fixation_task.accuracy_task_enabled:
+    recipe = condition.special_condition
+    if (recipe is None and not block.variant
+            and project.settings.fixation_task.accuracy_task_enabled):
         after.append(Node("Fixation feedback", icon="fix", route="response", condition_id=key,
                           tooltip="Shown when a fixation result is available."))
     detail = f"{effective_condition_base_hz(project, condition):g} Hz"
@@ -318,7 +320,14 @@ def _row(
     name = condition.name
     if index == block.catch_index or condition.masking_catch:
         name = f"Catch · {name}"
-    stream = Node(name, detail, "wave", "conditions", key, tooltip=f"{name} · {detail}")
+    tooltip = f"{name} · {detail}"
+    if recipe:
+        detail = f"{recipe.trials} × {recipe.images_per_trial} images"
+        tooltip += (
+            f"\n{recipe.target_trials} of {recipe.trials} trials with an oddball at position "
+            f"{recipe.oddball_position}. After every trial: {recipe.question}"
+        )
+    stream = Node(name, detail, "wave", "conditions", key, tooltip=tooltip)
     return Row(key, tuple(before), stream, tuple(after), not block.variant)
 
 
@@ -327,10 +336,14 @@ def build_flow(project: ProjectFile, *, preview_seed: int = 0) -> Flow:
     fixation = project.settings.fixation_task
     # Tutorial and feedback use the actual run's fixation settings. Native scenes disable both.
     masking_only = is_masking_project(project)
-    tutorial = (not masking_only and fixation.accuracy_task_enabled
+    has_standard = not project.conditions or any(
+        condition.special_condition is None for condition in project.conditions
+    )
+    tutorial = (has_standard and not masking_only and fixation.accuracy_task_enabled
                 and fixation.participant_tutorial_enabled)
     start = [Node("Fixation tutorial", "On" if tutorial else "Off", "tutorial", "project",
                   tooltip="Masking uses its own instructions." if masking_only else
+                  "Detection trials use their own fixation setting." if not has_standard else
                   "The tutorial requires fixation accuracy tracking.")]
     total = session_presentation_count(project)
     if not total:

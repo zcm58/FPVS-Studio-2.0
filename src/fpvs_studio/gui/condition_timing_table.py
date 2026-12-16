@@ -395,6 +395,15 @@ class ConditionTimingTable(QWidget):
             if key not in self.cycle_spins:
                 continue
             spin = self.cycle_spins[key]
+            recipe = condition.special_condition
+            if recipe is not None:
+                self._display_cycles[key] = recipe.trials
+                spin.setRange(recipe.trials, recipe.trials)
+                spin.setSpecialValueText(f"{recipe.trials} trials")
+                spin.setAccessibleName(f"Trials for {condition.name}")
+                spin.setToolTip("Edit this trial design in Conditions.")
+                spin.setEnabled(False)
+                continue
             count = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
             prompt = "Complete oddball cycles per presentation. Each cycle includes one oddball."
             if condition.stream_duration_seconds is not None:
