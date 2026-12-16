@@ -2045,13 +2045,32 @@ def test_ready_unicorn_reaches_runtime_execution_on_both_launch_surfaces(
                         Mock(side_effect=AssertionError("Engine creation belongs in runtime")))
     ready = Mock(side_effect=lambda: trace.append("ready"))
     monkeypatch.setattr(runtime_launcher, "require_unicorn_recorder_recording", ready)
+    from fpvs_studio.gui import participant_appearance
+    from fpvs_studio.runtime.gamepad import current_visit
+
     engine = object()
+    original_factory = participant_appearance.participant_engine_factory
+
+    def participant_factory(*args, **kwargs):
+        # The Windows GUI supplies its own factory to the runtime.
+        factory = original_factory(*args, **kwargs)
+
+        def create():
+            nonlocal engine
+            trace.append("engine")
+            engine = factory()
+            return engine
+
+        return create
+
+    monkeypatch.setattr(participant_appearance, "participant_engine_factory", participant_factory)
 
     def create_engine(_name):
         trace.append("engine")
         return engine
 
     def preflight(_root, _plan, **kwargs):
+        assert current_visit() is not None
         assert kwargs["engine"] is engine
         trace.append("preflight")
 
@@ -2083,6 +2102,7 @@ def test_ready_unicorn_reaches_runtime_execution_on_both_launch_surfaces(
     qtbot.waitUntil(lambda: bool(trace) or bool(errors))
     ready.assert_called_once_with()
     assert trace == ["ready", "engine", "preflight", "reserve", "execute"]
+    assert current_visit() is None
     assert errors == []
     assert not window.is_launch_busy()
     assert page._active_launch_task is None

@@ -42,6 +42,7 @@ class DetectionHooks:
     next_button: Callable[[], int | None] | None
     yes_button: int | None
     no_button: int | None
+    button_labels: tuple[str, str] | None = None
 
 
 @dataclass(frozen=True)

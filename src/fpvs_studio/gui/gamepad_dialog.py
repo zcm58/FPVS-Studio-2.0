@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtCore import QRectF, QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter, QPaintEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -23,16 +24,104 @@ from fpvs_studio.gui.components import (
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.detection_motion import PreviewValue
+from fpvs_studio.gui.gamepad_map import ControllerMap
 from fpvs_studio.runtime.gamepad import (
     ButtonPress,
     ContinueMapping,
     ControllerError,
     Gamepad,
     GamepadMapping,
+    button_name,
     connected_gamepads,
+    is_xinput,
+    load_continue,
+    optional_mapping,
     save_continue,
     save_mapping,
+    xinput_gamepads,
 )
+
+_EMPTY = "Connect a controller and select Refresh, or try the other input source."
+_MODE_HELP = (
+    "Logitech F310/F710 — use X for XInput or D for Windows joystick. "
+    "After switching, reconnect and reassign the buttons."
+)
+
+
+def _saved_device() -> ContinueMapping | GamepadMapping | None:
+    try:
+        return load_continue() or optional_mapping()
+    except (OSError, ControllerError):
+        return None
+
+
+class ControllerPicker(QWidget):
+    """Show one Windows interface at a time, keeping the saved source on refresh."""
+
+    changed = Signal()
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.source = QComboBox(self)
+        self.source.addItems(["XInput", "Windows joystick"])
+        self.source.setAccessibleName("Controller input source")
+        self.source.currentIndexChanged.connect(lambda: self.refresh())
+        layout.addWidget(self.source)
+        self.combo = QComboBox(self)
+        self.combo.setAccessibleName("Gamepad")
+        self.combo.setPlaceholderText("No controller")
+        self.combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.combo.currentIndexChanged.connect(self._selected)
+        layout.addWidget(self.combo, 1)
+        self.retry = QPushButton("Refresh", self)
+        self.retry.clicked.connect(lambda: self.refresh())
+        mark_secondary_action(self.retry)
+        layout.addWidget(self.retry)
+        self.error = ""
+        self.devices: list[Gamepad] = []
+
+    @property
+    def selected(self) -> Gamepad | None:
+        index = self.combo.currentIndex()
+        return self.devices[index] if 0 <= index < len(self.devices) else None
+
+    def _selected(self) -> None:
+        self.combo.setToolTip(self.combo.currentText())
+        self.changed.emit()
+
+    def refresh(self, *, initial: bool = False, preferred: Gamepad | None = None) -> None:
+        saved = _saved_device() if initial and not preferred else None
+        last = preferred or (None if initial else self.selected)
+        identity = last.identity if last else saved.device if saved else None
+        slot = last.slot if last else saved.slot if saved else None
+        self.devices = []
+        self.error = ""
+        with QSignalBlocker(self.source), QSignalBlocker(self.combo):
+            self.combo.clear()
+            if initial and identity:
+                self.source.setCurrentIndex(0 if is_xinput(identity) else 1)
+            try:
+                if self.source.currentIndex() == 0:
+                    self.devices = xinput_gamepads()
+                    if initial and not identity and not self.devices:
+                        self.source.setCurrentIndex(1)
+                if self.source.currentIndex() == 1:
+                    self.devices = connected_gamepads()
+            except (OSError, ControllerError):
+                self.error = "Windows could not check controllers. Select Refresh or change source."
+            selected = 0
+            for index, device in enumerate(self.devices):
+                self.combo.addItem(f"Device {device.slot + 1} · {device.name}")
+                if (device.slot, device.identity) == (slot, identity):
+                    selected = index
+            self.combo.setEnabled(bool(self.devices))
+            self.combo.setCurrentIndex(selected if self.devices else -1)
+        self._selected()
 
 
 class _BindingLabel(QLabel):
@@ -45,8 +134,10 @@ class _BindingLabel(QLabel):
         mark_text_role(self, "sectionTitle")
         self.setContentsMargins(0, 0, 0, 10)
 
-    def show_button(self, button: int | None = None, *, verified: bool = False) -> None:
-        value = f"Button {button}" if button else "—"
+    def show_button(
+        self, button: int | None = None, *, verified: bool = False, identity: str = "",
+    ) -> None:
+        value = button_name(identity, button) if button else "—"
         self.setText(f"{self.answer}   {value}")
         status = "verified" if verified else ("assigned" if button else "unassigned")
         self.setAccessibleName(f"{self.answer}, {value}, {status}")
@@ -64,13 +155,14 @@ class _BindingLabel(QLabel):
 
 
 class GamepadDialog(QDialog):
-    def __init__(self, parent: QWidget, *, navigation: bool = False) -> None:
+    def __init__(
+        self, parent: QWidget, *, navigation: bool = False, preferred: Gamepad | None = None,
+    ) -> None:
         self.navigation = navigation
         super().__init__(parent)
         self.setPalette(parent.palette())
         self.setWindowTitle("Continue button" if navigation else "Gamepad setup")
         self.setMinimumWidth(460)
-        self.devices: list[Gamepad] = []
         self.presses: list[int] = []
         self.edge = ButtonPress()
         self.timer = QTimer(self)
@@ -80,21 +172,16 @@ class GamepadDialog(QDialog):
         self.finished.connect(lambda _: self.timer.stop())
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(16)
+        layout.setSpacing(10)
         layout.addWidget(DialogHeader(
             self.windowTitle(), "Button assignments are saved on this computer.", parent=self,
         ))
-        devices = QHBoxLayout()
-        self.picker = QComboBox(self)
-        self.picker.setAccessibleName("Gamepad")
-        self.picker.setPlaceholderText("No gamepad detected")
-        self.picker.currentIndexChanged.connect(self._reset)
-        devices.addWidget(self.picker, 1)
-        retry = QPushButton("Refresh", self)
-        retry.clicked.connect(self._refresh)
-        mark_secondary_action(retry)
-        devices.addWidget(retry)
-        layout.addLayout(devices)
+        self.selector = ControllerPicker(self)
+        self.picker = self.selector.combo
+        self.selector.changed.connect(self._reset)
+        layout.addWidget(self.selector)
+        self.diagram = ControllerMap(self)
+        layout.addWidget(self.diagram)
         bindings = QHBoxLayout()
         bindings.setSpacing(16)
         self.yes = _BindingLabel("Continue" if navigation else "Yes", self)
@@ -106,7 +193,7 @@ class GamepadDialog(QDialog):
             bindings.addWidget(self.no, 1)
         layout.addLayout(bindings)
         self.prompt = QLabel(self)
-        self.prompt.setMinimumHeight(44)
+        self.prompt.setMinimumHeight(56)
         self.prompt.setWordWrap(True)
         mark_text_role(self.prompt, "body")
         layout.addWidget(self.prompt)
@@ -131,23 +218,10 @@ class GamepadDialog(QDialog):
         actions.addWidget(self.save)
         layout.addLayout(actions)
         apply_dialog_theme(self)
-        self._refresh()
+        self.selector.refresh(initial=True, preferred=preferred)
 
     def _refresh(self) -> None:
-        self.timer.stop()
-        self.picker.clear()
-        self.devices = []
-        try:
-            self.devices = connected_gamepads()
-        except (OSError, ControllerError) as exc:
-            self._reset()
-            self.prompt.setText(str(exc))
-            return
-        for device in self.devices:
-            self.picker.addItem(f"{device.name} · Device {device.slot + 1}")
-        if self.devices:
-            self.picker.setCurrentIndex(0)
-        self._reset()
+        self.selector.refresh()
 
     def _reset(self) -> None:
         self.save.setEnabled(False)
@@ -155,11 +229,12 @@ class GamepadDialog(QDialog):
         self.edge = ButtonPress()
         self.yes.show_button()
         self.no.show_button()
+        self.diagram.attach(self.selector.selected)
         available = self.picker.currentIndex() >= 0
         self.picker.setEnabled(available)
         self.reset.setEnabled(available)
         if not available:
-            self.prompt.setText("Connect a gamepad, then select Refresh.")
+            self.prompt.setText(f"{self.selector.error or _EMPTY} {_MODE_HELP}")
             self.timer.stop()
             return
         self.prompt.setText(
@@ -170,26 +245,43 @@ class GamepadDialog(QDialog):
 
     def _poll(self) -> None:
         if not self.isActiveWindow() or self.picker.currentIndex() < 0:
+            if self.diagram.face.pressed_mask:
+                self.diagram.clear_press()
             self.edge = ButtonPress()
             return
-        device = self.devices[self.picker.currentIndex()]
+        device = self.selector.selected
+        assert device is not None
         try:
-            button = self.edge.poll(device.read())
-        except (OSError, ControllerError) as exc:
+            mask = device.read()
+            button = self.edge.poll(mask)
+        except (OSError, ControllerError):
             self.timer.stop()
             self.save.setEnabled(False)
-            self.prompt.setText(str(exc))
+            self.diagram.attach(None)
+            self.prompt.setText("Controller disconnected. Reconnect and select Refresh.")
             return
-        if not button or button > device.buttons or len(self.presses) >= 4:
+        if button and button <= device.buttons:
+            self._press(button, device)
+        self.diagram.sample(mask)
+
+    def _press(self, button: int, device: Gamepad) -> None:
+        if len(self.presses) >= 4:
             return
         index = len(self.presses)
+        if index < (1 if self.navigation else 2):
+            for role in (("Yes", "No") if self.navigation else ("Continue",)):
+                if self.diagram.assignments.get(role) == button:
+                    self.prompt.setText(f"That button is assigned to {role}. Choose another.")
+                    return
         if self.navigation:
             if index == 0:
                 self.presses.append(button)
-                self.yes.show_button(button)
+                self.diagram.bind({**self.diagram.assignments, "Continue": button}, button)
+                self.yes.show_button(button, identity=device.identity)
                 self.prompt.setText("Release, then press Continue again to verify.")
             elif button == self.presses[0]:
-                self.yes.show_button(button, verified=True)
+                self.yes.show_button(button, verified=True, identity=device.identity)
+                self.diagram.bind(self.diagram.assignments)
                 self.save.setEnabled(True)
                 self.prompt.setText("Continue verified. Keyboard controls stay available.")
             else:
@@ -201,11 +293,19 @@ class GamepadDialog(QDialog):
             return
         if index >= 2 and button != self.presses[index - 2]:
             expected = "Yes" if index == 2 else "No"
-            self.prompt.setText(f"Button {button} does not match. Try {expected} again.")
+            name = button_name(device.identity, button)
+            self.prompt.setText(f"{name} does not match. Try {expected} again.")
             return
         self.presses.append(button)
+        assignments = dict(self.diagram.assignments)
+        assignments["Yes"] = self.presses[0]
+        if index == 0:
+            assignments.pop("No", None)
+        else:
+            assignments["No"] = self.presses[1]
+        self.diagram.bind(assignments, self.presses[index - 1] if index in (1, 2) else None)
         label = self.yes if index % 2 == 0 else self.no
-        label.show_button(button, verified=index >= 2)
+        label.show_button(button, verified=index >= 2, identity=device.identity)
         self.prompt.setText((
             "Release, then press the button for No.",
             "Check the mapping. Press Yes again.",
@@ -217,13 +317,15 @@ class GamepadDialog(QDialog):
     def _clear_navigation(self) -> None:
         try:
             save_continue(None)
-        except (OSError, ControllerError) as exc:
-            self.prompt.setText(str(exc))
+        except (OSError, ControllerError):
+            self.prompt.setText("Cannot reset Continue. Check access to local settings.")
             return
         self.accept()
 
     def _save(self) -> None:
-        device = self.devices[self.picker.currentIndex()]
+        device = self.selector.selected
+        if device is None or not self.save.isEnabled():
+            return
         try:
             device.read()
             if self.navigation:
@@ -235,7 +337,10 @@ class GamepadDialog(QDialog):
             save_mapping(GamepadMapping(
                 slot=device.slot, device=device.identity, yes=self.presses[0], no=self.presses[1],
             ))
-        except (OSError, ControllerError, ValueError) as exc:
+        except OSError:
+            self.prompt.setText("Cannot save these buttons. Check access to local settings.")
+            return
+        except (ControllerError, ValueError) as exc:
             self.prompt.setText(str(exc))
             return
         self.accept()

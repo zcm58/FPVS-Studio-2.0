@@ -39,7 +39,7 @@ from fpvs_studio.gui.participant_pages import build_task_page
 from fpvs_studio.gui.participant_screen import _register_fonts
 from fpvs_studio.gui.participant_transition import TransitionView
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
-from fpvs_studio.runtime.gamepad import ContinuePress
+from fpvs_studio.runtime.gamepad import ContinuePress, current_visit
 
 
 @dataclass(frozen=True)
@@ -108,6 +108,7 @@ class _Stage(QObject):
         self._ready = False
         self._cancelled = False
         self._swapped = False
+        self._gamepad_visit = current_visit()
         self._navigation: ContinuePress | None = None
         self._buttons = QTimer(self)
         self._buttons.setInterval(12)
@@ -268,7 +269,12 @@ class _Stage(QObject):
         try:
             view.start_input()
             if view.allows_controller_continue:
-                self._navigation = ContinuePress.open()
+                self._navigation = (
+                    ContinuePress.open(self._gamepad_visit) if self._gamepad_visit
+                    else ContinuePress.open()
+                )
+                if self._gamepad_visit and self._gamepad_visit.lost_navigation:
+                    self._keyboard_notice()
                 if self._navigation:
                     self._buttons.start()
             if self._duration is not None:
@@ -279,12 +285,22 @@ class _Stage(QObject):
     @Slot()
     def _poll_continue(self) -> None:
         view = self._view
-        if (self._ready and self._navigation and view and view.isActive()
-                and self._navigation.poll()):
+        if not (self._ready and self._navigation and view and view.isActive()):
+            return
+        if self._navigation.poll():
             if isinstance(view, TransitionView):
                 self._finish(False)
             elif isinstance(view, TaskView):
                 view.controller_continue()
+        elif self._navigation.device is None:
+            self._buttons.stop()
+            self._keyboard_notice()
+
+    def _keyboard_notice(self) -> None:
+        if isinstance(self._view, TransitionView):
+            self._view.rootObject().setProperty(
+                "footer", "Controller disconnected. Use the keyboard. Escape to abort."
+            )
 
     @Slot(object)
     def _answered(self, answer: TaskEngineInput) -> None:

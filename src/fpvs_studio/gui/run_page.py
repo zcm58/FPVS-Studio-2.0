@@ -54,6 +54,7 @@ from fpvs_studio.gui.components import (
 from fpvs_studio.gui.demographics_form import DemographicsForm
 from fpvs_studio.gui.document import LaunchSummary, ProjectDocument
 from fpvs_studio.gui.document_support import DocumentError, format_validation_report
+from fpvs_studio.gui.gamepad_check import check_gamepads
 from fpvs_studio.gui.monitor_selection_dialog import (
     choose_experiment_display,
     selected_display_options,
@@ -61,11 +62,12 @@ from fpvs_studio.gui.monitor_selection_dialog import (
 from fpvs_studio.gui.participant_launch import (
     LaunchTaskResult,
     ParticipantLaunchDetails,
+    checked_launch,
     prepare_participant_launch,
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
-from fpvs_studio.gui.run_exports import image_order_notice
+from fpvs_studio.gui.run_exports import launch_notice
 from fpvs_studio.gui.runtime_settings_page import DisplaySettingsEditor
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.window_helpers import (
@@ -76,6 +78,7 @@ from fpvs_studio.gui.window_helpers import (
     _set_list_items,
 )
 from fpvs_studio.gui.workers import ProgressDialogFactory, ProgressTask
+from fpvs_studio.runtime.condition_recovery import gamepad_run_indices
 
 TEST_MODE_PARTICIPANT_NUMBER = "0"
 
@@ -1006,6 +1009,10 @@ class RunPage(QWidget):
                 local_display=local_display, display_device_name=display_device_name,
                 owner_alive=lambda: isValid(self),
             )
+            plan = prepared.session_plan
+            visit = check_gamepads(self, bool(plan and gamepad_run_indices(plan)))
+            if visit is None or not isValid(self):
+                return
         except Exception as error:
             if isValid(self):
                 _show_runtime_error_dialog(self, "Launch Blocked", error)
@@ -1033,7 +1040,7 @@ class RunPage(QWidget):
         task = ProgressTask(
             parent_widget=self,
             label="Launching experiment: Please wait",
-            callback=prepared.launch,
+            callback=checked_launch(prepared.launch, visit),
             dialog_factory=_compat_progress_dialog,
             window_title="FPVS Studio",
             persistent_thread=True,
@@ -1127,7 +1134,7 @@ class RunPage(QWidget):
         participant_number: str,
         summary: LaunchSummary,
     ) -> None:
-        pending = image_order_notice(summary.warnings)
+        pending = launch_notice(summary.warnings)
         output_line = (
             f"Output Dir: {summary.output_dir}"
             if summary.output_dir

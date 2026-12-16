@@ -257,8 +257,11 @@ on answer or teardown. PsychoPy reads only on navigation pages after flip.
 Instruction and study advances retain the input label `gamepad-continue`.
 Timed pages, questionnaires, raw keys, researcher overrides, practice responses
 and stimulus presentation do not poll this mapping. A read failure leaves the
-displayed keyboard shortcut active. Detection answer input retains its own
-preflight and disconnect failure behavior.
+displayed keyboard shortcut active. For GUI visits the worker passes its
+navigation state into the Qt stage before thread transfer. On controller
+loss, transition screens give keyboard guidance and the visit disables
+further Continue polling. Detection answer input retains its own preflight
+and disconnect failure behavior.
 
 ## Windows Studio participant pages
 
@@ -313,7 +316,9 @@ retains the native window, keyboard and prepared image resources for the
 condition. Each trial closes on its own offset flip. Trigger draining,
 the self-paced prompt, answer recording and preparation for the next
 trial take place outside measured image intervals. The engine returns
-a raw decision to runtime. Only runtime scores and writes the response.
+a raw decision to runtime. Optional hook labels identify XInput buttons
+on the prompt. Raw button numbers still identify the control in the CSV.
+Only runtime scores and writes the response.
 Regular participant pages before and after the condition keep the existing
 Qt handoff. Ordinary conditions require no hooks.
 

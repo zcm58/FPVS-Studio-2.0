@@ -1095,7 +1095,34 @@ After each trial's offset flip, runtime drains pending markers and accepts
 a single response. Questions are self-paced. Keyboard, left click and
 Windows controller inputs can be combined. Controller buttons must be
 released before a new press. A missing mapping or controller blocks a
-gamepad-enabled start. Losing the controller at a prompt stops the run.
+gamepad-enabled start. Losing the controller at a prompt stops the run
+and preserves a disconnect omission alongside earlier decisions.
+
+Windows GUI launches verify the actual Yes/No pair before recording
+confirmation. Recovery derives relevant occurrences from the original plan
+during the existing read. A rerun uses the chosen occurrence, a linked visit
+uses the remaining suffix and a replacement uses its current condition.
+The presentation worker checks that the local answer mapping still matches
+this visit at preflight and when opening detection. Noninteractive preflight
+checks availability only. The optional Continue mapping is fixed per visit.
+On loss, navigation stays on keyboard and Studio reports it after playback.
+No input check changes a run specification, random seed or frame schedule.
+
+The existing Windows joystick mappings retain their one-based button
+numbers. The XInput reader uses the system library and only digital
+buttons. Stored response controls 1–4 mean A, B, X, Y, 5–8 mean D-pad
+up, down, left, right, 9–10 mean Start, Back, 11–12 mean left and right
+stick clicks, and 13–14 mean LB, RB. CSV source remains `gamepad`.
+Record the chosen input source and mapping with lab setup notes. Slots and
+capabilities cannot distinguish physically identical replacement devices.
+Studio reads just the assigned interface, with no guessing across sources.
+The operator diagram consumes the dialog's existing button samples. Selecting
+an illustration never translates a saved number or runs a second poller.
+Only the optional Settings reconnect test requests strict joystick errors
+for the selected slot. Two consecutive missing scans, a matching device
+and a fresh press and release are needed to confirm a return. This check
+has no effect on the visit context, recording, response logs or timing.
+See [controller setup](GUI_WORKFLOW.md#participant-navigation-and-practice).
 
 `logs/explicit_detection/<mode>_<unique id>.csv` is relative to the project.
 It is created separately for each condition run, even with detailed exports

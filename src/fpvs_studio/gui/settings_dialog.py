@@ -43,6 +43,7 @@ from fpvs_studio.gui.components import (
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.gamepad_dialog import GamepadDialog
+from fpvs_studio.gui.gamepad_panel import GamepadPanel
 from fpvs_studio.gui.recording_companion_dialog import ExperimentalRecordingCheckbox
 from fpvs_studio.gui.recording_dialog import (
     RECORDING_HARDWARE_CHOICES,
@@ -785,7 +786,7 @@ class AppSettingsDialog(QDialog):
             companion_enabled,
             self.manage_account_button,
         ]
-        for name, page in (
+        categories = [
             ("General", general),
             ("Recording", recording),
             ("Appearance", appearance),
@@ -794,7 +795,13 @@ class AppSettingsDialog(QDialog):
             ("Diagnostics", diagnostics),
             ("Experimental", experimental),
             ("Account", account),
-        ):
+        ]
+        if sys.platform == "win32":
+            self.gamepad_panel = GamepadPanel(self)
+            self.gamepad_panel.mapping_changed.connect(self._refresh_continue)
+            categories.append(("Gamepad & Input", self.gamepad_panel))
+            self._category_focus_controls.append(self.gamepad_panel.selector.source)
+        for name, page in categories:
             # A page keeps its controls and scroll position when categories change.
             scroll = QScrollArea(self.pages)
             scroll.setObjectName(f"settings_{name.lower()}_scroll")
@@ -1151,14 +1158,21 @@ class AppSettingsDialog(QDialog):
             self._refresh_continue()
 
     def _refresh_continue(self) -> None:
-        from fpvs_studio.runtime.gamepad import ControllerError, load_continue
+        from fpvs_studio.runtime.gamepad import (
+            ControllerError,
+            button_name,
+            is_xinput,
+            load_continue,
+        )
 
         try:
             binding = load_continue()
-            label = (
-                f"Continue · Device {binding.slot + 1}, button {binding.button}…" if binding
-                else "Set gamepad Continue button…"
-            )
+            if binding:
+                key = (button_name(binding.device, binding.button) if is_xinput(binding.device)
+                       else f"button {binding.button}")
+                label = f"Continue · Device {binding.slot + 1}, {key}…"
+            else:
+                label = "Set gamepad Continue button…"
         except (OSError, ControllerError):
             label = "Reset gamepad Continue button…"
         self.continue_setup.setText(label)

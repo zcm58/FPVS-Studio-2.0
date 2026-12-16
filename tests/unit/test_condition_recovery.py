@@ -1818,3 +1818,27 @@ def test_restart_failure_blocks_activity_and_standalone_rerun_never_sends_restar
         assert not execute(StubEngine(captures), standalone, 2).aborted
         assert 59 not in sent and 58 not in sent
         assert len(captures["run_ids"]) == 1
+
+
+def test_gamepad_checks_only_cover_replayed_occurrences(
+    multi_condition_project, multi_condition_project_root,
+):
+    from fpvs_studio.core.special_conditions import ExplicitDetection
+
+    project = multi_condition_project
+    root = multi_condition_project_root
+    project.conditions[1].special_condition = ExplicitDetection(
+        trials=2, target_trials=1, gamepad=True,
+    )
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    record = _interrupted_record(root, plan)
+    required = tuple(
+        i for i, entry in enumerate(plan.ordered_entries())
+        if entry.condition_id == project.conditions[1].condition_id
+    )
+    assert record.gamepad_indices == required and len(required) == 2
+    for i in range(plan.total_runs):
+        state = replace(record, run_ordinal=i + 1, resume_index=i)
+        assert state.needs_gamepad(resume=False) == (i in required)
+        assert state.needs_gamepad(resume=True) == (i <= required[-1])
+    assert not replace(record, resume_index=plan.total_runs).needs_gamepad(resume=True)

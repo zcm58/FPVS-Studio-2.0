@@ -182,3 +182,159 @@ def test_detection_hover_is_fresh_and_never_blocks_input(
     assert prompt._hover is False
     prompt._leave(0, 0)
     assert prompt._hover is None
+
+
+def test_xinput_buttons_are_dense_digital_only(monkeypatch, tmp_path):
+    from ctypes import sizeof
+
+    from tests.gamepad_simulator import SimulatedPad
+
+    from fpvs_studio.runtime import xinput
+
+    pad = SimulatedPad(monkeypatch, tmp_path)
+    assert [sizeof(t) for t in (xinput._Pad, xinput._State, xinput._Capabilities)] == [12, 16, 20]
+    pad.slot = 3
+    device, = gamepad.xinput_gamepads()
+    assert device.slot == 3 and device.buttons == 14
+    pad.mask = 0x0C00
+    assert device.read() == 0
+    for index, bit in enumerate([12, 13, 14, 15, *range(10)]):
+        pad.mask = 1 << bit
+        assert device.read() == 1 << index
+        assert gamepad.button_name(device.identity, index + 1) == xinput.BUTTONS[index]
+    pad.mask = 0xFFFF
+    assert device.read() == 0x3FFF
+    pad.error = 123
+    with pytest.raises(OSError, match="123"):
+        gamepad.xinput_gamepads()
+    with pytest.raises(gamepad.ControllerError, match="XInput"):
+        device.read()
+    pad.connected = False
+    assert gamepad.xinput_gamepads() == []
+    with pytest.raises(gamepad.ControllerError, match="disconnected"):
+        device.read()
+    monkeypatch.setattr(xinput, "_api", lambda: None)
+    assert gamepad.xinput_gamepads() == []
+    with pytest.raises(OSError, match="unavailable"):
+        xinput.read(0)
+
+
+def test_gamepad_aliases_mapping_changes_and_keyboard_fallback(monkeypatch, tmp_path):
+    from tests.gamepad_simulator import SimulatedPad
+
+    pad = SimulatedPad(monkeypatch, tmp_path)
+    monkeypatch.setattr(gamepad, "sys", SimpleNamespace(platform="win32"))
+    answers, navigation = pad.assign()
+    assert gamepad.open_gamepad()[1] == answers
+    assert pad.joystick_reads == 0
+    legacy, = gamepad.connected_gamepads()
+    with pytest.raises(gamepad.ControllerError, match="same input source"):
+        gamepad.save_continue(navigation.model_copy(update={"device": legacy.identity}))
+    with pytest.raises(gamepad.ControllerError, match="same input source"):
+        gamepad.save_mapping(answers.model_copy(update={"device": legacy.identity}))
+    with pytest.raises(gamepad.ControllerError, match="separate"):
+        gamepad.save_continue(navigation.model_copy(update={"button": 2}))
+    assert gamepad.load_continue() == navigation and gamepad.load_mapping() == answers
+    pad.subtype = 2
+    with pytest.raises(gamepad.ControllerError, match="unavailable"):
+        gamepad.open_gamepad()
+    pad.subtype = 1
+    pad.slot = 1
+    with pytest.raises(gamepad.ControllerError, match="unavailable"):
+        gamepad.open_gamepad()
+    pad.slot = 0
+    visit = gamepad.GamepadVisit(answers, navigation)
+    with visit.activate():
+        assert gamepad.open_gamepad()[1] == answers
+        reader = gamepad.ContinuePress.open()
+        assert not reader.poll()
+        pad.mask = 0x4000
+        assert reader.poll() and not reader.poll()
+        pad.connected = False
+        assert not reader.poll() and visit.lost_navigation
+        pad.connected = True
+        assert gamepad.ContinuePress.open() is None
+        gamepad.save_mapping(answers.model_copy(update={"yes": 2, "no": 1}))
+        with pytest.raises(gamepad.ControllerError, match="changed"):
+            gamepad.open_gamepad()
+    assert gamepad.current_visit() is None
+    with gamepad.GamepadVisit().activate(), pytest.raises(gamepad.ControllerError, match="verify"):
+        gamepad.open_gamepad()
+    assert gamepad.ContinuePress.open() is not None
+    assert pad.joystick_reads == 1
+
+
+def test_xinput_detection_labels_answers_and_loss(monkeypatch, tmp_path, sample_project):
+    from tests.gamepad_simulator import SimulatedPad
+
+    pad = SimulatedPad(monkeypatch, tmp_path)
+    answers, navigation = pad.assign()
+    recipe = ExplicitDetection(
+        trials=2, target_trials=1, gamepad=True, keyboard=False, mouse=False,
+        shuffle_trials=False,
+    )
+    sample_project.conditions[0].special_condition = recipe
+    spec = compile_run_spec(sample_project, refresh_hz=60)
+    with gamepad.GamepadVisit(answers, navigation).activate():
+        recorder = DetectionRecorder(
+            spec, tmp_path, participant="0", session="test", visit=1,
+            options={"experiment_test_mode": True}, drain=lambda: None,
+        )
+        assert pad.polls == 0
+        displayed = []
+
+        def stimulus(**kwargs):
+            displayed.append(kwargs.get("text"))
+            return SimpleNamespace(boundingBox=(10, 10), draw=lambda: None)
+
+        masks = iter([0x1000, 0, 0x4000, 0, 0x3000, 0x1000, 0, 0x2000, 0, None])
+
+        def keys(**kwargs):
+            if kwargs.get("waitRelease") is False or not kwargs:
+                pad.mask = next(masks)
+                pad.connected = pad.mask is not None
+            return []
+
+        prompt = DetectionPrompt(
+            recipe=recipe, hooks=recorder.hooks,
+            visual=SimpleNamespace(Rect=stimulus, TextStim=stimulus),
+            window=SimpleNamespace(size=(960, 600), mouseVisible=False,
+                                   callOnFlip=lambda f: f(), flip=lambda: None),
+            event=None, keyboard=SimpleNamespace(getKeys=keys), aborted=lambda: False,
+        )
+        assert "A" in displayed and "B" in displayed
+        answer = prompt.ask(1)
+        assert answer.answer is False and answer.control == "2"
+        recorder.record(1, answer)
+        with pytest.raises(gamepad.ControllerError, match="Detection stopped"):
+            prompt.ask(2)
+        with recorder.path.open(encoding="utf-8-sig", newline="") as stream:
+            first, last = csv.DictReader(stream)
+        assert (first["source"], first["control"]) == ("gamepad", "2")
+        assert (last["source"], last["outcome"]) == ("disconnect", "omission")
+        assert pad.joystick_reads == 0
+
+
+def test_keyboard_timestamp_excludes_gamepad_poll_and_loss_blocks_response(
+    sample_project, tmp_path, monkeypatch,
+):
+    recorder, prompt = _prompt(
+        monkeypatch, sample_project, tmp_path, masks=(0, None), keyboard=True,
+    )
+    now = [0.0]
+
+    def poll():
+        answer = recorder.hooks.next_button()
+        now[0] += 1.0
+        return answer
+
+    from dataclasses import replace
+
+    prompt.hooks = replace(recorder.hooks, next_button=poll)
+    monkeypatch.setattr("fpvs_studio.engines.psychopy_detection.perf_counter", lambda: now[0])
+    response = prompt.ask(1)
+    assert response.source == "keyboard" and response.reaction_time_s == 0
+    recorder.record(1, response)
+    with pytest.raises(gamepad.ControllerError, match="disconnected"):
+        prompt.ask(2)
+    assert recorder.summary(aborted=True).omissions == 1

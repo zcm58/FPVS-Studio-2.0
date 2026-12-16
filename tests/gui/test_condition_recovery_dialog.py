@@ -14,6 +14,7 @@ from tests.gui.helpers import ImmediateProgressTask, assert_visible_children_wit
 from fpvs_studio.gui import condition_recovery_dialog as module
 from fpvs_studio.gui import main_window
 from fpvs_studio.runtime.condition_recovery import ConditionRecoveryReport, InterruptedCondition
+from fpvs_studio.runtime.gamepad import GamepadVisit
 
 
 def _record(**changes):
@@ -327,6 +328,9 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
         project=SimpleNamespace(
             settings=SimpleNamespace(allow_repeated_participant_sessions=True),
             manual_removed_electrodes={}, demographics_questions=[],
+            conditions=[SimpleNamespace(
+                condition_id="condition-4", special_condition=SimpleNamespace(gamepad=True),
+            )],
         ),
         validate_recording_launch=Mock(return_value="serial"),
         update_manual_removed_electrodes=Mock(), save=Mock(),
@@ -364,12 +368,17 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
     advice = Mock(side_effect=lambda _parent, proceed, **_kwargs: proceed())
     monkeypatch.setattr(main_window, "choose_experiment_display", choose)
     monkeypatch.setattr(main_window, "check_windows_refresh", advice)
-    record = _record(can_rerun=not replacement, protocol_version_id="original-version")
+    check = Mock(return_value=GamepadVisit())
+    monkeypatch.setattr(main_window, "check_gamepads", check)
+    record = _record(
+        can_rerun=not replacement, protocol_version_id="original-version", gamepad_indices=(7,),
+    )
     if resume:
         record = replace(record, resume_index=5, status="interrupted")
     main_window.StudioMainWindow._launch_recovered_condition(window, record, resume=resume)
 
     if accepted:
+        check.assert_called_once_with(window, replacement or resume)
         if resume:
             continuation.assert_called_once_with(tmp_path, record)
             document.compile_session.assert_not_called()

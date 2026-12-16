@@ -49,7 +49,7 @@ _LOGGER = logging.getLogger(__name__)
 _MAX_LEGACY_PLAN_SIGNATURES = 256
 _MAX_LEGACY_SIGNATURE_TEXT = 16384
 _PlanSignature = tuple[str, str | None, tuple[tuple[str, str, str], ...]]
-_LegacyPlanInventory = dict[Path, tuple[str, _PlanSignature | None]]
+_LegacyPlanInventory = dict[Path, tuple[str, _PlanSignature | None, tuple[int, ...]]]
 
 
 @dataclass(frozen=True)
@@ -81,6 +81,13 @@ class InterruptedCondition:
     successor: str | None = None
     plan_sha256: str | None = None
     accessible_colors: bool = False
+    gamepad_indices: tuple[int, ...] = ()
+
+    def needs_gamepad(self, *, resume: bool) -> bool:
+        if resume:
+            start = self.resume_index
+            return start is not None and any(i >= start for i in self.gamepad_indices)
+        return self.run_ordinal - 1 in self.gamepad_indices
 
     @property
     def can_continue(self) -> bool:
@@ -445,30 +452,39 @@ def _legacy_signature_fits(signature: _PlanSignature | None) -> bool:
     return characters <= _MAX_LEGACY_SIGNATURE_TEXT
 
 
+def gamepad_run_indices(plan: SessionPlan) -> tuple[int, ...]:
+    return tuple(
+        index for index, entry in enumerate(plan.ordered_entries())
+        if entry.run_spec.detection and entry.run_spec.detection.gamepad
+    )
+
+
 def _original_plan_available(
     project_root: Path, source: _Checkpoint | AcquisitionEvidence, inventory: _LegacyPlanInventory,
-) -> bool:
+) -> tuple[int, ...] | None:
+    """None means unavailable. Reuse this read to identify required response checks."""
     for path, expected, legacy in _original_plan_candidates(project_root, source):
         stamp = _legacy_plan_stamp(path) if legacy else None
         cached = inventory.get(path) if stamp is not None else None
         if cached is not None and cached[0] == stamp:
             if cached[1] == expected:
-                return True
+                return cached[2]
             continue
         plan = _read_original_plan(path, source)
         if plan is None:
             continue
         signature = _original_plan_signature(plan)
+        indices = gamepad_run_indices(plan)
         if (
             stamp is not None
             and len(inventory) < _MAX_LEGACY_PLAN_SIGNATURES
             and _legacy_signature_fits(signature)
             and stamp == _legacy_plan_stamp(path)
         ):
-            inventory[path] = (stamp, signature)
+            inventory[path] = (stamp, signature, indices)
         if signature == expected:
-            return True
-    return False
+            return indices
+    return None
 
 
 def _acknowledgement_path(project_root: Path, record: InterruptedCondition) -> Path:
@@ -594,7 +610,8 @@ def query_condition_recovery(
                 f"{record.execution_id}."
             )
         if include_acknowledged or record.acknowledged_at is None:
-            frozen_available = _original_plan_available(project_root, source, legacy_plans)
+            indices = _original_plan_available(project_root, source, legacy_plans)
+            frozen_available = indices is not None
             version_id = None
             try:
                 version_id = _frozen_protocol_version(project_root, source)
@@ -604,7 +621,10 @@ def query_condition_recovery(
             except (OSError, ValueError) as exc:
                 warnings.append(f"Cannot verify the protocol for {source.execution_id}: {exc}")
                 frozen_available = False
-            record = replace(record, can_rerun=frozen_available, protocol_version_id=version_id)
+            record = replace(
+                record, can_rerun=frozen_available, protocol_version_id=version_id,
+                gamepad_indices=indices or (),
+            )
             records.append(record)
             if not record.can_rerun:
                 warnings.append(

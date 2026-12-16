@@ -1625,7 +1625,7 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         font-size: {FONT_SIZE_CONTROL}px;
     }}
     QListWidget#settings_navigation::item {{
-        padding: 9px 14px;
+        padding: 4px 14px;
         margin: 2px 0;
         border: 1px solid transparent;
         border-radius: 6px;

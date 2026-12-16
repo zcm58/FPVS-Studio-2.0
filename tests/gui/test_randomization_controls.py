@@ -447,6 +447,7 @@ def test_recovery_preserves_frozen_seeds_or_builds_explicit_current_setup_replac
     original_plan = build_replacement_session_plan(document.compile_session(refresh_hz=60), first)
     record = SimpleNamespace(
         can_rerun=frozen, status="unverified", condition_id=first,
+        needs_gamepad=lambda *, resume: False,
         condition_name="Words", participant_number="0001",
     )
     details = ParticipantLaunchDetails(participant_number="0001")

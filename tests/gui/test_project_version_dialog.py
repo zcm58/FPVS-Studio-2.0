@@ -489,8 +489,8 @@ def _update_window(qtbot, tmp_path):
 
 
 def test_committed_update_discards_old_editor_drafts_before_save(qtbot, tmp_path):
-    from fpvs_studio.core.serialization import load_project_file
-    from fpvs_studio.preprocessing.manifest import create_empty_manifest
+    from fpvs_studio.core.serialization import load_project_file, save_project_file
+    from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
 
     window = _update_window(qtbot, tmp_path)
     condition_id = window.document.create_condition(name="Installed Library condition")
@@ -509,6 +509,10 @@ def test_committed_update_discards_old_editor_drafts_before_save(qtbot, tmp_path
     window.start_bundle_import_processing(project_name=project.meta.name,
         bundle_path=tmp_path / "new.fpvsbundle", root_dir=window.document.project_root,
         updating_current=True)
+    # Adoption follows a committed library installation. Keep the normal
+    # stale-project check active when the updated document is saved.
+    save_project_file(project, window.document.project_root / "project.json")
+    write_stimulus_manifest(window.document.project_root, manifest)
     window.accept_library_project_update(project, manifest)
     QApplication.processEvents()
     assert window._setup_wizard_page is None

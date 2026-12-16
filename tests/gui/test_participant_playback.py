@@ -319,3 +319,31 @@ def test_continue_controller_only_arms_on_navigation(qtbot, tmp_path, monkeypatc
         QTest.keyClick(ready(TaskView), Qt.Key.Key_Escape)
         qtbot.waitUntil(future.done)
         assert future.result().aborted
+
+
+def test_gamepad_loss_hands_live_page_to_keyboard(qtbot, tmp_path, monkeypatch):
+    from tests.gamepad_simulator import SimulatedPad
+
+    from fpvs_studio.runtime import gamepad
+
+    pad = SimulatedPad(monkeypatch, tmp_path)
+    answers, navigation = pad.assign()
+    visit = gamepad.GamepadVisit(answers, navigation)
+    original = QtPresenter.open
+
+    def checked_open(self, *args, **kwargs):
+        with visit.activate():
+            return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(QtPresenter, "open", checked_open)
+    with _running(qtbot, _prompt) as (future, ready, presenter):
+        prompt = ready(TransitionView)
+        qtbot.waitUntil(lambda: pad.polls > 0)
+        pad.connected = False
+        qtbot.waitUntil(lambda: visit.lost_navigation)
+        assert not future.done() and not presenter._stage._buttons.isActive()
+        assert "keyboard" in prompt.rootObject().property("footer")
+        assert prompt.rootObject().property("fits")
+        QTest.keyClick(prompt, Qt.Key.Key_Space)
+        qtbot.waitUntil(future.done)
+        assert future.result() is False

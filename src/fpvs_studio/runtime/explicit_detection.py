@@ -13,7 +13,7 @@ from fpvs_studio.core.execution import DetectionSummary
 from fpvs_studio.core.paths import resolve_project_relative_path
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.engines.base import DetectionAnswer, DetectionHooks
-from fpvs_studio.runtime.gamepad import ButtonPress, open_gamepad
+from fpvs_studio.runtime.gamepad import ButtonPress, ControllerError, button_name, open_gamepad
 
 
 def _cell(text: str) -> str:
@@ -47,10 +47,23 @@ class DetectionRecorder:
         self._edge = ButtonPress()
         self._drain = drain
         device, binding = open_gamepad() if recipe.gamepad else (None, None)
+
+        def read_button() -> int | None:
+            assert device is not None
+            try:
+                return self._edge.poll(device.read())
+            except (ControllerError, OSError) as exc:
+                raise ControllerError(
+                    "Gamepad disconnected or unreadable. Detection stopped. "
+                    "Reconnect and verify Yes and No before restarting."
+                ) from exc
+
         self.hooks = DetectionHooks(
             self._before_prompt, self.record,
-            (lambda: self._edge.poll(device.read())) if device else None,
+            read_button if device else None,
             binding.yes if binding else None, binding.no if binding else None,
+            (button_name(binding.device, binding.yes), button_name(binding.device, binding.no))
+            if binding else None,
         )
         mode = "recording"
         if (options or {}).get("experiment_test_mode"):

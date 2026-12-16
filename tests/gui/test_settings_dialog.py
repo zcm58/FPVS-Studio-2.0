@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QPalette, QWheelEvent
@@ -198,6 +200,7 @@ def test_settings_categories_fit_minimum_and_default_sizes(
     assert [dialog.navigation.item(index).text() for index in range(dialog.navigation.count())] == [
         "General", "Recording", "Appearance", "Workspace", "Advanced", "Diagnostics",
         "Experimental", "Account",
+        *(["Gamepad & Input"] if sys.platform == "win32" else []),
     ]
     assert dialog.navigation.currentRow() == dialog.pages.currentIndex() == 0
     assert dialog.page_title.text() == "General"

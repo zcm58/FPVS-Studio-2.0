@@ -54,6 +54,7 @@ from fpvs_studio.gui.condition_recovery_dialog import ConditionRecoveryControlle
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import DocumentError, format_validation_report
 from fpvs_studio.gui.fixation_cross_data_dialog import FixationCrossDataDialog
+from fpvs_studio.gui.gamepad_check import check_gamepads
 from fpvs_studio.gui.home_page import HomePage
 from fpvs_studio.gui.image_equalizer_dialog import ImageEqualizerDialog
 from fpvs_studio.gui.image_resizer_page import ImageResizerPage
@@ -64,6 +65,7 @@ from fpvs_studio.gui.monitor_selection_dialog import (
 from fpvs_studio.gui.participant_launch import (
     LaunchTaskResult,
     ParticipantLaunchDetails,
+    checked_launch,
     prepare_participant_launch,
 )
 from fpvs_studio.gui.processing_page import (
@@ -74,7 +76,7 @@ from fpvs_studio.gui.processing_page import (
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
-from fpvs_studio.gui.run_exports import image_order_notice
+from fpvs_studio.gui.run_exports import launch_notice
 from fpvs_studio.gui.run_page import (
     TEST_MODE_PARTICIPANT_NUMBER,
     BioSemiRecordingConfirmationDialog,
@@ -100,6 +102,7 @@ from fpvs_studio.runtime.condition_recovery import (
     build_continuation_session_plan,
     build_recovery_session_plan,
     build_replacement_session_plan,
+    gamepad_run_indices,
 )
 from fpvs_studio.runtime.image_order_exports import IMAGE_ORDER_FILENAME, project_image_order
 from fpvs_studio.runtime.participant_workbooks import (
@@ -1344,6 +1347,10 @@ class StudioMainWindow(QMainWindow):
                 local_display=local_display, display_device_name=display_device_name,
                 owner_alive=lambda: isValid(self),
             )
+            plan = prepared.session_plan
+            visit = check_gamepads(self, bool(plan and gamepad_run_indices(plan)))
+            if visit is None or not isValid(self):
+                return
         except Exception as error:
             if isValid(self):
                 _show_error_dialog(self, "Launch Blocked", error)
@@ -1360,7 +1367,7 @@ class StudioMainWindow(QMainWindow):
         task = ProgressTask(
             parent_widget=self,
             label="Launching experiment: Please wait",
-            callback=prepared.launch,
+            callback=checked_launch(prepared.launch, visit),
             window_title="FPVS Studio",
             persistent_thread=True,
         )
@@ -1496,6 +1503,14 @@ class StudioMainWindow(QMainWindow):
                 raise DocumentError(
                     "Confirm the original participant and color vision setting before continuing."
                 )
+            required = record.needs_gamepad(resume=resume) if record.can_rerun else any(
+                condition.special_condition and condition.special_condition.gamepad
+                for condition in self.document.project.conditions
+                if condition.condition_id == record.condition_id
+            )
+            visit = check_gamepads(self, required)
+            if visit is None:
+                return
             self.document.update_manual_removed_electrodes(
                 details.participant_number, details.manual_removed_electrodes,
             )
@@ -1545,7 +1560,8 @@ class StudioMainWindow(QMainWindow):
                 "Preparing remaining conditions…" if resume
                 else f"Preparing re-run: {record.condition_name}"
             ),
-            callback=launch, window_title="FPVS Studio", persistent_thread=True,
+            callback=checked_launch(launch, visit),
+            window_title="FPVS Studio", persistent_thread=True,
         )
         self._active_launch_task = task
         self.launch_action.setEnabled(False)
@@ -1669,7 +1685,7 @@ class StudioMainWindow(QMainWindow):
         result: LaunchTaskResult,
     ) -> None:
         summary = result.summary
-        pending = image_order_notice(summary.warnings)
+        pending = launch_notice(summary.warnings)
         output_line = (
             f"Output Dir: {summary.output_dir}"
             if summary.output_dir

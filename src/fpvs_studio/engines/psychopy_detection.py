@@ -78,7 +78,10 @@ class DetectionPrompt:
                 )
             hints = [key] if recipe.keyboard else []
             if recipe.gamepad:
-                hints.append(f"Button {number}")
+                hints.append(
+                    hooks.button_labels[0 if key == "Y" else 1]
+                    if hooks.button_labels else f"Button {number}"
+                )
             self.stimuli.extend((
                 rect(x, self.y, 2 * self.half_width, 2 * self.half_height, "#d8f3ef"),
                 label(title, x, self.y + (unit * 0.019 if hints else 0), 0.042, "#102736"),
@@ -175,25 +178,33 @@ class DetectionPrompt:
                 keys = self._keys()
                 if "escape" in keys:
                     break
+                # Timestamp a keyboard decision before the device read. A required
+                # gamepad failure still takes precedence over any simultaneous input.
+                keyboard_answer = None
                 if self.recipe.keyboard:
                     if armed and len(keys) == 1 and keys <= {"y", "n"}:
                         key = keys.pop()
-                        return DetectionAnswer(key == "y", "keyboard", key, perf_counter() - onset)
-                    if not armed or len(keys) > 1:
+                        keyboard_answer = DetectionAnswer(
+                            key == "y", "keyboard", key, perf_counter() - onset,
+                        )
+                    elif not armed or len(keys) > 1:
                         armed = not (state and any(state(["y", "n"])))
+                button = None
                 if self.recipe.gamepad and self.hooks.next_button:
                     try:
                         button = self.hooks.next_button()
                     except (OSError, RuntimeError):
                         self.hooks.record(trial, DetectionAnswer(None, "disconnect"))
                         raise
-                    if button is not None and button in (
-                        self.hooks.yes_button, self.hooks.no_button,
-                    ):
-                        return DetectionAnswer(
-                            button == self.hooks.yes_button, "gamepad", str(button),
-                            perf_counter() - onset,
-                        )
+                if keyboard_answer is not None:
+                    return keyboard_answer
+                if button is not None and button in (
+                    self.hooks.yes_button, self.hooks.no_button,
+                ):
+                    return DetectionAnswer(
+                        button == self.hooks.yes_button, "gamepad", str(button),
+                        perf_counter() - onset,
+                    )
                 choice = None
                 if presses:
                     click = presses.next_click()

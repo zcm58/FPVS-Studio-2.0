@@ -297,6 +297,7 @@ def test_gamepad_setup_verifies_both_buttons_before_saving(qtbot, monkeypatch):
     qtbot.addWidget(parent)
     device = gui.Gamepad(0, "Logitech", "test", 10)
     devices = []
+    monkeypatch.setattr(gui, "xinput_gamepads", lambda: [])
     monkeypatch.setattr(gui, "connected_gamepads", lambda: devices.copy())
     monkeypatch.setattr(gui.GamepadDialog, "isActiveWindow", lambda _: True)
     saved = []
@@ -564,6 +565,7 @@ def test_continue_setup_separate_verification(qtbot, monkeypatch, background):
     parent.setPalette(palette)
     device = gui.Gamepad(0, "Logitech Gamepad F310", "sample", 12)
     saved = []
+    monkeypatch.setattr(gui, "xinput_gamepads", lambda: [])
     monkeypatch.setattr(gui, "connected_gamepads", lambda: [device])
     monkeypatch.setattr(gui, "save_continue", saved.append)
     monkeypatch.setattr(gui.GamepadDialog, "isActiveWindow", lambda _: True)

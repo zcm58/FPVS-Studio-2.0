@@ -110,14 +110,66 @@ an approved visible check; production multi-machine acceptance remains a separat
 
 ## Participant navigation and practice
 
-On Windows, open **Settings > General > Set gamepad Continue button…**.
-Select the Logitech controller, release all buttons, press the intended
-button, then release and press it again to verify. Save applies to this
-computer. Reopen the assignment and choose **Keyboard only** to clear it.
-Use a separate button from detection Yes and No. The displayed keyboard
-shortcut always works. Release the controller between screens. If disconnected,
-use the keyboard and reconnect before the next page. Detection studies that
-require a gamepad still require it for answers.
+On Windows, open **Settings > Gamepad & Input**. Assignments apply to
+this Windows user on this computer and stay out of the project and bundle.
+
+1. Connect the controller and choose **Refresh**. Try **XInput** for Xbox
+   controllers and Logitech F310/F710 in X mode. Try **Windows joystick**
+   for D mode or other controllers exposed through the Windows joystick API.
+   A device may appear under both sources. Use one source for all assignments.
+   Clear the old assignments before switching modes, reconnect and remap.
+2. Select the intended device. Press one digital button at a time to see its
+   name and assigned action. The matching row lights up while held. Release
+   to see the last press. Testing never submits an answer or edits a mapping.
+   If nothing responds, use **Windows Game Controllers…** (or run
+   `joy.cpl`), check the device in **Properties > Test**, then refresh in Studio.
+   Stick movement and analog trigger travel are unavailable through XInput.
+3. For a guided check select **Test controller…**. Press and release the
+   requested buttons one at a time. With no assignments, use any three
+   different buttons (two for a two-button device). Close when finished
+   or choose **Test reconnect**. Unplug or switch the controller off and
+   wait for **Disconnection detected**. Reconnect in the same mode and
+   port, release all controls and repeat the first button. If the slot
+   changed, close, refresh and check the assignments. Wireless receivers
+   may stay visible after the pad is switched off. Disconnect the receiver
+   for this optional test if needed.
+4. Choose **Assign…** or **Change…** beside Continue or the Yes/No pair.
+   Release all buttons, press the requested buttons, then repeat to verify.
+   Keep Continue separate from both answers on the same controller.
+   **Clear** removes only the specified assignment on this computer.
+   The **General** shortcut still opens the Continue editor.
+5. Recheck after changing USB ports, wireless receivers or connected
+   controllers. Device numbers can move. Identical pads may look the same
+   to Windows. Test each physical pad you intend to use.
+
+**Reading the diagram.** In the test, assignment and launch dialogs, an
+outline marks an assigned button, a dashed ring marks the requested one,
+and a filled button shows live input. The text gives the button and its
+action. A quick tap stays in the last-press readout. Reduced motion keeps
+the feedback and removes the short press animation.
+
+**Generic gamepad** appears when Windows supplies no recognized model
+name or a previously selected illustration is unavailable. XInput often
+reports only the interface name. Its generic view shows A/B/X/Y, the
+D-pad, shoulders, stick clicks, Back and Start. Windows joystick uses
+a numbered view because the driver may order buttons differently.
+
+When compatible illustrations are available, choose **Xbox layout**,
+**Logitech F310**, **Logitech F710** or **DUALSHOCK 4** from the menu.
+If the picture does not match, choose **Generic gamepad**. Your choice
+applies to this device for the current Studio session. It changes only
+the drawing. Verify each assignment by pressing the physical button.
+Only digital controls reported by Windows light up. Moving a stick,
+pressing a system key or touching a pad may send no button.
+
+**Test reconnect** is optional and only available in Settings. It never
+replaces the quick Yes/No check before a gamepad-enabled detection visit.
+
+Release the controller between screens. If the optional Continue pad is
+unavailable, choose **Use keyboard** for this visit or cancel to repair the
+mapping. After a disconnect during navigation, use the displayed keyboard
+shortcut for the rest of the visit. Reconnect and test before the next one.
+Gamepad-enabled detection still requires its own verified input.
 
 Continue advances untimed participant instructions, practice prompts,
 condition starts, feedback and breaks. It cannot bypass a timed page, answer
@@ -2657,7 +2709,7 @@ the project on experimental (schema 1.18.0). The simplified Toolbox config
 cannot represent this task. Studio skips that
 handoff for the whole project, including any ordinary conditions in it.
 
-On Windows, connect the Logitech controller before launch. In **Explicit
+On Windows, connect the controller before launch. In **Explicit
 detection**, open **Gamepad setup…** and select the device. Press and release
 the button for Yes, then a different button for No. Each indicator fills
 halfway when assigned and fully when you repeat the press to verify it.
@@ -2665,7 +2717,13 @@ After verifying both, choose **Save buttons**. This enables Gamepad in the edito
 condition and save the project. Button assignments stay on this computer.
 If the device is missing, reconnect it, choose **Refresh** and verify the
 buttons. A project with Gamepad enabled requires that controller at preflight.
-The mapping applies to detection questions. Continue screens still use Space.
+Before recording confirmation, **Check gamepad** asks for a fresh Yes,
+release, No and release. Use **Assign buttons…** to fix a missing or
+incorrect mapping. Cancel returns without starting playback. This check
+covers Home, Run, test visits and recovery when the actual selection
+includes a gamepad-enabled question. Continue can use its own button or
+the keyboard. Enabling gamepad in a condition is a separate project choice
+from assigning buttons in [Settings](#participant-navigation-and-practice).
 
 After every trial, including the last, the question stays up until the
 participant answers. Moving the pointer over a clickable answer outlines it.

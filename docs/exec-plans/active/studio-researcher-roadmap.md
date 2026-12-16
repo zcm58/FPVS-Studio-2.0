@@ -12,7 +12,9 @@ can proceed independently once its timing dependencies are defined.
 The researcher deferred the Phase 2 dual-monitor and image-fidelity checks.
 Phase 3 is complete in both source checkouts. Phase 4 authoring, playback and scoring
 passed a windowed synthetic pilot on experimental. Phases 5A through 5D are
-implemented and tested on experimental. Test the physical Logitech
+implemented and tested on experimental. Phase 6 source comparisons are
+complete. Workstation qualification and the approved beta remain open.
+Test the physical Logitech
 controller, fullscreen display and hardware markers before lab collection.
 Keep the six-phase participant designer plan separate from this seven-phase roadmap.
 
@@ -559,7 +561,7 @@ Toolbox
 
 ## 6. Scientific parity, migration and beta
 
-- [ ] Compare historical projects across both branches for compiled timing,
+- [x] Compare historical projects across both branches for compiled timing,
   randomization, fixation, triggers, answers, archives and Toolbox import.
   Test migration on copies, including older projects and rollback.
 - [ ] Close the [participant designer](participant-screen-designer.md)
@@ -571,6 +573,294 @@ Toolbox
 
 **Done when** regressions are resolved, beta and rollback evidence is
 available and the release decision can be made independently.
+
+### 6A. Source comparison, December 16, 2026
+
+Studio main `253d936` (Python 3.10.11), experimental `5543807` (3.11)
+and Toolbox experimental/main `2503d2fa` on Windows. The reference matched
+remote main. No source branches were switched. Evidence covers copied study
+definitions and assets, simulated answers and synthetic recordings. No
+participant answers, identifiable results or raw research EEG were used.
+
+**Historical replay.** Before each comparison, isolate the editable file
+and stimuli, reject external paths and links, and hash the originals. Use
+`scripts/fingerprint_compiler.py` from experimental against each source
+checkout and its matching interpreter. Use the project's seeds and refresh
+preference (60 Hz fallback), with a zero seed for missing legacy seeds.
+Compare the ordered full session, every individual run and each selected
+session by exact serialized SHA-256 or the same rejection. Recheck after
+a candidate save and reopen, then restore the original on a separate copy
+and rerun the reference. Rechecking the original input hashes passed.
+
+| Scope | Observed outcome |
+| --- | --- |
+| 14 local QA projects, schemas 1.0 through 1.17, 168 planned comparisons | 155 byte-identical outputs on 13 common projects, four identical rejections, nine candidate-only outputs |
+| Complete plans on both branches | 11 plans, 108 occurrences, 554,700 frames, 12,162 scheduled markers, 661 fixation events and 154 task modules. Exact timing, image order, triggers, task order and fixation schedules matched. |
+| Experimental-only styled project | Main rejects `participant_style`. Candidate adds four occurrences, 1,200 frames, 22 markers and eight task modules. |
+| Candidate save and reopen | 164 outputs and four rejections unchanged. Original-file rollback restored all 14 reference outcomes, including the unsupported styled project. |
+
+Two projects rejected the full session and one selected session each.
+The existing rule forbids equal neighboring fixation counts. The fixed
+schedules violated that rule on both branches. In isolated revisions, keeping the derived
+stimulus seed and using explicit fixed randomization with alternate fixation
+seeds (9 and 89) gave 13/13 and 17/17 valid comparisons respectively.
+Those revisions are excluded from the parity counts.
+Changing a seed changes a study. Never silently reroll a collected schedule.
+
+**Answers and timing.** Repeat `scripts/compare_scientific_environments.py`
+using main to prepare shared inputs, measure both environments and run
+main again with the 3.11 interpreter. All 24 compiled artifacts, decoded
+pixels, participant records, normalized CSV and workbook contents matched.
+Across environments nine PNG encodings differed, including four rotated
+assets that can trigger review on regeneration. Existing assets retained
+the original fingerprint. The same-interpreter comparison differed only in
+raw timestamped reports.
+
+Paired deterministic checks matched 36 response-window boundary cases at
+six rates, eight recognition and feedback records, and one text answer in
+each export mode after excluding the write timestamp. A deliberately wrong
+answer failed comparison. Replay of 18 simulated 100-frame streams covered
+three duty modes with either clean intervals or one doubled interval at
+frame 0, 39, 49, 89 or 99. Both engines identified all 15 injected delays
+and three controls. All 1,800 intervals and 54 marker submissions matched.
+No live participant or physical timing inference follows from this replay.
+
+**Archives and rollback.** An older masking study retained all 25
+fingerprints across forward bundle import, save, reopen and original-copy
+rollback. Main rejects the candidate's Open Sans bundle declaration
+(`participant_fonts`). Preserve the original project, its media, logs,
+versions, original bundle and qualified application separately. Roll back
+between visits by reopening the preserved copy with its compatible build.
+Do not strip fields or rely on reverse import of a new bundle.
+
+**Toolbox.** Setup exports from all 13 shared projects agreed after removal
+of producer metadata. Ten per branch reopened with the expected maps and
+matching frequency protocols. Two names with Windows-invalid characters
+(> or :) were rejected and both imported after renaming on test copies.
+One masking study is outside the supported analysis contract. The extra
+candidate setup also fails the stream-duration restriction. Keep those
+exclusions explicit. Setup import does not certify launchability or EEG.
+Twelve synthetic BDF files at 600, 1,200 and 2,048 Hz covered control,
+stop, restart and both markers. All decoded samples matched the generated
+events. Interrupted blocks required review and each valid 144-cycle span
+began at the first oddball and lasted exactly 120 seconds. No raw clocks
+were joined.
+
+### 6B–6C. Workstation checks and remaining gates
+
+- [x] Relocate the mixed-task bundle with its source unavailable. A retained
+  four-condition design kept 252 asset hashes, styles and 1,200 stimulus
+  frames. A synthetic mixed project ran after relocation in full and
+  compact modes with 480 simulated frames and 15 task records each.
+- [x] Run the windowed participant probe in dual and single modes with
+  `--auto`, synthetic ID 0, null markers, no strict timing and 960 × 600
+  windows. Each completed 100 frames, markers 1 at frame 0 and 55 at
+  40 and 90, four correct selections and rating 4. Observed 60.003 and
+  60.023 Hz, maxima 17.169 and 17.443 ms, no interval over 25 ms. These
+  are diagnostic flip intervals with a temporary monitor definition.
+- [x] Verify source and dependency checks. Studio precommit passed 7,373
+  tests and 24 subtests with 43 skips. Overlapping focused passes covered
+  packaging (246), updates (377), macOS source on Windows (2,063), engine
+  (712), compiler (842), project I/O (1,051) and runtime (1,307). Windows
+  base, engine and development requirements passed including the pinned
+  MoviePy archive hash and pip check. Toolbox push checks passed for the
+  [agent harness](https://github.com/zcm58/FPVS-Toolbox/actions/runs/49850888004)
+  and [Python package](https://github.com/zcm58/FPVS-Toolbox/actions/runs/49850887949).
+  No Studio push run was returned for this experimental SHA.
+- [x] Prepare a local synthetic kit with tested Navigation, Detection and
+  Mixed bundles, Navigation Toolbox setup, checksums, worksheet and log.
+- [ ] Qualify the actual build. The trial environment lacks PyInstaller.
+  The source still declares 3.2.1, already tagged. No installer, update
+  or release was built. Use a separately approved main candidate for
+  installation, upgrade, launch and rollback acceptance.
+- [ ] On a second PC verify mixed-task transfer, actual Logitech mappings,
+  display selection and scaling. On the acquisition setup verify fullscreen,
+  optical timing and received EEG codes including 58 and 59. Check native
+  Mac source separately. See the [lab worksheet](../../agent/phase-6-lab-checks.md).
+- [ ] Obtain beta approval, record tester findings, resolve regressions,
+  retest and record exclusions before the separate promotion decision.
+
+### 6D. Windows gamepad qualification and setup
+
+December 16, experimental/python-3.11 at `5543807`. Keep assignments on
+the individual computer. The physical response check belongs in the
+operator workflow before recording confirmation. Use only simulated pads
+in automated tests.
+
+- [x] Add native XInput alongside Windows joystick support. Keep existing
+  joystick numbers intact. Select one interface at a time and reject
+  mixed-source assignments. Windows can expose the same device twice.
+  Slots and capability reports cannot uniquely identify identical pads.
+- [x] Add **Settings > Gamepad & Input**, live action highlighting, paired
+  Yes/No assignment, separate Continue, reset, Windows diagnostics and
+  Logitech mode guidance. Retain the General and condition editor shortcuts.
+- [x] Require fresh, ordered Yes and No presses and releases on relevant
+  Home, Run and recovery launches. Derive recovery requirements during
+  the existing frozen-plan read. Scope verification to the launch worker.
+  Keep the check and all controller polling out of stimulus intervals.
+- [x] On optional Continue loss, keep the keyboard live and report the
+  issue. At a required question, retain earlier answers, record a
+  disconnect omission and interrupt. Preserve the timestamp of a keyboard
+  answer while checking for simultaneous controller failure.
+
+**Windows source evidence.** Native XInput and WinMM loaded and found
+zero devices. All four XInput slots reported disconnected. Test doubles
+exercise both interfaces in memory without installing a driver or sending
+system events. A sweep checked all 65,536 button masks and 34,292
+assignment combinations with distinct Yes and No, including 2,348
+Continue conflicts. One thousand simulated launch contexts, including
+250 exceptions across four reused worker threads, left no stale checks.
+
+Inspected light and dark Settings at 860 × 560 and 1000 × 680.
+Reduced the sidebar spacing and removed the empty message row so all
+categories and Logitech guidance fit at minimum size. Checked assignment,
+controlled disconnect, the keyboard choice and the verification gate.
+Compared diagnostics paths with the system files using a stub launcher.
+See [Windows setup and expected behavior](../../GUI_WORKFLOW.md#participant-navigation-and-practice)
+and the [lab checks](../../agent/phase-6-lab-checks.md).
+
+The 15:36 Central windowed PsychoPy diagnostic used a private synthetic
+shapes project, test ID 0, 960 × 600, a temporary monitor definition,
+strict timing off and a null backend. Two Continue screens required
+release. Four nine-image trials recorded Yes, No, No, Yes from the
+simulated controller, two hits and two correct rejections. All 360 frames
+and intervals were present. Maximum 18.395 ms, none over 25 ms. Null
+callbacks matched the plan at frame 0 (1) and frames 40 and 310 (55).
+This measures source behavior only. Physical Logitech, Xbox, other
+controllers, receiver/USB latency, installed fullscreen, optical timing,
+EEG hardware and the external beta remain separate gates.
+
+**Regression evidence.** Focused GUI 214 passed, engine 712 passed and
+runtime 1,308 passed with five Windows permission skips. The repository
+precommit pass covered 7,378 tests, 24 subtests and 43 skips. Type checks
+passed for 374 Windows and nine Darwin source files. The documentation
+budget check caught an overlong architecture entry in the first pass.
+The revised entry points to the owning contracts.
+
+A broad 792-case visible Qt run flagged ten cases. Rechecking on an isolated
+archive of `5543807` and the changed checkout gave the same seven passes
+and three failures. The Unicorn checks missed the Windows presenter
+factory. The library update fixture adopted a project it had never saved
+to disk. Updated those test fixtures and verified the per-visit context
+inside recording preflight. All ten passed together on retry. Neither the
+recorder checks nor the stale-project guard was relaxed.
+The final visible matrix passed all 792 cases across 16 modules in
+separate processes. Two participant-results fixtures initially failed
+during temporary QSettings writes. That module passed all nine cases
+on a fresh retry. The intermittent settings write issue also appeared
+elsewhere in the combined pass. It remains a test-environment caveat.
+
+<details>
+<summary>Phase 6D changes</summary>
+
+- `ARCHITECTURE.md`, `docs/ENGINE_INTERFACE.md`, `docs/GUI_WORKFLOW.md`,
+  `docs/RUNTIME_EXECUTION.md`, `docs/agent/agent-index.md`,
+  `docs/agent/phase-6-lab-checks.md` and this plan
+- `src/fpvs_studio/engines/` — `base.py`, `psychopy_detection.py`,
+  `psychopy_text_screens.py`
+- `src/fpvs_studio/gui/` — `components.py`, `gamepad_check.py`,
+  `gamepad_dialog.py`, `gamepad_panel.py`, `main_window.py`,
+  `participant_launch.py`, `participant_playback.py`, `run_exports.py`,
+  `run_page.py`, `settings_dialog.py`
+- `src/fpvs_studio/runtime/` — `condition_recovery.py`,
+  `explicit_detection.py`, `gamepad.py`, `xinput.py`
+- `tests/gamepad_simulator.py`, `tests/qt_test_files.txt`
+- `tests/gui/` — `test_condition_recovery_dialog.py`, `test_gamepad.py`,
+  `test_participant_playback.py`, `test_project_version_dialog.py`,
+  `test_randomization_controls.py`, `test_recording_setup.py`,
+  `test_settings_dialog.py`, `test_special_conditions.py`
+- `tests/unit/` — `test_condition_recovery.py`, `test_detection_playback.py`
+
+</details>
+
+### 6E. Visual button checks
+
+December 16. Operate mode. A researcher should be able to identify a working
+button and its assigned action without starting playback. Extend the current
+controller assignment and preflight dialogs. Keep their save, cancel and
+release rules. Use the existing Settings page for an optional diagnostic.
+
+- [x] Offer the supplied Xbox layout, Logitech F310, F710 and DUALSHOCK 4
+  illustrations for compatible button counts. Never infer a controller
+  brand from the input source or alter a live button number when changing
+  the illustration. See 6F for the generic default.
+- [x] Depress the active keycap and retract its edge on a fresh press.
+  Retarget on release, retain the last input and use both rings and text
+  for assignments. Settle immediately with reduced motion. Repaint only
+  for changed input and brief transitions. Reuse the current samples.
+- [x] Guide several physical presses, releases and optional disconnect,
+  reconnect and confirmation. Never save bindings, qualify a visit or
+  alter research data through this exercise.
+- [x] Inspect both themes, 460 and 540 wide dialogs, minimum/default
+  Settings, short taps, simultaneous presses, focus changes, device changes
+  and missing input. Keep acquisition timing outside the UI.
+
+The Xbox outline, center controls and offset sticks follow the researcher’s
+reference. The other native Qt drawings use the
+[Logitech F310 guide](https://www.logitech.com/assets/35017/gamepad-f310-gsw.pdf),
+[Logitech F710 guide](https://www.logitech.com/assets/34885/2/f710620-002923003403gswamr.pdf)
+and [Sony DUALSHOCK 4 controls](https://manuals.playstation.net/document/en/ps4/basic/pn_controller.html).
+The illustrative Windows joystick positions use common
+[Windows button mappings](https://github.com/mdqinc/SDL_GameControllerDB/blob/master/gamecontrollerdb.txt).
+No images, network service or controller database are needed at runtime.
+
+`gui/gamepad_map.py` uses the assignment, preflight or diagnostic dialog's
+existing sample. `gui/gamepad_test_dialog.py` owns the optional guided test
+under Settings. Unexpected driver errors stop the test. Neither the
+illustration nor test state enters the local binding, project or visit.
+See [setup](../../GUI_WORKFLOW.md#participant-navigation-and-practice) and
+[physical checks](../../agent/phase-6-lab-checks.md).
+
+**Windows verification.** In visible light and dark windows, inspected
+Settings at 860 × 560 and 1000 × 680 and the check and assignment dialogs
+at widths 460 and 540. Widened the layout control and kept long button
+names with their actions. The simulated sweep covered every reported
+button across joystick counts 2–32, the available illustrations and
+XInput. Across 80 views, 1,274 individual presses changed the drawing
+and returned to the original pixels on release with zero device reads
+by the renderer. Compared 21 matching frames per mode on the dark
+460 × 557 Xbox check, including a rapid reversal. Press and release
+retargeted from the current pose over 110 ms. Reduced motion settled
+immediately. These were manually advanced Qt timelines.
+
+The registered Qt selection passed 43 tests after fixing test teardown
+to let parents dispose of their own dialogs. The focused GUI check
+passed 214 tests. Checked release gating, wrong and overlapping buttons,
+loss of focus, a device or slot change, driver errors, return verification
+and unchanged local settings. Verified the optional reconnect sequence
+with both simulated Windows sources. This is software evidence only.
+Physical pads, USB or wireless latency, installed fullscreen presentation,
+optical timing and EEG marker receipt still require lab checks.
+
+The repository precommit run passed 7,378 tests and 24 subtests with
+43 platform and permission skips. Type checking passed for 376 Windows
+and nine Darwin files. The final legend wrapping adjustment also passed
+the visible Qt selection, changed-file Ruff and type checks.
+
+### 6F. Generic gamepad fallback
+
+- [x] Offer an unbranded layout in assignment, Settings tests and launch checks.
+  Use it for an unknown controller or a layout that is no longer available.
+  Keep digital XInput labels and raw Windows joystick numbers intact.
+- [x] Verify manual choices, unavailable layouts, disconnection and both
+  themes. Check the complete Phase 6 change before the experimental push.
+
+December 16. **Generic gamepad** is the first choice for unidentified
+devices. Only an explicit, compatible model name or a manual selection
+can open a branded drawing. An unavailable choice falls back to generic.
+No new USB probe, device fingerprint or saved setting is needed. XInput
+shows the standard digital controls on a neutral shell. Windows joystick
+shows its raw numbers on that shell. A missing controller still blocks
+a required check.
+
+The registered Qt selection passed 53 tests and the focused GUI tier
+passed 214. A visible sweep of 82 views in both themes exercised 1,302
+simulated presses. Every control lit up and returned to its resting image
+without an extra device read. Verified the generic drawing in assignment,
+diagnostics and launch at 460 and 540 logical pixels, with light and dark
+Settings at 860 × 560 and 1000 × 680. Rechecked keyboard layout selection,
+label fit and the three-button test at 125% Qt scaling. No physical device
+was connected. See the [lab checks](../../agent/phase-6-lab-checks.md).
 
 ## 7. Promotion decision
 

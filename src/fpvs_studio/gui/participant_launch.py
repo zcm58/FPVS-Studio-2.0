@@ -10,6 +10,7 @@ from fpvs_studio.core.models import DisplaySettings
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.gui.document import LaunchSummary, ProjectDocument
 from fpvs_studio.gui.monitor_selection_dialog import selected_display_options
+from fpvs_studio.runtime.gamepad import CONTINUE_WARNING, GamepadVisit
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,21 @@ class PreparedParticipantLaunch:
     recording_backend: str
     session_plan: SessionPlan | None
     launch: Callable[[], LaunchTaskResult]
+
+
+def checked_launch(
+    launch: Callable[[], LaunchTaskResult], visit: GamepadVisit,
+) -> Callable[[], LaunchTaskResult]:
+    """Carry local verification into one worker callback, including Qt presentation."""
+
+    def run() -> LaunchTaskResult:
+        with visit.activate():
+            result = launch()
+        if visit.lost_navigation:
+            result.summary.warnings.append(CONTINUE_WARNING)
+        return result
+
+    return run
 
 
 def prepare_participant_launch(

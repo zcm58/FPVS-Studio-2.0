@@ -29,6 +29,9 @@ Publishing also requires `src/fpvs_studio/developer/AGENTS.md`. For backend chan
 follow the owning sibling repository's guidance instead of loading desktop contracts.
 For Tools > Recording Companion, installer transfer, pairing checks or the EEG recording
 interlock, use `gui` and the [standalone companion contract](../../companion/README.md).
+For [Windows controller input](../GUI_WORKFLOW.md#participant-navigation-and-practice),
+use `gui`, `runtime` and `engine`. Include the registered `tests/gui/test_gamepad.py`
+and `tests/unit/test_detection_playback.py` for both input sources.
 For Settings > Account, use `gui`; for Studio connection and upload linking, also use `library`.
 The [account portal plan](../exec-plans/active/fpvs-account-portal.md) links the website
 workflow to its separate owner.

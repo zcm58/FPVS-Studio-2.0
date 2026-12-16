@@ -15,6 +15,15 @@ from fpvs_studio.runtime.image_order_exports import (
 )
 
 
+def launch_notice(warnings: list[str]) -> str:
+    from fpvs_studio.runtime.gamepad import CONTINUE_WARNING
+
+    notice = image_order_notice(warnings)
+    if CONTINUE_WARNING in warnings:
+        notice += f"\n\n{CONTINUE_WARNING}"
+    return notice
+
+
 def image_order_notice(warnings: Iterable[str]) -> str:
     """Append actionable image order warnings to either launch surface."""
     for message in warnings:

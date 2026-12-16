@@ -11,7 +11,7 @@ from fpvs_studio.engines.psychopy_stimuli import (
     ConditionResourceCleanupError,
     release_stimuli,
 )
-from fpvs_studio.runtime.gamepad import ContinuePress
+from fpvs_studio.runtime.gamepad import ContinuePress, current_visit
 
 _TEXT_HEIGHTS = {"heading": 36.0, "body": 28.0, "footer": 24.0}
 
@@ -86,9 +86,13 @@ def show_text_screen(
     keyboard.clearEvents()
     screen_clock = core.Clock()
 
+    visit = current_visit()
+
     def footer_text() -> str:
         if continue_key is not None:
             prompt = continue_prompt or f"Press '{continue_key}' to continue."
+            if visit and visit.lost_navigation:
+                prompt = f"Controller disconnected. {prompt}"
             return f"{prompt} Press Escape to abort."
         if countdown_seconds is not None:
             remaining = max(0.0, countdown_seconds - screen_clock.getTime())
@@ -140,7 +144,9 @@ def show_text_screen(
         while True:
             if is_aborted():
                 return True
-            next_footer = footer_text() if countdown_seconds is not None else footer
+            next_footer = (
+                footer_text() if countdown_seconds is not None or navigation else footer
+            )
             layout_changed = False
             if next_footer != footer:
                 stimuli["footer"].text = next_footer
