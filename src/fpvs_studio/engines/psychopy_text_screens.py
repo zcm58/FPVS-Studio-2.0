@@ -5,11 +5,13 @@ from __future__ import annotations
 from math import isfinite
 from typing import Any
 
+from fpvs_studio.engines.base import allows_transition_continue
 from fpvs_studio.engines.psychopy_graphics_lifetime import release_failed_graphics_frames
 from fpvs_studio.engines.psychopy_stimuli import (
     ConditionResourceCleanupError,
     release_stimuli,
 )
+from fpvs_studio.runtime.gamepad import ContinuePress
 
 _TEXT_HEIGHTS = {"heading": 36.0, "body": 28.0, "footer": 24.0}
 
@@ -77,6 +79,10 @@ def show_text_screen(
 ) -> bool:
     """Render one transition-style text screen."""
 
+    navigation = (
+        ContinuePress.open()
+        if allows_transition_continue(heading, continue_key, countdown_seconds) else None
+    )
     keyboard.clearEvents()
     screen_clock = core.Clock()
 
@@ -161,6 +167,8 @@ def show_text_screen(
                 if continue_key is not None and key_name == continue_key:
                     return False
 
+            if navigation and navigation.poll():
+                return False
             if countdown_seconds is not None and screen_clock.getTime() >= countdown_seconds:
                 return False
     except BaseException as error:

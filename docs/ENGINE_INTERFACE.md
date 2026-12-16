@@ -248,6 +248,18 @@ Without a photodiode, returned flip times and recorded trigger markers are softw
 electrical evidence, not proof of photon onset. They cannot measure panel scanout or pixel
 response latency, so the engine must not claim physical display-onset accuracy from them.
 
+## Controller navigation
+
+Qt and PsychoPy use the same optional Windows Continue mapping. Each eligible
+untimed page starts disarmed, requires a neutral sample, then accepts a single
+mapped button. Chords and holds require another release. Qt stops its timer
+on answer or teardown. PsychoPy reads only on navigation pages after flip.
+Instruction and study advances retain the input label `gamepad-continue`.
+Timed pages, questionnaires, raw keys, researcher overrides, practice responses
+and stimulus presentation do not poll this mapping. A read failure leaves the
+displayed keyboard shortcut active. Detection answer input retains its own
+preflight and disconnect failure behavior.
+
 ## Windows Studio participant pages
 
 Experimental Windows GUI launches use `ParticipantEngine` with a per-visit

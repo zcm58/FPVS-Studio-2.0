@@ -40,6 +40,7 @@ from fpvs_studio.gui.components import (
     PathValueLabel,
     SectionCard,
     StatusBadgeLabel,
+    StimulusCodeSpinBox,
     mark_primary_action,
     mark_secondary_action,
     refresh_widget_style,
@@ -145,9 +146,8 @@ class ConditionsPage(QWidget):
         )
         self.instructions_edit.textChanged.connect(self._schedule_instruction_commit)
 
-        self.trigger_code_spin = QSpinBox(self)
+        self.trigger_code_spin = StimulusCodeSpinBox(self)
         self.trigger_code_spin.setObjectName("condition_trigger_code_spin")
-        self.trigger_code_spin.setRange(0, 65535)
         self.trigger_code_spin.valueChanged.connect(self._apply_numeric_fields)
 
         self.sequence_count_spin = QSpinBox(self)

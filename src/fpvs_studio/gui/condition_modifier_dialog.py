@@ -94,9 +94,11 @@ from fpvs_studio.core.task_models import (
     TaskModule,
     TaskPhase,
 )
+from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, require_available_codes
 from fpvs_studio.gui.components import (
     CompactDecimalSpinBox,
     SectionCard,
+    StimulusCodeSpinBox,
     apply_condition_modifier_theme,
     mark_destructive_action,
     mark_error_text,
@@ -704,8 +706,8 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.masking_event_triggers_checkbox = QCheckBox("Event markers", markers_row)
         self.masking_event_triggers_checkbox.setObjectName("modifier_masking_event_triggers")
         markers_layout.addWidget(self.masking_event_triggers_checkbox)
-        self.masking_mask_onset_spin = QSpinBox(markers_row)
-        self.masking_catch_slot_onset_spin = QSpinBox(markers_row)
+        self.masking_mask_onset_spin = StimulusCodeSpinBox(markers_row)
+        self.masking_catch_slot_onset_spin = StimulusCodeSpinBox(markers_row)
         for title, key, spin, tooltip in (
             ("Mask onset", "mask_onset_code", self.masking_mask_onset_spin,
              "EEG code at mask onset in target slots, including catch sequences."),
@@ -720,7 +722,7 @@ class ConditionModifierDialog(WorkspaceDialog):
             spin.setObjectName(f"modifier_masking_{key}")
             spin.setRange(1, 255)
             spin.setAccessibleName(f"{title} EEG code")
-            spin.setToolTip(tooltip)
+            spin.setToolTip(f"{tooltip} {RESERVED_CODE_MESSAGE}")
             self.masking_event_triggers_checkbox.toggled.connect(spin.setEnabled)
             spin.valueChanged.connect(self._mark_dirty)
             markers_layout.addWidget(spin, 1)
@@ -816,9 +818,8 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.masking_catch_checkbox.setObjectName("modifier_masking_catch_enabled")
         layout.addWidget(self.masking_catch_checkbox)
         form = QFormLayout()
-        self.masking_catch_trigger_spin = QSpinBox(page)
+        self.masking_catch_trigger_spin = StimulusCodeSpinBox(page)
         self.masking_catch_trigger_spin.setObjectName("modifier_masking_catch_trigger")
-        self.masking_catch_trigger_spin.setRange(1, 255)
         self.masking_catch_trigger_spin.setAccessibleName("Catch EEG code")
         form.addRow("Catch EEG code", self.masking_catch_trigger_spin)
         layout.addLayout(form)
@@ -2650,6 +2651,7 @@ class ConditionModifierDialog(WorkspaceDialog):
                 return
         try:
             draft = self._build_project()
+            require_available_codes(draft, self._document.project)
             for modifier in draft.condition_modifiers:
                 if modifier.masking is not None:
                     validate_masking_event_triggers(draft, modifier.masking)

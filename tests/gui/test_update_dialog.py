@@ -195,32 +195,116 @@ def test_main_window_exposes_help_check_for_updates_action(
     assert "Check for Updates" in actions
 
 
-def test_main_window_exposes_help_about_action(
-    controller,
-    qtbot,
-    tmp_path: Path,
-    monkeypatch,
-) -> None:
-    _document, window = open_created_project(controller, qtbot, tmp_path)
-    messages: list[tuple[str, str]] = []
+def test_main_window_exposes_help_about_action(controller, qtbot, tmp_path: Path) -> None:
+    from fpvs_studio.gui.about_dialog import AboutDialog
 
-    monkeypatch.setattr(
-        QMessageBox,
-        "information",
-        lambda _parent, title, message: messages.append((title, message)),
-    )
-
-    actions = [action.text() for action in window.help_menu.actions()]
+    document, window = open_created_project(controller, qtbot, tmp_path)
+    assert window.about_action in window.help_menu.actions()
     assert window.about_action.text() == "About"
-    assert "About" in actions
-
     window.about_action.trigger()
+    dialog = window.findChild(AboutDialog)
+    assert dialog.isVisible()
+    assert dialog.windowTitle() == "About FPVS Studio"
+    assert "FPVS Studio version" in dialog.header.title_label.text()
+    assert "Zack Murphy" in dialog.header.subtitle_label.text()
+    assert "Neural Engineering Research Division, Mississippi State University" in (
+        dialog.header.subtitle_label.text()
+    )
+    assert "No conditions" in dialog.assignments.item(0, 1).text()
+    qtbot.keyClick(dialog, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not isValid(dialog))
+    condition = document.create_condition(name="Familiar faces")
+    document.update_condition(condition, trigger_code=253)
+    window.about_action.trigger()
+    reopened = window.findChild(AboutDialog)
+    assert reopened.assignments.item(1, 0).text() == "253"
+    assert "Familiar faces" in reopened.assignments.item(1, 1).text()
+    reopened.close()
 
-    assert messages
-    assert messages[0][0] == "About FPVS Studio"
-    assert "FPVS Studio version" in messages[0][1]
-    assert "Zack Murphy" in messages[0][1]
-    assert "Neural Engineering Research Division, Mississippi State University" in messages[0][1]
+
+@pytest.mark.parametrize("background", ["#ffffff", "#151515"])
+def test_trigger_reference_layout_and_project_overrides(qtbot, tmp_path, background):
+    from fpvs_studio.gui.about_dialog import AboutDialog
+    from fpvs_studio.gui.components import studio_theme_stylesheet
+    from fpvs_studio.gui.document import ProjectDocument
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Codes")
+    name = "Repeated faces & objects " * 6
+    document.create_condition(name=name.strip())
+    project = document.project.model_copy(deep=True)
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    project.settings.triggers.oddball_trigger_code = 121
+    original = project.model_dump_json()
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    palette = QPalette(parent.palette())
+    palette.setColor(QPalette.ColorRole.Window, QColor(background))
+    parent.setPalette(palette)
+    parent.setStyleSheet(studio_theme_stylesheet(palette))
+    dialog = AboutDialog(project, parent)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    assert dialog.defaults.item(1, 0).text() == "55"
+    assert dialog.assignments.item(1, 0).text() == "121"
+    assert "reserved for FPVS Studio" in dialog.recovery.text()
+    assert [dialog.defaults.item(i, 0).text() for i in (5, 6)] == ["58", "59"]
+    assert "Early stop" in dialog.defaults.item(5, 1).text()
+    assert "Linked session restart" in dialog.defaults.item(6, 1).text()
+    assert "Repeated faces &amp; objects" in dialog.assignments.item(0, 1).toolTip()
+    for size in [(640, 480), (740, 540)]:
+        dialog.resize(*size)
+        for index, table in enumerate([dialog.defaults, dialog.assignments]):
+            dialog.tabs.setCurrentIndex(index)
+            QApplication.processEvents()
+            assert_visible_children_within_parent(dialog)
+            assert table.editTriggers() == table.EditTrigger.NoEditTriggers
+            for label in dialog.findChildren(QLabel):
+                if label.isVisible() and label.wordWrap():
+                    assert label.height() >= label.heightForWidth(label.width()), label.text()
+            for row in range(table.rowCount()):
+                for col in range(2):
+                    item = table.item(row, col)
+                    if table is dialog.assignments and row == 0 and col == 1:
+                        assert item.toolTip().count("Repeated faces") == 6
+                    else:
+                        assert table.columnWidth(col) >= table.fontMetrics().horizontalAdvance(
+                            item.text()
+                        ), item.text()
+    assert project.model_dump_json() == original
+
+
+def test_trigger_reference_special_conditions(sample_project, sample_project_root):
+    from tests.unit.test_compiler_mixed_session import _compile, mixed_project
+
+    from fpvs_studio.core.masking import (
+        MaskingCatchTrialSettings,
+        MaskingEventTriggers,
+        condition_masking,
+    )
+    from fpvs_studio.core.models import AttentionalBlinkStreamSettings
+    from fpvs_studio.gui.about_dialog import _project_codes
+
+    project = mixed_project(sample_project, sample_project_root)
+    settings = condition_masking(project, project.conditions[0])
+    settings.catch_trial = MaskingCatchTrialSettings(trigger_code=10)
+    settings.event_triggers = MaskingEventTriggers(mask_onset_code=62, catch_slot_onset_code=63)
+    plan = _compile(project, sample_project_root)
+    rows = _project_codes(project)
+    assert ("62", "Mask onset") in rows
+    assert ("63", "Catch slot onset") in rows
+    assert {int(code) for code, _ in rows} == {
+        event.code for entry in plan.ordered_entries() for event in entry.run_spec.trigger_events
+    }
+    condition = sample_project.conditions[0]
+    condition.attentional_blink = AttentionalBlinkStreamSettings(
+        t2_trigger_code=64, distractor_trigger_code=65,
+    )
+    rows = _project_codes(sample_project)
+    assert ("55", "First target (T1)") in rows
+    assert ("64", f"Second target (T2) — {condition.name}") in rows
+    assert ("65", f"Distractor — {condition.name}") in rows
+    condition.attentional_blink.omit_first_t2 = True
+    assert all(code != "64" for code, _ in _project_codes(sample_project))
 
 
 def test_main_window_offers_openfpvs_studio_tutorial(
@@ -554,12 +638,21 @@ class _DeferredUpdateJob(UpdateJob):
 
 @pytest.fixture
 def deferred_updates(qapp, qtbot, monkeypatch):
+    # Drain the previous window before capturing the shared application quit policy.
+    qapp.processEvents()
+    owner = getattr(qapp, "_fpvs_update_lifecycle", None)
+    if owner is not None:
+        qtbot.waitUntil(lambda: not owner.has_active_jobs)
     jobs: list[_DeferredUpdateJob] = []
     quit_calls: list[str] = []
     original_auto_quit = qapp.quitOnLastWindowClosed()
     qapp.setQuitOnLastWindowClosed(False)
 
     def _create_job(*args, **kwargs):
+        # A preceding project window can still have queued work on the app lifecycle.
+        # The fixture only drains its own jobs. Never strand another owner's worker.
+        if kwargs.get("parent") is not lifecycle:
+            return UpdateJob(*args, **kwargs)
         job = _DeferredUpdateJob(*args, **kwargs)
         jobs.append(job)
         return job

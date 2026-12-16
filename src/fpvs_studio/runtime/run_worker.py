@@ -27,11 +27,16 @@ from fpvs_studio.core.execution import (
 from fpvs_studio.core.run_spec import AttentionalBlinkStreamRunSpec, RunSpec
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskResponseRecord
-from fpvs_studio.engines.base import PresentationEngine
+from fpvs_studio.core.trigger_codes import EARLY_STOP_CODE, LINKED_RESTART_CODE
+from fpvs_studio.engines.base import (
+    RESEARCHER_CHECK_HEADING,
+    PresentationEngine,
+    ResolvedTaskStep,
+)
 from fpvs_studio.runtime.acquisition_evidence import AcquisitionEvidenceRecorder
 from fpvs_studio.runtime.attentional_blink_report import AttentionalBlinkSessionRecorder
 from fpvs_studio.runtime.backward_counting import BackwardCountingSession
-from fpvs_studio.runtime.condition_recovery import ConditionRecoveryRecorder
+from fpvs_studio.runtime.condition_recovery import ConditionRecoveryRecorder, verify_continuation
 from fpvs_studio.runtime.data_sharing import SharingCapture
 from fpvs_studio.runtime.explicit_detection import DetectionRecorder
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
@@ -91,6 +96,7 @@ _POST_RESPONSE_CSV_WARNING = (
 class _TutorialOutcome:
     aborted: bool = False
     warnings: tuple[str, ...] = ()
+    repeat: bool = False
 
 
 class RuntimeWorker:
@@ -161,7 +167,7 @@ class RuntimeWorker:
             self._engine.open_session(runtime_options=runtime_options)
             session_open = True
             _validate_configured_display_resolution(self._engine, run_spec)
-            tutorial_outcome = self._show_participant_tutorial(run_spec)
+            tutorial_outcome = self._show_participant_tutorial(run_spec, project_root)
             run_warnings = [*trigger_warnings, *tutorial_outcome.warnings]
             if tutorial_outcome.aborted:
                 run_summary = _build_start_aborted_summary(
@@ -250,6 +256,8 @@ class RuntimeWorker:
                             total_condition_count=1,
                             was_aborted=False,
                         )
+            if run_summary.aborted and trigger_error is None:
+                acquisition.mark_session(trigger_backend, EARLY_STOP_CODE)
         except Exception as exc:
             execution_error = trigger_error or exc
             if trigger_error is not None:
@@ -327,11 +335,20 @@ class RuntimeWorker:
         """Run every entry in a session plan and write session-level artifacts."""
 
         participant_metadata = (participant_metadata or ParticipantMetadata()).model_copy(deep=True)
-        session_plan = _session_plan_for_participant(session_plan, participant_metadata)
+        recording = resolve_recording_backend(runtime_options) != "null"
+        verify_continuation(
+            project_root, session_plan, participant=participant_number,
+            visit=participant_session_number, recording=recording,
+            version=(runtime_options or {}).get("studio_protocol_version_id"),
+            accessible_colors=_use_accessible_fixation_colors(participant_metadata),
+        )
+        if not session_plan.continuation:
+            session_plan = _session_plan_for_participant(session_plan, participant_metadata)
         recovery = ConditionRecoveryRecorder(
             project_root, session_plan, participant_number=participant_number,
             participant_session_number=participant_session_number,
-            enabled=resolve_recording_backend(runtime_options) != "null",
+            enabled=recording,
+            accessible_colors=_use_accessible_fixation_colors(participant_metadata),
         )
         try:
             result = self._execute_session(
@@ -554,7 +571,13 @@ class RuntimeWorker:
                     (e.run_spec for e in ordered_entries if e.run_spec.detection is None),
                     ordered_entries[0].run_spec,
                 )
-                tutorial_outcome = self._show_participant_tutorial(tutorial_spec)
+                link = session_plan.continuation
+                if link:
+                    acquisition.mark_session(trigger_backend, LINKED_RESTART_CODE)
+                tutorial_outcome = (
+                    self._show_participant_tutorial(tutorial_spec, project_root)
+                    if not link or link.repeat_tutorial else _TutorialOutcome()
+                )
                 warnings.extend(tutorial_outcome.warnings)
                 if tutorial_outcome.aborted:
                     abort_reason = "Session aborted during the participant tutorial."
@@ -563,7 +586,9 @@ class RuntimeWorker:
                     break
                 native_scene = entry.run_spec.scene_stream is not None
                 active_entry = entry
-                recovery.start_run(entry.run_id, playback_armed=native_scene)
+                recovery.start_run(
+                    entry.run_id, playback_armed=native_scene, has_pre_tasks=bool(entry.pre_tasks),
+                )
                 acquisition.start_run(entry.run_id, len(trigger_backend.records))
                 _validate_configured_display_resolution(self._engine, entry.run_spec)
                 if entry.run_spec.scene_stream is not None:
@@ -633,7 +658,7 @@ class RuntimeWorker:
                 # Native authored tasks can end in a timed fixation immediately followed
                 # by prepared frame zero. Persist intent before those tasks, never fsync
                 # in that interval; "armed" deliberately does not claim observed playback.
-                if not native_scene:
+                if not native_scene and entry.pre_tasks and entry.show_condition_start_gate:
                     recovery.stage("transition")
                 if entry.show_condition_start_gate and self._show_transition(
                     entry,
@@ -719,6 +744,15 @@ class RuntimeWorker:
                     run_summary, trigger_error = _finish_playback_trigger_output(
                         run_summary, trigger_backend,
                     )
+                    if run_summary.aborted and trigger_error is None:
+                        try:
+                            acquisition.mark_session(trigger_backend, EARLY_STOP_CODE)
+                        except TriggerEmissionError as exc:
+                            # Keep the partial frames and responses even if the stop byte failed.
+                            trigger_error = exc
+                            run_summary = run_summary.model_copy(update={
+                                "abort_reason": f"{run_summary.abort_reason or 'Stopped'}. {exc}",
+                            })
                     run_summary = self._finalize_run_summary(
                         run_summary,
                         entry.run_spec,
@@ -819,9 +853,8 @@ class RuntimeWorker:
                     )
                     break
 
-                recovery.stage("between_conditions")
                 if (not session_plan.authored_task_flow
-                        and self._show_block_break(entry, session_plan)):
+                        and self._show_block_break(entry, session_plan, recovery)):
                     abort_reason = (
                         f"Session aborted during the inter-block break after block "
                         f"{entry.block_index + 1}."
@@ -829,6 +862,7 @@ class RuntimeWorker:
                     break
 
             if abort_reason is None and not session_plan.authored_task_flow:
+                recovery.stage("between_conditions")
                 completion_aborted = self._engine.show_completion_screen(
                     completed_condition_count=len(run_results),
                     total_condition_count=session_plan.total_runs,
@@ -836,6 +870,8 @@ class RuntimeWorker:
                 )
                 if completion_aborted:
                     abort_reason = "Session aborted while showing the completion screen."
+            if abort_reason is not None and trigger_error is None:
+                acquisition.mark_session(trigger_backend, EARLY_STOP_CODE)
         except Exception as exc:
             execution_error = trigger_error or exc
             if trigger_error is not None:
@@ -963,7 +999,7 @@ class RuntimeWorker:
                 "Session interrupted: "
                 + _execution_error_details(execution_error, trigger_cleanup_error)
             )
-        if execution_error is None and trigger_error is None:
+        if abort_reason is None and execution_error is None and trigger_error is None:
             recovery.stage("finalizing")
         session_summary = session_result(run_results, abort_reason)
         if sharing_capture is not None:
@@ -1059,7 +1095,12 @@ class RuntimeWorker:
         # The research rows and recording receipt are committed. A failure to
         # regenerate a workbook or remove a checkpoint must still surface, but
         # cannot retroactively interrupt playback or invalidate its evidence.
-        recovery.finish("cancelled" if session_summary.aborted else "completed")
+        if session_summary.aborted and (
+            session_plan.continuation or (runtime_options or {}).get("retain_stopped_session")
+        ):
+            recovery.finish("stopped")
+        else:
+            recovery.finish("cancelled" if session_summary.aborted else "completed")
         write_participant_summary(project_root)
         if compact_summary_path is not None:
             compact_summary_path.unlink(missing_ok=True)
@@ -1200,15 +1241,38 @@ class RuntimeWorker:
             ),
         )
 
-    def _show_participant_tutorial(self, run_spec: RunSpec) -> _TutorialOutcome:
+    def _show_participant_tutorial(self, run_spec: RunSpec, project_root: Path) -> _TutorialOutcome:
         fixation = run_spec.fixation
         if not fixation.accuracy_task_enabled or not fixation.participant_tutorial_enabled:
             return _TutorialOutcome()
 
+        settings = fixation.tutorial
+        if settings and settings.cross:
+            fixation = fixation.model_copy(update=settings.cross.model_dump())
+            run_spec = run_spec.model_copy(update={"fixation": fixation})
+        rounds = settings.rounds if settings else 1
+        while True:
+            rounds -= 1
+            outcome = self._practice_round(run_spec, project_root, more=rounds > 0)
+            if outcome.aborted or outcome.warnings:
+                return outcome
+            if outcome.repeat:
+                rounds += 1
+            if not rounds:
+                return outcome
+
+    def _practice_round(
+        self, run_spec: RunSpec, project_root: Path, *, more: bool,
+    ) -> _TutorialOutcome:
+        fixation = run_spec.fixation
+        settings = fixation.tutorial
         response_key_label = _format_key_label(fixation.response_key)
         aborted = self._engine.show_transition_screen(
             heading="Participant tutorial",
             body=(
+                f"{settings.instructions}\n\n"
+                f"Press {response_key_label} when the cross changes colors."
+                if settings and settings.instructions else
                 "Thank you for participating in our experiment today! Your task is to "
                 f"press {response_key_label} when the cross changes colors. Ready to "
                 "try it?"
@@ -1240,6 +1304,7 @@ class RuntimeWorker:
                     prompt = (
                         "Great job! Let's try this again."
                         if total_hit_count == 1
+                        else "Great! Let's practice one more time." if more
                         else "Great! Let's practice one more time, then we'll start the experiment."
                     )
                     if self._engine.show_transition_screen(
@@ -1270,6 +1335,18 @@ class RuntimeWorker:
             f"Your tutorial accuracy was {accuracy_percent:.0f}% "
             f"({total_hit_count}/{attempt_count}).\n"
             f"Your average reaction time was {mean_rt_text}.\n\n"
+        )
+        if not more and settings and settings.allow_repeat:
+            answer = self._engine.render_task_step(ResolvedTaskStep(
+                task_id="__tutorial__", step_id="repeat", kind="instruction",
+                response_kind="continue", allowed_keys=("space", "r"),
+                heading="Tutorial complete.",
+                body=body + "Press R to repeat the tutorial or Space to begin the experiment.",
+                show_footer=False,
+            ), project_root)
+            return _TutorialOutcome(aborted=answer.aborted, repeat=answer.key == "r")
+        body += (
+            "Press Space for the next practice round." if more else
             "You're now ready to begin the experiment. When you're ready, please press "
             "Space to continue."
         )
@@ -1315,7 +1392,7 @@ class RuntimeWorker:
             "tutorial, or press Escape to abort this launch."
         )
         return self._engine.show_transition_screen(
-            heading="Researcher check",
+            heading=RESEARCHER_CHECK_HEADING,
             body=body,
             countdown_seconds=None,
             continue_key="space",
@@ -1326,6 +1403,7 @@ class RuntimeWorker:
         self,
         entry: SessionEntry,
         session_plan: SessionPlan,
+        recovery: ConditionRecoveryRecorder,
     ) -> bool:
         if session_plan.ordering_policy in BLOCK_ORDERING_POLICIES:
             return False
@@ -1334,6 +1412,7 @@ class RuntimeWorker:
         block = session_plan.blocks[entry.block_index]
         if entry.index_within_block != len(block.entries) - 1:
             return False
+        recovery.stage("between_conditions")
         return self._engine.show_block_break_screen(
             completed_block_index=entry.block_index,
             total_block_count=session_plan.block_count,
@@ -1415,6 +1494,14 @@ def _run_spec_with_accessible_fixation_colors(run_spec: RunSpec) -> RunSpec:
             "target_color": _ACCESSIBLE_FIXATION_TARGET_COLOR,
         }
     )
+    if fixation.tutorial and fixation.tutorial.cross:
+        cross = fixation.tutorial.cross.model_copy(update={
+            "default_color": _ACCESSIBLE_FIXATION_DEFAULT_COLOR,
+            "target_color": _ACCESSIBLE_FIXATION_TARGET_COLOR,
+        })
+        fixation = fixation.model_copy(update={
+            "tutorial": fixation.tutorial.model_copy(update={"cross": cross}),
+        })
     return run_spec.model_copy(update={"fixation": fixation})
 
 

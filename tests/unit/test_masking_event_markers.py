@@ -138,7 +138,7 @@ def test_target_marker_reuses_project_policy_and_nonstandard_override(tmp_path):
 
 
 @pytest.mark.parametrize("factory", [explicit_catch_project, catch_project])
-@pytest.mark.parametrize("mismatch", [None, MaskingEventTriggers(mask_onset_code=58)])
+@pytest.mark.parametrize("mismatch", [None, MaskingEventTriggers(mask_onset_code=60)])
 def test_sampled_catch_soa_sources_cannot_silently_change_marker_intent(
     tmp_path, factory, mismatch,
 ):

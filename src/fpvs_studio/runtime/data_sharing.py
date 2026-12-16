@@ -338,7 +338,8 @@ class SharingCapture:
             return None
         options = runtime_options or {}
         if (
-            options.get("experiment_test_mode", False)
+            plan.continuation is not None
+            or options.get("experiment_test_mode", False)
             or options.get("pilot_mode", False)
             or participant_number in {"0", "00"}
         ):

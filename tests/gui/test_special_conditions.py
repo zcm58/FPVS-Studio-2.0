@@ -548,3 +548,78 @@ def test_new_detection_draw_reuses_pending_launch_with_fixed_session(qtbot, tmp_
     assert two.detection_seed == 47 and two.stimulus_seed == one.stimulus_seed
     document.update_condition(key, special_condition=ExplicitDetection())
     assert document.prepare_participant_randomization("0", 2).detection_seed is None
+
+
+@pytest.mark.parametrize("background", ["#ffffff", "#222222"])
+def test_continue_setup_separate_verification(qtbot, monkeypatch, background):
+    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from fpvs_studio.gui import gamepad_dialog as gui
+
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    palette = QPalette(parent.palette())
+    palette.setColor(QPalette.ColorRole.Window, QColor(background))
+    parent.setPalette(palette)
+    device = gui.Gamepad(0, "Logitech Gamepad F310", "sample", 12)
+    saved = []
+    monkeypatch.setattr(gui, "connected_gamepads", lambda: [device])
+    monkeypatch.setattr(gui, "save_continue", saved.append)
+    monkeypatch.setattr(gui.GamepadDialog, "isActiveWindow", lambda _: True)
+    dialog = gui.GamepadDialog(parent, navigation=True)
+    qtbot.addWidget(dialog)
+    dialog.timer.stop()
+    dialog.show()
+    for width in (460, 540):
+        dialog.resize(width, dialog.sizeHint().height())
+        QApplication.processEvents()
+        assert_visible_children_within_parent(dialog)
+        assert dialog.prompt.height() >= dialog.prompt.heightForWidth(dialog.prompt.width())
+    for mask in (4, 0, 4, 4, 0, 1, 0, 4):
+        assert not dialog.save.isEnabled()
+        monkeypatch.setattr(gui.Gamepad, "read", lambda _, value=mask: value)
+        dialog._poll()
+    assert dialog.save.isEnabled()
+    dialog.save.click()
+    assert saved == [gui.ContinueMapping(slot=0, device="sample", button=3)]
+
+
+@pytest.mark.parametrize("background", ["#ffffff", "#222222"])
+def test_continue_setup_in_general_settings(qtbot, monkeypatch, tmp_path, background):
+    import sys
+
+    from fpvs_studio.gui import settings_dialog
+    from fpvs_studio.gui.components import apply_dialog_theme
+    from fpvs_studio.runtime import gamepad
+
+    if sys.platform != "win32":
+        pytest.skip("Windows gamepad settings")
+    monkeypatch.setattr(gamepad, "_path", lambda: tmp_path / "gamepad.json")
+    dialog = settings_dialog.AppSettingsDialog(
+        fpvs_root_dir=tmp_path, experiment_test_mode_available=True,
+    )
+    qtbot.addWidget(dialog)
+    palette = dialog.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor(background))
+    dialog.setPalette(palette)
+    apply_dialog_theme(dialog)
+    dialog.show()
+    assert "Set gamepad" in dialog.continue_setup.text()
+
+    def verify(binding):
+        assert binding.navigation
+        binding.timer.stop()
+        gamepad.save_continue(gamepad.ContinueMapping(slot=15, device="sample", button=32))
+        return 1
+
+    monkeypatch.setattr(settings_dialog.GamepadDialog, "exec", verify)
+    monkeypatch.setattr("fpvs_studio.gui.gamepad_dialog.connected_gamepads", lambda: [])
+    dialog.continue_setup.click()
+    for size in [(860, 560), (1000, 680)]:
+        dialog.resize(*size)
+        QApplication.processEvents()
+        button = dialog.continue_setup
+        assert button.isVisible() and "Device 16, button 32" in button.text()
+        assert button.width() >= button.sizeHint().width()
+        assert_visible_children_within_parent(dialog)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
 import sys
 from dataclasses import dataclass
@@ -41,6 +42,9 @@ def _path() -> Path:
 
 
 def save_mapping(binding: GamepadMapping) -> None:
+    navigation = load_continue()
+    if navigation:
+        navigation.check_answers(binding)
     atomic_text_write(_path(), binding.model_dump_json(indent=2))
 
 
@@ -133,3 +137,73 @@ class ButtonPress:
         if ready and mask.bit_count() == 1:
             return mask.bit_length()
         return None
+
+
+class ContinueMapping(BaseModel):
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    slot: int = Field(ge=0, lt=16)
+    device: str = Field(min_length=1)
+    button: int = Field(ge=1, le=32)
+
+    def check_answers(self, answers: GamepadMapping) -> None:
+        if (self.slot == answers.slot and self.device == answers.device
+                and self.button in (answers.yes, answers.no)):
+            raise ControllerError("Choose a Continue button separate from Yes and No.")
+
+
+def load_continue() -> ContinueMapping | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        return ContinueMapping.model_validate_json(
+            _path().with_name("continue.json").read_bytes()
+        )
+    except FileNotFoundError:
+        return None
+    except ValueError as exc:
+        raise ControllerError("Reset the Continue button in Settings.") from exc
+
+
+def save_continue(binding: ContinueMapping | None) -> None:
+    path = _path().with_name("continue.json")
+    if binding is None:
+        path.unlink(missing_ok=True)
+        return
+    if _path().exists():
+        binding.check_answers(load_mapping())
+    atomic_text_write(path, binding.model_dump_json(indent=2))
+
+
+class ContinuePress:
+    """One untimed page. Losing the optional controller leaves keyboard input live."""
+
+    def __init__(self, device: Gamepad, button: int) -> None:
+        self.device: Gamepad | None = device
+        self.button = button
+        self.edge = ButtonPress()
+
+    @classmethod
+    def open(cls) -> ContinuePress | None:
+        try:
+            mapping = load_continue()
+            if mapping:
+                if _path().exists():
+                    mapping.check_answers(load_mapping())
+                for device in connected_gamepads():
+                    if (device.slot == mapping.slot and device.identity == mapping.device
+                            and mapping.button <= device.buttons):
+                        return cls(device, mapping.button)
+                raise ControllerError("Continue controller unavailable.")
+        except (OSError, ControllerError) as exc:
+            logging.getLogger(__name__).warning("%s Use the keyboard to continue.", exc)
+        return None
+
+    def poll(self) -> bool:
+        if self.device is None:
+            return False
+        try:
+            return self.edge.poll(self.device.read()) == self.button
+        except (OSError, ControllerError) as exc:
+            logging.getLogger(__name__).warning("%s Use the keyboard to continue.", exc)
+            self.device = None
+            return False

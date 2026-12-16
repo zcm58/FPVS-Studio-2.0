@@ -1037,6 +1037,11 @@ def _response_is_valid(
             if result.key is None:
                 return step.duration_seconds is not None
             accepted_keys = step.allowed_keys or [step.continue_key or "space"]
+            if result.key == "gamepad-continue":
+                return (
+                    step.duration_seconds is None and step.timeout_seconds is None
+                    and accepted_keys == [step.continue_key or "space"]
+                )
             return result.key in accepted_keys
         if step.require_response and result.response_kind == TaskResponseKind.NONE:
             return False

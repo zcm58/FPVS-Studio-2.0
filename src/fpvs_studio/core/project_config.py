@@ -93,7 +93,10 @@ from fpvs_studio.core.serialization import (
 )
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.task_assets import owned_image_references
-from fpvs_studio.core.trigger_codes import validate_oddball_trigger_code_policy
+from fpvs_studio.core.trigger_codes import (
+    require_available_codes,
+    validate_oddball_trigger_code_policy,
+)
 from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
 from fpvs_studio.preprocessing.models import StimulusManifest
 
@@ -144,6 +147,11 @@ def export_project_config(
             "This config format cannot represent Explicit detection. Save the project instead."
         )
     require_config_category(project)
+    if completed_session_dir is None:
+        try:
+            require_available_codes(project)
+        except ValueError as error:
+            raise ProjectConfigError(str(error)) from error
     resolved_manifest = _resolve_manifest(project_root, manifest)
     session_plan = (
         read_completed_session_plan(completed_session_dir) if completed_session_dir else None

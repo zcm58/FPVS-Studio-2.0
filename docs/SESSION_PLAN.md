@@ -217,6 +217,18 @@ The current v1 policy is:
   declared number of presentations. Explicit repeated-target bursts reuse that
   pair; default bursts present it once.
 
+## Linked recording visits
+
+Only a recovery plan carries `continuation`. The link identifies the parent and
+root executions, parent visit number, zero-based offset into the original order
+and whether tutorial setup was unfinished. A new session ID and local indices
+identify this visit. The suffix retains original run IDs, presentation indices
+and counts, seeds, task and question contexts, gates, block boundaries and
+RunSpecs. A partial first block contains only its remaining entries. When a
+1.9 plan no longer contains any post-question context, use the applicable
+earlier schema for its ordering policy. A standalone rerun has no continuation.
+See [recovery](RUNTIME_EXECUTION.md#interrupted-condition-recovery).
+
 ## Runtime responsibilities
 
 Runtime consumes `SessionPlan` and:
@@ -224,12 +236,12 @@ Runtime consumes `SessionPlan` and:
 - preflights all referenced image paths for project-relative existence before launch
 - validates display timing across every embedded `RunSpec`
 - opens one engine session/window for the whole plan
-- runs the participant fixation tutorial once before the first condition when compiled
-  fixation accuracy and tutorial settings are enabled
-- normally shows a Space-required start screen before a condition run, using generic
+- runs configured practice rounds before the first eligible session starts
+  when fixation accuracy and the tutorial are enabled
+- normally shows a manual Continue start screen before a condition run, using generic
   headings such as `Condition 1 of 4`; a pre-task binding may explicitly replace this
   gate when the authored workflow already contains its own reminder/acknowledgement
-- every AB recall entry requires Space before its burst, including entries with
+- every AB recall entry requires Continue before its burst, including entries with
   pre-task bindings that would ordinarily replace the start gate; the prompt is
   "Press space when you're ready to continue."
 - new AB recall tasks ask for typed answers on two separate screens, each submitted

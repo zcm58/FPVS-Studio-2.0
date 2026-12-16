@@ -284,6 +284,13 @@ fixation task without consulting editable project models:
   fixation events, accuracy responses and the participant fixation tutorial
 - response keys
 - whether the participant fixation tutorial should run before the first condition
+- optional `fixation.tutorial` from the project's `fixation_task.tutorial` stores
+  introduction text, round count, optional participant repeat and an optional
+  cross override. The override holds default and target colors, pixel size and
+  line width. Missing values at the tutorial or cross level preserve the original
+  single round and inherited style respectively. The compiler omits unused
+  tutorial settings from the run. Practice uses a separate copy of the style.
+  Its controls never enter the frame, stimulus, fixation-event or marker schedule.
 - cross size in pixels
 - cross line width in pixels
 - target duration in frames

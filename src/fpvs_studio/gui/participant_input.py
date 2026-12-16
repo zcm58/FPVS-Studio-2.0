@@ -112,6 +112,14 @@ class TaskView(ScreenView):
             self._start = perf_counter()
             self.form.accepting = True
 
+    @property
+    def allows_controller_continue(self) -> bool:
+        return self._step.allows_controller_continue
+
+    def controller_continue(self) -> None:
+        if self.form.accepting and self.allows_controller_continue:
+            self._finish(TaskEngineInput(key="gamepad-continue"))
+
     def _elapsed(self) -> float:
         return perf_counter() - self._start if self._start is not None else 0.0
 

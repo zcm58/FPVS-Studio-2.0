@@ -9,6 +9,7 @@ from PySide6.QtCore import QSize, QTimer, QUrl
 from PySide6.QtQuick import QQuickView
 
 from fpvs_studio.core.participant_design import ParticipantStyle
+from fpvs_studio.engines.base import allows_transition_continue
 from fpvs_studio.gui.participant_screen import (
     ScreenFitError,
     _contrast,
@@ -32,6 +33,9 @@ class TransitionView(QQuickView):
         _register_fonts([{"family": family}])
         super().__init__()
         self.continue_key = continue_key
+        self.allows_controller_continue = allows_transition_continue(
+            heading, continue_key, countdown_seconds,
+        )
         self.duration = countdown_seconds
         self._clock = QTimer(self)
         self._clock.timeout.connect(self._tick)

@@ -516,7 +516,19 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     QApplication.processEvents()
     assert step.name_check_status.text() == "Complete"
 
+    from fpvs_studio.gui.document_support import DocumentError
+
     assert step.trigger_code_spin.minimum() == 1
+    step.trigger_code_spin.setValue(57)
+    step.trigger_code_spin.stepUp()
+    assert guide._document.get_condition(condition_id).trigger_code == 60
+    step.trigger_code_spin.stepDown()
+    assert step.trigger_code_spin.value() == 57
+    for reserved in (58, 59):
+        with pytest.raises(DocumentError, match="reserves"):
+            guide._document.update_condition(condition_id, trigger_code=reserved)
+        assert guide._document.get_condition(condition_id).trigger_code == 57
+        assert guide._document._next_condition_trigger(preferred=reserved) not in (58, 59)
     step.trigger_code_spin.setValue(0)
     QApplication.processEvents()
     assert step.trigger_code_spin.value() == 1

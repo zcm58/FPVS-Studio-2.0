@@ -489,3 +489,39 @@ def test_setup_wizard_ready_project_returns_home_without_confirmation(
         qtbot.mouseClick(guide.setup_wizard_return_home_button, Qt.MouseButton.LeftButton)
 
     assert window.main_stack.currentWidget() is window.home_page
+
+
+@pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
+def test_review_shows_custom_tutorial(qtbot, controller, tmp_path, background):
+    from fpvs_studio.core.models import TutorialCross, TutorialSettings
+    from fpvs_studio.gui.components import studio_theme_stylesheet
+    from fpvs_studio.gui.review_flow_model import build_flow
+
+    document, window = _open_created_project(controller, qtbot, tmp_path, "Custom tutorial")
+    palette = QPalette(window.palette())
+    palette.setColor(QPalette.ColorRole.Window, QColor(background))
+    window.setPalette(palette)
+    window.setStyleSheet(studio_theme_stylesheet(palette))
+    guide = window.setup_wizard_page
+    settings = TutorialSettings(
+        instructions="Practice first.", rounds=10, allow_repeat=True,
+        cross=TutorialCross(default_color="white", target_color="red",
+                            cross_size_px=120, line_width_px=9),
+    )
+    document.update_fixation_settings(
+        enabled=True, accuracy_task_enabled=True, participant_tutorial_enabled=True,
+        tutorial=settings,
+    )
+    assert build_flow(document.project).start[0].detail == settings.summary()
+    window.main_stack.setCurrentWidget(guide)
+    guide.open_wizard(step_key="review", allow_step_jumps=True)
+    guide.review_pane.tabs.setCurrentIndex(1)
+    for size in [(1120, 720), (1280, 820)]:
+        window.resize(*size)
+        QApplication.processEvents()
+        labels = guide.review_checklist_container.findChildren(QLabel)
+        assert any(settings.summary() in label.text() for label in labels)
+        assert_visible_children_within_parent(guide.review_step_surface)
+        for label in labels:
+            if label.isVisible() and label.wordWrap():
+                assert label.height() >= label.heightForWidth(label.width()), label.text()

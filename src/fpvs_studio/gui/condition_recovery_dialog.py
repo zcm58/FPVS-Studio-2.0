@@ -38,6 +38,7 @@ class ConditionRecoveryDialog(QDialog):
     """Offer explicit, occurrence-specific recovery without changing saved evidence."""
 
     rerun_requested = Signal(object)
+    continue_requested = Signal(object)
     acknowledgement_requested = Signal()
 
     def __init__(
@@ -99,6 +100,9 @@ class ConditionRecoveryDialog(QDialog):
         acknowledgement_actions = QHBoxLayout()
         self.rerun_button = QPushButton("Re-run This Condition…", self)
         mark_secondary_action(self.rerun_button)
+        self.continue_button = QPushButton("Continue Session…", self)
+        mark_primary_action(self.continue_button)
+        self.continue_button.clicked.connect(self._request_continuation)
         self.acknowledge_button = QPushButton(self)
         mark_primary_action(self.acknowledge_button)
         self.acknowledge_button.setToolTip(
@@ -106,6 +110,7 @@ class ConditionRecoveryDialog(QDialog):
         )
         self.acknowledge_button.setDefault(True)
         self.close_button = QPushButton("Close", self)
+        rerun_actions.addWidget(self.continue_button)
         rerun_actions.addWidget(self.rerun_button)
         rerun_actions.addStretch(1)
         acknowledgement_actions.addStretch(1)
@@ -190,6 +195,29 @@ class ConditionRecoveryDialog(QDialog):
                 "Re-running repeats this one condition, including its before/after activities, "
                 "as a new participant visit. Existing results are preserved.",
             ])
+            if record.playback_completed and record.stage == "post_condition":
+                lines.insert(0, "Post-tasks are unconfirmed. Continuing repeats playback too.")
+            if record.continuation:
+                lines.insert(1, f"Continuation of session {record.continuation.parent_visit}, "
+                             f"starting at original run {record.continuation.original_offset + 1}.")
+            if record.stopped:
+                lines.insert(0, "Stopped early")
+            if record.successor:
+                lines.insert(0, record.successor)
+            elif record.can_continue and record.resume_index is not None:
+                remaining = record.total_runs - record.resume_index
+                start = record.resume_index + 1
+                if record.continuation:
+                    start += record.continuation.original_offset
+                lines[0:0] = [
+                    f"Continue from original run {start} · {remaining} remaining",
+                    "A new recording visit repeats any unfinished condition from the start, "
+                    "including its tasks. Completed conditions stay in the earlier visit. "
+                    "The remaining order is fixed. No skips or extra repeats.",
+                    "",
+                ]
+            elif record.can_rerun and record.protocol_version_id:
+                lines.append("No verified unfinished sequence is available to continue.")
             if record.status == "unverified":
                 lines.extend(["", "Older evidence cannot establish whether another Studio "
                               "process is still running this session. Confirm it has ended first."])
@@ -221,6 +249,8 @@ class ConditionRecoveryDialog(QDialog):
 
     def _refresh_button(self, _checked: bool = False) -> None:
         record = self.selected_record()
+        self.continue_button.setVisible(bool(record and record.can_continue))
+        self.continue_button.setEnabled(bool(record and record.can_continue and not self._saving))
         self.rerun_button.setEnabled(bool(
             not self._saving and record is not None
             and (record.can_rerun or record.condition_id in self._current_condition_ids)
@@ -235,6 +265,11 @@ class ConditionRecoveryDialog(QDialog):
         self.acknowledge_button.setEnabled(bool(pending) and not self._saving)
         self.acknowledge_button.setVisible(bool(self._records))
 
+    def _request_continuation(self) -> None:
+        record = self.selected_record()
+        if record and record.can_continue and not self._saving:
+            self.continue_requested.emit(record)
+
     def _request_rerun(self) -> None:
         record = self.selected_record()
         if record is not None and self.rerun_button.isEnabled():
@@ -248,6 +283,7 @@ class ConditionRecoveryController(QObject):
         self, *, parent: QWidget, project_root: Path, is_busy: Callable[[], bool],
         rerun: Callable[[InterruptedCondition], None],
         show_error: Callable[[Exception], None],
+        continue_session: Callable[[InterruptedCondition], None] | None = None,
         current_condition_ids: Callable[[], frozenset[str]] = frozenset,
     ) -> None:
         super().__init__(parent)
@@ -255,6 +291,7 @@ class ConditionRecoveryController(QObject):
         self._project_root = project_root
         self._is_busy = is_busy
         self._rerun = rerun
+        self._continue_session = continue_session
         self._show_error = show_error
         self._current_condition_ids = current_condition_ids
         self._task: BackgroundTask | None = None
@@ -317,6 +354,7 @@ class ConditionRecoveryController(QObject):
         )
         self._dialog = dialog
         dialog.rerun_requested.connect(self._request_rerun)
+        dialog.continue_requested.connect(self._request_continuation)
         dialog.acknowledgement_requested.connect(lambda: self._acknowledge(dialog))
         dialog.show()
         dialog.raise_()
@@ -324,6 +362,10 @@ class ConditionRecoveryController(QObject):
     def close_dialog(self) -> None:
         if self._dialog is not None:
             self._dialog.close_for_project()
+
+    def _request_continuation(self, record: InterruptedCondition) -> None:
+        if self._available() and self._ack_task is None and self._continue_session:
+            self._continue_session(record)
 
     def _request_rerun(self, record: InterruptedCondition) -> None:
         if self._available() and self._ack_task is None:

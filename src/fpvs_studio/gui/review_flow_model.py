@@ -341,10 +341,12 @@ def build_flow(project: ProjectFile, *, preview_seed: int = 0) -> Flow:
     )
     tutorial = (has_standard and not masking_only and fixation.accuracy_task_enabled
                 and fixation.participant_tutorial_enabled)
-    start = [Node("Fixation tutorial", "On" if tutorial else "Off", "tutorial", "project",
+    detail = fixation.tutorial.summary() if tutorial and fixation.tutorial else ""
+    start = [Node("Fixation tutorial", detail or ("On" if tutorial else "Off"),
+                  "tutorial", "project",
                   tooltip="Masking uses its own instructions." if masking_only else
                   "Detection trials use their own fixation setting." if not has_standard else
-                  "The tutorial requires fixation accuracy tracking.")]
+                  detail or "The tutorial requires fixation accuracy tracking.")]
     total = session_presentation_count(project)
     if not total:
         return Flow(tuple(start), (), (), "No conditions")

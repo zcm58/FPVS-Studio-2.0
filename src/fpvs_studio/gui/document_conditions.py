@@ -56,6 +56,7 @@ from fpvs_studio.core.task_models import (
     TaskModule,
     task_requires_text_alignment_schema,
 )
+from fpvs_studio.core.trigger_codes import SESSION_MARKERS
 from fpvs_studio.core.validation import validate_attentional_blink_condition
 from fpvs_studio.gui.document_support import (
     ConditionStimulusRow,
@@ -258,6 +259,7 @@ class DocumentConditionMixin:
 
     def _next_condition_trigger(self, *, preferred: int = 1) -> int:
         used = {c.trigger_code for c in self._project.conditions}
+        used.update(SESSION_MARKERS)
         used.add(self._project.settings.triggers.oddball_trigger_code)
         for modifier in self._project.condition_modifiers:
             masking = modifier.masking

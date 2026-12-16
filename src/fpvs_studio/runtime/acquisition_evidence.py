@@ -14,6 +14,7 @@ from fpvs_studio.core.execution import (
     AcquisitionRunEvidence,
     ParticipantMetadata,
     RunExecutionSummary,
+    SessionMarker,
     TriggerRecord,
 )
 from fpvs_studio.core.paths import resolve_project_relative_path
@@ -26,8 +27,10 @@ from fpvs_studio.core.project_config import (
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.serialization import write_json_file
 from fpvs_studio.core.session_plan import SessionPlan
+from fpvs_studio.core.trigger_codes import SESSION_MARKERS
 from fpvs_studio.runtime.recording import recording_snapshot
 from fpvs_studio.runtime.study_handoff import capture_study_run
+from fpvs_studio.runtime.triggers import LoggedTriggerBackend, TriggerEmissionError
 
 
 class AcquisitionEvidenceRecorder:
@@ -113,6 +116,28 @@ class AcquisitionEvidenceRecorder:
         if self.evidence is not None and self.path is not None:
             self.evidence.updated_at_utc = datetime.now(timezone.utc)
             write_json_file(self.path, self.evidence)
+
+    def mark_session(self, backend: LoggedTriggerBackend, code: int) -> None:
+        evidence = self.evidence
+        if evidence is None or evidence.recording.effective_backend == "null":
+            return
+        if evidence.session_markers is None:
+            evidence.session_markers = []
+        if any(marker.code == code for marker in evidence.session_markers):
+            return
+        marker = SessionMarker(
+            code=code, label=SESSION_MARKERS[code], backend_name=backend.backend_name,
+            attempted_at_utc=datetime.now(timezone.utc), status="sent",
+        )
+        evidence.session_markers.append(marker)
+        try:
+            backend.send_session_marker(code)
+        except TriggerEmissionError as error:
+            marker.status = "error"
+            marker.message = str(error)
+            raise
+        finally:
+            self._write()
 
     def start_run(self, run_id: str, trigger_start_index: int) -> None:
         if self.evidence is None:

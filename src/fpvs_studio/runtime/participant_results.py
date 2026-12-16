@@ -148,6 +148,8 @@ def capture_participant_results(
                            if field in _RESPONSE_FIELDS} for response in run.task_responses],
         } for run in summary.run_results],
     }
+    if plan.continuation:
+        payload["continuation"] = plan.continuation.model_dump(mode="json")
     with project_reporting_lock(project_root):
         path = resolve_project_relative_path(project_root, f"{_DIRECTORY}/{key}.json")
         if path.is_file():

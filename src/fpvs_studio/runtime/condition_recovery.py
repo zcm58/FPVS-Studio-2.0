@@ -5,6 +5,8 @@ from __future__ import annotations
 import errno
 import hashlib
 import logging
+import os
+import re
 import stat
 import sys
 from collections.abc import Iterator
@@ -13,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event
 from typing import BinaryIO, Literal, TypeVar
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -23,8 +25,8 @@ from fpvs_studio.core.paths import (
     resolve_project_relative_path,
     to_project_relative_posix,
 )
-from fpvs_studio.core.serialization import write_json_file
-from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan
+from fpvs_studio.core.serialization import atomic_text_write, model_to_json, write_json_file
+from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan, VisitContinuation
 from fpvs_studio.core.study_lifecycle import read_study
 from fpvs_studio.core.study_versions import _asset_stamp, current_version
 
@@ -73,6 +75,19 @@ class InterruptedCondition:
     updated_at: datetime
     acknowledged_at: datetime | None = None
     protocol_version_id: str | None = None
+    stopped: bool = False
+    continuation: VisitContinuation | None = None
+    resume_index: int | None = None
+    successor: str | None = None
+    plan_sha256: str | None = None
+    accessible_colors: bool = False
+
+    @property
+    def can_continue(self) -> bool:
+        return bool(
+            self.can_rerun and self.protocol_version_id and self.resume_index is not None
+            and self.successor is None and self.status == "interrupted"
+        )
 
 
 @dataclass(frozen=True)
@@ -122,7 +137,10 @@ class _Checkpoint(BaseModel):
     participant_number: str
     participant_session_number: int | None = None
     session_id: str
-    state: Literal["running", "completed", "cancelled", "interrupted"] = "running"
+    state: Literal["running", "completed", "cancelled", "interrupted", "stopped"] = "running"
+    plan_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    continuation: VisitContinuation | None = None
+    accessible_colors: bool = False
     stage: RecoveryStage = "setup"
     current_run_id: str | None = None
     completed_run_ids: list[str] = Field(default_factory=list)
@@ -175,6 +193,33 @@ def _unlock(stream: BinaryIO) -> None:
         fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
+def _child_id(parent: str) -> str:
+    # The exclusive lifetime lock doubles as a permanent, single-successor claim.
+    return uuid5(UUID(parent), "fpvs-studio-continuation-v1").hex
+
+
+def _resume_index(checkpoint: _Checkpoint) -> int | None:
+    """Require a contiguous finished prefix. Playback alone does not finish post-tasks."""
+    ids = [run.run_id for run in checkpoint.runs]
+    started = checkpoint.started_run_ids
+    done = checkpoint.completed_run_ids
+    if (not checkpoint.plan_sha256 or not checkpoint.participant_session_number
+            or checkpoint.stage == "finalizing" or not ids
+            or started != ids[:len(started)] or done != ids[:len(done)]
+            or checkpoint.current_run_id != (started[-1] if started else None)):
+        return None
+    if checkpoint.stage == "setup":
+        return 0 if not started else None
+    if not started:
+        return None
+    if checkpoint.stage in ("feedback", "between_conditions"):
+        return len(done) if done == started and len(done) < len(ids) else None
+    if checkpoint.stage in ("armed", "transition", "playback", "pre_condition", "post_condition"):
+        if done == started[:-1] or checkpoint.stage == "post_condition" and done == started:
+            return len(started) - 1
+    return None
+
+
 class ConditionRecoveryRecorder:
     """Persist recording recovery at safe boundaries under an OS lifetime lock.
 
@@ -189,8 +234,10 @@ class ConditionRecoveryRecorder:
         participant_number: str,
         participant_session_number: int | None,
         enabled: bool = True,
+        accessible_colors: bool = False,
     ) -> None:
-        self.execution_id = uuid4().hex
+        link = plan.continuation
+        self.execution_id = _child_id(link.parent_execution_id) if link else uuid4().hex
         self._path: Path | None = None
         self._stream: BinaryIO | None = None
         self._locked = False
@@ -200,6 +247,8 @@ class ConditionRecoveryRecorder:
             participant_number=participant_number,
             participant_session_number=participant_session_number,
             session_id=plan.session_id,
+            continuation=link,
+            accessible_colors=accessible_colors,
             runs=[
                 _Run(
                     run_id=entry.run_id,
@@ -216,13 +265,20 @@ class ConditionRecoveryRecorder:
             f"{_DIRECTORY}/{self.execution_id}.json",
         )
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        if self._path.exists():
+            raise ValueError("This session already has a continuation.")
         self._stream = self._path.with_suffix(".lock").open("x+b")
         try:
             self._stream.write(b"0")
             self._stream.flush()
             _lock(self._stream)
             self._locked = True
-            write_json_file(self._path.with_suffix(".plan.json"), plan)
+            snapshot = self._path.with_suffix(".plan.json")
+            # Match write_json_file's native newlines. Hash the exact intended bytes
+            # before publishing, without reopening an externally replaceable file.
+            payload = model_to_json(plan).replace("\n", os.linesep)
+            self.checkpoint.plan_sha256 = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+            atomic_text_write(snapshot, payload, newline="")
             self._write()
         except BaseException:
             self.close()
@@ -233,11 +289,16 @@ class ConditionRecoveryRecorder:
         if self._path is not None:
             write_json_file(self._path, self.checkpoint)
 
-    def start_run(self, run_id: str, *, playback_armed: bool = False) -> None:
+    def start_run(
+        self, run_id: str, *, playback_armed: bool = False, has_pre_tasks: bool = True,
+    ) -> None:
         self.checkpoint.current_run_id = run_id
         if run_id not in self.checkpoint.started_run_ids:
             self.checkpoint.started_run_ids.append(run_id)
-        self.stage("armed" if playback_armed else "pre_condition")
+        if playback_armed:
+            self.stage("armed")
+        else:
+            self.stage("pre_condition" if has_pre_tasks else "transition")
 
     def stage(self, stage: RecoveryStage) -> None:
         self.checkpoint.stage = stage
@@ -246,9 +307,9 @@ class ConditionRecoveryRecorder:
     def playback_finished(self, run_id: str, *, aborted: bool) -> None:
         if not aborted and run_id not in self.checkpoint.completed_run_ids:
             self.checkpoint.completed_run_ids.append(run_id)
-        self.stage("post_condition")
+        self.stage("playback" if aborted else "post_condition")
 
-    def finish(self, state: Literal["completed", "cancelled", "interrupted"]) -> None:
+    def finish(self, state: Literal["completed", "cancelled", "interrupted", "stopped"]) -> None:
         self.checkpoint.state = state
         self._write()
         if self._path is not None and state in {"completed", "cancelled"}:
@@ -289,11 +350,14 @@ def _bounded_read(
     model: type[_Model],
     *,
     limit: int = 32 * 1024 * 1024,
+    expected_sha256: str | None = None,
 ) -> _Model:
     with path.open("rb") as stream:
         payload = stream.read(limit + 1)
     if len(payload) > limit:
         raise ValueError("Recovery record exceeds its size limit.")
+    if expected_sha256 and hashlib.sha256(payload).hexdigest() != expected_sha256:
+        raise ValueError("Saved schedule differs from the original recording.")
     return model.model_validate_json(payload)
 
 
@@ -312,6 +376,8 @@ def _original_plan_candidates(
         project_root, f"{_DIRECTORY}/{source.execution_id}.plan.json"
     )
     dedicated = path.exists()
+    if not dedicated and isinstance(source, _Checkpoint) and source.plan_sha256:
+        return
     candidates = [path] if dedicated else []
     runs = resolve_project_relative_path(project_root, "runs")
     if not candidates and runs.exists():
@@ -326,9 +392,14 @@ def _original_plan_candidates(
         yield checked, expected, not dedicated
 
 
-def _read_original_plan(path: Path) -> SessionPlan | None:
+def _read_original_plan(
+    path: Path, source: _Checkpoint | AcquisitionEvidence,
+) -> SessionPlan | None:
     try:
-        return _bounded_read(path, SessionPlan, limit=128 * 1024 * 1024)
+        return _bounded_read(
+            path, SessionPlan, limit=128 * 1024 * 1024,
+            expected_sha256=source.plan_sha256 if isinstance(source, _Checkpoint) else None,
+        )
     except (OSError, ValueError):
         return None
 
@@ -348,7 +419,7 @@ def _original_plan(
     project_root: Path, source: _Checkpoint | AcquisitionEvidence,
 ) -> SessionPlan | None:
     for path, expected, _legacy in _original_plan_candidates(project_root, source):
-        plan = _read_original_plan(path)
+        plan = _read_original_plan(path, source)
         if plan is not None and _original_plan_signature(plan) == expected:
             return plan
     return None
@@ -384,7 +455,7 @@ def _original_plan_available(
             if cached[1] == expected:
                 return True
             continue
-        plan = _read_original_plan(path)
+        plan = _read_original_plan(path, source)
         if plan is None:
             continue
         signature = _original_plan_signature(plan)
@@ -566,6 +637,32 @@ def query_condition_recovery(
                 if checkpoint.current_run_id is None
                 else next(run for run in runs if run.run_id == checkpoint.current_run_id)
             )
+            resume_index = _resume_index(checkpoint)
+            successor = None
+            if resume_index is not None:
+                child = _child_id(checkpoint.execution_id)
+                child_path = resolve_project_relative_path(
+                    project_root, f"{_DIRECTORY}/{child}.json",
+                )
+                if child_path.exists() or child_path.with_suffix(".lock").exists():
+                    successor = "Continuation claim present. Review the linked session."
+                    try:
+                        linked = _bounded_read(child_path, _Checkpoint, limit=1024 * 1024)
+                        if (linked.execution_id != child or not linked.continuation
+                                or linked.continuation.parent_execution_id
+                                != checkpoint.execution_id
+                                or linked.participant_number != checkpoint.participant_number
+                                or linked.project_id != checkpoint.project_id):
+                            raise ValueError("Invalid continuation identity.")
+                        state = linked.state
+                        if state == "running" and _inactive(project_root, child_path):
+                            state = "interrupted"
+                        visit = linked.participant_session_number
+                        successor = f"Continued in session {visit} ({state})."
+                        if not include_acknowledged:
+                            continue
+                    except (OSError, ValueError):
+                        warnings.append(f"Could not verify continuation {child}.")
             completed = tuple(checkpoint.completed_run_ids)
             not_started = tuple(
                 item.run_id for item in runs if item.run_id not in checkpoint.started_run_ids
@@ -591,6 +688,12 @@ def query_condition_recovery(
                     can_rerun=False,
                     evidence_path=to_project_relative_posix(project_root, path),
                     updated_at=checkpoint.updated_at,
+                    stopped=checkpoint.state == "stopped",
+                    resume_index=resume_index,
+                    successor=successor,
+                    plan_sha256=checkpoint.plan_sha256,
+                    accessible_colors=checkpoint.accessible_colors,
+                    continuation=checkpoint.continuation,
                 ), checkpoint,
             )
         except (OSError, ValueError):
@@ -712,7 +815,8 @@ def ensure_project_update_recovery_ready(
                 raise ValueError(busy)
         report = query_condition_recovery(project_root, include_acknowledged=True)
         check_cancel()
-        if any(record.can_rerun and record.acknowledged_at is None for record in report.records):
+        if any(record.can_rerun and record.acknowledged_at is None
+               and not record.successor for record in report.records):
             raise ValueError(busy)
         reviewed = {
             record.execution_id for record in report.records if record.acknowledged_at is not None
@@ -785,13 +889,13 @@ def acknowledge_condition_recovery(
         write_json_file(path, acknowledgement)
 
 
-def build_recovery_session_plan(
+def _reviewed_plan(
     project_root: Path,
     record: InterruptedCondition,
     *,
     allow_unverified: bool = False,
 ) -> SessionPlan:
-    """Select exactly one saved occurrence into a new session; never recompile it."""
+    """Recheck identity, lifetime and frozen snapshot before either recovery action."""
     current = next(
         (
             item
@@ -833,7 +937,14 @@ def build_recovery_session_plan(
     plan = _original_plan(project_root, source)
     if plan is None:
         raise ValueError("The original compiled session plan is unavailable.")
-    selected = next(entry for entry in plan.ordered_entries() if entry.run_id == current.run_id)
+    return plan
+
+
+def build_recovery_session_plan(
+    project_root: Path, record: InterruptedCondition, *, allow_unverified: bool = False,
+) -> SessionPlan:
+    plan = _reviewed_plan(project_root, record, allow_unverified=allow_unverified)
+    selected = next(entry for entry in plan.ordered_entries() if entry.run_id == record.run_id)
     return _single_occurrence_plan(plan, selected)
 
 
@@ -858,25 +969,20 @@ def _single_occurrence_plan(plan: SessionPlan, selected: SessionEntry) -> Sessio
         },
     )
     authored_flow = plan.authored_task_flow
-    schema = plan.schema_version
+    schema = _suffix_schema(plan, [entry])
     if authored_flow and {
         item.run_spec.scene_stream is not None for block in plan.blocks for item in block.entries
     } == {True, False}:
         # A standalone ordinary rerun lacks the masking group's closing page.
         if entry.run_spec.scene_stream is None:
             authored_flow = None
-        # Schema 1.9 requires a post-question context on at least one task.
-        # The mixed schedule otherwise uses 1.5 or earlier, including catches.
-        if schema == "1.9.0" and not any(
-            task.post_question_context is not None for task in entry.post_tasks
-        ):
-            schema = "1.5.0"
     recovered = plan.model_copy(
         deep=True,
         update={
             "schema_version": schema,
             "authored_task_flow": authored_flow,
             "session_id": f"recovery-{uuid4().hex}",
+            "continuation": None,
             "block_count": 1,
             "total_runs": 1,
             "blocks": [
@@ -885,3 +991,124 @@ def _single_occurrence_plan(plan: SessionPlan, selected: SessionEntry) -> Sessio
         },
     )
     return SessionPlan.model_validate(recovered.model_dump())
+
+
+def _suffix_schema(plan: SessionPlan, entries: list[SessionEntry]) -> str:
+    if plan.schema_version != "1.9.0" or any(
+        task.post_question_context for entry in entries for task in entry.post_tasks
+    ):
+        return plan.schema_version
+    if plan.ordering_policy == "saved_no_adjacent":
+        return "1.8.0"
+    if plan.randomization_seeds:
+        return "1.7.0"
+    return "1.6.0" if plan.ordering_policy else "1.5.0"
+
+
+def build_continuation_session_plan(
+    project_root: Path, record: InterruptedCondition,
+) -> SessionPlan:
+    """Start a separate visit at the first unfinished occurrence, without compiling."""
+    if not record.can_continue:
+        raise ValueError("No verified unfinished condition is available for continuation.")
+    source = _continuation_source(project_root, record.execution_id, record.protocol_version_id)
+    if (record.updated_at != source.updated_at or source.plan_sha256 != record.plan_sha256
+            or source.participant_number != record.participant_number
+            or source.participant_session_number != record.participant_session_number
+            or record.resume_index != _resume_index(source)
+            or source.continuation != record.continuation or source.stage != record.stage
+            or source.accessible_colors != record.accessible_colors):
+        raise ValueError("The recovery evidence changed. Refresh Interrupted Sessions.")
+    session_id = f"continuation-{source.execution_id}-{uuid4().hex}"
+    return _remaining_plan(project_root, source, session_id)
+
+
+def _continuation_source(root: Path, parent: str, version: object) -> _Checkpoint:
+    """Recheck just this execution. Never scan all visits on the launch path."""
+    if not re.fullmatch("[0-9a-f]{32}", parent):
+        raise ValueError("Invalid original execution.")
+    path = resolve_project_relative_path(root, f"{_DIRECTORY}/{parent}.json")
+    source = _bounded_read(path, _Checkpoint, limit=1024 * 1024)
+    child = resolve_project_relative_path(root, f"{_DIRECTORY}/{_child_id(parent)}.json")
+    active = current_version(root)
+    if (source.execution_id != parent or source.state not in ("stopped", "interrupted", "running")
+            or not _inactive(root, path) or child.exists() or child.with_suffix(".lock").exists()
+            or not version or active is None or active.version_id != version
+            or _frozen_protocol_version(root, source) != version):
+        raise ValueError("Original visit unavailable or changed. Refresh Interrupted Sessions.")
+    boundary = _resume_index(source)
+    if boundary is None:
+        raise ValueError("The original visit does not have a safe continuation boundary.")
+    receipt = _bounded_read(resolve_project_relative_path(
+        root, f"logs/acquisition/{parent}.acquisition-v1.json",
+    ), AcquisitionEvidence)
+    if (receipt.state == "completed" or receipt.recording.effective_backend == "null"
+            or receipt.execution_id != parent or receipt.project_id != source.project_id
+            or receipt.session_id != source.session_id
+            or receipt.participant_number != source.participant_number
+            or receipt.participant_session_number != source.participant_session_number
+            or any(run.state != "completed" for run in receipt.runs[:boundary])
+            or any(run.state != "not_started" for run in receipt.runs[len(source.started_run_ids):])
+            or [(run.run_id, run.condition_id, run.condition_name) for run in receipt.runs]
+            != [(run.run_id, run.condition_id, run.condition_name) for run in source.runs]):
+        raise ValueError("Original recording evidence does not match the stopped session.")
+    return source
+
+
+def _remaining_plan(root: Path, source: _Checkpoint, session_id: str) -> SessionPlan:
+    start = _resume_index(source)
+    visit = source.participant_session_number
+    plan = _original_plan(root, source)
+    if start is None or visit is None or plan is None or plan.continuation != source.continuation:
+        raise ValueError("The previous visit does not match the retained schedule.")
+    previous = plan.continuation
+    link = VisitContinuation(
+        parent_execution_id=source.execution_id, parent_visit=visit,
+        root_execution_id=previous.root_execution_id if previous else source.execution_id,
+        original_offset=start + (previous.original_offset if previous else 0),
+        repeat_tutorial=source.stage == "setup" and (not previous or previous.repeat_tutorial),
+    )
+    blocks: list[SessionBlock] = []
+    entries = plan.ordered_entries()[start:]
+    old_block = None
+    for index, original in enumerate(entries):
+        if original.global_order_index != start + index:
+            raise ValueError("Original occurrence numbers are inconsistent.")
+        if original.block_index != old_block:
+            old_block = original.block_index
+            blocks.append(SessionBlock(block_index=len(blocks)))
+        block = blocks[-1]
+        block.entries.append(original.model_copy(update={
+            "global_order_index": index, "block_index": block.block_index,
+            "index_within_block": len(block.entries),
+        }))
+        block.condition_order.append(original.condition_id)
+    result = plan.model_copy(update={
+        "session_id": session_id,
+        "continuation": link, "blocks": blocks, "total_runs": len(entries),
+        "block_count": len(blocks), "schema_version": _suffix_schema(plan, entries),
+        "authored_task_flow": plan.authored_task_flow if any(
+            entry.run_spec.scene_stream is not None for entry in entries
+        ) else None,
+    })
+    return SessionPlan.model_validate(result.model_dump())
+
+
+def verify_continuation(
+    root: Path, plan: SessionPlan, *, participant: str, visit: int | None,
+    version: object, accessible_colors: bool, recording: bool,
+) -> None:
+    link = plan.continuation
+    if link is None:
+        return
+    source = _continuation_source(root, link.parent_execution_id, version)
+    if (not recording or source.participant_number != participant
+            or visit is None or visit <= link.parent_visit
+            or source.accessible_colors != accessible_colors):
+        raise ValueError(
+            "Continuation requires the original participant, fixation color setting and "
+            "protocol, with a new recording visit and no existing continuation."
+        )
+    if (not re.fullmatch(f"continuation-{source.execution_id}-[0-9a-f]{{32}}", plan.session_id)
+            or plan != _remaining_plan(root, source, plan.session_id)):
+        raise ValueError("Continuation must use the entire unchanged remaining schedule.")

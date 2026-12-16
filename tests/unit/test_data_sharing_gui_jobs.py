@@ -1201,6 +1201,9 @@ def test_comparison_keeps_cohort_rules_separate_from_current_notice(state, messa
 
 
 def _document_launch_methods(namespace):
+    from fpvs_studio.core.trigger_codes import require_available_codes
+
+    namespace.setdefault("require_available_codes", require_available_codes)
     namespace.setdefault("nullcontext", nullcontext)
     namespace.setdefault("sys", SimpleNamespace(platform="win32"))
     repository = Path(__file__).resolve().parents[2]

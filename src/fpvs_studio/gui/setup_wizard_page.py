@@ -42,6 +42,7 @@ from fpvs_studio.core.session_ordering import (
     condition_presentation_counts,
     session_presentation_count,
 )
+from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, reserved_assignments
 from fpvs_studio.core.validation import condition_fixation_guidance
 from fpvs_studio.gui.assets_pages import AssetsPage
 from fpvs_studio.gui.attentional_blink_character_size import AttentionalBlinkCharacterSizeEditor
@@ -1433,6 +1434,10 @@ class SetupWizardPage(QWidget):
             if fixation.participant_tutorial_enabled
             else "Off"
         )
+        if tutorial == "On" and fixation.tutorial:
+            tutorial = fixation.tutorial.summary()
+        if conditions and all(condition.special_condition for condition in conditions):
+            tutorial = "Off (detection only)"
         if masking_project:
             tutorial = "Off (masking uses its own instructions)"
             response = "Accuracy tracking: Off for native masking"
@@ -1660,6 +1665,8 @@ class SetupWizardPage(QWidget):
         if not conditions:
             return "Add at least one condition"
         sets = {item.set_id: item for item in self._document.project.stimulus_sets}
+        if conflicts := reserved_assignments(self._document.project):
+            return f"{next(iter(conflicts))}. {RESERVED_CODE_MESSAGE}"
         missing = _first_missing_sources(self._document, conditions)
         for condition in conditions:
             if not is_guided_trigger_code(condition.trigger_code):

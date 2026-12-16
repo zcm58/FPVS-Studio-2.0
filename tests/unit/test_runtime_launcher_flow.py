@@ -1459,3 +1459,53 @@ def test_session_runtime_metadata_aggregates_two_conditions_conservatively() -> 
     assert metadata.condition_cache_cleanup_failure_count == 2
     assert metadata.keyboard_backend == "mixed"
     assert metadata.fixation_rt_scoring_source == "mixed"
+
+
+def test_custom_tutorial_rounds_repeat_and_frozen_plan(
+    multi_condition_project, multi_condition_project_root,
+):
+    from fpvs_studio.core.models import TutorialCross, TutorialSettings
+    from fpvs_studio.engines.base import TaskEngineInput
+
+    project, root = multi_condition_project, multi_condition_project_root
+    fixation = project.settings.fixation_task
+    fixation.enabled = fixation.accuracy_task_enabled = fixation.participant_tutorial_enabled = True
+    before = compile_session_plan(project, refresh_hz=60, project_root=root, random_seed=99)
+    assert "tutorial" not in before.ordered_entries()[0].run_spec.fixation.model_dump()
+    fixation.tutorial = TutorialSettings(
+        rounds=2, allow_repeat=True, instructions="Watch closely.",
+        cross=TutorialCross(default_color="#112233", target_color="#ABCDEF",
+                            cross_size_px=41, line_width_px=5),
+    )
+    plan = compile_session_plan(project, refresh_hz=60, project_root=root, random_seed=99)
+    plan = type(plan).model_validate_json(plan.model_dump_json())
+    for old, new in zip(before.ordered_entries(), plan.ordered_entries(), strict=True):
+        assert old.run_spec.fixation_events == new.run_spec.fixation_events
+        assert old.run_spec.trigger_events == new.run_spec.trigger_events
+        assert old.run_spec.stimulus_sequence == new.run_spec.stimulus_sequence
+        assert new.run_spec.fixation.cross_size_px == fixation.cross_size_px
+    outputs = {}
+    choices = iter(["r", "gamepad-continue"])
+
+    class Engine(StubEngine):
+        def render_task_step(self, step, project_root):
+            assert step.step_id == "repeat"
+            return TaskEngineInput(key=next(choices))
+
+        def run_fixation_tutorial_attempt(self, spec, **kwargs):
+            assert spec.fixation.cross_size_px == 41
+            return super().run_fixation_tutorial_attempt(spec, **kwargs)
+
+    register_engine("custom-tutorial", lambda: Engine(outputs))
+    try:
+        summary = launch_session(
+            root, plan, participant_number=PARTICIPANT_NUMBER,
+            launch_settings=LaunchSettings(experiment_test_mode=True, serial_enabled=False,
+                                           engine_name="custom-tutorial"),
+        )
+    finally:
+        unregister_engine("custom-tutorial")
+    assert not summary.aborted
+    assert outputs["tutorial_fixation_colors"] == [("#112233", "#ABCDEF")] * 9
+    assert outputs["transitions"][0]["body"].startswith("Watch closely.")
+    assert outputs["run_ids"] == [entry.run_id for entry in plan.ordered_entries()]

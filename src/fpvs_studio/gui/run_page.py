@@ -328,6 +328,11 @@ class ParticipantNumberDialog(QDialog):
         layout.addWidget(self.demographics_error)
         layout.addWidget(self.manual_removed_electrodes_label)
         layout.addWidget(self.manual_removed_electrodes_edit)
+        if not preview:
+            stop_hint = QLabel("Press Escape during recording to stop. Review Interrupted Sessions "
+                               "before continuing.", self)
+            stop_hint.setWordWrap(True)
+            layout.addWidget(stop_hint)
         layout.addWidget(self.button_box)
         if preview:
             participant_number_label.hide()
@@ -1163,6 +1168,8 @@ class RunPage(QWidget):
                 "Completed Conditions: "
                 f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
                 f"{output_line}\n\n"
+                + ("Review remaining conditions in View > Interrupted Sessions.\n"
+                   if not self._document.local_testing_enabled else "")
                 + "Review saved results with View > Open Participant Results Workbook."
                 + pending,
             )

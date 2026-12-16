@@ -12,7 +12,7 @@ Phase 4 introduces the first real execution path from `SessionPlan` to PsychoPy.
 | Task and contract | Source owner | Regression coverage |
 | --- | --- | --- |
 | [Measure playback cadence](#playback-cadence-reporting) and export it per run | [Flip-time calculation](../src/fpvs_studio/engines/psychopy_timing.py) · [Session export](../src/fpvs_studio/runtime/session_export.py) | [Complete and incomplete flip timing](../tests/unit/test_psychopy_engine.py) · [Full and compact exports, legacy history](../tests/unit/test_runtime_launcher_export.py) |
-| [Recover an interrupted condition](#interrupted-condition-recovery) | [Checkpoint, discovery and rerun logic](../src/fpvs_studio/runtime/condition_recovery.py) | [Interrupted vs. completed runs, locks and acknowledgements](../tests/unit/test_condition_recovery.py) |
+| [Recover an interrupted condition](#interrupted-condition-recovery) | [Checkpoints, continuation and rerun logic](../src/fpvs_studio/runtime/condition_recovery.py) | [Interrupted vs. completed runs, locks and acknowledgements](../tests/unit/test_condition_recovery.py) |
 | [Export the completed study to Toolbox](PROJECT_CONFIG.md#whole-study-handoff) | [Session acquisition evidence](../src/fpvs_studio/runtime/acquisition_evidence.py) · [Study handoff writer](../src/fpvs_studio/runtime/study_handoff.py) | [Multiple visits, historical sessions and missing evidence](../tests/unit/test_whole_study_handoff.py) |
 
 ## Ownership split
@@ -65,7 +65,7 @@ SessionPlan
   -> engine.open_session(...)
   -> verify active fullscreen resolution against the configured intended display
   -> if fixation accuracy and the participant tutorial are enabled:
-       -> run the tutorial once, before the first condition-start screen
+       -> run configured practice before the first condition-start screen
   -> for each SessionEntry in order:
        -> execute compiled pre-condition task modules, if any
        -> engine.show_transition_screen(..., continue_key="space")
@@ -272,7 +272,7 @@ The PsychoPy implementation:
   detection failure is warning-only because PsychoPy still resolves the actual size
 - reports the active window resolution so runtime can block configured visual-angle
   playback when the current display resolution differs from the intended test resolution
-- shows Space-required condition-start screens and one final `All done!` / participant-
+- shows manual Continue condition-start screens and one final `All done!` / participant-
   thanks screen after every condition has completed; transition headings always use
   generic `Condition X of Y` numbers while authored condition names stay in runtime
   artifacts
@@ -403,6 +403,22 @@ delay are mapped into runtime-only launch options. They are not stored in `RunSp
 `bytes([code])`, where event codes are `1` through `255`. Code `0` is reserved for
 manual reset, and manual reset is disabled by default because the BioSemi USB Trigger
 Interface auto-resets markers.
+
+Studio reserves two session-level codes on every recording transport. The
+standard oddball remains 55. A linked continuation sends **59** once after
+display verification, before participant activity. An orderly early stop
+sends **58** once after playback yields control, including a stop on a
+navigation screen. A second interrupted visit can therefore have both, in
+that order. Ordinary starts, normal completion and standalone rerun starts
+have no boundary marker. Test and Pilot produce neither marker.
+
+Session writes drain pending output outside stimulus presentation. They do
+not add frames, change the compiled schedule or consume run trigger indices.
+The acquisition receipt records local attempts separately from the per-run
+trigger log. Treat a send error as a recording failure. Do not retry a
+failed pulse or infer a stop from the last oddball. Process death, power
+loss and disconnected hardware can leave no recorded boundary. Verify the
+two codes and intervening idle state in a saved lab recording.
 
 Configured serial failures do not silently fall back to null output. Missing `pyserial`,
 COM open failures, and write failures surface as runtime errors before or during
@@ -1136,9 +1152,11 @@ Scoring semantics for the fixation accuracy task:
 - first valid response in-window counts as the target hit
 - responses outside open windows are false alarms
 - mean RT is computed from hits only
-- the optional participant tutorial runs once before the first condition when enabled
-  in setup, and disabling it preserves the direct-to-condition launch flow
-- tutorial practice requires three total successful detections; missed attempts do not
+- the optional tutorial runs before the first condition. Older projects retain
+  one round. Configured rounds and optional R repeats reset hits, misses and
+  reaction times per round. A researcher override exits the whole tutorial.
+  The configured response key, window and accessibility override still apply
+- each tutorial round requires three successful detections. Missed attempts do not
   reset prior hits
 - after five missed tutorial attempts, runtime shows a participant reminder to watch
   the center cross and press Space when the cross changes colors
@@ -1472,6 +1490,11 @@ Per run, full export mode:
 
 ### Interrupted condition recovery
 
+The checkpoint and acquisition receipt determine the continuation, even if
+the receiver missed a session marker. A frozen schedule using 58 or 59 for
+stimuli cannot be replayed. Preserve that evidence and start a new reviewed
+visit with corrected codes. Editing the setup cannot repair a frozen plan.
+
 `runtime/condition_recovery.py` writes a separate project-local checkpoint beneath
 `logs/.condition-recovery/` for each recording session, independently of crash-report
 consent, registration and network delivery. Before presentation it saves the frozen
@@ -1489,15 +1512,46 @@ for review. These exclusions apply on Windows and macOS without changing saved f
 At safe boundaries the snapshot records the exact run occurrence, original ordinal,
 condition, participant/visit, completed playback runs and runs not yet reached. Stages
 distinguish pre-condition tasks, transition, playback, post-condition tasks, feedback,
-between-condition screens and finalization. Native authored scenes instead persist
+between-condition screens and finalization. Ordinary entries without pre-tasks
+start at transition. Between-condition checkpoints are needed only before
+block breaks and the completion screen. The feedback checkpoint already
+establishes the same safe boundary for adjacent entries. Native authored scenes persist
 an `armed` intent before pre-condition tasks and perform no recovery writes between
 those tasks and playback returning. An interrupted `armed` record cannot distinguish
 pre-condition tasks from playback or establish that frame zero was presented. This
 preserves the timed fixation-to-frame-zero boundary. A completed playback followed by a later
-task or feedback failure is explicitly reported as completed playback. Ordinary Escape
-cancellation and successful sessions are excluded from interruption notices. Large
-duplicate plan snapshots are retired after those terminal outcomes; interrupted plans
-and their evidence remain available for review.
+task or feedback failure is explicitly reported as completed playback. A verified desktop
+recording retains early Escape as `stopped` and preserves the aborted session,
+partial answers and acquisition receipt. Direct callers retain cancellation
+unless they opt into `retain_stopped_session` or are continuing a visit.
+Completed and cancelled visits retire duplicate plan snapshots.
+
+Linked continuation requires an inactive versioned recording checkpoint with
+a SHA-256 match to the saved plan. Hash the intended UTF-8 bytes before
+the atomic save. Check the same bounded bytes used for parsing on recovery.
+Validate the acquisition identity and
+completed prefix, study, protocol, participant, accessible fixation choice and
+new visit number. The desktop also verifies working media against launch
+digests. Never recompile or resolve seeds. A gap in started or completed IDs,
+a changed receipt or plan, or finalization without remaining work cannot
+authorize a continuation.
+
+The first unconfirmed occurrence restarts with all of its pre-tasks, playback
+and post-tasks. This includes an interrupted post-task even after all frames
+were shown. Feedback and between-condition stages commit the occurrence for
+this purpose. A stop in tutorial setup repeats practice. Later visits do not
+repeat completed setup, create a new counting baseline or infer a baseline
+ratio from another recording. Each recording counts only its own rows.
+
+The child execution ID derives from the parent's UUID. Exclusive creation of
+its lifetime lock prevents two linked successors. A stale claim with missing
+evidence requires review. Interrupted children can themselves be continued.
+Automatic notices follow the newest interruption. Manual history retains each
+link, and acknowledgements remain independent. Full plans, checkpoints and
+private participant results identify the parent and original offset. The
+session ID `continuation-<parent execution>-<new UUID>` carries the link in
+existing CSV and handoff formats. Continuations do not create a shared
+whole-session report. A separate single-condition rerun never consumes the link.
 
 Explicit operator acknowledgement is separate from completion or cancellation.
 `acknowledge_condition_recovery` atomically writes versioned records under
@@ -1790,7 +1844,7 @@ In session mode:
   is always `false`; runtime control flow does not read it
 - GUI launch fixes PsychoPy playback to fullscreen presentation
 - session order is randomized within each block using the current random order seed
-- every condition waits for the participant to press Space before playback starts
+- ordinary start gates wait for Space or the mapped Continue button
 - recording launches use the resolved project or computer-default transport, with
   BioSemi's port and baud rate owned by the project. The [trigger contract](#trigger-behavior)
   defines the oddball code and explicit override

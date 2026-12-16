@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -21,6 +22,7 @@ from fpvs_studio.gui.components import (
     SectionCard,
     SetupMetricStrip,
     configure_setup_form,
+    mark_secondary_action,
 )
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.window_helpers import (
@@ -37,7 +39,8 @@ _PARTICIPANT_TUTORIAL_TOOLTIP = (
 _REPEAT_PARTICIPANT_SESSIONS_TOOLTIP = (
     "Let a participant return using the same participant number for Session 2,\n"
     "Session 3, and later visits. Each visit has separate results.\n"
-    "Previous session data is preserved.\n\n"
+    "Previous session data is preserved.\n"
+    "Enable before collection to continue a stopped visit from Interrupted Sessions.\n\n"
     "When off, a participant number with an earlier session cannot be used\n"
     "again in this project. This does not change condition repeats within a session."
 )
@@ -203,7 +206,15 @@ class ProjectOverviewEditor(QWidget):
         experiment_layout.addRow("Experiment Category", self.experiment_category_value)
         configure_setup_form(experiment_layout, stacked=True)
         setup_layout.addLayout(experiment_layout)
-        setup_layout.addWidget(self.participant_tutorial_checkbox)
+        tutorial = QHBoxLayout()
+        tutorial.addWidget(self.participant_tutorial_checkbox)
+        self.edit_tutorial = QPushButton("Edit…", self)
+        self.edit_tutorial.setAccessibleName("Edit participant tutorial")
+        mark_secondary_action(self.edit_tutorial)
+        self.edit_tutorial.clicked.connect(self._edit_tutorial)
+        tutorial.addWidget(self.edit_tutorial)
+        tutorial.addStretch()
+        setup_layout.addLayout(tutorial)
         setup_layout.addWidget(self.repeat_participant_sessions_checkbox)
         setup_layout.addStretch(1)
         self.structure = SetupMetricStrip(object_name="project_structure", parent=self)
@@ -221,6 +232,7 @@ class ProjectOverviewEditor(QWidget):
         QWidget.setTabOrder(self.project_description_edit, self.participant_tutorial_checkbox)
         QWidget.setTabOrder(self.participant_tutorial_checkbox,
                            self.repeat_participant_sessions_checkbox)
+        QWidget.setTabOrder(self.repeat_participant_sessions_checkbox, self.edit_tutorial)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -261,6 +273,7 @@ class ProjectOverviewEditor(QWidget):
                 project.settings.fixation_task.participant_tutorial_enabled
             )
         self.participant_tutorial_checkbox.setEnabled(project.settings.fixation_task.show_cross)
+        self.edit_tutorial.setEnabled(project.settings.fixation_task.show_cross)
         with QSignalBlocker(self.repeat_participant_sessions_checkbox):
             self.repeat_participant_sessions_checkbox.setChecked(
                 project.settings.allow_repeated_participant_sessions
@@ -298,6 +311,11 @@ class ProjectOverviewEditor(QWidget):
         except Exception as error:  # pragma: no cover - exercised via GUI tests
             _show_error_dialog(self, "Project Description Error", error)
             self.refresh()
+
+    def _edit_tutorial(self) -> None:
+        from fpvs_studio.gui.tutorial_dialog import TutorialDialog
+
+        TutorialDialog(self._document, self).exec()
 
     def _apply_participant_tutorial_enabled(self) -> None:
         enabled = self.participant_tutorial_checkbox.isChecked()

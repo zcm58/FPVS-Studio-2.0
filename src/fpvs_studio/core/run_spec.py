@@ -33,6 +33,7 @@ from fpvs_studio.core.models import (
     RandomizationAlgorithmVersion,
     RandomizationModes,
     RandomizationSeeds,
+    TutorialSettings,
     validate_color,
     validate_presentation_text_color,
     validate_project_relative_path,
@@ -256,6 +257,7 @@ class FixationStyleSpec(FPVSBaseModel):
     show_cross: bool = True
     accuracy_task_enabled: bool = False
     participant_tutorial_enabled: bool = False
+    tutorial: TutorialSettings | None = None
     default_color: str
     target_color: str
     response_key: str = "space"
@@ -265,6 +267,13 @@ class FixationStyleSpec(FPVSBaseModel):
     line_width_px: int = Field(gt=0)
     target_duration_frames: int = Field(ge=0)
     realized_target_count: int = Field(default=0, ge=0)
+
+    @model_serializer(mode="wrap")
+    def serialize_style(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.tutorial is None:
+            data.pop("tutorial", None)
+        return data
 
     @field_validator("default_color", "target_color")
     @classmethod

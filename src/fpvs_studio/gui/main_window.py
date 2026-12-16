@@ -30,7 +30,6 @@ from PySide6.QtWidgets import (
 from shiboken6 import delete as delete_qobject
 from shiboken6 import isValid
 
-from fpvs_studio import __version__
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.models import DisplaySettings, ProjectFile
 from fpvs_studio.core.paths import logs_dir
@@ -45,6 +44,7 @@ from fpvs_studio.core.project_bundle import (
 )
 from fpvs_studio.core.project_config_storage import PROJECT_CONFIG_SUFFIX, project_config_filename
 from fpvs_studio.gui import folder_actions
+from fpvs_studio.gui.about_dialog import AboutDialog
 from fpvs_studio.gui.action_palette import ActionEntry, ActionPaletteDialog
 from fpvs_studio.gui.attentional_blink_data_dialog import AttentionalBlinkDataDialog
 from fpvs_studio.gui.bundle_export_dialog import BundleExportOptionsDialog
@@ -97,6 +97,7 @@ from fpvs_studio.gui.workers import BackgroundTask, ProgressSignalBridge, Progre
 from fpvs_studio.preprocessing.models import StimulusManifest
 from fpvs_studio.runtime.condition_recovery import (
     InterruptedCondition,
+    build_continuation_session_plan,
     build_recovery_session_plan,
     build_replacement_session_plan,
 )
@@ -245,6 +246,7 @@ class StudioMainWindow(QMainWindow):
                 or self._project_update_reload_failed
             ),
             rerun=self._launch_recovered_condition,
+            continue_session=lambda record: self._launch_recovered_condition(record, resume=True),
             show_error=lambda error: _show_error_dialog(self, "Recovery Check Failed", error),
             current_condition_ids=lambda: frozenset(
                 condition.condition_id for condition in self.document.ordered_conditions()
@@ -857,7 +859,7 @@ class StudioMainWindow(QMainWindow):
             ActionEntry(self.tutorials_action, "Help", "help tutorials getting started"),
             ActionEntry(self.report_bug_action, "Help", "help bug support issue"),
             ActionEntry(self.request_feature_action, "Help", "help suggestion feedback"),
-            ActionEntry(self.about_action, "Help", "version information"),
+            ActionEntry(self.about_action, "Help", "version information EEG trigger codes markers"),
         )
 
     def _action_palette_available(self) -> bool:
@@ -1187,14 +1189,9 @@ class StudioMainWindow(QMainWindow):
         QDesktopServices.openUrl(QUrl(_TUTORIALS_URL))
 
     def show_about_dialog(self) -> None:
-        QMessageBox.information(
-            self,
-            "About FPVS Studio",
-            (
-                f"FPVS Studio version {__version__} was developed by Zack Murphy, "
-                "Neural Engineering Research Division, Mississippi State University"
-            ),
-        )
+        dialog = AboutDialog(self.document.project, self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
 
     def show_experiment_version_history(self) -> None:
         self._study_versions.show_history()
@@ -1378,23 +1375,47 @@ class StudioMainWindow(QMainWindow):
         preferred_refresh = self.document.project.settings.display.preferred_refresh_hz
         return float(preferred_refresh if preferred_refresh is not None else 60.0)
 
-    def _launch_recovered_condition(self, record: InterruptedCondition) -> None:
-        """Launch one frozen occurrence through the ordinary recording/visit safeguards."""
+    def _launch_recovered_condition(
+        self, record: InterruptedCondition, *, resume: bool = False,
+    ) -> None:
+        """Choose the recording display for a rerun or linked continuation."""
         if (
             not self.isVisible() or self.is_launch_busy()
             or self._bundle_import_processing_active or self._project_update_reload_failed
             or self._trigger_tester is not None
         ):
             return
+        if resume:
+            if not record.can_continue or record.resume_index is None:
+                return
+            if QMessageBox.question(
+                self, "Continue Session",
+                f"Start a new recording for participant {record.participant_number} linked to "
+                f"session {record.participant_session_number}?\n\n"
+                f"{record.total_runs - record.resume_index} conditions remain. An unfinished "
+                "condition repeats from the beginning, including any completed tasks and "
+                "stimulus playback. Keep the previous recording and start a separate file.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+
+        def proceed(name: str | None) -> None:
+            if resume:
+                self._launch_recovered_condition_on_display(record, name, resume=True)
+            else:
+                self._launch_recovered_condition_on_display(record, name)
+
         choose_experiment_display(
             self, lambda name: check_windows_refresh(
-                self, lambda: self._launch_recovered_condition_on_display(record, name),
+                self, lambda: proceed(name),
                 display_device_name=name,
             ),
         )
 
     def _launch_recovered_condition_on_display(
         self, record: InterruptedCondition, display_device_name: str | None,
+        *, resume: bool = False,
     ) -> None:
         if (
             not self.isVisible() or self.is_launch_busy()
@@ -1403,12 +1424,22 @@ class StudioMainWindow(QMainWindow):
         ):
             return
         try:
+            if resume:
+                if not record.can_continue:
+                    raise DocumentError("Reopen Interrupted Sessions to check the remaining order.")
+                if blocker := self.document.companion_blocker():
+                    raise DocumentError(blocker)
             if self.document.local_testing_enabled:
                 raise DocumentError(
                     "Turn off Experiment Test Mode and Pilot Study Mode before re-running "
                     "an interrupted participant condition."
                 )
             if not self.document.project.settings.allow_repeated_participant_sessions:
+                if resume:
+                    raise DocumentError(
+                        "A linked visit requires Allow repeat participant sessions in the "
+                        "original protocol. Editing the protocol invalidates frozen recovery."
+                    )
                 raise DocumentError(
                     "Enable Allow repeat participant sessions in Setup > Project to save "
                     "the re-run as a new visit. The interrupted visit will be preserved."
@@ -1447,13 +1478,24 @@ class StudioMainWindow(QMainWindow):
             self, manual_removed_electrodes=self.document.project.manual_removed_electrodes,
             demographics_questions=self.document.project.demographics_questions,
         )
-        dialog.setWindowTitle("Re-run Condition — Confirm Participant Details")
+        dialog.setWindowTitle(
+            "Continue Session — Confirm Participant Details" if resume
+            else "Re-run Condition — Confirm Participant Details"
+        )
         dialog.participant_number_edit.setText(record.participant_number)
         dialog.participant_number_edit.setReadOnly(True)
         if dialog.exec() != int(dialog.DialogCode.Accepted):
             return
         details = dialog.participant_details
         try:
+            if resume and (
+                details.participant_number != record.participant_number
+                or bool(details.participant_metadata and details.participant_metadata.colorblind)
+                != record.accessible_colors
+            ):
+                raise DocumentError(
+                    "Confirm the original participant and color vision setting before continuing."
+                )
             self.document.update_manual_removed_electrodes(
                 details.participant_number, details.manual_removed_electrodes,
             )
@@ -1470,7 +1512,9 @@ class StudioMainWindow(QMainWindow):
         def launch() -> LaunchTaskResult:
             ordinal = self.document.next_participant_session_number(details.participant_number)
             replacement_source = None
-            if record.can_rerun:
+            if resume:
+                plan = build_continuation_session_plan(self.document.project_root, record)
+            elif record.can_rerun:
                 plan = build_recovery_session_plan(
                     self.document.project_root, record,
                     allow_unverified=record.status == "unverified",
@@ -1497,7 +1541,10 @@ class StudioMainWindow(QMainWindow):
         self._condition_recovery.close_dialog()
         self._active_launch_participant_number = details.participant_number
         task = ProgressTask(
-            parent_widget=self, label=f"Preparing re-run: {record.condition_name}",
+            parent_widget=self, label=(
+                "Preparing remaining conditions…" if resume
+                else f"Preparing re-run: {record.condition_name}"
+            ),
             callback=launch, window_title="FPVS Studio", persistent_thread=True,
         )
         self._active_launch_task = task
@@ -1577,7 +1624,8 @@ class StudioMainWindow(QMainWindow):
         participant_number = self._active_launch_participant_number
         if participant_number is None:
             return
-        if result.session_plan.randomization_seeds is not None:
+        if (result.session_plan.continuation is None
+                and result.session_plan.randomization_seeds is not None):
             self.document.finish_participant_randomization(
                 participant_number=participant_number,
                 resolved_seeds=result.session_plan.randomization_seeds,
@@ -1633,7 +1681,14 @@ class StudioMainWindow(QMainWindow):
             "" if self.document.experiment_test_mode_enabled
             else f"Participant {participant_value}, {session_label}\n\n"
         )
+        if link := result.session_plan.continuation:
+            session_line += (
+                f"Continued from session {link.parent_visit}, starting at original run "
+                f"{link.original_offset + 1}. Earlier recordings remain separate.\n\n"
+            )
         if summary.aborted:
+            if not self.document.experiment_test_mode_enabled:
+                session_line += "Review remaining conditions in View > Interrupted Sessions.\n\n"
             abort_reason = summary.abort_reason or "No abort reason was provided."
             QMessageBox.warning(
                 self,

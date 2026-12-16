@@ -147,6 +147,9 @@ def _visit_from_acquisition(evidence: AcquisitionEvidence) -> dict[str, Any]:
         "participant_number": evidence.participant_number,
         "participant_session_number": evidence.participant_session_number,
         "state": evidence.state,
+        **({"session_markers": [
+            marker.model_dump(mode="json", exclude_none=True) for marker in evidence.session_markers
+        ]} if evidence.session_markers else {}),
         "recording": recording,
         "protocol_version_id": None,
         "protocol_change_reason": None,

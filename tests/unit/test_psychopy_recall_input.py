@@ -595,3 +595,46 @@ def test_supported_keyboard_text_input_also_has_visible_next_button(tmp_path, su
     assert "5" in screen.text_draws
     assert screen.rect_draws
     assert screen.clear_count == 2
+
+
+def test_navigation_releases_and_disconnects(monkeypatch, tmp_path):
+    from fpvs_studio.runtime import gamepad
+
+    screen = _Screen()
+    options = dict(visual=screen.visual, core=screen.core, window=screen,
+                   keyboard=screen.keyboard, is_aborted=lambda: False, set_aborted=lambda: None)
+    device = gamepad.Gamepad(0, "Logitech", "test", 10)
+    monkeypatch.setattr(gamepad, "_path", lambda: tmp_path / "gamepad.json")
+    monkeypatch.setattr(gamepad, "connected_gamepads", lambda: [device])
+    monkeypatch.setattr(gamepad, "sys", SimpleNamespace(platform="win32"))
+    gamepad.save_mapping(gamepad.GamepadMapping(slot=0, device="test", yes=1, no=2))
+    with pytest.raises(gamepad.ControllerError, match="separate"):
+        gamepad.save_continue(gamepad.ContinueMapping(slot=0, device="test", button=1))
+    gamepad.save_continue(gamepad.ContinueMapping(slot=0, device="test", button=3))
+    with pytest.raises(gamepad.ControllerError, match="separate"):
+        gamepad.save_mapping(gamepad.GamepadMapping(slot=0, device="test", yes=3, no=1))
+    values = iter([4, 0, 5, 4, 0, 4, 4, 0, 4, None])
+
+    def mask(_):
+        value = next(values)
+        if value is None:
+            raise gamepad.ControllerError("disconnected")
+        return value
+
+    monkeypatch.setattr(gamepad.Gamepad, "read", mask)
+    screen.actions = [None] * 10 + [("key", "space")]
+    gate = dict(heading="Start", body=None, countdown_seconds=None, continue_key="space")
+    assert not show_text_screen(**options, **gate)
+    assert screen.flips == 6
+    step = ResolvedTaskStep(task_id="a", step_id="b", kind="instruction", response_kind="continue")
+    result = render_task_step(**options, step=step, event=screen.event, project_root=tmp_path)
+    assert result.key == "gamepad-continue" and screen.flips == 9
+    assert not show_text_screen(**options, **gate)
+    assert screen.flips == 11
+    monkeypatch.setattr(gamepad.ContinuePress, "open", lambda: pytest.fail("navigation armed"))
+    screen.actions = [("type", "3"), ("key", "return")]
+    assert screen.recall(tmp_path).text_value == "3"
+    screen.actions = [("key", "space")]
+    assert not show_text_screen(**options, **dict(gate, heading="Researcher check"))
+    gamepad.save_continue(None)
+    assert gamepad.load_continue() is None

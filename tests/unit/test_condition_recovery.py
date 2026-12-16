@@ -211,7 +211,8 @@ def test_test_pilot_sessions_never_persist_incomplete_conditions(
             execute()
     else:
         assert execute().aborted is (outcome == "escape")
-    assert list((root / "logs" / "acquisition").glob("*.acquisition-v1.json"))
+    receipt, = (root / "logs" / "acquisition").glob("*.acquisition-v1.json")
+    assert "session_markers" not in json.loads(receipt.read_text())
     assert not (root / "logs" / ".condition-recovery").exists()
     report = query_condition_recovery(root)
     assert not report.records
@@ -1393,3 +1394,427 @@ def test_corrupt_old_test_checkpoint_keeps_diagnostic_warning(execution):
     with pytest.raises(ValueError, match="evidence needs review"):
         ensure_project_update_recovery_ready(root)
     assert _files(root) == before
+
+
+@pytest.mark.parametrize("mode", ["full", "compact"])
+def test_stop_resume_twice_with_recordings_and_handoff(
+    multi_condition_project, multi_condition_project_root, mode, tmp_path, monkeypatch,
+):
+    from fpvs_studio.core.project_config import (
+        export_project_config,
+        find_latest_completed_toolbox_config,
+    )
+    from fpvs_studio.core.serialization import save_project_file
+    from fpvs_studio.core.study_lifecycle import set_collection_complete
+    from fpvs_studio.core.study_versions import current_version, ensure_working_setup
+    from fpvs_studio.runtime.condition_recovery import build_continuation_session_plan
+    from fpvs_studio.runtime.launcher import LaunchSettings, launch_session
+    from fpvs_studio.runtime.study_handoff import export_study_handoff
+
+    root, project = multi_condition_project_root, multi_condition_project
+    project.settings.allow_repeated_participant_sessions = True
+    project.settings.session.condition_ordering = "randomized_blocks"
+    for index, condition in enumerate(project.conditions, start=1):
+        condition.trigger_code = index
+    project.settings.fixation_task.accuracy_task_enabled = True
+    project.settings.fixation_task.participant_tutorial_enabled = True
+    save_project_file(project, root / "project.json")
+    ensure_working_setup(root)
+    version = current_version(root).version_id
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    entries = plan.ordered_entries()
+    entries[2].pre_tasks.append(TaskModuleSpec(
+        task_id="ready", name="Ready", phase="pre_condition", occurrence="every_entry",
+        random_seed=17, steps=[TaskStepSpec(
+            step_id="start", kind="instruction", text="Ready?", random_seed=18,
+            continue_key="space",
+        )],
+    ))
+    settings = LaunchSettings(
+        engine_name="stub", verify_refresh_rate=False, verify_graphics_memory=False,
+        serial_port="COM3", export_mode=mode, studio_protocol_version_id=version,
+        retain_stopped_session=True,
+        toolbox_handoff_config=export_project_config(project, root).model_dump(mode="json"),
+    )
+    captures = {}
+    tasks = []
+    sent = []
+
+    class SerialCapture(NullBackend):
+        backend_name = "serial"
+        emits_external_markers = True
+
+        def send_trigger(self, code, **kwargs):
+            sent.append(code)
+
+    monkeypatch.setattr(triggers, "SerialBackend", lambda *_args, **_kwargs: SerialCapture())
+
+    class StopEngine(StubEngine):
+        def render_task_step(self, step, project_root):
+            tasks.append(step.step_id)
+            return TaskEngineInput(key="gamepad-continue", reaction_time_s=0.1)
+
+        def run_condition(self, spec, *args, **kwargs):
+            result = super().run_condition(spec, *args, **kwargs)
+            if len(captures["run_ids"]) in (3, 5):
+                return result.model_copy(update={
+                    "aborted": True, "abort_reason": "Escape",
+                    "completed_frames": spec.display.total_frames // 2,
+                })
+            return result
+
+    def execute(schedule, visit):
+        return launch_session(
+            root, schedule, participant_number="0012", participant_session_number=visit,
+            engine_factory=lambda: StopEngine(captures), launch_settings=settings,
+        )
+
+    original = execute(plan, 1)
+    assert sent[-1] == 58 and sent.count(58) == 1 and 59 not in sent
+    sent.clear()
+    assert original.aborted and original.completed_condition_count == 2
+    first, = query_condition_recovery(root).records
+    assert first.stopped and first.can_continue and first.resume_index == 2
+    assert first.run_id == entries[2].run_id
+    preserved = {path: path.read_bytes() for path in (root / "logs").rglob("*.json")
+                 if first.execution_id in path.name}
+    resumed = build_continuation_session_plan(root, first)
+    assert resumed.continuation.parent_visit == 1 and resumed.total_runs == 6
+    for old, new in zip(entries[2:], resumed.ordered_entries(), strict=True):
+        assert old.run_spec.model_dump_json() == new.run_spec.model_dump_json()
+        assert old.pre_tasks == new.pre_tasks and old.post_tasks == new.post_tasks
+    check = dict(participant="0012", visit=2, recording=True, version=version,
+                 accessible_colors=False)
+    for change in (dict(participant="12"), dict(visit=1), dict(recording=False),
+                   dict(version=None), dict(accessible_colors=True)):
+        with pytest.raises(ValueError):
+            condition_recovery.verify_continuation(root, resumed, **{**check, **change})
+    tampered = resumed.model_copy(deep=True)
+    tampered.ordered_entries()[0].pre_tasks.clear()
+    with pytest.raises(ValueError, match="entire unchanged"):
+        condition_recovery.verify_continuation(root, tampered, **check)
+    assert execute(resumed, 2).aborted
+    assert sent[0] == 59 and sent[-1] == 58 and sent.count(59) == sent.count(58) == 1
+    sent.clear()
+    pending, = query_condition_recovery(root, include_acknowledged=False).records
+    assert pending.resume_index == 1 and pending.continuation.parent_visit == 1
+    assert build_recovery_session_plan(root, pending).continuation is None
+    with pytest.raises(ValueError, match="changed|unavailable"):
+        build_continuation_session_plan(root, first)
+    final = build_continuation_session_plan(root, pending)
+    assert final.continuation.root_execution_id == first.execution_id
+    assert final.continuation.original_offset == 3
+    assert not execute(final, 3).aborted
+    assert sent[0] == 59 and sent.count(59) == 1 and 58 not in sent
+    assert len(captures["tutorial_attempts"]) == 3
+    assert tasks == ["start", "start"]
+    assert captures["run_ids"] == [e.run_id for e in entries[:3] + entries[2:4] + entries[3:]]
+    assert all(path.read_bytes() == data for path, data in preserved.items())
+    assert not query_condition_recovery(root, include_acknowledged=False).records
+    history = query_condition_recovery(root).records
+    assert len(history) == 2 and all(not item.can_continue for item in history)
+    assert "completed" in history[0].successor
+    completed = find_latest_completed_toolbox_config(root).completed_session
+    assert completed.session_id == final.session_id
+    assert [run.run_id for run in completed.ordered_runs] == [e.run_id for e in entries[3:]]
+    set_collection_complete(root, True)
+    handoff = json.loads(export_study_handoff(root, tmp_path / "test.fpvsconfig").read_text())
+    visits = sorted(handoff["visits"], key=lambda row: row["participant_session_number"])
+    assert [row["state"] for row in visits] == ["aborted", "aborted", "completed"]
+    assert [[m["code"] for m in v["session_markers"]] for v in visits] == [[58], [59, 58], [59]]
+    assert all(m["status"] == "sent" for v in visits for m in v["session_markers"])
+    assert all(event[2] not in (58, 59)
+               for v in visits for run in v["runs"] for event in run["attempted_markers"])
+    assert visits[0]["execution_id"] in visits[1]["session_id"]
+    assert visits[1]["execution_id"] in visits[2]["session_id"]
+    assert not visits[2]["issues"]
+    assert visits[0]["issues"] and visits[1]["issues"]
+    records = [json.loads(path.read_text()) for path in
+               (root / "logs/.participant-results").glob("*.json")]
+    assert len(records) == 3
+    assert sum("continuation" in record for record in records) == 2
+
+
+def test_recovery_snapshot_matches_native_json_and_skips_absent_pre_tasks(execution, tmp_path):
+    root, plan = execution
+    expected = tmp_path / "reference.json"
+    write_json_file(expected, plan)
+    recorder = _record(root, plan)
+    try:
+        recorder.start_run(plan.ordered_entries()[0].run_id, has_pre_tasks=False)
+        assert recorder.checkpoint.stage == "transition"
+    finally:
+        recorder.close()
+    original, = query_condition_recovery(root).records
+    snapshot = (root / original.evidence_path).with_suffix(".plan.json")
+    assert snapshot.read_bytes() == expected.read_bytes()
+    assert original.can_rerun and original.resume_index == 0
+
+
+def test_recovery_boundary_requires_full_tasks_and_unmodified_snapshot(execution):
+    root, plan = execution
+    recorder = _record(root, plan)
+    first = plan.ordered_entries()[0]
+    recorder.start_run(first.run_id)
+    recorder.playback_finished(first.run_id, aborted=False)
+    assert condition_recovery._resume_index(recorder.checkpoint) == 0
+    recorder.stage("feedback")
+    assert condition_recovery._resume_index(recorder.checkpoint) == 1
+    recorder.close()
+    original, = query_condition_recovery(root).records
+    assert not original.can_continue  # No attributed study version.
+    snapshot = (root / original.evidence_path).with_suffix(".plan.json")
+    changed = read_json_file(snapshot, SessionPlan)
+    changed.ordered_entries()[1].run_spec.fixation.cross_size_px += 1
+    write_json_file(snapshot, changed)
+    modified, = query_condition_recovery(root).records
+    assert not modified.can_rerun and not modified.can_continue
+
+
+@pytest.mark.parametrize("kind", ["detection", "mixed", "masking"])
+def test_linked_frozen_special_conditions(
+    kind, multi_condition_project, multi_condition_project_root,
+):
+    from tests.unit.test_compiler_mixed_session import _compile, mixed_project
+    from tests.unit.test_runtime_mixed_session import _MixedEngine
+
+    from fpvs_studio.core.serialization import save_project_file
+    from fpvs_studio.core.special_conditions import ExplicitDetection
+    from fpvs_studio.core.study_versions import current_version, ensure_working_setup
+    from fpvs_studio.runtime.condition_recovery import build_continuation_session_plan
+
+    root, project = multi_condition_project_root, multi_condition_project
+    if kind == "detection":
+        project.conditions[0].special_condition = ExplicitDetection(
+            trials=4, target_trials=2, trial_seed=55,
+        )
+        plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=73)
+        stop = next(i for i, entry in enumerate(plan.ordered_entries())
+                    if i and entry.run_spec.detection is not None)
+    else:
+        project.conditions = project.conditions[:1]
+        project.settings.session.block_count = 1
+        project = mixed_project(project, root)
+        plan = _compile(project, root)
+        stop = 1 if kind == "mixed" else 3
+    project.settings.allow_repeated_participant_sessions = True
+    save_project_file(project, root / "project.json")
+    ensure_working_setup(root)
+    version = current_version(root).version_id
+    recorder = ConditionRecoveryRecorder(
+        root, plan, participant_number="007", participant_session_number=1,
+    )
+    options = {"studio_protocol_version_id": version, "export_mode": "compact",
+               "serial_port": "COM3", "retain_stopped_session": True}
+    evidence = AcquisitionEvidenceRecorder(
+        root, [entry.run_spec for entry in plan.ordered_entries()], project_id=plan.project_id,
+        runtime_options=options, participant_number="007", participant_session_number=1,
+        session_id=plan.session_id, execution_id=recorder.execution_id,
+    )
+    for entry in plan.ordered_entries()[:stop]:
+        recorder.start_run(entry.run_id)
+        evidence.start_run(entry.run_id, 0)
+        evidence.record_run(StubEngine({}).run_condition(entry.run_spec, root))
+        recorder.playback_finished(entry.run_id, aborted=False)
+        recorder.stage("between_conditions")
+    interrupted = plan.ordered_entries()[stop]
+    recorder.start_run(interrupted.run_id, playback_armed=kind == "masking")
+    evidence.start_run(interrupted.run_id, 0)
+    recorder.close()
+    record, = query_condition_recovery(root).records
+    assert record.can_continue
+    remaining = build_continuation_session_plan(root, record)
+    assert remaining.total_runs == plan.total_runs - stop
+    for new, old in zip(remaining.ordered_entries(), plan.ordered_entries()[stop:], strict=True):
+        assert (new.run_spec, new.pre_tasks, new.post_tasks) == (
+            old.run_spec, old.pre_tasks, old.post_tasks,
+        )
+    if kind == "detection":
+        assert remaining.ordered_entries()[0].run_spec.detection == interrupted.run_spec.detection
+    else:
+        engine = _MixedEngine(remaining)
+        summary = RuntimeWorker(engine).execute_session(
+            root, remaining, root / "runs/P007_session02", runtime_options=options,
+            participant_number="007", participant_session_number=2,
+        )
+        assert not summary.aborted and engine.events[-1] == "masking-thanks"
+        assert engine.events[engine.events.index("stream") - 1] == "masking-start-fixation"
+
+
+@pytest.mark.parametrize("code", [58, 59])
+def test_studio_reserved_markers_cannot_be_assigned_or_replayed(
+    code, sample_project, sample_project_root,
+):
+    from fpvs_studio.core.compiler import CompileError, compile_run_spec
+    from fpvs_studio.core.project_config import ProjectConfigError, export_project_config
+    from fpvs_studio.core.validation import validate_project
+    from fpvs_studio.runtime.recording import validate_recording_trigger_schedule
+
+    project, root = sample_project, sample_project_root
+    frozen = compile_run_spec(project, project_root=root, refresh_hz=60)
+    frozen.trigger_events[-1].code = code
+    with pytest.raises(ValueError, match="reserves"):
+        validate_recording_trigger_schedule(frozen, {})
+    original = project.conditions[0].trigger_code
+    project.conditions[0].trigger_code = code
+    assert "reserves" in str(validate_project(project))
+    with pytest.raises(CompileError, match="reserves"):
+        compile_session_plan(project, project_root=root, refresh_hz=60)
+    with pytest.raises(ProjectConfigError, match="reserves"):
+        export_project_config(project, root)
+    project.conditions[0].trigger_code = original
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    project.settings.triggers.oddball_trigger_code = code
+    with pytest.raises(CompileError, match="reserves"):
+        compile_run_spec(project, project_root=root, refresh_hz=60)
+
+
+def test_stop_marker_failure_keeps_partial_recording(execution, monkeypatch):
+    root, plan = execution
+
+    class Failure(NullBackend):
+        backend_name = "serial"
+        emits_external_markers = True
+
+        def send_trigger(self, code, **kwargs):
+            if code == 58:
+                raise OSError("stop output failed")
+
+    class Stop(StubEngine):
+        def run_condition(self, *args, **kwargs):
+            summary = super().run_condition(*args, **kwargs)
+            return summary.model_copy(update={
+                "aborted": True, "abort_reason": "Escape", "completed_frames": 19,
+            })
+
+    monkeypatch.setattr(triggers, "SerialBackend", lambda *_args, **_kwargs: Failure())
+    summary = RuntimeWorker(Stop({})).execute_session(
+        root, plan, root / "runs/failed", participant_number="007", participant_session_number=1,
+        runtime_options={"serial_port": "COM3", "export_mode": "compact"},
+    )
+    assert summary.aborted and "stop output failed" in summary.abort_reason
+    receipt = next((root / "logs/acquisition").glob("*.acquisition-v1.json"))
+    data = json.loads(receipt.read_text())
+    assert data["runs"][0]["completed_frames"] == 19
+    marker, = data["session_markers"]
+    assert marker["code"] == 58 and marker["status"] == "error"
+    assert query_condition_recovery(root).records[0].resume_index == 0
+
+
+@pytest.mark.parametrize("code", [58, 59])
+def test_session_marker_reservations_include_optional_stimuli(
+    code, sample_project, sample_project_root,
+):
+    from tests.unit.test_compiler_mixed_session import mixed_project
+
+    from fpvs_studio.core.masking import (
+        MaskingCatchTrialSettings,
+        MaskingEventTriggers,
+        condition_masking,
+    )
+    from fpvs_studio.core.models import AttentionalBlinkStreamSettings
+    from fpvs_studio.core.trigger_codes import require_available_codes
+
+    mixed = mixed_project(sample_project, sample_project_root)
+    masking = condition_masking(mixed, mixed.conditions[0])
+    for field in ("mask_onset_code", "catch_slot_onset_code"):
+        masking.event_triggers = MaskingEventTriggers(**{field: code})
+        with pytest.raises(ValueError, match="reserves"):
+            require_available_codes(mixed)
+    masking.event_triggers = None
+    masking.catch_trial = MaskingCatchTrialSettings(trigger_code=code)
+    with pytest.raises(ValueError, match="reserves"):
+        require_available_codes(mixed)
+    for field in ("t2_trigger_code", "distractor_trigger_code"):
+        sample_project.conditions[0].attentional_blink = AttentionalBlinkStreamSettings(
+            **{field: code},
+        )
+        with pytest.raises(ValueError, match="reserves"):
+            require_available_codes(sample_project)
+
+
+@pytest.mark.parametrize("backend", [
+    "serial", "unicorn_udp", "brainproducts_triggerbox", "brainproducts_parallel",
+    "egi_din", "ant_mylab_ttl",
+])
+def test_boundary_markers_drain_separately_from_frame_attempts(backend):
+    transport = Mock(backend_name=backend, emits_external_markers=True)
+    logged = triggers.LoggedTriggerBackend(transport, backend_name=backend)
+    logged.send_session_marker(59)
+    logged.send_trigger(55, frame_index=10, time_s=0.1)
+    logged.send_session_marker(58)
+    assert [(name, args[0]) for name, args, _ in transport.method_calls
+            if name.startswith("send_")] == [
+        ("send_trigger", 59), ("send_prevalidated_trigger", 55), ("send_trigger", 58),
+    ]
+    assert transport.finish_pending_output.call_count == 4
+    assert transport.reset.call_count == (0 if backend in {"serial", "unicorn_udp"} else 4)
+    assert [record.code for record in logged.records] == [55]
+    transport.send_trigger.side_effect = OSError("write failed")
+    with pytest.raises(TriggerEmissionError, match="59 failed"):
+        logged.send_session_marker(59)
+    assert logged.records[0].status == "sent"
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_restart_failure_blocks_activity_and_standalone_rerun_never_sends_restart(
+    multi_condition_project, multi_condition_project_root, monkeypatch, linked,
+):
+    from fpvs_studio.core.serialization import save_project_file
+    from fpvs_studio.core.study_versions import current_version, ensure_working_setup
+    from fpvs_studio.runtime.condition_recovery import build_continuation_session_plan
+
+    project, root = multi_condition_project, multi_condition_project_root
+    project.settings.allow_repeated_participant_sessions = True
+    save_project_file(project, root / "project.json")
+    ensure_working_setup(root)
+    version = current_version(root).version_id
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    sent = []
+
+    class FailRestart(NullBackend):
+        backend_name = "serial"
+        emits_external_markers = True
+
+        def send_trigger(self, code, **kwargs):
+            sent.append(code)
+            if code == 59:
+                raise OSError("restart failed")
+
+    monkeypatch.setattr(triggers, "SerialBackend", lambda *_args, **_kwargs: FailRestart())
+
+    class Stop(StubEngine):
+        def run_condition(self, *args, **kwargs):
+            result = super().run_condition(*args, **kwargs)
+            return result.model_copy(update={"aborted": True, "abort_reason": "Escape"})
+
+    def execute(engine, schedule, visit):
+        return RuntimeWorker(engine).execute_session(
+            root, schedule, root / f"runs/visit-{visit}", participant_number="007",
+            participant_session_number=visit, runtime_options={
+                "serial_port": "COM3", "export_mode": "compact",
+                "studio_protocol_version_id": version, "retain_stopped_session": True,
+            },
+        )
+
+    assert execute(Stop({}), plan, 1).aborted
+    source, = query_condition_recovery(root).records
+    sent.clear()
+    captures = {}
+    if linked:
+        resumed = build_continuation_session_plan(root, source)
+        with pytest.raises(TriggerEmissionError, match="restart failed"):
+            execute(StubEngine(captures), resumed, 2)
+        assert sent == [59]
+        assert not captures.get("run_ids") and not captures.get("tutorial_attempts")
+        receipts = [json.loads(path.read_text()) for path in
+                    (root / "logs/acquisition").glob("*.acquisition-v1.json")]
+        failed, = [item for item in receipts if item["session_id"] == resumed.session_id]
+        marker, = failed["session_markers"]
+        assert marker["code"] == 59 and marker["status"] == "error"
+        assert failed["state"] != "completed"
+    else:
+        standalone = build_recovery_session_plan(root, source)
+        assert not execute(StubEngine(captures), standalone, 2).aborted
+        assert 59 not in sent and 58 not in sent
+        assert len(captures["run_ids"]) == 1

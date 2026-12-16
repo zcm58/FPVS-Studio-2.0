@@ -17,6 +17,15 @@ from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.validation import validate_display_refresh
 from fpvs_studio.triggers.base import TriggerBackend
 
+RESEARCHER_CHECK_HEADING = "Researcher check"
+
+
+def allows_transition_continue(
+    heading: str, continue_key: str | None, countdown_seconds: float | None,
+) -> bool:
+    """Researcher overrides and timed pages are never participant navigation."""
+    return bool(continue_key) and countdown_seconds is None and heading != RESEARCHER_CHECK_HEADING
+
 
 @dataclass(frozen=True)
 class DetectionAnswer:
@@ -124,6 +133,16 @@ class ResolvedTaskStep:
     layout_mode: Literal["exact", "responsive_grid"] = "responsive_grid"
     columns: int | None = None
     authored_item_ids: tuple[str, ...] = ()
+
+    @property
+    def allows_controller_continue(self) -> bool:
+        return (
+            self.kind in ("instruction", "study") and self.response_kind in ("continue", "none")
+            and (not self.allowed_keys or self.allowed_keys == (self.continue_key,)
+                 or self.task_id == "__tutorial__" and self.step_id == "repeat")
+            and self.question_id is None and self.duration_s is None
+            and self.duration_frames is None and self.timeout_s is None
+        )
 
 
 @dataclass(frozen=True)

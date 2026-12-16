@@ -46,6 +46,7 @@ from fpvs_studio.core.models import (
 )
 from fpvs_studio.core.presentation import PresentationRole, resolve_role_presentation
 from fpvs_studio.core.template_library import default_template
+from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, reserved_assignments
 
 APPROVED_MONITOR_REFRESH_RATES_HZ: tuple[float, ...] = (
     59.94,
@@ -877,6 +878,8 @@ def validate_project(
     """Validate cross-field project rules with user-friendly issues."""
 
     issues = validate_experiment_category(project)
+    for field, code in reserved_assignments(project).items():
+        issues.append(ValidationIssue(location=field, message=f"{code}. {RESERVED_CODE_MESSAGE}"))
     stimulus_sets = {item.set_id: item for item in project.stimulus_sets}
     task_modules = {item.task_id: item for item in project.task_modules}
 

@@ -26,6 +26,7 @@ from fpvs_studio.engines.psychopy_stimuli import (
     release_stimuli,
 )
 from fpvs_studio.engines.psychopy_task_cursor import TaskCursor
+from fpvs_studio.runtime.gamepad import ContinuePress
 
 _TEXT_RESPONSE_KINDS = frozenset({"short_text", "long_text", "numeric"})
 _CHOICE_RESPONSE_KINDS = frozenset({"single_choice", "multiple_choice", "rating"})
@@ -253,6 +254,7 @@ def _render_prepared_task_step(
             if step.duration_s is not None and step.response_kind == "none"
             else None
         )
+        navigation = ContinuePress.open() if step.allows_controller_continue else None
         while True:
             elapsed_s = float(task_clock.getTime())
             if is_aborted():
@@ -405,6 +407,8 @@ def _render_prepared_task_step(
                                 displayed_item_ids=displayed_item_ids,
                             )
 
+            if submitted_key is None and navigation and navigation.poll():
+                submitted_key = "gamepad-continue"
             if submitted_key is not None:
                 completed = _completed_input(
                     step,

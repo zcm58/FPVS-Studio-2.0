@@ -269,6 +269,22 @@ recorded status. Exclude them from the completed visit count and processing
 batch. Retain Test/Pilot evidence locally and exclude those runs from the
 research cohort.
 
+A linked continuation is a separate recording. Its session ID contains the
+parent execution ID after the `continuation-` prefix. Only occurrences actually
+completed in the new visit enter its completed handoff. Preserve the original
+aborted or interrupted recording as an exception. Never join raw marker clocks,
+copy completed rows forward or infer completion of an earlier visit.
+
+The optional `session_markers` array in the acquisition receipt, completed
+handoff acquisition evidence and study visit records local sender attempts.
+Each item carries `code`, `label`, `backend_name`, `attempted_at_utc`,
+`status` (sent or error) and optional `message`. The supported sequences are
+58 (early_stop), 59 (linked_restart) and 59 then 58. Completed visits can
+only carry a successful 59. The field is absent when there are no attempts.
+Keep historical stimulus assignments intact when reading older evidence.
+New trigger assignments must leave 58 and 59 free. These UTC values cannot
+locate an EEG sample. Use the recorded stream to verify marker receipt.
+
 Store the visit facts required for the final export in both compact and full
 output modes. Build and write the distributable file at explicit study export.
 Acquisition evidence, recovery and authorized session reporting keep their own

@@ -496,6 +496,40 @@ class FixationTargetOnsetWindow(FPVSBaseModel):
         return self
 
 
+class TutorialCross(FPVSBaseModel):
+    default_color: str
+    target_color: str
+    cross_size_px: StrictInt = Field(gt=0)
+    line_width_px: StrictInt = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_cross(self) -> TutorialCross:
+        validate_color(self.default_color)
+        validate_color(self.target_color)
+        if self.default_color.casefold() == self.target_color.casefold():
+            raise ValueError("Choose two different tutorial colors.")
+        return self
+
+
+class TutorialSettings(FPVSBaseModel):
+    """Optional practice-only overrides. Absent cross follows the experiment."""
+
+    instructions: str = Field(default="", max_length=600)
+    rounds: StrictInt = Field(default=1, ge=1, le=10)
+    allow_repeat: bool = False
+    cross: TutorialCross | None = None
+
+    def summary(self) -> str:
+        parts = [f"{self.rounds} rounds" if self.rounds > 1 else "1 round"]
+        if self.allow_repeat:
+            parts.append("repeat with R")
+        if self.cross:
+            parts.append(f"custom cross {self.cross.cross_size_px} px")
+        if self.instructions:
+            parts.append("custom instructions")
+        return " · ".join(parts)
+
+
 class FixationTaskSettings(FPVSBaseModel):
     """Project-level fixation-cross color-change task settings."""
 
@@ -503,6 +537,7 @@ class FixationTaskSettings(FPVSBaseModel):
     enabled: bool = True
     accuracy_task_enabled: bool = True
     participant_tutorial_enabled: bool = True
+    tutorial: TutorialSettings | None = None
     changes_per_sequence: int = Field(
         default=0,
         ge=0,
@@ -527,6 +562,8 @@ class FixationTaskSettings(FPVSBaseModel):
     @model_serializer(mode="wrap")
     def serialize_settings(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
+        if self.tutorial is None:
+            data.pop("tutorial", None)
         if self.target_onset_window is None:
             # Preserve existing persisted settings and protocol fingerprints when unused.
             data.pop("target_onset_window", None)

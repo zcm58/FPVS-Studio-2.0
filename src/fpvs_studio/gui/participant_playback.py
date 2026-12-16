@@ -39,6 +39,7 @@ from fpvs_studio.gui.participant_pages import build_task_page
 from fpvs_studio.gui.participant_screen import _register_fonts
 from fpvs_studio.gui.participant_transition import TransitionView
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
+from fpvs_studio.runtime.gamepad import ContinuePress
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,10 @@ class _Stage(QObject):
         self._ready = False
         self._cancelled = False
         self._swapped = False
+        self._navigation: ContinuePress | None = None
+        self._buttons = QTimer(self)
+        self._buttons.setInterval(12)
+        self._buttons.timeout.connect(self._poll_continue)
         self._deadline = QTimer(self)
         self._deadline.setSingleShot(True)
         self._deadline.setTimerType(Qt.TimerType.PreciseTimer)
@@ -127,6 +132,8 @@ class _Stage(QObject):
         pending, self._pending = self._pending, None
         self._ready = False
         self._deadline.stop()
+        self._buttons.stop()
+        self._navigation = None
         if pending is not None:
             pending.set_result(result)
 
@@ -134,6 +141,8 @@ class _Stage(QObject):
         pending, self._pending = self._pending, None
         self._ready = False
         self._deadline.stop()
+        self._buttons.stop()
+        self._navigation = None
         self._clear()
         if pending is not None:
             # Never pass an exception traceback retaining a view to the worker.
@@ -258,10 +267,24 @@ class _Stage(QObject):
         self._ready = True
         try:
             view.start_input()
+            if view.allows_controller_continue:
+                self._navigation = ContinuePress.open()
+                if self._navigation:
+                    self._buttons.start()
             if self._duration is not None:
                 self._deadline.start(ceil(self._duration * 1000))
         except Exception as exc:
             self._fail(str(exc))
+
+    @Slot()
+    def _poll_continue(self) -> None:
+        view = self._view
+        if (self._ready and self._navigation and view and view.isActive()
+                and self._navigation.poll()):
+            if isinstance(view, TransitionView):
+                self._finish(False)
+            elif isinstance(view, TaskView):
+                view.controller_continue()
 
     @Slot(object)
     def _answered(self, answer: TaskEngineInput) -> None:

@@ -81,6 +81,7 @@ class LaunchSettings:
     experiment_test_mode: bool = False
     sharing_protocol_sha256: str | None = None
     toolbox_handoff_config: dict[str, object] | None = None
+    retain_stopped_session: bool = False
     studio_protocol_version_id: str | None = None
     studio_protocol_change_reason: str | None = None
     electrode_montage: str | None = None
@@ -94,6 +95,8 @@ class LaunchSettings:
         """Return a generic engine-facing runtime options mapping."""
 
         options = asdict(self)
+        if not self.retain_stopped_session:
+            options.pop("retain_stopped_session")
         for field in inactive_ttl_fields(self.recording_backend):
             options.pop(field)
         if self.electrode_montage is None:

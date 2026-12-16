@@ -434,6 +434,25 @@ class AcquisitionRunEvidence(FPVSBaseModel):
     abort_reason: str | None = None
 
 
+class SessionMarker(FPVSBaseModel):
+    """Untimed recording boundary. The local timestamp is not an EEG sample."""
+
+    code: StrictInt
+    label: Literal["early_stop", "linked_restart"]
+    backend_name: str
+    attempted_at_utc: datetime
+    status: Literal["sent", "error"]
+    message: str | None = None
+
+    @model_validator(mode="after")
+    def check_boundary(self) -> SessionMarker:
+        from fpvs_studio.core.trigger_codes import SESSION_MARKERS
+
+        if SESSION_MARKERS.get(self.code) != self.label:
+            raise ValueError("Invalid Studio session marker.")
+        return self
+
+
 class AcquisitionEvidence(FPVSBaseModel):
     """Candidate versioned Studio handoff, not a receiver reconciliation result."""
 
@@ -472,10 +491,25 @@ class AcquisitionEvidence(FPVSBaseModel):
     abort_reason: str | None = None
     export_error: str | None = None
     runs: list[AcquisitionRunEvidence] = Field(default_factory=list)
+    session_markers: list[SessionMarker] | None = None
 
     def check_trigger_transport(self) -> None:
         """Check recorded transport attempts before exporting their research attribution."""
         expected = self.recording.effective_backend
+        if self.session_markers:
+            from fpvs_studio.core.trigger_codes import EARLY_STOP_CODE, LINKED_RESTART_CODE
+
+            codes = [item.code for item in self.session_markers]
+            if (expected == "null" or any(item.backend_name != expected
+                                          for item in self.session_markers)
+                    or codes not in ([EARLY_STOP_CODE], [LINKED_RESTART_CODE],
+                                     [LINKED_RESTART_CODE, EARLY_STOP_CODE])
+                    or (LINKED_RESTART_CODE in codes
+                        and not (self.session_id or "").startswith("continuation-"))
+                    or (self.state == "completed" and (
+                        EARLY_STOP_CODE in codes or self.session_markers[0].status != "sent"
+                    ))):
+                raise ValueError("Session marker evidence conflicts with the recording.")
         for run in self.runs:
             if any(event.backend_name != expected for event in run.attempted_events
                    if event.status in ("sent", "error")):

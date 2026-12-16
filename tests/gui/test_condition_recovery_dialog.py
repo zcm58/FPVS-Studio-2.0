@@ -289,9 +289,12 @@ def test_current_setup_waits_for_new_seed_without_starting_full_session(monkeypa
     window.launch_session.assert_not_called()
 
 
-@pytest.mark.parametrize(("accepted", "replacement"), [(True, False), (True, True), (False, False)])
+@pytest.mark.parametrize(("accepted", "replacement", "resume"), [
+    (True, False, False), (True, True, False), (False, False, False),
+    (True, False, True), (False, False, True),
+])
 def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
-    qtbot, monkeypatch, tmp_path, accepted, replacement,
+    qtbot, monkeypatch, tmp_path, accepted, replacement, resume,
 ):
     selected = r"\\.\DISPLAY2"
     window = QWidget()
@@ -310,11 +313,14 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
     window._on_home_launch_succeeded = Mock()
     window._on_home_launch_failed = Mock()
     window._on_home_launch_finished = Mock()
-    window._launch_recovered_condition_on_display = lambda record, name: (
-        main_window.StudioMainWindow._launch_recovered_condition_on_display(window, record, name)
+    window._launch_recovered_condition_on_display = lambda record, name, **opts: (
+        main_window.StudioMainWindow._launch_recovered_condition_on_display(
+            window, record, name, **opts,
+        )
     )
     document = SimpleNamespace(
         project_root=tmp_path,
+        companion_blocker=lambda: "",
         check_collection_open=Mock(),
         local_testing_enabled=False,
         require_biosemi_recording_confirmation=False,
@@ -342,6 +348,8 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
     monkeypatch.setattr(main_window, "ProgressTask", ImmediateProgressTask)
     frozen_plan = object()
     monkeypatch.setattr(main_window, "build_recovery_session_plan", lambda *_, **__: frozen_plan)
+    continuation = Mock(return_value=frozen_plan)
+    monkeypatch.setattr(main_window, "build_continuation_session_plan", continuation)
     new_plan = Mock()
     monkeypatch.setattr(main_window, "build_replacement_session_plan", new_plan)
     monkeypatch.setattr(
@@ -357,9 +365,15 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
     monkeypatch.setattr(main_window, "choose_experiment_display", choose)
     monkeypatch.setattr(main_window, "check_windows_refresh", advice)
     record = _record(can_rerun=not replacement, protocol_version_id="original-version")
-    main_window.StudioMainWindow._launch_recovered_condition(window, record)
+    if resume:
+        record = replace(record, resume_index=5, status="interrupted")
+    main_window.StudioMainWindow._launch_recovered_condition(window, record, resume=resume)
 
     if accepted:
+        if resume:
+            continuation.assert_called_once_with(tmp_path, record)
+            document.compile_session.assert_not_called()
+            document.prepare_participant_randomization.assert_not_called()
         assert advice.call_args.kwargs["display_device_name"] == selected
         call = document.launch_compiled_session.call_args
         assert call.args == ((new_plan.return_value if replacement else frozen_plan),)
@@ -726,3 +740,34 @@ def test_same_occurrence_with_new_evidence_can_prompt_again_in_same_window(
     controller._loaded(ConditionRecoveryReport(records=(newer,)), automatic=True)
     assert controller._dialog is not dialog
     assert controller._dialog.isVisible()
+
+
+@pytest.mark.parametrize("size", [(640, 440), (760, 520)])
+@pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
+def test_linked_visit_and_superseded_history(qtbot, size, background):
+    first = _record(status="interrupted", protocol_version_id="known", resume_index=5,
+                    stopped=True)
+    previous = replace(first, successor="Continued in session 2 (completed).")
+    dialog = module.ConditionRecoveryDialog(ConditionRecoveryReport(records=(first, previous)))
+    qtbot.addWidget(dialog)
+    palette = dialog.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor(background))
+    dialog.setPalette(palette)
+    module.apply_studio_theme(dialog)
+    dialog.resize(*size)
+    dialog.show()
+    QApplication.processEvents()
+    assert_visible_children_within_parent(dialog)
+    assert "original run 6" in dialog.details.toPlainText()
+    assert "3 remaining" in dialog.details.toPlainText()
+    assert dialog.continue_button.width() >= dialog.continue_button.sizeHint().width()
+    with qtbot.waitSignal(dialog.continue_requested) as emitted:
+        dialog.continue_button.click()
+    assert emitted.args == [first]
+    dialog.set_saving(True)
+    assert not dialog.continue_button.isEnabled()
+    dialog.set_saving(False)
+    dialog.condition_combo.setCurrentIndex(1)
+    assert not dialog.continue_button.isVisible()
+    assert "Continued in session 2" in dialog.details.toPlainText()
+    assert dialog.rerun_button.isEnabled()

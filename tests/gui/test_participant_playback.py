@@ -291,3 +291,31 @@ def test_linked_visit_journal_and_export_parity(qtbot, tmp_path, mode, stop):
         if mode == "compact":
             assert left.pop("logged_at_utc") and right.pop("logged_at_utc")
         assert left == right
+
+
+def test_continue_controller_only_arms_on_navigation(qtbot, tmp_path, monkeypatch):
+    from fpvs_studio.runtime import gamepad
+
+    masks = iter([4, 0, 4, 4, 0, 4])
+    device = gamepad.Gamepad(0, "Logitech", "sample", 10)
+    monkeypatch.setattr(gamepad.Gamepad, "read", lambda _: next(masks))
+    monkeypatch.setattr(gamepad.ContinuePress, "open", lambda: gamepad.ContinuePress(device, 3))
+
+    def visit(presenter):
+        assert not _prompt(presenter)
+        step = ResolvedTaskStep(task_id="a", step_id="b", kind="instruction",
+                                response_kind="continue")
+        assert presenter.show_task(step, tmp_path).key == "gamepad-continue"
+        return presenter.show_task(ResolvedTaskStep(
+            task_id="a", step_id="question", kind="questionnaire", question_id="name",
+            response_kind="short_text", prompt="Name?",
+        ), tmp_path)
+
+    with _running(qtbot, visit) as (future, ready, presenter):
+        qtbot.waitUntil(lambda: bool(presenter._stage and presenter._stage._ready
+                                    and isinstance(presenter._stage._view, TaskView)
+                                    and not presenter._stage._view.allows_controller_continue))
+        assert not presenter._stage._buttons.isActive()
+        QTest.keyClick(ready(TaskView), Qt.Key.Key_Escape)
+        qtbot.waitUntil(future.done)
+        assert future.result().aborted

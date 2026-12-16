@@ -4,6 +4,7 @@
 
 - **Open or switch projects.** See [opening and saving](#project-opening-and-saving) for project formats and [responsiveness](#authoring-and-project-discovery-responsiveness) for slow reads, cancellations and stale results.
 - **Edit conditions in Setup.** See [Home and Setup](#existing-home-and-setup-flow) for copying conditions and editing sources, and [Setup acceptance](#setup-design-and-manual-acceptance) for the visible workflow.
+- **Practice or continue a stopped session.** See [participant navigation and practice](#participant-navigation-and-practice) for the local controller and tutorial, and [interrupted conditions](#interrupted-conditions) for linked visits.
 - **Launch with current participant results.** See [Launch](#launch) for preflight and [participant results workbook](#participant-results-workbook) for summary refresh.
 
 The [project document recipes](agent/task-recipes.md#project-document-workflows) pair these workflows with their source owners and focused tests.
@@ -107,7 +108,54 @@ those sizes, hover the checkbox/title/table headers for details, and exercise op
 retry, archive and cancellation with a fake service. The compact layout still requires
 an approved visible check; production multi-machine acceptance remains a separate service check.
 
+## Participant navigation and practice
+
+On Windows, open **Settings > General > Set gamepad Continue button…**.
+Select the Logitech controller, release all buttons, press the intended
+button, then release and press it again to verify. Save applies to this
+computer. Reopen the assignment and choose **Keyboard only** to clear it.
+Use a separate button from detection Yes and No. The displayed keyboard
+shortcut always works. Release the controller between screens. If disconnected,
+use the keyboard and reconnect before the next page. Detection studies that
+require a gamepad still require it for answers.
+
+Continue advances untimed participant instructions, practice prompts,
+condition starts, feedback and breaks. It cannot bypass a timed page, answer
+a question, report a fixation change or authorize a researcher override.
+
+In **Setup > Project**, choose **Edit…** beside **Enable participant tutorial**.
+Leave the introduction blank for standard instructions. Studio always gives
+the configured response key. Choose 1–10 practice rounds, each requiring three
+hits. **Allow R to repeat after practice** offers another round on the last
+results page. Space or the mapped Continue button starts the experiment.
+Clear **Use the experiment fixation cross** to change both colors, size and
+line width for practice only. Recheck it to follow future experiment edits.
+Apply, check **Review**, and save Setup. Cancel discards the draft.
+The participant's accessible color preset takes precedence in both practice
+and playback. Practice requires fixation accuracy and an eligible condition.
+
 ## Interrupted conditions
+
+For a study that permits continuation, enable **Allow repeat participant
+sessions** in **Setup > Project** before collecting data. During recording,
+press **Escape** to stop early and end the current recording. Preserve its
+EEG file. Return to **View > Interrupted Sessions**, select the stopped
+visit and choose **Continue Session…**. Confirm the participant and color
+vision setting, review electrode exclusions and start a separate recording.
+The new visit goes through the normal recording and display checks.
+
+If condition 3 stopped halfway, conditions 1–2 remain in the first visit.
+The next visit starts condition 3 from the beginning, including its tasks.
+Unfinished post-tasks also require replay of that occurrence. A stop during
+feedback or a block break starts with the next occurrence. There is no
+manual skip or insertion. Scheduled repeats stay in their original order.
+A second stop continues from the newest linked visit. Earlier entries show
+the successor and remain available for audit or a standalone rerun.
+
+Continuation requires a verified recording, an unchanged protocol and media,
+and a matching frozen plan with a safe remaining boundary. Older evidence
+without these checks retains its existing rerun options. Never edit Setup
+to recover a frozen schedule. Test and Pilot launches have no continuation.
 
 After opening a project, Studio checks local session evidence in a background worker.
 An interrupted-session window identifies the participant, visit, run occurrence,
@@ -795,6 +843,32 @@ Cognitive-load authoring, existing paired-condition scaffolds, and reusable
 backward-counting tasks are documented in
 [Cognitive Load FPVS](COGNITIVE_LOAD_FPVS.md).
 
+### EEG trigger codes
+
+Open **Help > About** and compare **Studio defaults** with **This project**.
+The project tab lists configured codes by number, including named condition
+starts and optional markers. Hover over a shortened condition name to read
+it in full. This view uses the open project without opening a port or
+compiling a session. Check the saved EEG for actual receipt.
+
+The usual oddball or first target is 55. A second attentional-blink target
+and an optional mask onset both default to 56 in their respective tasks.
+The optional masking catch slot defaults to 57. Zero means idle or reset.
+**58 (early stop)** and **59 (linked restart)** are reserved for FPVS Studio.
+A recording sends 58 on an orderly early exit and 59 before the first activity
+in a linked continuation. A standalone rerun has no restart code. Test and
+Pilot send neither. Crashes or connection loss can prevent a marker.
+
+In older projects, change conflicting assignments in Setup before recording.
+The code controls skip 58 and 59. Studio never silently renumbers a study.
+Keep the original files and trigger definitions for earlier recordings.
+A changed protocol cannot resume a frozen schedule. Check actual receipt
+on the recorder, including any configured save or pause controls.
+
+For a visible check, open About at 640 × 480 and 740 × 540 in both themes.
+Check both tabs with an empty project, then with a long condition name
+and a custom code. Close with Escape, change the assignment and reopen.
+
 ### Trigger Tester
 
 Open a project, then choose **Tools > Trigger Tester**. The tester preselects the
@@ -1179,7 +1253,7 @@ The authoring window is organized around two user-facing modes:
     persisted. Refresh preserves pending name edits
   - Project displays the experiment category read-only. Use Conditions and Timing
     to author the project's conditions
-  - Project exposes `Enable participant tutorial?`, which controls whether the
+  - Project exposes `Enable participant tutorial`, which controls whether the
     participant sees the fixation response tutorial before the first condition; it is
     enabled by default for new projects and by the one-time migration of older projects
   - Timing and the two-column Display & Session are separate frameless steps; Image Size retains `Configure Presentation...`
@@ -2239,9 +2313,9 @@ When enabled in `Fixation & Session`:
 
 - each fixation color change is treated as a response target
 - the participant responds with `Space` within `1.0` second of target onset
-- the optional participant tutorial teaches the response task once before the first
+- the optional participant tutorial teaches the response task before the first
   condition and is skipped when disabled
-- tutorial practice requires three total successful detections; missed attempts do not
+- each practice round requires three successful detections. Missed attempts do not
   reset prior hits
 - after five missed tutorial attempts, the participant sees a reminder to watch the
   center cross and press Space when the cross changes colors

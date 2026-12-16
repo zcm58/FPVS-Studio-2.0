@@ -42,6 +42,7 @@ from fpvs_studio.gui.components import (
     widget_animation_duration,
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
+from fpvs_studio.gui.gamepad_dialog import GamepadDialog
 from fpvs_studio.gui.recording_companion_dialog import ExperimentalRecordingCheckbox
 from fpvs_studio.gui.recording_dialog import (
     RECORDING_HARDWARE_CHOICES,
@@ -445,6 +446,12 @@ class AppSettingsDialog(QDialog):
             self._set_sophia_mode_ticker_enabled
         )
         participant_layout.addWidget(self.sophia_mode_ticker_checkbox)
+        if sys.platform == "win32":
+            self.continue_setup = QPushButton("Set Continue button…", participant)
+            mark_secondary_action(self.continue_setup)
+            self.continue_setup.clicked.connect(self._edit_continue)
+            participant_layout.addWidget(self.continue_setup, alignment=Qt.AlignmentFlag.AlignLeft)
+            self._refresh_continue()
 
         self.experiment_test_mode_checkbox: QCheckBox | None = None
         self.attentional_blink_pilot_mode_checkbox: QCheckBox | None = None
@@ -1138,6 +1145,23 @@ class AppSettingsDialog(QDialog):
     def _set_attentional_blink_pilot_mode_enabled(self, checked: bool) -> None:
         if self._on_attentional_blink_pilot_mode_changed is not None:
             self._on_attentional_blink_pilot_mode_changed(bool(checked))
+
+    def _edit_continue(self) -> None:
+        if GamepadDialog(self, navigation=True).exec():
+            self._refresh_continue()
+
+    def _refresh_continue(self) -> None:
+        from fpvs_studio.runtime.gamepad import ControllerError, load_continue
+
+        try:
+            binding = load_continue()
+            label = (
+                f"Continue · Device {binding.slot + 1}, button {binding.button}…" if binding
+                else "Set gamepad Continue button…"
+            )
+        except (OSError, ControllerError):
+            label = "Reset gamepad Continue button…"
+        self.continue_setup.setText(label)
 
     def _set_experiment_test_mode_enabled(self, checked: bool) -> None:
         if self._on_experiment_test_mode_changed is None:

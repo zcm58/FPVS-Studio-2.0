@@ -11,7 +11,8 @@ can proceed independently once its timing dependencies are defined.
 **Current checkpoint, December 16.** Phase 1 is complete at `65dcdbc`.
 The researcher deferred the Phase 2 dual-monitor and image-fidelity checks.
 Phase 3 is complete in both source checkouts. Phase 4 authoring, playback and scoring
-passed a windowed synthetic pilot on experimental. Test the physical Logitech
+passed a windowed synthetic pilot on experimental. Phases 5A through 5D are
+implemented and tested on experimental. Test the physical Logitech
 controller, fullscreen display and hardware markers before lab collection.
 Keep the six-phase participant designer plan separate from this seven-phase roadmap.
 
@@ -355,17 +356,206 @@ of January without scripts or 40 separately authored conditions.
 
 ## 5. Participant workflow and recovery (2, 11, 12)
 
-- [ ] Map a controller button to Continue independently of fixation responses.
+December 16, experimental branch starting at `0b20aba`. Source implementation
+and workstation checks cover 5A–5D. Installed and physical qualification stays
+open. No publishing or promotion is included.
+
+- [x] **5A.** Map a controller button to Continue independently of fixation responses.
   Check keyboard support, held buttons and disconnects (2).
-- [ ] Edit and repeat the tutorial like a condition, with an independent
+- [x] **5B.** Edit and repeat the tutorial like a condition, with an independent
   tutorial fixation cross that inherits experiment defaults initially (11).
-- [ ] Support explicit early stopping and linked continuation from a safe
+- [x] **5C.** Support explicit early stopping and linked continuation from a safe
   boundary. If interrupted in condition 3, preserve completed 1–2, restart
   3 and continue the frozen remaining order. Keep partial data auditable
   and distinct from standalone reruns. Define skips and repeats explicitly (12).
 
-**Done when** the GUI and saved records explain the original and resumed
-visits, and controller/tutorial edits leave unrelated timing intact.
+**Source checkpoints.** Settings has an independent release-gated Continue
+binding. Setup stages tutorial instructions, rounds, optional R replay and
+a cross override. The first 50 controller/renderer tests, 126 compiler,
+fixation and launcher tests and 15 focused visible and runtime cases passed.
+Full and compact simulated serial visits stopped halfway through occurrence
+3, restarted it, stopped again and finished the remaining sequence. The
+cohort retained two aborted visits and a completed suffix. Tests cover
+mixed memory, counting and masking flow, native fixation lead-ins, detection
+schedules, unchanged tasks, stale claims and mismatched metadata. An initial
+Tab-order regression was fixed and verified in light and dark themes.
+
+**Verification on Windows.** All 36 full, selected and standalone fingerprints
+for ordinary and mixed detection studies matched `0b20aba` at 60 and 120 Hz.
+Focused tiers passed 214 GUI, 712 engine, 842 compiler and 1,293 runtime
+checks with five runtime skips. The final visible selection passed 91 tests
+with isolated synthetic profiles and stubbed controller and recording input.
+Checked Settings at 860 × 560 and 1000 × 680, tutorial at 600 × 480 and
+680 × 520, Review at 1120 × 720 and 1280 × 820, recovery at 640 × 440 and
+760 × 520 in light and dark. The participant details check used 600 × 360.
+Follow [navigation and practice](../../GUI_WORKFLOW.md#participant-navigation-and-practice)
+then [interrupted conditions](../../GUI_WORKFLOW.md#interrupted-conditions)
+to repeat the visible workflow. Check release between pages, answer isolation,
+an R repeat and the link back to the prior visit.
+
+**Final checks.** `./scripts/verify.ps1 -Scope repo -Tier precommit -Workers 4`
+passed Ruff, compilation, Windows and macOS type checks, harness checks
+and 7,360 tests plus 24 subtests. There were 43 skips, including unavailable
+Windows symlink privileges. The focused documentation tier passed 13 tests.
+The separate visible Qt selection above used synthetic data and local
+settings. No remote, installed-build or hardware verification is implied.
+
+**Recording overhead.** An initial comparison was noisy and sometimes slower.
+Removed redundant recovery writes for absent pre-tasks and block breaks.
+Hash the plan before the atomic write, then verify and parse the same bounded
+bytes on recovery. A regression test compares the snapshot with the normal
+JSON writer. With other tests idle, alternated four groups of five visits per
+build (baseline, current, current, baseline, then reversed). Compiling and
+running eight conditions with compact reporting, simulated serial, a stub
+engine and 58,400 simulated frames took a median 824.5 ms at `0b20aba`
+(range 803–1101) and 819.5 ms on Phase 5 (766–1061). The ranges overlap.
+These measurements include real checkpoint and workbook writes. They do
+not establish physical frame timing.
+
+**Reproduction and path checks.** Run
+`./scripts/verify.ps1 -Scope gui -Tier focused -Workers 4` and repeat with
+`engine`, `compiler` and `runtime`. In an isolated visible Windows session
+use `FPVS_ALLOW_QT_TESTS=1` with pytest on the five GUI modules listed
+below plus `test_run_page_launch.py` and `test_welcome_settings_flow.py`.
+Select the tutorial, controller, participant form, launch and recovery
+cases. Smoke tests stub the controller, recording confirmations, participant
+details, display selection and launch worker where appropriate. Visible
+bounds, wrapping and button size checks passed. The two collection warnings
+were for the Test Mode dialog and selection helper classes.
+
+Setup uses the active project's `project.json`. Snapshot, acknowledgement,
+acquisition and participant result paths resolve under that project's
+`logs/`. Continue uses computer-local `continue.json` alongside the detection
+mapping. Cancelling tutorial edits leaves Setup unchanged. Missing mappings
+permit keyboard navigation. Missing or changed snapshots cannot authorize
+continuation. Missing locks and rejected recording prompts prevent launch.
+
+**Windowed diagnostic.** Used the private decorated launcher profile and
+its Test Mode gate, ID 0, null output, event keyboard, strict timing off.
+The synthetic one-condition study used an enlarged white/red practice cross,
+F and a 30 s response window for automated input. Session `session-0000000073`
+visit 1 stopped on focus loss before playback. Visit 2 used PsychoPy pages,
+completed three hits, R and three more hits. Visit 3 passed the Qt and
+PsychoPy handoff with three hits. Both successful visits completed one
+block, one condition, 25 images at ten frames each, no authored questions
+and 250/250 measured frames. Refresh was 60.0026 and 60.0016 Hz respectively,
+max intervals 21.60 and 20.53 ms, zero intervals above 25 ms. Waiting and
+practice are outside those counts. Physical Logitech input, installed
+fullscreen, optical timing and receiver-side EEG markers remain unqualified.
+
+**Operating limits.** Enable repeat visits before collection. The new
+continuation action requires verified evidence and unchanged setup and media.
+Historical records without a snapshot digest keep the previous rerun path.
+Never merge recording clocks or treat the first visit as complete. Practice
+scores and counting baselines are local to the recording. See the
+[execution contract](../../RUNTIME_EXECUTION.md#interrupted-condition-recovery).
+
+<details>
+<summary>Phase 5 files changed</summary>
+
+- `docs/`
+  `ENGINE_INTERFACE.md`, `GUI_WORKFLOW.md`, `PROJECT_CONFIG.md`, `RUNSPEC.md`,
+  `RUNTIME_EXECUTION.md`, `SESSION_PLAN.md`
+- `docs/exec-plans/active/`
+  `studio-researcher-roadmap.md`
+- `src/fpvs_studio/core/`
+  `compiler.py`, `models.py`, `run_spec.py`, `session_plan.py`
+- `src/fpvs_studio/engines/`
+  `base.py`, `psychopy_tasks.py`, `psychopy_text_screens.py`
+- `src/fpvs_studio/gui/`
+  `condition_recovery_dialog.py`, `document_runtime.py`, `gamepad_dialog.py`,
+  `main_window.py`, `participant_input.py`, `participant_playback.py`,
+  `participant_transition.py`, `project_overview_page.py`,
+  `review_flow_model.py`, `run_page.py`, `settings_dialog.py`,
+  `setup_wizard_page.py`, `tutorial_dialog.py`
+- `src/fpvs_studio/runtime/`
+  `condition_recovery.py`, `data_sharing.py`, `gamepad.py`, `launcher.py`,
+  `participant_results.py`, `run_worker.py`, `task_runner.py`
+- `tests/gui/`
+  `test_condition_recovery_dialog.py`, `test_participant_playback.py`,
+  `test_setup_project_details.py`, `test_setup_review.py`,
+  `test_special_conditions.py`
+- `tests/unit/`
+  `test_condition_recovery.py`, `test_psychopy_recall_input.py`,
+  `test_runtime_launcher_flow.py`
+
+</details>
+
+### 5D. Reserved recording markers
+
+- [x] Reserve 58 for early stop and 59 for linked restart. Prevent collisions
+  in authoring, generated assignments, compilation, exports and frozen launches.
+- [x] Send outside timed presentation, persist distinct local evidence and
+  update the About reference. Keep test modes silent.
+- [x] Verify Toolbox import, recording boundaries and legacy marker maps
+  with paired synthetic visits. Check error handling and run both repositories'
+  verification gates. Physical qualification stays separate.
+
+**December 16, Studio experimental/python-3.11 and Toolbox experimental/main.**
+Help > About lists default and active trigger assignments. Keep 55 for the
+usual oddball. Correct reserved codes in Setup before compiling. Preserve
+historical data and reject conflicting frozen launches. The receipt stores
+session attempts outside frame logs. Crashes can leave no marker. Sender UTC
+times do not establish receiver timing.
+
+**Paired evidence.** A synthetic compact recording stopped in condition 3,
+resumed, stopped again and finished on visit 3. The exported visits carried
+58, then 59 and 58, then 59. Toolbox deferred two exceptions and reopened
+the reviewed project with one matched synthetic placeholder. Completed
+import succeeded. A synthetic 600 Hz event array retained restart sample
+zero and five clean occurrences. No partial recording was joined to the
+completed visit. The serial and Unicorn paired probes each reopened 43
+attempts including 42 oddballs. All seven paired fixtures passed.
+Explicit legacy mappings remain readable. New Studio assignments on ordinary
+Toolbox saves reject reserved numbers. Unrelated manual projects keep their
+own marker semantics.
+
+**Checks.** Studio precommit passed 7,371 tests and 24 subtests with 43
+skips. Both type checks passed. Trigger scope passed 468 tests. Visible
+Studio checks passed 87 tests including light and dark About at minimum and
+default size. Six simulated output routes verified marker ordering and
+drain behavior. Additional checks covered failed restart before presentation
+and a standalone rerun without a restart. The initial failures identified
+fixtures using 58 as a spare value, an isolated method missing the new guard,
+a simulated null sender in a recording and a mock counting the wrong
+callback. Those tests now distinguish reserved conflicts and stimulus writes.
+Toolbox precommit passed 453 tests with 2 skips, project I/O 1,834 with 15
+skips and processing 4,117 with 10 skips. Toolbox visible UI, physical
+Logitech input, installed fullscreen and physical marker timing remain
+unverified. See the Toolbox project I/O contract for the manual cohort check.
+
+<details>
+<summary>Phase 5D changed files</summary>
+
+Studio
+
+- `docs/` — `GUI_WORKFLOW.md`, `PROJECT_CONFIG.md`, `RUNTIME_EXECUTION.md`,
+  `exec-plans/active/studio-researcher-roadmap.md`
+- `src/fpvs_studio/core/` — `compiler.py`, `execution.py`, `masking.py`,
+  `project_config.py`, `trigger_codes.py`, `validation.py`
+- `src/fpvs_studio/gui/` — `about_dialog.py`, `components.py`,
+  `condition_modifier_dialog.py`, `condition_pages.py`, `condition_setup_step.py`,
+  `document.py`, `document_conditions.py`, `experiment_designer_dialog.py`,
+  `setup_wizard_page.py`
+- `src/fpvs_studio/runtime/` — `acquisition_evidence.py`, `recording.py`,
+  `run_worker.py`, `study_handoff.py`, `triggers.py`
+- `tests/gui/` — `test_setup_conditions.py`, `test_update_dialog.py`
+- `tests/unit/` — `test_attentional_blink_stream_core.py`,
+  `test_condition_recovery.py`, `test_data_sharing_gui_jobs.py`,
+  `test_data_sharing_runtime.py`, `test_masking_event_markers.py`
+
+Toolbox
+
+- `docs/agent/architecture/` — `fft-crop-method.md`, `project-io.md`
+- `src/Main_App/gui/` — `marker_occurrence_review.py`, `studio_cohort_review.py`
+- `src/Main_App/io/` — `studio_acquisition_evidence.py`
+- `src/Main_App/processing/` — `marker_integrity.py`, `preflight_qc_plan.py`
+- `src/Main_App/projects/` — `project.py`, `studio_cohort.py`, `studio_handoff.py`
+- `tests/processing/` — `test_marker_integrity.py`
+- `tests/project_io/` — `test_condition_trigger_maps.py`, `test_fpvs_config_import.py`,
+  `test_studio_acquisition_evidence.py`, `test_studio_cohort.py`
+
+</details>
 
 ## 6. Scientific parity, migration and beta
 

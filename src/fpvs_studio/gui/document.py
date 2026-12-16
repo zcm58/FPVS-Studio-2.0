@@ -61,6 +61,7 @@ from fpvs_studio.core.study_versions import (
     commit_setup_change,
     prepare_setup_change,
 )
+from fpvs_studio.core.trigger_codes import require_available_codes
 from fpvs_studio.core.validation import validate_condition_repeat_cycle_consistency
 from fpvs_studio.engines.registry import create_engine
 from fpvs_studio.gui.companion_gate import CompanionGate
@@ -974,6 +975,10 @@ class ProjectDocument(
     def _replace_project(self, project: ProjectFile) -> None:
         if project.experiment_category != self._project.experiment_category:
             raise DocumentError("Experiment type is locked. Create a new experiment to change it.")
+        try:
+            require_available_codes(project, self._project)
+        except ValueError as error:
+            raise DocumentError(str(error)) from error
         old_conflicts = set(category_conflict_condition_ids(self._project))
         if set(category_conflict_condition_ids(project)) - old_conflicts:
             raise DocumentError(

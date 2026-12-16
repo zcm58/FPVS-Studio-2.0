@@ -17,7 +17,7 @@ from fpvs_studio.core.library_origin import LibraryProjectOrigin, save_library_o
 from fpvs_studio.data_sharing.storage import list_records
 from fpvs_studio.runtime import data_sharing, run_worker
 from fpvs_studio.runtime.run_worker import RuntimeWorker
-from fpvs_studio.runtime.triggers import LoggedNullBackend
+from fpvs_studio.runtime.triggers import LoggedNullBackend, LoggedTriggerBackend
 
 
 @pytest.fixture
@@ -213,7 +213,13 @@ def test_local_testing_skips_library_scope_validation(execution):
 def test_final_completion_screen_abort_cannot_queue(execution, monkeypatch):
     root, _ = execution
     monkeypatch.setattr(StubEngine, "show_completion_screen", Mock(return_value=True))
+    transport = Mock(backend_name="serial", emits_external_markers=True)
+    monkeypatch.setattr(
+        run_worker, "_build_and_connect_trigger_backend",
+        lambda options: (LoggedTriggerBackend(transport, backend_name="serial"), ()),
+    )
     summary = execute(execution)
+    transport.send_trigger.assert_called_once_with(58, label="early_stop")
     assert summary.aborted
     assert not list_records(root)
 

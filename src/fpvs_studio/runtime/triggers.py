@@ -6,10 +6,11 @@ logging, not core trigger schemas, session planning, or engine presentation."""
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Mapping
 
 from fpvs_studio.core.execution import TriggerRecord, TriggerStatus
-from fpvs_studio.core.trigger_codes import validate_event_trigger_code
+from fpvs_studio.core.trigger_codes import SESSION_MARKERS, validate_event_trigger_code
 from fpvs_studio.runtime.recording import validate_production_recording
 from fpvs_studio.triggers.base import (
     TriggerBackend,
@@ -163,6 +164,32 @@ class LoggedTriggerBackend(TriggerBackend):
         )
         if status == "error":
             raise TriggerEmissionError(message) from caught_exception
+
+    def send_session_marker(self, code: int) -> None:
+        """Send an untimed boundary without inserting a fake frame into run records."""
+        label = SESSION_MARKERS[code]
+        if not self.emits_external_markers:
+            raise TriggerEmissionError("A session marker requires a recording backend.")
+        pulsed = self.backend_name in {
+            "brainproducts_triggerbox", "brainproducts_parallel", "egi_din", "ant_mylab_ttl",
+        }
+        try:
+            # Establish idle before and after a boundary, even if Escape was pressed
+            # on a marker frame. Never wait or submit these inside a flip callback.
+            self.finish_pending_output()
+            if pulsed:
+                self._backend.reset()
+            elif self.backend_name == "serial":
+                time.sleep(0.010)  # BioSemi's automatic 8 ms pulse plus idle.
+            self._last_output_attempt_index = None
+            self._backend.send_trigger(code, label=label)
+            self._backend.finish_pending_output()
+            if pulsed:
+                self._backend.reset()
+            elif self.backend_name == "serial":
+                time.sleep(0.010)
+        except Exception as exc:
+            raise TriggerEmissionError(f"Studio {label} marker {code} failed: {exc}") from exc
 
     def _mark_last_error(self, message: str) -> None:
         index = self._last_output_attempt_index

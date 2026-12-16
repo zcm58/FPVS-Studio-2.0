@@ -112,7 +112,10 @@ from fpvs_studio.core.session_ordering import (
 )
 from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskPhase, task_requires_text_alignment_schema
-from fpvs_studio.core.trigger_codes import validate_oddball_trigger_code_policy
+from fpvs_studio.core.trigger_codes import (
+    require_available_codes,
+    validate_oddball_trigger_code_policy,
+)
 from fpvs_studio.preprocessing.models import StimulusManifest
 
 __all__ = ["CompileError", "compile_run_spec", "compile_session_plan"]
@@ -135,6 +138,7 @@ def compile_run_spec(
 
     try:
         require_valid_experiment_category(project)
+        require_available_codes(project)
     except ValueError as exc:
         raise CompileError(str(exc)) from exc
     condition = select_condition(project, condition_id)
@@ -416,6 +420,11 @@ def _compile_prepared_run(
                 fixation_settings.accuracy_task_enabled
                 and fixation_settings.participant_tutorial_enabled
             ),
+            tutorial=(
+                fixation_settings.tutorial.model_copy(deep=True)
+                if fixation_settings.tutorial and fixation_settings.accuracy_task_enabled
+                and fixation_settings.participant_tutorial_enabled else None
+            ),
             default_color=color_to_string(fixation_settings.base_color),
             target_color=color_to_string(fixation_settings.target_color),
             response_key=fixation_settings.response_key,
@@ -518,6 +527,7 @@ def _compile_session_plan(
 
     try:
         require_valid_experiment_category(project)
+        require_available_codes(project)
     except ValueError as exc:
         raise CompileError(str(exc)) from exc
     selected_conditions = select_conditions(project, condition_ids)

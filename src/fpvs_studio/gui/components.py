@@ -67,6 +67,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, SESSION_MARKERS
 from fpvs_studio.gui.demographics_styles import demographics_styles
 from fpvs_studio.gui.design_system import (
     CARD_CORNER_RADIUS,
@@ -207,6 +208,22 @@ class ColorPickerButton(QPushButton):
         )
         if color.isValid():
             self.set_color(color.name())
+
+
+class StimulusCodeSpinBox(QSpinBox):
+    """Allow old codes to be displayed and corrected. Skip them when stepping."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setRange(1, 255)
+        self.setKeyboardTracking(False)
+        self.setToolTip(RESERVED_CODE_MESSAGE)
+
+    def stepBy(self, steps: int) -> None:  # noqa: N802
+        if steps:
+            while self.value() + steps in SESSION_MARKERS:
+                steps += 1 if steps > 0 else -1
+        super().stepBy(steps)
 
 
 class DialogHeader(QWidget):

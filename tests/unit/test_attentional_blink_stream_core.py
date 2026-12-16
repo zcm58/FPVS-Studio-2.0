@@ -620,13 +620,13 @@ def test_distractor_code_requires_nonzero_strict_byte_code(stream_project, code)
         RunSpec.model_validate(payload)
 
 
-@pytest.mark.parametrize("code", [1, 2, 55, 56, 58])
+@pytest.mark.parametrize("code", [1, 2, 55, 56, 60])
 def test_distractor_code_cannot_alias_any_condition_or_target_marker(stream_project, code):
     condition = stream_project.conditions[0]
     other = condition.model_copy(deep=True)
     other.condition_id = "other"
     other.trigger_code = 2
-    other.attentional_blink.t2_trigger_code = 58
+    other.attentional_blink.t2_trigger_code = 60
     stream_project.conditions.append(other)
     condition.attentional_blink.distractor_trigger_code = code
     report = validate_project(stream_project, refresh_hz=60)

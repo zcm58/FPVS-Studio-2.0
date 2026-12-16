@@ -216,6 +216,8 @@ def test_project_details_controls_fit_at_setup_minimum_and_default_size(
     assert tutorial.hasFocus()
     qtbot.keyClick(tutorial, Qt.Key.Key_Tab)
     assert repeat_sessions.hasFocus()
+    qtbot.keyClick(repeat_sessions, Qt.Key.Key_Tab)
+    assert editor.edit_tutorial.hasFocus()
     for checkbox in (tutorial, repeat_sessions):
         assert checkbox.width() >= checkbox.sizeHint().width()
     assert_visible_children_within_parent(workspace)
@@ -637,3 +639,49 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
     window.document.save()
     saved = load_project_file(window.document.project_root / "project.json")
     assert not saved.settings.allow_repeated_participant_sessions
+
+
+@pytest.mark.parametrize("background", ["#ffffff", "#151515"])
+def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
+    from fpvs_studio.gui.tutorial_dialog import TutorialDialog
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Tutorial")
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    palette = QPalette(parent.palette())
+    palette.setColor(QPalette.ColorRole.Window, QColor(background))
+    parent.setPalette(palette)
+    parent.setStyleSheet(studio_theme_stylesheet(palette))
+    dialog = TutorialDialog(document, parent)
+    qtbot.addWidget(dialog)
+    assert dialog.inherit.isChecked()
+    dialog.inherit.setChecked(False)
+    dialog.size_px.setValue(70)
+    dialog.rounds.setValue(2)
+    dialog.repeat.setChecked(True)
+    dialog.instructions.setPlainText("Watch carefully. " * 40)
+    dialog.show()
+    dialog._apply()
+    assert dialog.error.isVisible()
+    for size in [(600, 480), (680, 520)]:
+        dialog.resize(*size)
+        QApplication.processEvents()
+        assert_visible_children_within_parent(dialog)
+        for control in [dialog.repeat, dialog.inherit]:
+            assert control.width() >= control.sizeHint().width()
+        assert dialog.preview.cross_size_px == 70
+    dialog.instructions.setPlainText("Watch carefully.")
+    dialog._apply()
+    assert dialog.result() == 1
+    document.save()
+    reopened = ProjectDocument.open_existing(document.project_root)
+    fixation = reopened.project.settings.fixation_task
+    assert fixation.cross_size_px != 70
+    assert fixation.tutorial.cross.cross_size_px == 70
+    assert fixation.tutorial.allow_repeat and fixation.tutorial.rounds == 2
+    again = TutorialDialog(reopened, parent)
+    qtbot.addWidget(again)
+    again.inherit.setChecked(True)
+    assert again.preview.cross_size_px == fixation.cross_size_px
+    again.reject()
+    assert reopened.project.settings.fixation_task.tutorial == fixation.tutorial

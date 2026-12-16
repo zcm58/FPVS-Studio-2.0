@@ -15,6 +15,7 @@ from fpvs_studio.core.recording_hardware import (
     validate_electrode_montage,
 )
 from fpvs_studio.core.run_spec import RunSpec
+from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, SESSION_MARKERS
 from fpvs_studio.triggers.serial_backend import resolve_serial_port
 
 UNICORN_VALIDATION_NOTE = (
@@ -191,6 +192,10 @@ def validate_recording_trigger_schedule(
 ) -> None:
     """Reject schedules that cannot contain both the configured high and low intervals."""
 
+    if run_spec.condition.trigger_code in SESSION_MARKERS or any(
+        event.code in SESSION_MARKERS for event in run_spec.trigger_events
+    ):
+        raise RecordingConfigurationError(RESERVED_CODE_MESSAGE)
     effective = validate_recording_configuration(options)
     if effective not in ("brainproducts_triggerbox", "brainproducts_parallel", *_TTL_OUTPUTS):
         return

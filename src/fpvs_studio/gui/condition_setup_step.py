@@ -54,6 +54,7 @@ from fpvs_studio.core.paths import stimuli_dir
 from fpvs_studio.core.project_separation import SeparatedProjects, separate_legacy_mixed_project
 from fpvs_studio.core.randomization import effective_randomization_modes
 from fpvs_studio.core.task_models import TaskPhase
+from fpvs_studio.core.trigger_codes import SESSION_MARKERS
 from fpvs_studio.core.validation import (
     StimulusRepeatRoleGuidance,
     condition_stimulus_repeat_guidance,
@@ -61,6 +62,7 @@ from fpvs_studio.core.validation import (
 from fpvs_studio.gui.components import (
     PAGE_SECTION_GAP,
     SetupSourceCard,
+    StimulusCodeSpinBox,
     mark_compact_action,
     mark_compact_info_action,
     mark_destructive_action,
@@ -118,7 +120,7 @@ _CONDITION_STEP_MIN_WIDTH = 840
 def is_guided_trigger_code(value: int) -> bool:
     """Return whether a trigger code is acceptable in guided setup."""
 
-    return value > 0
+    return 1 <= value <= 255 and value not in SESSION_MARKERS
 
 
 def _repeat_range_text(row: StimulusRepeatRoleGuidance) -> str:
@@ -432,9 +434,8 @@ class ConditionSetupStep(QWidget):
         self.condition_name_edit.setObjectName("setup_wizard_condition_name_edit")
         self.condition_name_edit.setPlaceholderText("Condition name")
         self.condition_name_edit.editingFinished.connect(self._apply_name)
-        self.trigger_code_spin = QSpinBox(self)
+        self.trigger_code_spin = StimulusCodeSpinBox(self)
         self.trigger_code_spin.setObjectName("setup_wizard_condition_trigger_code_spin")
-        self.trigger_code_spin.setRange(1, 65535)
         self.trigger_code_spin.valueChanged.connect(self._apply_trigger_code)
         self.modality_combo = QComboBox(self)
         self.modality_combo.setObjectName("setup_wizard_condition_modality_combo")
@@ -1353,6 +1354,8 @@ class ConditionSetupStep(QWidget):
         name_status = "Complete" if named else ""
         trigger_status = "Complete" if trigger_ready else "Use a trigger code of 1 or higher"
         condition = self._current_condition()
+        if condition is not None and condition.trigger_code in SESSION_MARKERS:
+            trigger_status = "Reserved by Studio"
         modality = None
         if condition is not None:
             modality = self._document.get_condition_stimulus_set(

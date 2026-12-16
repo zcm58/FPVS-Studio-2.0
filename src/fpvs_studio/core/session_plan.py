@@ -138,6 +138,16 @@ class SessionBlock(FPVSBaseModel):
         return self
 
 
+class VisitContinuation(FPVSBaseModel):
+    """Recording provenance only. Occurrences retain their original run identities."""
+
+    parent_execution_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    root_execution_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    parent_visit: StrictInt = Field(ge=1)
+    original_offset: StrictInt = Field(ge=0)
+    repeat_tutorial: bool = False
+
+
 class SessionPlan(FPVSBaseModel):
     """Executable multi-condition session plan compiled from one project."""
 
@@ -152,6 +162,7 @@ class SessionPlan(FPVSBaseModel):
     blocks: list[SessionBlock] = Field(default_factory=list)
     total_runs: int = Field(ge=0)
     authored_task_flow: bool | None = None
+    continuation: VisitContinuation | None = None
     ordering_policy: SessionOrderingPolicy | None = None
     randomization_mode: Literal["fixed", "new"] | None = None
     randomization_modes: RandomizationModes | None = None
@@ -163,6 +174,8 @@ class SessionPlan(FPVSBaseModel):
         self, handler: SerializerFunctionWrapHandler,
     ) -> dict[str, Any]:
         payload: dict[str, Any] = handler(self)
+        if self.continuation is None:
+            payload.pop("continuation", None)
         if self.authored_task_flow is None:
             payload.pop("authored_task_flow", None)
         if self.ordering_policy is None:

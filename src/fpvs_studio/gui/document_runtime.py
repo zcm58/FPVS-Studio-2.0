@@ -510,6 +510,7 @@ class DocumentRuntimeMixin:
                     completion_screen_seconds=0.5,
                     export_mode=self._session_export_mode,
                     sharing_protocol_sha256=sharing_protocol,
+                    retain_stopped_session=verified_setup and not self.local_testing_enabled,
                     studio_protocol_version_id=revision.version_id if revision else None,
                     studio_protocol_change_reason=revision.reason if revision else None,
                     toolbox_handoff_config=(
