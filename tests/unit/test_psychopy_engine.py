@@ -350,6 +350,7 @@ def _build_fake_psychopy(
             self._contrast = kwargs.get("contrast", 1.0)
             self.contrast_assignment_count = 0
             self.draw_contrasts: list[float] = []
+            self.draw_opacities: list[float] = []
             self.size = kwargs.get("size")
             self.flipHoriz = kwargs.get("flipHoriz")
             self.flipVert = kwargs.get("flipVert")
@@ -371,6 +372,7 @@ def _build_fake_psychopy(
             super().draw()
             contrast = float(self.contrast)
             self.draw_contrasts.append(contrast)
+            self.draw_opacities.append(getattr(self, "opacity", 1.0))
             events.append(("image_draw", (self, contrast)))
 
         def clearTextures(self) -> None:
@@ -1543,6 +1545,37 @@ def test_psychopy_engine_applies_frequency_agnostic_sinusoidal_contrast_per_cycl
     )
     assert all(stimulus is image_stims[0] for stimulus, _contrast in timed_draws[:expected_frames])
     assert all(stimulus is image_stims[1] for stimulus, _contrast in timed_draws[expected_frames:])
+
+
+@pytest.mark.parametrize("background", ["#000000", "#2357AB", "#FFFFFF"])
+def test_sinusoidal_images_fade_to_window_color_each_cycle(
+    monkeypatch, sample_project, sample_project_root, background,
+) -> None:
+    run = _two_cycle_image_run_spec(
+        sample_project, sample_project_root,
+        duty_cycle_mode=DutyCycleMode.SINUSOIDAL, base_hz=5,
+    )
+    run.display.background_color = background
+    captures: dict[str, object] = {}
+    engine = PsychoPyEngine()
+    _patch_fake_psychopy(monkeypatch, engine, _build_fake_psychopy(captures, flip_times=[]))
+    try:
+        engine.run_condition(
+            run, sample_project_root,
+            runtime_options={"experiment_test_mode": True, "timing_warmup_frames": 0},
+            trigger_backend=_RecordingTriggerBackend(),
+        )
+    finally:
+        engine.close_session()
+
+    assert len(_timed_image_draws(captures)) == 24
+    assert len(_image_stims(captures)) == 2
+    for image in _image_stims(captures):
+        assert image.contrast_assignment_count == 0
+        assert image.draw_contrasts[-12:] == [1.0] * 12
+        alpha = image.draw_opacities[-12:]
+        assert alpha[::3] == pytest.approx([0, 0.5, 1, 0.5])
+        assert alpha == pytest.approx(sinusoidal_contrast_envelope(12))
 
 
 def test_engine_validation_uses_explicit_sinusoidal_mode(

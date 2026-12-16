@@ -31,7 +31,6 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.attentional_blink_stream import describe_attentional_blink_stream
-from fpvs_studio.core.contrast_modulation import is_sinusoidal_neutral_background
 from fpvs_studio.core.enums import (
     DutyCycleMode,
     ExperimentCategory,
@@ -1220,16 +1219,10 @@ class ConditionSetupStep(QWidget):
         self.condition_scope_label.setText("This condition")
         self.condition_scope_label.setToolTip(condition.name)
         self.condition_scope_label.setAccessibleDescription(f"Editing {condition.name}")
-        needs_neutral_background = (
+        self.presentation_mode_help.setText("Fades to the background set in Display & Session.")
+        self.presentation_mode_help.setVisible(
             condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-            and not is_sinusoidal_neutral_background(
-                self._document.project.settings.display.background_color,
-            )
         )
-        self.presentation_mode_help.setText(
-            "Choose Neutral Gray in Display & Session." if needs_neutral_background else ""
-        )
-        self.presentation_mode_help.setVisible(needs_neutral_background)
         with QSignalBlocker(self.condition_name_edit):
             self.condition_name_edit.setText(condition.name)
             self.condition_name_edit.setToolTip(condition.name)

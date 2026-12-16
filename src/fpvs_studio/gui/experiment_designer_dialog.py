@@ -58,6 +58,7 @@ from fpvs_studio.gui.experiment_designer_widgets import (
     SourceCard,
     TargetPairDetailHeader,
 )
+from fpvs_studio.gui.window_helpers import _color_text
 from fpvs_studio.gui.workers import BackgroundTask
 from fpvs_studio.preprocessing.models import StimulusSetInspectionSummary
 from fpvs_studio.support.error_explanations import describe_error
@@ -894,7 +895,8 @@ class ExperimentDesignerWidget(QWidget):
             self.preview_image.clear()
         elif role == "separator" and self.isi_mode() == "blank":
             blank = QPixmap(self.preview_image.size())
-            blank.fill(QColor(self._document.project.settings.display.background_color))
+            background = self._document.project.settings.display.background_color
+            blank.fill(QColor(_color_text(background)))
             self.preview_image.setPixmap(blank)
         elif images:
             pixmap = images[slot % len(images)]

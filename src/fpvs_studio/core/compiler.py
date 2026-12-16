@@ -41,6 +41,7 @@ from fpvs_studio.core.compiler_support import (
     check_compilation_cancelled,
     color_to_string,
     compilation_cancellation,
+    display_background_color,
     make_run_id,
     make_session_id,
     make_session_run_id,
@@ -374,7 +375,7 @@ def _compile_prepared_run(
         ),
         display=DisplayRunSpec(
             refresh_hz=refresh_hz,
-            background_color=color_to_string(project.settings.display.background_color),
+            background_color=display_background_color(project.settings.display.background_color),
             stimulus_width_degrees=project.settings.display.stimulus_width_degrees,
             viewing_distance_cm=project.settings.display.viewing_distance_cm,
             screen_width_cm=project.settings.display.screen_width_cm,

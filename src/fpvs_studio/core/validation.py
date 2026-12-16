@@ -12,7 +12,6 @@ from fpvs_studio.core.condition_timing import (
     effective_condition_base_hz,
     resolve_condition_stream_timing,
 )
-from fpvs_studio.core.contrast_modulation import is_sinusoidal_neutral_background
 from fpvs_studio.core.display_geometry import visual_angle_width_cm
 from fpvs_studio.core.enums import (
     DutyCycleMode,
@@ -874,20 +873,6 @@ def validate_project(
     issues = validate_experiment_category(project)
     stimulus_sets = {item.set_id: item for item in project.stimulus_sets}
     task_modules = {item.task_id: item for item in project.task_modules}
-
-    if any(
-        condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-        for condition in project.conditions
-    ) and not is_sinusoidal_neutral_background(project.settings.display.background_color):
-        issues.append(
-            ValidationIssue(
-                location="settings.display.background_color",
-                message=(
-                    "Contrast Modulation requires the presentation background to be "
-                    "Neutral Gray (#808080)."
-                ),
-            )
-        )
 
     for task in project.task_modules:
         required_prefix = f"stimuli/task-assets/{task.task_id}/"

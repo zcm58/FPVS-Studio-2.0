@@ -227,9 +227,10 @@ image decoding is reserved for preprocessing/manual deep preflight and engine st
 preparation. Word events require non-empty text and do not require filesystem assets.
 Unknown modalities, missing payload fields, missing image files, or reused stimulus ids
 with conflicting payloads fail before launch instead of falling back to image behavior.
-Sinusoidal contrast runs additionally require image events and the compiled neutral-gray
-background; runtime rejects incompatible compiled copies instead of treating their
-full-cycle on/off timing as continuous presentation.
+Sinusoidal contrast runs require image events and a full-cycle draw schedule.
+The selected display background defines the trough. The engine chooses the drawing
+operation before playback. Timing, event positions and fixation remain unchanged.
+See [the engine contract](ENGINE_INTERFACE.md) for the blending rule.
 
 Attentional-Blink runs use the native character-stream contract. Preflight checks
 its exact frame grid, target onsets and markers. Retired within-slot image-pair
@@ -1832,7 +1833,8 @@ does not change accuracy inclusion or the reserved test-ID convention.
 Compiled streams retain optional requested seconds alongside resolved display frames.
 Full-session `conditions.csv` and project-level `logs/session_condition_history.csv`
 include `requested_stream_duration_seconds` and `resolved_stream_duration_seconds`.
-Legacy count-based runs leave requested seconds blank; resolved seconds equal stream
+Count-based runs, including converted projects, leave requested seconds blank.
+Resolved seconds equal stream
 frames divided by the compiled refresh rate. These are planned stream lengths;
 see [playback cadence reporting](#playback-cadence-reporting) for measured playback.
 Lead-in, participant tasks, transitions and feedback are excluded. Existing history

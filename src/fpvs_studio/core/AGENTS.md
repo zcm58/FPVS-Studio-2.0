@@ -44,7 +44,8 @@ project services. It must import without Qt, PsychoPy or hardware dependencies.
 - Core owns approved refresh targets and ratio arithmetic. Native AB requires an exact
   frame grid; mixed image frequencies must all fit the selected refresh exactly.
   Uniform ordinary FPVS rates retain requested/realized reporting. `blank_50` needs even
-  frames; sinusoidal mode is image-only with neutral gray and a frame-derived envelope.
+  frames. Image-only sinusoidal mode uses a frame-derived envelope and the chosen
+  background. Preserve the original neutral-gray rendering path.
 - Normal event codes are integers 1–255; zero is manual reset. Keep `escape` reserved
   for abort. The oddball marker defaults to `55`; nonstandard codes require explicit
   user direction and persisted `allow_nonstandard_oddball_trigger_code`.

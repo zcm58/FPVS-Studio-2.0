@@ -203,7 +203,7 @@ full path in the tooltip and accessible description. Conditions keeps its naviga
 the **This condition** fields, followed by left-aligned image source cards or expanding
 word editors. The list and word editors use the available height below the heading.
 
-Timing owns the FPVS frequency, duration and presentation table plus oddball cadence.
+Timing owns FPVS frequency, oddball cycles, derived duration, presentations and cadence.
 For FPVS and masking, refresh, **Shared stimulus frequency** and **Show an oddball every**
 share one toolbar above the expanding condition table. Labels sit above aligned fields;
 Compact Discard and Apply actions sit beside the fields. The Timing table reserves
@@ -1168,15 +1168,15 @@ The authoring window is organized around two user-facing modes:
     for the full draft-based presentation editor
   - Display exposes an approved monitor-refresh dropdown (`59.94`, `60`,
     `60.02`, `100`, `120`, `144`, or `240 Hz`), optional `Check refresh rate`, and presentation background
-    (`Black`, `Dark Gray`, or `Neutral Gray`). Timing owns `Show an oddball every` for image
-    and word experiments; rate/frame recaps are available through tooltips. Neutral Gray is
-    required when any image condition uses Contrast Modulation. Timing owns
+    (`Black`, `Dark Gray`, `Neutral Gray` or `Custom…`). Image Contrast Modulation
+    fades to the selected color. Canceling the picker preserves the previous value.
+    Timing owns `Show an oddball every` for image and word experiments,
     the shared stimulus presentation frequency and inherited/custom rates for image
     and word conditions. A condition override
     requires the explicit Yes/No warning (No by default); Use shared restores inheritance.
     Shared edits preserve custom rates. Apply validates every affected condition before
-    committing, preserving its stream duration at the selected refresh target. Invalid
-    changes retain the project and show valid duration alternatives. Setup can advance
+    committing, preserving its oddball cycles when the frequency changes. Invalid
+    changes retain the project and the draft for correction. Setup can advance
     without running the optional fullscreen refresh check; a visible notice explains its
     effect before activation. Changing the dropdown clears the prior check. Uniform-rate
     projects retain requested-versus-realized approximation warnings; mixed image rates
@@ -2437,17 +2437,21 @@ Registered Qt coverage is maintained separately from the default non-Qt checks.
 
 ### Per-condition stream duration
 
-Timing groups stimulus frequency and stream duration (seconds) per image
-or word condition. Duration applies to one continuous stimulation stream, excluding
-lead-in and all participant screens/tasks. Edit a duration alone or coordinate it
-with a frequency draft, then Apply timing. Failed validation preserves every saved
-value and the draft; valid alternatives require explicit selection. Legacy conditions
-without a selected refresh target show unresolved seconds and keep their saved counts.
+Enter **Oddball cycles** for one presentation of an image or word condition.
+**Duration** shows read-only seconds. The tooltip shows the resolved frame calculation.
+**Presentations** repeats that entire stream with its own tasks. **Total** counts
+stimulation only. Changing the frequency, cadence or display rate updates seconds.
+The standard count is 146. Analysis cropping remains downstream.
 
-Visible acceptance: at 1120x820 in both themes, give two conditions different valid
-lengths, reject an incompatible length, select a suggested duration at 59.94 Hz, then
-save/reopen. Change frequency with a coordinated duration draft and confirm atomic
-failure/recovery. Check long names, wrapped errors, keyboard focus and session totals.
+Older seconds-based conditions and defaults convert in the editable copy when the
+saved duration fits complete cycles at the selected refresh. Opening a project
+leaves the file untouched. Select a refresh for **Set Hz** or choose an explicit
+count for **Review**. No incompatible duration is silently rounded.
+
+At minimum and default size in both themes, edit a count and change frequency.
+Verify seconds and totals, apply, save and reopen. Check an unresolved study
+at 59.94 Hz. In Display & Session, choose a custom color, cancel a second choice
+and confirm that fixation preview and Run retain the first color.
 
 ### Per-condition presentation counts
 

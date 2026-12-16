@@ -7,6 +7,53 @@ checkout. Experimental sources `c05c82c` and `7258eee` provide the display
 changes. Keep participant design, Recording Companion and security review
 separate. No release or hardware qualification is implied by a source change.
 
+## Phase 3 timing and contrast work, December 16
+
+- [x] Use positive whole oddball cycles in Timing and show read-only seconds
+  from the resolved frame grid. Preserve independent presentations and the
+  standard 146 cycles. Keep the downstream FFT crop outside Studio.
+- [x] Convert older seconds-based projects on opening the editable copy.
+  Save only on normal persistence. Never round an incompatible duration.
+- [x] Support the chosen background through validation, modulation and preview.
+  Verify the waveform and preserve the existing gray rendering path.
+- [x] Check both branches, existing studies, visible Setup, tests and reports.
+  Integrate the earlier Phase 3 conveniences into experimental. Physical
+  qualification and the deferred soft-image investigation remain separate.
+
+
+### Phase 3 evidence
+
+- A standard 6 Hz stream with a fifth-image oddball on a 60 Hz grid is
+  146 cycles, 730 images and 7,300 frames (121.6667 seconds). Keep the
+  144-cycle crop aligned to the first trigger in downstream analysis.
+- Replayed 120 synthetic legacy schedules per branch with 24, 144 and 146
+  cycles at 5 and 6 Hz across all seven supported display rates. Included
+  continuous, sinusoidal and compatible half-blank streams. The 62,800
+  image events, displays, triggers, fixation and lead-in matched before and
+  after conversion and between branches. Median one-condition conversion
+  time was below 0.4 ms. Existing research files were not batch rewritten.
+- Checked the actual PsychoPy back buffer on both branches with a solid
+  RGB (210, 70, 32) image against black, #2357AB, white and #808080.
+  Three passes of 12 and 17 frames per color gave 348 samples per branch.
+  Channel error was at most one level, including the historical 127 gray
+  trough against 128. Use Studio's texture cleanup between images. Direct
+  deletion in an early standalone probe allowed a stale texture deletion.
+  Windowed checks establish pixel behavior only. Optical timing, EEG and
+  the deferred dual-monitor and image-fidelity checks remain separate.
+- Visible Qt runs passed 121 and 107 tests in overlapping selections, including
+  both themes at minimum size, timing drafts, save/reopen, custom color
+  cancellation, fixation preview and Run. The saved-order lifecycle test
+  now exercises integer cycles. Documentation checks passed (13 tests).
+- The scientific comparison matched all 24 compiled artifacts, decoded
+  pixels, participant data and normalized reports. Against each branch's
+  own baseline (main 56c6e77, experimental 7258eee), encoded images and
+  protocol fingerprints also matched. Raw report files include timestamps.
+  Across Python environments, nine regenerated PNGs differed in encoding
+  only. Reuse retained the study fingerprint. Regenerating four rotated
+  variants can trigger a study review. The researcher accepted pixel parity.
+- Main precommit passed 6,967 tests with 42 skips. The reporting queue
+  test hit a temporary file access error on the first run, then passed
+  both its isolated check and the full repeat.
 ## Checkpoints
 
 - [x] Adapt output selection, 100 Hz modes, one measurement per verified visit,
@@ -199,12 +246,10 @@ separate. No release or hardware qualification is implied by a source change.
 
 ## Source handoff
 
-Main now carries the production portion of Phase 2 and the independent Setup
-requests from Phase 3 (meeting items 5, 6, 8 and 9). The main Setup interface
-remains in place. Shared changes still need to be reconciled with the different
-experimental authoring interface. Keep cycle-based duration entry, contrast
-backgrounds and the nine-face explicit task on separate checkpoints. They
-change study design or rendering and need their own acceptance evidence.
+Main carries the production portion of Phase 2 and the Phase 3 changes
+(items 5 through 9 and 15). Experimental includes the same behavior in
+its own authoring interface. The nine-face explicit detection pilot is a
+separate Phase 4 milestone for experimental.
 
 - [Windows presentation](../../ENGINE_INTERFACE.md) checks the actual monitor of
   the probe and playback window. No refresh measurement runs inside a condition.

@@ -648,7 +648,7 @@ def test_setup_wizard_contrast_modulation_is_available_for_images_only(
     ]
     sinusoidal_index = step.timing_template_combo.findData(DutyCycleMode.SINUSOIDAL)
     assert sinusoidal_index >= 0
-    assert "Neutral Gray (#808080)" in step.timing_template_combo.toolTip()
+    assert "selected background" in step.timing_template_combo.toolTip()
 
     window.document.update_display_settings(background_color="#000000")
     step.timing_template_combo.setCurrentIndex(sinusoidal_index)
@@ -656,7 +656,7 @@ def test_setup_wizard_contrast_modulation_is_available_for_images_only(
     condition = window.document.get_condition(condition_id)
     assert condition is not None
     assert condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-    assert step.presentation_mode_help.text() == "Choose Neutral Gray in Display & Session."
+    assert "background set in Display & Session" in step.presentation_mode_help.text()
     assert step.presentation_mode_help.isVisible()
     assert not step.condition_list_hint.isVisible()
     assert step.presentation_mode_help.height() >= step.presentation_mode_help.heightForWidth(
@@ -666,7 +666,7 @@ def test_setup_wizard_contrast_modulation_is_available_for_images_only(
 
     window.document.update_display_settings(background_color="#808080")
     QApplication.processEvents()
-    assert not step.presentation_mode_help.isVisible()
+    assert step.presentation_mode_help.isVisible()
 
     step.modality_combo.setCurrentIndex(step.modality_combo.findData(StimulusModality.WORD.value))
     QApplication.processEvents()
@@ -681,7 +681,7 @@ def test_setup_wizard_contrast_modulation_is_available_for_images_only(
     assert step.timing_template_combo.findData(DutyCycleMode.SINUSOIDAL) == -1
     assert step.timing_template_combo.currentData() == DutyCycleMode.CONTINUOUS
     assert "resets Sinusoidal Contrast Modulation" in step.timing_template_combo.toolTip()
-    assert "Neutral Gray" not in step.presentation_mode_help.text()
+    assert not step.presentation_mode_help.isVisible()
     assert not step.condition_list_hint.isVisible()
     assert "per line" in step.base_words_edit.placeholderText()
     assert "per line" in step.oddball_words_edit.placeholderText()

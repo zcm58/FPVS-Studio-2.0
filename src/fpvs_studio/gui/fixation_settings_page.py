@@ -37,7 +37,8 @@ from fpvs_studio.gui.design_system import elide_middle
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.window_helpers import (
     _FIXATION_FEASIBILITY_TOOLTIP_TEXT,
-    _canonical_runtime_background_hex,
+    _color_text,
+    _select_color_combo_value,
     _set_form_row_visible,
     _show_error_dialog,
 )
@@ -153,25 +154,6 @@ def _populate_color_combo(combo: QComboBox, options: tuple[tuple[str, str], ...]
         combo.addItem(label, userData=color)
         combo.setItemData(combo.count() - 1, QColor(color), Qt.ItemDataRole.DecorationRole)
     combo.addItem("Custom…")
-
-
-def _color_text(value: str | tuple[int, int, int]) -> str:
-    return value if isinstance(value, str) else QColor(*value).name().upper()
-
-
-def _select_color_combo_value(combo: QComboBox, color: str) -> None:
-    with QSignalBlocker(combo):
-        index = combo.findData(color)
-        if index < 0:
-            # Keep a single custom value, including imported colors, before Custom.
-            index = int(combo.property("presetCount"))
-            if combo.count() == index + 1:
-                combo.insertItem(index, color, userData=color)
-            else:
-                combo.setItemText(index, color)
-                combo.setItemData(index, color)
-            combo.setItemData(index, QColor(color), Qt.ItemDataRole.DecorationRole)
-        combo.setCurrentIndex(index)
 
 
 def _selected_color(
@@ -1055,11 +1037,8 @@ class FixationSettingsEditor(QWidget):
             return
         fixation = self._document.project.settings.fixation_task
         background_color = self._document.project.settings.display.background_color
-        if not isinstance(background_color, str):
-            background_color = "#000000"
-        canonical_background = _canonical_runtime_background_hex(background_color) or "#000000"
         self.preview_widget.set_preview_settings(
-            background_color=canonical_background,
+            background_color=_color_text(background_color),
             base_color=_color_text(fixation.base_color),
             target_color=_color_text(fixation.target_color),
             cross_size_px=fixation.cross_size_px,

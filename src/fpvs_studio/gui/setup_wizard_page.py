@@ -78,6 +78,7 @@ from fpvs_studio.gui.session_pages import FixationSettingsEditor, SessionStructu
 from fpvs_studio.gui.window_helpers import (
     LauncherReadinessReport,
     _coerce_exception,
+    _color_text,
     _conditions_have_assigned_assets,
     _launcher_readiness_report,
     _show_error_dialog,
@@ -1454,7 +1455,7 @@ class SetupWizardPage(QWidget):
                 "Display",
                 (
                     refresh_summary,
-                    self._display_background_label(str(display.background_color)),
+                    self._display_background_label(_color_text(display.background_color)),
                 ),
             ),
             (

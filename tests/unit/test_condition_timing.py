@@ -7,8 +7,11 @@ from pydantic import ValidationError
 
 from fpvs_studio.core.compiler import compile_run_spec, compile_session_plan
 from fpvs_studio.core.condition_timing import (
+    cycle_based_project,
     effective_condition_base_hz,
     propose_condition_frequencies,
+    propose_condition_timing,
+    resolve_condition_stream_timing,
 )
 from fpvs_studio.core.enums import DutyCycleMode, ExperimentCategory, StimulusModality
 from fpvs_studio.core.models import AttentionalBlinkSettings, Condition, ProjectFile
@@ -251,3 +254,74 @@ def test_override_json_round_trip_keeps_inherited_conditions_omitted(
     payload = loaded.model_dump(mode="json")
     assert payload["conditions"][0]["base_hz"] == 3
     assert "base_hz" not in payload["conditions"][1]
+
+
+def test_legacy_seconds_convert_on_the_frame_grid_without_changing_playback(
+    sample_project, sample_project_root, tmp_path,
+):
+    project = sample_project
+    project.settings.display.preferred_refresh_hz = 100
+    defaults = project.settings.condition_defaults
+    assert defaults.oddball_cycle_repeats_per_sequence == 146
+    defaults.stream_duration_seconds = 124.1
+    condition = project.conditions[0]
+    condition.stream_duration_seconds = 124.1  # 146 cycles x 5 images x 17 frames at 100 Hz
+    condition.presentation_count = 2
+    original = project.model_dump(mode="json")
+    converted = cycle_based_project(project)
+    assert project.model_dump(mode="json") == original
+    assert cycle_based_project(converted) is converted
+    path = tmp_path / "project.json"
+    save_project_file(converted, path)
+    loaded = load_project_file(path)
+    for item in (loaded.conditions[0], loaded.settings.condition_defaults):
+        assert item.stream_duration_seconds is None
+        assert item.sequence_count == 1
+        assert item.oddball_cycle_repeats_per_sequence == 146
+    assert loaded.conditions[0].presentation_count == 2
+    before, after = [
+        compile_run_spec(
+            item, refresh_hz=100, project_root=sample_project_root, random_seed=314,
+        )
+        for item in (project, loaded)
+    ]
+    assert before.display.total_frames == after.display.total_frames == 12410
+    assert before.stimulus_sequence == after.stimulus_sequence
+    assert before.trigger_events == after.trigger_events
+    assert before.fixation_events == after.fixation_events
+
+
+def test_legacy_conversion_preserves_custom_counts_and_never_rounds(timing_project):
+    timing_project.settings.display.preferred_refresh_hz = None
+    first, second = timing_project.conditions
+    first.stream_duration_seconds = 120
+    second.stream_duration_seconds = 10.1
+    assert cycle_based_project(timing_project) is timing_project
+    timing_project.settings.display.preferred_refresh_hz = 60
+    converted = cycle_based_project(timing_project)
+    assert converted.conditions[0].oddball_cycle_repeats_per_sequence == 144
+    assert converted.conditions[0].stream_duration_seconds is None
+    assert converted.conditions[1].stream_duration_seconds == 10.1
+    with pytest.raises(ValueError):
+        resolve_condition_stream_timing(converted, converted.conditions[1], 60)
+
+
+@pytest.mark.parametrize("value", [0, -1, True, 146.5])
+def test_cycle_draft_requires_whole_cycles_and_one_unit(sample_project, value):
+    key = sample_project.conditions[0].condition_id
+    with pytest.raises(ValueError, match="oddball cycle"):
+        propose_condition_timing(sample_project, cycle_counts={key: value}, refresh_hz=60)
+    with pytest.raises(ValueError, match="cycles or seconds"):
+        propose_condition_timing(
+            sample_project, cycle_counts={key: 146}, durations={key: 120}, refresh_hz=60,
+        )
+
+
+def test_cycle_draft_keeps_cycles_when_frequency_changes(sample_project):
+    key = sample_project.conditions[0].condition_id
+    draft = propose_condition_timing(sample_project, cycle_counts={key: 146}, refresh_hz=60)
+    slower = propose_condition_timing(draft, shared_base_hz=5, cycle_counts={}, refresh_hz=60)
+    timing = resolve_condition_stream_timing(slower, slower.conditions[0], 60)
+    assert timing.total_oddball_cycles == 146
+    assert timing.duration_seconds == 146
+    assert slower.conditions[0].stream_duration_seconds is None

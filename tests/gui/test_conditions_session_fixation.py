@@ -97,8 +97,9 @@ def test_condition_editor_round_trip(
     assert condition.duty_cycle_mode == DutyCycleMode.BLANK_50
 
 
-def test_contrast_modulation_and_neutral_background_round_trip(
-    qtbot,
+@pytest.mark.parametrize("background", ["#808080", "#000000", "#2357AB"])
+def test_contrast_modulation_and_background_round_trip(
+    qtbot, monkeypatch, background,
     controller: StudioController,
     tmp_path: Path,
 ) -> None:
@@ -114,9 +115,15 @@ def test_contrast_modulation_and_neutral_background_round_trip(
     assert sinusoidal_index >= 0
     step.timing_template_combo.setCurrentIndex(sinusoidal_index)
     background_combo = guide.runtime_settings_editor.runtime_background_color_combo
-    neutral_gray_index = background_combo.findData("#808080")
-    assert neutral_gray_index >= 0
-    background_combo.setCurrentIndex(neutral_gray_index)
+    index = background_combo.findData(background)
+    if index < 0:
+        monkeypatch.setattr(
+            "fpvs_studio.gui.runtime_settings_page.QColorDialog.getColor",
+            lambda *_args: QColor(background),
+        )
+        index = background_combo.findText("Custom…")
+    assert index >= 0
+    background_combo.setCurrentIndex(index)
     QApplication.processEvents()
 
     assert window.save_project() is True
@@ -128,14 +135,18 @@ def test_contrast_modulation_and_neutral_background_round_trip(
     reopened_condition = reopened.document.get_condition(condition_id)
     assert reopened_condition is not None
     assert reopened_condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-    assert reopened.document.project.settings.display.background_color == "#808080"
+    assert reopened.document.project.settings.display.background_color == background
     reopened.show_setup_wizard(step_key="conditions")
     reopened_step = reopened.setup_wizard_page.condition_setup_step
     assert reopened_step.timing_template_combo.currentData() == DutyCycleMode.SINUSOIDAL
     reopened.show_setup_wizard(step_key="display")
     reopened_editor = reopened.setup_wizard_page.runtime_settings_editor
-    assert reopened_editor.runtime_background_color_combo.currentData() == "#808080"
+    assert reopened_editor.runtime_background_color_combo.currentData() == background
     assert reopened_editor.contrast_background_note_label.isVisible()
+    reopened.show_setup_wizard(step_key="response")
+    fixation = reopened.setup_wizard_page.fixation_response_editor
+    assert fixation.preview_widget.preview_state()[0] == background
+    assert reopened.run_page.runtime_background_color_combo.currentData() == background
 
 
 def test_condition_instructions_strip_bidi_controls_during_edit(

@@ -12,6 +12,7 @@ from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen, QScreen, QShowEve
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -32,7 +33,6 @@ from fpvs_studio.core.condition_timing import (
     effective_condition_base_hz,
     resolve_condition_stream_timing,
 )
-from fpvs_studio.core.contrast_modulation import SINUSOIDAL_NEUTRAL_BACKGROUND_COLOR
 from fpvs_studio.core.display_geometry import visual_angle_width_cm, visual_angle_width_px
 from fpvs_studio.core.enums import (
     DutyCycleMode,
@@ -85,8 +85,9 @@ from fpvs_studio.gui.refresh_recommendation_dialog import (
 )
 from fpvs_studio.gui.window_helpers import (
     _RUNTIME_BACKGROUND_COLOR_PRESETS,
-    _canonical_runtime_background_hex,
+    _color_text,
     _prefixed_object_name,
+    _select_color_combo_value,
     _set_form_row_visible,
     _show_error_dialog,
 )
@@ -119,7 +120,6 @@ class DisplaySettingsEditor(QWidget):
         super().__init__(parent)
         self._document = document
         self._editable = editable
-        self._background_refresh_guard = False
         self._refresh_probe_task: ProgressTask | None = None
         self._refresh_verification: DisplayRefreshVerification | None = None
         self._refresh_measurement_error: str | None = None
@@ -182,10 +182,10 @@ class DisplaySettingsEditor(QWidget):
         )
         for label, background_hex in _RUNTIME_BACKGROUND_COLOR_PRESETS:
             self.runtime_background_color_combo.addItem(label, userData=background_hex)
-        self.runtime_background_color_combo.setToolTip(
-            f"Neutral Gray ({SINUSOIDAL_NEUTRAL_BACKGROUND_COLOR}) is required whenever "
-            "an image condition uses Contrast Modulation."
+        self.runtime_background_color_combo.setProperty(
+            "presetCount", len(_RUNTIME_BACKGROUND_COLOR_PRESETS)
         )
+        self.runtime_background_color_combo.addItem("Custom…")
         self.runtime_background_color_combo.currentIndexChanged.connect(
             self._apply_runtime_background_color
         )
@@ -203,8 +203,7 @@ class DisplaySettingsEditor(QWidget):
         self.runtime_background_scope_label.setWordWrap(True)
 
         self.contrast_background_note_label = QLabel(
-            "Contrast Modulation requires Neutral Gray "
-            f"({SINUSOIDAL_NEUTRAL_BACKGROUND_COLOR}).",
+            "Contrast Modulation fades images to this background.",
             self,
         )
         self.contrast_background_note_label.setObjectName(
@@ -470,11 +469,7 @@ class DisplaySettingsEditor(QWidget):
             self.base_hz_spin.setValue(protocol.base_hz)
         with QSignalBlocker(self.oddball_every_n_spin):
             self.oddball_every_n_spin.setValue(protocol.oddball_every_n)
-        with QSignalBlocker(self.runtime_background_color_combo):
-            selected_index = self.runtime_background_color_combo.findData(background_color)
-            if selected_index < 0:
-                selected_index = self.runtime_background_color_combo.findData("#000000")
-            self.runtime_background_color_combo.setCurrentIndex(selected_index)
+        _select_color_combo_value(self.runtime_background_color_combo, background_color)
         condition_modes = [
             condition.duty_cycle_mode for condition in self._document.project.conditions
         ]
@@ -701,21 +696,9 @@ class DisplaySettingsEditor(QWidget):
         return f"conditions {minimum:.{precision}f}-{maximum:.{precision}f} s"
 
     def _normalized_background_color(self) -> str:
-        background_color = self._document.project.settings.display.background_color
-        if isinstance(background_color, str):
-            canonical_preset = _canonical_runtime_background_hex(background_color)
-            if canonical_preset is not None:
-                return canonical_preset
-
-        if self._background_refresh_guard:
-            return "#000000"
-
-        self._background_refresh_guard = True
-        try:
-            self._document.update_display_settings(background_color="#000000")
-        finally:
-            self._background_refresh_guard = False
-        return "#000000"
+        value = _color_text(self._document.project.settings.display.background_color)
+        color = QColor(value)
+        return color.name().upper() if color.isValid() else value
 
     def select_refresh_hz(self, refresh_hz: float) -> None:
         """Apply the shared display target from another authoring surface."""
@@ -831,8 +814,21 @@ class DisplaySettingsEditor(QWidget):
             self.refresh()
 
     def _apply_runtime_background_color(self) -> None:
-        selected_background_color = self.runtime_background_color_combo.currentData()
-        if not isinstance(selected_background_color, str):
+        combo = self.runtime_background_color_combo
+        if not self._editable or combo.currentIndex() < 0:
+            return
+        selected_background_color = combo.currentData()
+        previous = self._normalized_background_color()
+        if selected_background_color is None:
+            _select_color_combo_value(combo, previous)
+            color = QColorDialog.getColor(
+                QColor(previous), self, "Presentation background",
+                QColorDialog.ColorDialogOption.DontUseNativeDialog,
+            )
+            if not color.isValid():
+                return
+            selected_background_color = color.name().upper()
+        if selected_background_color == previous:
             return
         try:
             self._document.update_display_settings(background_color=selected_background_color)

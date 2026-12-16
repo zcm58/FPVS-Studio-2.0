@@ -23,8 +23,6 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.condition_timing import (
-    ConditionDurationError,
-    condition_stream_duration_seconds,
     effective_condition_base_hz,
     propose_condition_timing,
     resolve_condition_stream_timing,
@@ -78,15 +76,14 @@ class ConditionTimingTable(QWidget):
         self._shared_hz = document.project.settings.protocol.base_hz
         self._shared_dirty = False
         self._overrides: dict[str, float | None] = {}
-        self._durations: dict[str, float] = {}
+        self._cycles: dict[str, int] = {}
         self._presentation_counts: dict[str, int] = {}
-        self._display_durations: dict[str, float] = {}
+        self._display_cycles: dict[str, int] = {}
         self.frequency_spins: dict[str, QDoubleSpinBox] = {}
-        self.duration_spins: dict[str, QDoubleSpinBox] = {}
+        self.cycle_spins: dict[str, QSpinBox] = {}
+        self.duration_labels: dict[str, QLabel] = {}
         self.presentation_count_spins: dict[str, QSpinBox] = {}
         self.total_stimulation_labels: dict[str, QLabel] = {}
-        self.duration_choice_buttons: list[QPushButton] = []
-        self.source_labels: dict[str, QLabel] = {}
         self.reset_buttons: dict[str, QPushButton] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -104,7 +101,7 @@ class ConditionTimingTable(QWidget):
         self.shared_frequency_spin.setToolTip(
             "Stimulus presentations per second, independent of monitor refresh rate. "
             "Inherited conditions use this value; custom frequencies stay unchanged. "
-            "Frequency changes preserve each condition's stream duration.",
+            "Frequency changes preserve oddball cycles and update the duration.",
         )
         heading.setBuddy(self.shared_frequency_spin)
         if cadence_controls is None:
@@ -122,7 +119,7 @@ class ConditionTimingTable(QWidget):
         self.apply_button = QPushButton("Apply timing", self)
         self.apply_button.setObjectName("apply_condition_frequencies_button")
         self.apply_button.setToolTip(
-            "Apply frequency, stream duration and presentation counts together.",
+            "Apply frequency, oddball cycles and presentations together.",
         )
         mark_primary_action(self.apply_button)
         mark_compact_action(self.apply_button, inline=True)
@@ -138,13 +135,12 @@ class ConditionTimingTable(QWidget):
         self.table = QTableWidget(0, 7, self)
         self.table.setObjectName("condition_frequency_table")
         self.table.setHorizontalHeaderLabels([
-            "Condition", "Frequency", "Stream duration", "Presentations",
-            "Total stimulation", "Frequency source", "",
+            "Condition", "Frequency", "Oddball cycles", "Duration", "Presentations", "Total", "",
         ])
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
-        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setDefaultSectionSize(36)
         header = self.table.horizontalHeader()
@@ -161,13 +157,6 @@ class ConditionTimingTable(QWidget):
         mark_error_text(self.error_label)
         self.error_label.hide()
         layout.addWidget(self.error_label)
-        self.duration_choices = QWidget(self)
-        self.duration_choices.setObjectName("condition_duration_choices")
-        self.duration_choices_layout = QHBoxLayout(self.duration_choices)
-        self.duration_choices_layout.setContentsMargins(0, 0, 0, 0)
-        self.duration_choices_layout.setSpacing(8)
-        self.duration_choices.hide()
-        layout.addWidget(self.duration_choices)
         self.shared_frequency_spin.valueChanged.connect(self._shared_frequency_changed)
         document.project_changed.connect(self._refresh_if_active)
         if defer_hidden_refresh:
@@ -199,7 +188,7 @@ class ConditionTimingTable(QWidget):
             self.refresh()
 
     def has_pending_edits(self) -> bool:
-        return (self._shared_dirty or bool(self._overrides) or bool(self._durations)
+        return (self._shared_dirty or bool(self._overrides) or bool(self._cycles)
                 or bool(self._presentation_counts))
 
     def refresh(self) -> None:
@@ -220,11 +209,11 @@ class ConditionTimingTable(QWidget):
         conditions = self._document.ordered_conditions()
         self.table.setRowCount(len(conditions))
         self.frequency_spins.clear()
-        self.duration_spins.clear()
+        self.cycle_spins.clear()
+        self.duration_labels.clear()
         self.presentation_count_spins.clear()
         self.total_stimulation_labels.clear()
-        self._display_durations.clear()
-        self.source_labels.clear()
+        self._display_cycles.clear()
         self.reset_buttons.clear()
         for row, condition in enumerate(conditions):
             name = QTableWidgetItem(condition.name)
@@ -241,20 +230,23 @@ class ConditionTimingTable(QWidget):
             )
             self.frequency_spins[condition.condition_id] = spin
             self.table.setCellWidget(row, 1, spin)
-            duration_spin = QDoubleSpinBox(self)
-            duration_spin.setObjectName(f"condition_duration_{condition.condition_id}")
-            duration_spin.setAccessibleName(f"Stream duration in seconds for {condition.name}")
-            duration_spin.setRange(0, 1_000_000_000)
-            duration_spin.setDecimals(9)
-            duration_spin.setSuffix(" s")
-            duration_spin.setSingleStep(1)
-            duration_spin.setKeyboardTracking(False)
-            duration_spin.setMinimumWidth(124)
-            self.duration_spins[condition.condition_id] = duration_spin
-            duration_spin.valueChanged.connect(
-                lambda value, key=condition.condition_id: self._duration_changed(key, value),
+            cycles = QSpinBox(self)
+            cycles.setObjectName(f"condition_cycles_{condition.condition_id}")
+            cycles.setAccessibleName(f"Oddball cycles per presentation for {condition.name}")
+            cycles.setRange(1, 2_147_483_647)
+            cycles.setKeyboardTracking(False)
+            cycles.valueChanged.connect(
+                lambda value, key=condition.condition_id: self._cycles_changed(key, value),
             )
-            self.table.setCellWidget(row, 2, duration_spin)
+            self.cycle_spins[condition.condition_id] = cycles
+            self.table.setCellWidget(row, 2, cycles)
+            duration = QLabel(self)
+            duration.setObjectName(f"condition_duration_{condition.condition_id}")
+            duration.setAccessibleName(f"Duration per presentation for {condition.name}")
+            duration.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            duration.setMinimumWidth(104)
+            self.duration_labels[condition.condition_id] = duration
+            self.table.setCellWidget(row, 3, duration)
             count_spin = QSpinBox(self)
             count_spin.setObjectName(f"condition_presentations_{condition.condition_id}")
             count_spin.setAccessibleName(f"Total presentations for {condition.name}")
@@ -277,7 +269,7 @@ class ConditionTimingTable(QWidget):
                 self._presentation_count_changed(key, value),
             )
             self.presentation_count_spins[condition.condition_id] = count_spin
-            self.table.setCellWidget(row, 3, count_spin)
+            self.table.setCellWidget(row, 4, count_spin)
             # The first visible column fit needs the styled editor's full width.
             count_spin.ensurePolished()
             count_spin.setMinimumWidth(count_spin.sizeHint().width())
@@ -285,11 +277,7 @@ class ConditionTimingTable(QWidget):
             total_label.setAccessibleName(f"Total stimulation for {condition.name}")
             total_label.setMinimumWidth(110)
             self.total_stimulation_labels[condition.condition_id] = total_label
-            self.table.setCellWidget(row, 4, total_label)
-            source = QLabel(self)
-            source.setMinimumWidth(64)
-            self.source_labels[condition.condition_id] = source
-            self.table.setCellWidget(row, 5, source)
+            self.table.setCellWidget(row, 5, total_label)
             reset = QPushButton("Use shared", self)
             reset.setAutoDefault(False)
             reset.setAccessibleName(f"Use shared frequency for {condition.name}")
@@ -316,7 +304,6 @@ class ConditionTimingTable(QWidget):
         self._update_actions()
         self.error_label.hide()
         self.error_label.setToolTip("")
-        self.duration_choices.hide()
         if message := self.presentation_count_blocker(include_saved_order=False):
             self.error_label.setText(message)
             self.error_label.show()
@@ -355,7 +342,7 @@ class ConditionTimingTable(QWidget):
             draft = propose_condition_timing(
                 project,
                 shared_base_hz=self.shared_frequency_spin.value() if self._shared_dirty else None,
-                overrides=dict(self._overrides), durations=dict(self._durations),
+                overrides=dict(self._overrides), cycle_counts=dict(self._cycles),
                 presentation_counts=dict(self._presentation_counts),
                 clear_saved_condition_order=True,
                 refresh_hz=project.settings.display.preferred_refresh_hz,
@@ -389,42 +376,30 @@ class ConditionTimingTable(QWidget):
 
     def _sync_duration_cells(self) -> None:
         project = self._document.project
-        refresh_hz = project.settings.display.preferred_refresh_hz
+        refresh = project.settings.display.preferred_refresh_hz
         self._syncing = True
         for condition in self._document.ordered_conditions():
             key = condition.condition_id
-            if key not in self.duration_spins or key in self._durations:
+            if key not in self.cycle_spins:
                 continue
-            try:
-                duration = condition_stream_duration_seconds(project, condition, refresh_hz)
-            except ValueError as error:
-                duration = None
-                duration_error = str(error)
-            else:
-                duration_error = ""
-            spin = self.duration_spins[key]
-            spin.setSpecialValueText(
-                "Select display rate" if duration is None and refresh_hz is None
-                else "Enter seconds" if duration is None else "0 s",
-            )
-            spin.setEnabled(duration is not None or refresh_hz is not None)
-            spin.setValue(duration or 0)
-            self._display_durations[key] = spin.value()
-            detail = duration_error or (
-                "Select the monitor refresh rate to resolve this condition's legacy cycle counts."
-                if duration is None else f"Requested stream: {duration:.12g} seconds."
-            )
-            if refresh_hz is not None:
-                try:
-                    actual = resolve_condition_stream_timing(project, condition, refresh_hz)
-                except ValueError as error:
-                    detail += f" {error}"
-                else:
-                    detail += f" Effective stream: {actual.duration_seconds:.12g} seconds."
-            spin.setToolTip(
-                "One stimulation stream, including blank halves and contrast modulation. "
-                "Excludes lead-in, instructions, questions, waiting and feedback. " + detail,
-            )
+            spin = self.cycle_spins[key]
+            count = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
+            prompt = "Complete oddball cycles per presentation. Each cycle includes one oddball."
+            if condition.stream_duration_seconds is not None:
+                count = 0
+                prompt = "Select a display rate to resolve the saved duration."
+                if refresh:
+                    try:
+                        timing = resolve_condition_stream_timing(project, condition, refresh)
+                        count = timing.total_oddball_cycles
+                        prompt = "Complete oddball cycles per presentation."
+                    except ValueError as error:
+                        prompt = f"{error} Choose cycles to replace the saved duration."
+            self._display_cycles[key] = count
+            spin.setMinimum(1 if count else 0)
+            spin.setSpecialValueText("" if count else "Review" if refresh else "Set Hz")
+            spin.setToolTip(prompt)
+            spin.setValue(self._cycles.get(key, count))
         self._syncing = False
 
     def _sync_rows(self) -> None:
@@ -436,10 +411,13 @@ class ConditionTimingTable(QWidget):
             self.frequency_spins[condition.condition_id].setValue(
                 self.shared_frequency_spin.value() if override is None else override,
             )
-            self.source_labels[condition.condition_id].setText(
-                "Shared" if override is None else "Custom",
+            reset = self.reset_buttons[condition.condition_id]
+            reset.setText("Shared" if override is None else "Use shared")
+            reset.setEnabled(override is not None)
+            reset.setToolTip(
+                "Uses the shared frequency." if override is None
+                else "Replace the custom frequency with the shared frequency."
             )
-            self.reset_buttons[condition.condition_id].setEnabled(override is not None)
         self._syncing = False
 
     def _shared_frequency_changed(self) -> None:
@@ -473,13 +451,13 @@ class ConditionTimingTable(QWidget):
         self._sync_rows()
         self._draft_changed()
 
-    def _duration_changed(self, condition_id: str, value: float) -> None:
+    def _cycles_changed(self, condition_id: str, value: int) -> None:
         if self._syncing:
             return
-        if value == self._display_durations[condition_id]:
-            self._durations.pop(condition_id, None)
+        if value == self._display_cycles[condition_id]:
+            self._cycles.pop(condition_id, None)
         else:
-            self._durations[condition_id] = value
+            self._cycles[condition_id] = value
         self._draft_changed()
 
     def _presentation_count_changed(self, condition_id: str, value: int) -> None:
@@ -504,14 +482,39 @@ class ConditionTimingTable(QWidget):
             count = self._presentation_counts.get(
                 key, effective_condition_presentation_count(project, condition),
             )
-            try:
-                seconds = self._durations.get(key)
-                if seconds is None:
-                    seconds = condition_stream_duration_seconds(
-                        project, condition, project.settings.display.preferred_refresh_hz,
+            refresh = project.settings.display.preferred_refresh_hz
+            cycles = self.cycle_spins[key].value()
+            override = self._overrides.get(key, condition.base_hz)
+            shared = self.shared_frequency_spin.value() if self._shared_dirty else self._shared_hz
+            duration = self.duration_labels[key]
+            seconds = None
+            detail = self.cycle_spins[key].toolTip()
+            if cycles and refresh:
+                preview = condition.model_copy(update={
+                    "sequence_count": 1, "oddball_cycle_repeats_per_sequence": cycles,
+                    "stream_duration_seconds": None,
+                    "base_hz": shared if override is None else override,
+                })
+                try:
+                    timing = resolve_condition_stream_timing(project, preview, refresh)
+                except ValueError as error:
+                    detail = str(error)
+                else:
+                    seconds = timing.duration_seconds
+                    detail = (
+                        f"{timing.total_stimuli} stimuli × {timing.frames_per_stimulus} frames "
+                        f"at {refresh:g} Hz = {seconds:.12g} seconds. "
+                        "Excludes lead-in, instructions, questions, waiting and feedback."
                     )
-            except ValueError:
-                seconds = None
+            elif not refresh:
+                detail = "Select the display rate to calculate seconds."
+            duration.setEnabled(seconds is not None)
+            saved = condition.stream_duration_seconds
+            duration.setText(
+                f"{seconds:.8g} s" if seconds is not None else
+                f"{saved:.8g} s" if saved is not None and not cycles else "—"
+            )
+            duration.setToolTip(detail)
             label.setText("Unresolved" if seconds is None else f"{count * seconds:g} s")
             label.setToolTip(
                 "Select a monitor refresh rate and resolve stream timing to calculate the total."
@@ -522,7 +525,6 @@ class ConditionTimingTable(QWidget):
 
     def _draft_changed(self) -> None:
         self.error_label.hide()
-        self.duration_choices.hide()
         self._update_presentation_totals()
         self._update_actions()
         self.draft_changed.emit()
@@ -534,7 +536,7 @@ class ConditionTimingTable(QWidget):
 
     def discard_pending_edits(self) -> None:
         self._overrides.clear()
-        self._durations.clear()
+        self._cycles.clear()
         self._presentation_counts.clear()
         self._shared_hz = self._document.project.settings.protocol.base_hz
         self._shared_dirty = False
@@ -543,7 +545,6 @@ class ConditionTimingTable(QWidget):
         self._display_shared_hz = self.shared_frequency_spin.value()
         self._syncing = False
         self.error_label.hide()
-        self.duration_choices.hide()
         self._update_actions()
         self._refresh_if_active()
         self.draft_changed.emit()
@@ -585,12 +586,12 @@ class ConditionTimingTable(QWidget):
             return True
         shared = self.shared_frequency_spin.value() if self._shared_dirty else None
         overrides = dict(self._overrides)
-        durations = dict(self._durations)
+        cycles = dict(self._cycles)
         presentation_counts = dict(self._presentation_counts)
         try:
             propose_condition_timing(
                 self._document.project, shared_base_hz=shared, overrides=overrides,
-                durations=durations,
+                cycle_counts=cycles,
                 presentation_counts=presentation_counts,
                 saved_condition_order=saved_condition_order, order_seeds=order_seeds,
                 clear_saved_condition_order=clear_saved_condition_order,
@@ -618,7 +619,7 @@ class ConditionTimingTable(QWidget):
         self._applying = True
         try:
             self._document.update_condition_timing(
-                shared_base_hz=shared, overrides=overrides, durations=durations,
+                shared_base_hz=shared, overrides=overrides, cycle_counts=cycles,
                 presentation_counts=presentation_counts,
                 saved_condition_order=saved_condition_order, order_seeds=order_seeds,
                 clear_saved_condition_order=clear_saved_condition_order,
@@ -637,28 +638,3 @@ class ConditionTimingTable(QWidget):
         self.error_label.setText(describe_error("Condition timing", error))
         self.error_label.setToolTip(str(error))
         self.error_label.show()
-        while (item := self.duration_choices_layout.takeAt(0)) is not None:
-            if widget := item.widget():
-                widget.deleteLater()
-        self.duration_choice_buttons.clear()
-        if isinstance(error, ConditionDurationError):
-            for value in error.valid_durations:
-                button = QPushButton(f"Use {value:.9f} s", self.duration_choices)
-                button.setToolTip(f"Use exactly {value:.17g} seconds, then Apply timing.")
-                button.setAccessibleName(f"Use stream duration {value:.17g} seconds")
-                mark_secondary_action(button)
-                button.clicked.connect(
-                    lambda _checked=False, key=error.condition_id, seconds=value:
-                    self._choose_duration(key, seconds),
-                )
-                self.duration_choices_layout.addWidget(button)
-                self.duration_choice_buttons.append(button)
-        self.duration_choices_layout.addStretch(1)
-        self.duration_choices.setVisible(bool(self.duration_choice_buttons))
-
-    def _choose_duration(self, condition_id: str, seconds: float) -> None:
-        self._durations[condition_id] = seconds
-        self._syncing = True
-        self.duration_spins[condition_id].setValue(seconds)
-        self._syncing = False
-        self._draft_changed()

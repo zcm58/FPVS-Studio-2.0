@@ -127,7 +127,7 @@ def built_in_condition_template_profiles() -> list[ConditionTemplateProfile]:
             profile_id=SINUSOIDAL_CONTRAST_PROFILE_ID,
             display_name="Contrast Modulation",
             description=(
-                "Frequency-agnostic sinusoidal contrast modulation with the required "
+                "Frequency-agnostic sinusoidal contrast modulation with a default "
                 "neutral-gray background and fixation task defaults."
             ),
             duty_cycle_mode=DutyCycleMode.SINUSOIDAL,

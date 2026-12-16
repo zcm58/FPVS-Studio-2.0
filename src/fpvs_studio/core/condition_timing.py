@@ -64,8 +64,9 @@ def resolve_condition_stream_timing(
     frame or a partial oddball cycle.
     """
 
-    frame_count = frames_per_stimulus(refresh_hz, effective_condition_base_hz(project, condition))
+    rate = effective_condition_base_hz(project, condition)
     cadence = project.settings.protocol.oddball_every_n
+    frame_count = frames_per_stimulus(refresh_hz, rate)
     cycle_frames = cadence * frame_count
     if condition.stream_duration_seconds is None:
         cycles = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
@@ -75,20 +76,66 @@ def resolve_condition_stream_timing(
             raise ValueError(
                 f"{condition.name}: stream duration is too large for this display rate."
             )
-        cycles = round(requested_frames / cycle_frames)
-        if cycles < 1 or not isclose(
-            requested_frames, cycles * cycle_frames, rel_tol=0.0, abs_tol=FRAME_TOLERANCE,
-        ):
+        count = _exact_cycles(condition.stream_duration_seconds, refresh_hz, cycle_frames)
+        if count is None:
             raise ConditionDurationError(
                 condition, requested_seconds=condition.stream_duration_seconds,
                 cycle_frames=cycle_frames, refresh_hz=refresh_hz,
             )
+        cycles = count
     total_frames = cycles * cycle_frames
     return ConditionStreamTiming(
         total_oddball_cycles=cycles, total_stimuli=cycles * cadence,
         frames_per_stimulus=frame_count, total_frames=total_frames,
         duration_seconds=total_frames / refresh_hz,
     )
+
+
+def cycle_based_project(project: ProjectFile) -> ProjectFile:
+    """Convert exactly resolvable authoring durations without touching the saved revision."""
+
+    refresh = project.settings.display.preferred_refresh_hz
+    defaults = project.settings.condition_defaults
+    if refresh is None or project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
+        return project
+    if defaults.stream_duration_seconds is None and all(
+        c.stream_duration_seconds is None for c in project.conditions
+    ):
+        return project
+    draft = project.model_copy(deep=True)
+    for condition in draft.conditions:
+        if condition.stream_duration_seconds is None or condition.attentional_blink is not None:
+            continue
+        try:
+            timing = resolve_condition_stream_timing(draft, condition, refresh)
+        except ValueError:
+            continue  # Keep unresolved seconds visible for explicit correction.
+        condition.sequence_count = 1
+        condition.oddball_cycle_repeats_per_sequence = timing.total_oddball_cycles
+        condition.stream_duration_seconds = None
+    if defaults.stream_duration_seconds is not None:
+        protocol = project.settings.protocol
+        try:
+            cycle_frames = frames_per_stimulus(refresh, protocol.base_hz) * protocol.oddball_every_n
+        except ValueError:
+            return draft
+        count = _exact_cycles(defaults.stream_duration_seconds, refresh, cycle_frames)
+        if count is not None:
+            target = draft.settings.condition_defaults
+            target.sequence_count = 1
+            target.oddball_cycle_repeats_per_sequence = count
+            target.stream_duration_seconds = None
+    return draft
+
+
+def _exact_cycles(seconds: float, refresh_hz: float, cycle_frames: int) -> int | None:
+    frames = seconds * refresh_hz
+    if not isfinite(frames):
+        return None
+    count = round(frames / cycle_frames)
+    if count < 1 or not isclose(frames, count * cycle_frames, rel_tol=0, abs_tol=FRAME_TOLERANCE):
+        return None
+    return count
 
 
 def condition_stream_duration_seconds(
@@ -109,6 +156,7 @@ def propose_condition_timing(
     shared_base_hz: float | None = None,
     overrides: Mapping[str, float | None] | None = None,
     durations: Mapping[str, float] | None = None,
+    cycle_counts: Mapping[str, int] | None = None,
     presentation_counts: Mapping[str, int] | None = None,
     saved_condition_order: Sequence[str] | None = None,
     order_seeds: RandomizationSeeds | None = None,
@@ -116,7 +164,7 @@ def propose_condition_timing(
     condition_ordering: Literal["randomized_blocks"] | None = None,
     refresh_hz: float | None = None,
 ) -> ProjectFile:
-    """Return one validated draft, preserving seconds without partial source edits."""
+    """Validate a whole draft. Passing cycle_counts selects cycle-based editing."""
 
     from fpvs_studio.core.validation import (
         condition_fixation_guidance,
@@ -170,7 +218,10 @@ def propose_condition_timing(
             **draft.settings.protocol.model_dump(), "base_hz": shared_base_hz,
         })
     by_id = {condition.condition_id: condition for condition in draft.conditions}
+    if durations and cycle_counts is not None:
+        raise ValueError("Edit stream length in cycles or seconds, not both.")
     edited_ids = set(overrides or {}) | set(durations or {}) | set(presentation_counts or {})
+    edited_ids.update(cycle_counts or {})
     for condition_id in edited_ids:
         if condition_id not in by_id:
             raise ValueError(f"Unknown condition '{condition_id}'.")
@@ -186,6 +237,12 @@ def propose_condition_timing(
                     "greater than zero."
                 )
             updates["stream_duration_seconds"] = value
+        if cycle_counts is not None and condition_id in cycle_counts:
+            cycles = cycle_counts[condition_id]
+            if type(cycles) is not int or cycles < 1:
+                raise ValueError(f"{by_id[condition_id].name}: enter at least one oddball cycle.")
+            updates.update(sequence_count=1, oddball_cycle_repeats_per_sequence=cycles,
+                           stream_duration_seconds=None)
         if condition_id in (presentation_counts or {}):
             count = (presentation_counts or {})[condition_id]
             if type(count) is not int or count < 1:
@@ -206,7 +263,8 @@ def propose_condition_timing(
 
     active_saved_condition_order(draft)
     changed = (
-        bool(durations) or draft.settings.protocol.base_hz != project.settings.protocol.base_hz
+        bool(durations or cycle_counts)
+        or draft.settings.protocol.base_hz != project.settings.protocol.base_hz
         or any(condition.base_hz != original.base_hz
                or condition.stream_duration_seconds != original.stream_duration_seconds
                for original, condition in zip(project.conditions, draft.conditions, strict=True))
@@ -233,7 +291,8 @@ def propose_condition_timing(
         after = effective_condition_base_hz(draft, condition)
         if (before == after
                 and condition.stream_duration_seconds == original.stream_duration_seconds
-                and condition.condition_id not in (durations or {})):
+                and condition.condition_id not in (durations or {})
+                and condition.condition_id not in (cycle_counts or {})):
             continue
         report = validate_display_refresh(
             refresh_hz, base_hz=after, duty_cycle_mode=condition.duty_cycle_mode,
@@ -244,7 +303,15 @@ def propose_condition_timing(
         masking = condition_masking(draft, condition)
         if masking is not None:
             masking_frame_counts(masking, refresh_hz=refresh_hz, base_hz=after)
-        if condition.stream_duration_seconds is None:
+        if cycle_counts is not None:
+            # Setup edits preserve count when frequency changes. An unresolved
+            # legacy duration must be corrected explicitly before changing rate.
+            if condition.stream_duration_seconds is not None:
+                prior = resolve_condition_stream_timing(project, original, refresh_hz)
+                condition.stream_duration_seconds = None
+                condition.oddball_cycle_repeats_per_sequence = prior.total_oddball_cycles
+                condition.sequence_count = 1
+        elif condition.stream_duration_seconds is None:
             condition.stream_duration_seconds = condition_stream_duration_seconds(
                 project, original, refresh_hz,
             )

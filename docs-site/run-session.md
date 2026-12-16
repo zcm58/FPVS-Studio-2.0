@@ -25,6 +25,24 @@ Test and Pilot skip the automatic measurement. Use the Setup check for those
 modes. If a monitor is disconnected or its mode changes, confirm the display
 again before continuing.
 
+### Check stimulation length and background
+
+In **Timing**, enter **Oddball cycles** for one presentation. Studio calculates
+**Duration** in seconds using the selected display rate. At 60 Hz, a 6 Hz
+stream with an oddball every fifth image and 146 cycles takes about 121.67
+seconds. **Presentations** repeats the entire condition. The total excludes
+instructions, questions, lead-in and breaks.
+
+When you open an older project, Studio converts compatible lengths to cycles
+and keeps the original file until you save. If a row says **Set Hz**, select a
+display rate. If it says **Review**, check the saved seconds before choosing
+a whole number of cycles.
+
+For image **Contrast Modulation**, choose a background in **Display & Session**.
+Use **Custom…** for a specific RGB color. The image fades to that color every
+cycle. Neutral gray preserves the original contrast behavior. Other backgrounds
+can also change the average brightness or color during each cycle.
+
 ## Launch
 
 ### Recording Setup
