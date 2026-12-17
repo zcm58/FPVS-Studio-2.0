@@ -67,8 +67,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, RESERVED_TRIGGER_CODES
-from fpvs_studio.gui.demographics_styles import demographics_styles
 from fpvs_studio.gui.design_system import (
     CARD_CORNER_RADIUS,
     FONT_SIZE_BODY,
@@ -83,7 +81,6 @@ from fpvs_studio.gui.design_system import (
     StudioTheme,
     resolve_studio_theme,
 )
-from fpvs_studio.gui.workspace_styles import condition_styles, participant_styles, workspace_styles
 
 NonHomePageShell: Any
 PageContainer: Any
@@ -208,27 +205,6 @@ class ColorPickerButton(QPushButton):
         )
         if color.isValid():
             self.set_color(color.name())
-
-
-class StimulusCodeSpinBox(QSpinBox):
-    """Allow old codes to be displayed and corrected. Skip them when stepping."""
-
-    def __init__(self, parent: QWidget) -> None:
-        super().__init__(parent)
-        self.setRange(1, 255)
-        self.setKeyboardTracking(False)
-        self.setToolTip(RESERVED_CODE_MESSAGE)
-        self.unavailable_codes: set[int] = set()
-
-    def stepBy(self, steps: int) -> None:  # noqa: N802
-        if not steps:
-            return
-        direction = 1 if steps > 0 else -1
-        target = max(self.minimum(), min(self.maximum(), self.value() + steps))
-        while target in RESERVED_TRIGGER_CODES or target in self.unavailable_codes:
-            target += direction
-        if self.minimum() <= target <= self.maximum():
-            super().stepBy(target - self.value())
 
 
 class DialogHeader(QWidget):
@@ -1706,6 +1682,8 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
 
 
 def _participant_stylesheet(palette: QPalette) -> str:
+    from fpvs_studio.gui.workspace_styles import participant_styles
+
     theme = _resolved_theme(palette)
     return dialog_stylesheet(theme) + participant_styles(theme) + _designer_controls(theme)
 
@@ -1840,6 +1818,8 @@ def apply_action_palette_theme(widget: QWidget) -> None:
 
 def condition_modifier_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
     """Keep modifier labels and image lists readable across native palette changes."""
+    from fpvs_studio.gui.workspace_styles import participant_styles
+
     theme = _resolved_theme(theme)
     return dialog_stylesheet(theme) + f"""
     QDialog[conditionModifiersDialog="true"] QLabel {{
@@ -2810,6 +2790,9 @@ def apply_section_card_theme(widget: QWidget) -> None:
 
 
 def setup_wizard_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
+    from fpvs_studio.gui.demographics_styles import demographics_styles
+    from fpvs_studio.gui.workspace_styles import condition_styles, workspace_styles
+
     theme = _resolved_theme(theme)
     return (
         section_card_stylesheet(theme)

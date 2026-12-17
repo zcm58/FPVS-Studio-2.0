@@ -98,7 +98,6 @@ from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, require_availa
 from fpvs_studio.gui.components import (
     CompactDecimalSpinBox,
     SectionCard,
-    StimulusCodeSpinBox,
     apply_condition_modifier_theme,
     mark_destructive_action,
     mark_error_text,
@@ -137,6 +136,7 @@ from fpvs_studio.gui.post_questions_dialog import (
 )
 from fpvs_studio.gui.project_style_dialog import ProjectStyleDialog
 from fpvs_studio.gui.sequence_preview import SequencePreview
+from fpvs_studio.gui.stimulus_code import StimulusCodeSpinBox
 from fpvs_studio.gui.workers import BackgroundTask
 from fpvs_studio.gui.workspace_dialog import WorkspaceDialog
 from fpvs_studio.runtime.post_condition_responses import (

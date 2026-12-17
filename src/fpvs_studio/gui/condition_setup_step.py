@@ -62,7 +62,6 @@ from fpvs_studio.core.validation import (
 from fpvs_studio.gui.components import (
     PAGE_SECTION_GAP,
     SetupSourceCard,
-    StimulusCodeSpinBox,
     mark_compact_action,
     mark_compact_info_action,
     mark_destructive_action,
@@ -96,6 +95,7 @@ from fpvs_studio.gui.setup_outline import (
     OutlineDelegate,
 )
 from fpvs_studio.gui.special_condition_dialog import ExplicitDetectionDialog
+from fpvs_studio.gui.stimulus_code import StimulusCodeSpinBox
 from fpvs_studio.gui.window_helpers import (
     DebouncedTextCommitter,
     _coerce_exception,

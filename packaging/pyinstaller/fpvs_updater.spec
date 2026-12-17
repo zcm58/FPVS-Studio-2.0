@@ -61,6 +61,10 @@ a = Analysis(
         # components exposes these unrelated authoring-page classes lazily;
         # updater surfaces use only its direct dialog/theme primitives.
         "fpvs_studio.gui.window_layout",
+        "fpvs_studio.gui.demographics_styles",
+        "fpvs_studio.gui.workspace_styles",
+        # Pygments' optional image formatter imports Pillow.
+        "pygments.formatters.img",
     ],
     noarchive=False,
 )

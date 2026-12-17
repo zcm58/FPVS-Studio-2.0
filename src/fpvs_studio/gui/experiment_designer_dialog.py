@@ -45,7 +45,6 @@ from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES, reserved_code
 from fpvs_studio.core.validation import APPROVED_MONITOR_REFRESH_RATES_HZ
 from fpvs_studio.gui.components import (
     PathValueLabel,
-    StimulusCodeSpinBox,
     apply_experiment_designer_theme,
     mark_error_text,
     mark_primary_action,
@@ -59,6 +58,7 @@ from fpvs_studio.gui.experiment_designer_widgets import (
     SourceCard,
     TargetPairDetailHeader,
 )
+from fpvs_studio.gui.stimulus_code import StimulusCodeSpinBox
 from fpvs_studio.gui.window_helpers import _color_text
 from fpvs_studio.gui.workers import BackgroundTask
 from fpvs_studio.preprocessing.models import StimulusSetInspectionSummary

@@ -914,7 +914,10 @@ def test_updater_is_self_contained_windowed_and_keeps_a_narrow_dependency_graph(
     entries, analysis = actual["calls"]["analysis"]
     assert entries == [str(REPO_ROOT / "src" / "fpvs_studio" / "updater_main.py")]
     assert analysis["datas"][0] == ("fpvs-studio", "metadata")
-    assert {"tkinter", "_tkinter"}.issubset(analysis["excludes"])
+    assert {
+        "tkinter", "_tkinter",
+        "fpvs_studio.gui.workspace_styles", "fpvs_studio.gui.demographics_styles",
+    }.issubset(analysis["excludes"])
     arguments, options = actual["calls"]["exe"]
     assert options["name"] == "FPVS Studio Updater"
     assert options["console"] is False
@@ -933,7 +936,11 @@ def test_updater_is_self_contained_windowed_and_keeps_a_narrow_dependency_graph(
 
 @pytest.mark.parametrize(
     "module",
-    ["psychopy.visual", "numpy", "fpvs_studio.runtime.preflight", "fpvs_studio.gui.controller"],
+    [
+        "psychopy.visual", "numpy", "PIL.Image", "fpvs_studio.runtime.preflight",
+        "fpvs_studio.gui.controller", "fpvs_studio.gui.workspace_styles",
+        "fpvs_studio.gui.demographics_styles", "fpvs_studio.core.trigger_codes",
+    ],
 )
 def test_updater_build_fails_when_it_collects_studio_runtime_dependencies(
     monkeypatch: pytest.MonkeyPatch, module: str

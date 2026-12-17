@@ -325,7 +325,9 @@ def _settings_layout_report(app: Any, settings: Any, smoke_root: Path) -> dict[s
     from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel
 
     categories = [
-        "General", "Recording", "Appearance", "Workspace", "Advanced", "Diagnostics", "Account",
+        "General", "Recording", "Appearance", "Workspace", "Advanced", "Diagnostics",
+        "Experimental", "Account",
+        *(["Gamepad & Input"] if sys.platform == "win32" else []),
     ]
     actual_categories = [settings.navigation.item(index).text()
                          for index in range(settings.navigation.count())]

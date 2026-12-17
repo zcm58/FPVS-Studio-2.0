@@ -40,12 +40,12 @@ from fpvs_studio.gui.components import (
     PathValueLabel,
     SectionCard,
     StatusBadgeLabel,
-    StimulusCodeSpinBox,
     mark_primary_action,
     mark_secondary_action,
     refresh_widget_style,
 )
 from fpvs_studio.gui.document import ProjectDocument
+from fpvs_studio.gui.stimulus_code import StimulusCodeSpinBox
 from fpvs_studio.gui.window_helpers import (
     _CYCLE_HELP_TEXT,
     DebouncedTextCommitter,
