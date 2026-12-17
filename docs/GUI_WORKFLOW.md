@@ -2198,11 +2198,25 @@ The dismiss and install buttons are 36 pixels high. Errors show the next action
 inline with technical details in a tooltip. The progress rail supplies motion during
 checks and downloads and honors the system animation setting.
 
-The bundled **FPVS Studio Update & Repair** Start Menu entry uses the same dialog in a
-separate process, at a `600x300` minimum and `620x320` default. Its full-installer repair
-action supports the currently installed version and requires all Studio windows to close
-before installation. The repair check remains separate; the selected installer uses
-the same Download and Install action. It works independently of Studio's authoring/runtime dependencies.
+Installed Windows builds offer **Settings > Advanced > Maintenance** and a
+separate **FPVS Studio Maintenance** Start menu entry (**FPVS Studio Preview
+Maintenance** for Preview). Finish active work first. Studio asks about unsaved
+changes before closing. Canceling a save or failing to stage the helper keeps
+Studio open. Choosing an option opens a review with **Cancel** as the default.
+The utility opens independently at a `580x390` minimum and `660x430` default.
+
+**Repair** keeps preferences. Preview uses the original installer and can
+locate a moved copy. **Uninstall** keeps preferences for the next installation.
+**Uninstall and reset** also clears the current account's Studio preferences,
+including the root folder selection, recent project list, recording defaults
+and controller assignments. Both reviews show an estimated size when available.
+All three options preserve research data. See
+[Windows maintenance](PACKAGING.md#windows-maintenance) for exact cleanup scope.
+
+Production Maintenance opens **Update & Repair** at a `600x300` minimum and
+`620x320` default. It supports a verified full installer for the current
+version and requires all Studio windows to close before installation.
+After the repair check, review the version and choose **Download and Install**.
 The download bar shows the percentage from received bytes and animates a highlight
 within the filled portion. Work without a percentage shows a moving segment. With
 system animations disabled, the highlight is hidden and the activity segment stays still.
@@ -2281,7 +2295,8 @@ preprocessing services but must not silently mutate the active project.
 - In-app update presentation lives in `src/fpvs_studio/gui/update_dialog.py` and calls
   `updates/helper_client.py` through workers. `gui/updater_window.py` owns standalone
   Update & Repair and managed install progress, reusing the existing component layer.
-  `src/fpvs_studio/updater_main.py` selects backend pipe, standalone, or apply mode.
+  `gui/maintenance_dialog.py` owns the three choices and their confirmation screens.
+  `src/fpvs_studio/updater_main.py` selects review, standalone, backend pipe or apply mode.
   Protocol, staging, registered identity, package trust, and installation coordination
   stay in `updates/helper_*`; complete patch checks and file replacement remain in Inno.
 - App-owned worker/cancellation lifetime lives in
@@ -2514,6 +2529,14 @@ Run display calibration smoke checks in an approved visible session.
    Separately verify a normal launch with a matching target, then repeat with
    an incompatible project.
    The latter must stop before the first stimulus.
+
+In a disposable Windows Preview installation, check **Settings > Advanced**
+at `860x560` and `1000x680` and Maintenance at `580x390` and `660x430` in
+light and dark themes. Open all three reviews, go back and cancel. Check the
+original installer name, disk estimate and the settings reset warning. Test
+the save cancellation and busy paths, then compare synthetic preferences and
+project data before and after each operation. Verify both Start menu entries
+and confirm the other installation is unchanged.
 
 Updater visible/manual smoke (run only in an approved visible Windows session):
 

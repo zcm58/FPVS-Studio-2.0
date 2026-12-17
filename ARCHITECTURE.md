@@ -34,11 +34,13 @@ Core owns [randomized blocks](docs/SESSION_PLAN.md#explicit-randomized-condition
 | `src/fpvs_studio/support/` | Plain-language errors, diagnostics, reviewed reports and automatic crash outbox |
 | `src/fpvs_studio/tools/` | Condition figures, project inputs, Unicorn timing |
 | `src/fpvs_studio/triggers/` | Serial/parallel/UDP adapters, manual tests, port discovery, recovery and write completion |
-| `src/fpvs_studio/updates/` | Independent updater protocol, verified downloads, bounded cache and install handoff |
+| `src/fpvs_studio/updates/` | [Maintenance](docs/PACKAGING.md#windows-maintenance), updater protocol, verified downloads, bounded cache and install handoff |
 
-The independent updater (`src/fpvs_studio/updater_main.py`) uses GUI without runtime or
-engine dependencies. `packaging/` owns Windows builds, release assets, reconciliation
-and patches. `scripts/` owns the [build PATH and DLL checks](docs/PACKAGING.md#direct-patch-releases).
+The independent updater (`src/fpvs_studio/updater_main.py`) uses GUI without runtime
+or engines. `gui/maintenance_dialog.py` confirms actions. `updates/maintenance.py`
+verifies handoff to Inno for [maintenance](docs/PACKAGING.md#windows-maintenance).
+`packaging/` owns Windows builds, releases, reconciliation and patches.
+`scripts/` checks [PATH and DLLs](docs/PACKAGING.md#direct-patch-releases).
 `tests/` covers unit, integration and registered Qt checks.
 
 `zcm58/OpenFPVS-Website` owns OpenFPVS accounts, the Library and Results.
@@ -99,10 +101,10 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
   `allow_nonstandard_oddball_trigger_code`.
 - Hardware selection, transport writes, observed receiver integrity and physical
   timing are distinct evidence. Software tests never qualify wiring or EEG timing.
-- The updater never edits projects. Explicit Download and Install preserves the Save
-  gate and verified helper handoff; Inno owns baseline/target verification and mutation.
-  `updates/helper_client.py` routes source and non-Windows copies to release metadata
-  checks with manual Git update guidance; installer actions require packaged Windows.
+- The updater preserves projects. Download and Install requires Save and verified
+  handoff. Inno verifies and applies changes. Only packaged Windows supports
+  installation. Elsewhere `updates/helper_client.py` checks release metadata
+  and suggests manual Git updates.
 - `tests/unit/test_import_boundaries.py` checks internal dependency rules without
   importing production modules.
 

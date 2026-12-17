@@ -19,6 +19,11 @@ to pull remote changes and restart; Studio does not run Git.
 handoff acceptance, and `helper_runtime.py` owns registered installation identity, staged
 helper execution, process waits, installation locking, and restart. The independent entry
 is `src/fpvs_studio/updater_main.py`; its windows remain under `gui/`.
+Use `maintenance.py` for installed Windows review, channel identity, lifetime
+guards and checked local handoff. Keep Preview offline. Only the independent
+dialog confirms changes. Inno owns removals, including the explicit reset of
+one settings file. Cover these paths in `tests/unit/test_studio_maintenance.py`
+and the registered visible `tests/gui/test_studio_maintenance.py`.
 `process_launch.py` gives child processes independent frozen-runtime lifetimes and
 restores Windows DLL search state after process creation.
 Keep patch application, complete baseline/target verification, and recovery in Inno.

@@ -1,8 +1,8 @@
 # Packaging FPVS Studio
 
 This guide is for developer builds of the Windows executable bundle and installer. End
-users use the installed `FPVS Studio.exe` and its bundled Update & Repair tool; neither
-requires the source tree or a system Python environment.
+users can run the installed `FPVS Studio.exe` and its bundled Maintenance utility
+without the source tree or a system Python environment.
 
 ## Build Environment
 
@@ -219,8 +219,9 @@ In a user-approved safe visible session, `-AllowVisibleGui` additionally runs th
 PySide6, and package metadata. It excludes authoring, runtime, PsychoPy, and scientific
 dependencies, so damage to Studio's `_internal` directory does not prevent the helper
 from starting. It does not compile Studio on the user's machine. The ordinary Inno
-installer supplies the **FPVS Studio Update & Repair** Start Menu shortcut when the
-helper is present and shortcuts have not been disabled.
+installer supplies the **FPVS Studio Maintenance** Start menu shortcut when the
+helper is present and shortcuts are enabled. Preview includes a separate
+**FPVS Studio Preview Maintenance** shortcut.
 
 The repair GUI uses the shared worker completion owner in `gui/thread_completion.py`;
 keep that module in the updater spec's narrow GUI allowlist.
@@ -334,12 +335,12 @@ canonical main guard and production receipts remain independent.
 `%LOCALAPPDATA%\Programs\FPVS Studio Preview` with a separate uninstall
 entry, shortcuts, Studio settings and support folder. Use a separate Studio
 root and synthetic project copies. Opening real projects still edits those
-files. Install another preview to replace this preview. Use Windows Installed
-apps to remove **FPVS Studio Preview**. The installer rejects directory
-overrides to other locations. Production updates, updater shortcuts, patch
-creation and public update manifests are excluded. Both native dependency
-tables are still checked and the independent updater runs diagnostics outside
-the payload. Never publish these files as release assets.
+files. Install another Preview to replace this one. The installer rejects
+directory overrides to other locations. The included Maintenance utility
+supports offline repair and both removal options. Keep this build's original
+installer for repair. Production updates, patch creation and public update
+manifests are excluded. Bundle checks cover both native dependency tables.
+Never publish these files as release assets.
 
 Check the installed executable with `scripts/smoke_packaged_app.ps1` using
 `-ExePath` and `-AllowVisibleGui`. Check the report for `preview: true`,
@@ -681,6 +682,36 @@ draft's asset identities and hashes still match before publishing. Run exact-sou
 CI, the DLL origin check, and post-publication attestation and updater checks
 through their existing routes.
 
+## Windows maintenance
+
+Open **Settings > Advanced** or the channel's **Maintenance** Start menu
+shortcut. The installer is per user (`PrivilegesRequired=lowest`). Use the
+Windows account that installed Studio. The utility runs independently of the
+main application. If both fail, run the original full installer or remove
+the matching entry under Windows **Settings > Apps > Installed apps**.
+
+| Option | Effect |
+| --- | --- |
+| Repair | Restore application files and keep preferences. Production checks for a verified full installer. Preview accepts the original setup file for this exact build, including a relocated copy with matching SHA-256. |
+| Uninstall | Remove the registered app, its shortcuts and recognized idle update files. Keep preferences for reinstallation. |
+| Uninstall and reset | Also clear this Windows account's preferences for this installation. Studio will ask for the root folder again. |
+
+Reset targets only `%APPDATA%\<app name>\<app name>.ini`, with
+`FPVS Studio` and `FPVS Studio Preview` as separate names. This includes
+the saved root preference, recent projects list, recording defaults and
+controller assignments. The uninstaller never follows paths stored in this
+file. Projects, stimuli, templates, runs, results, logs and unrelated files
+stay in place. Separate report storage, consent and credentials are outside
+the reset. Unknown, linked and busy cache files are retained.
+
+Studio stages the independent helper and requests a review. The utility
+rechecks the per-user registration, verifies the selected file against the
+hash recorded by setup, and checks for running Studio instances before local
+handoff. These hashes detect changed files and do not establish publisher
+identity. Only explicit reset confirmation requests preference removal.
+Windows Installed apps uses ordinary uninstall. A channel-specific Windows
+mutex keeps native maintenance and Studio from running together.
+
 ## In-App Update Flow
 
 Users can use `Help > Check for Updates`. FPVS Studio also runs one silent
@@ -769,9 +800,9 @@ The installation-committed phase is explicit; a late cancellation cannot misrepo
 failed mutation as cancellation before installation. Once setup starts, cancellation
 cannot terminate it.
 
-The standalone **Update & Repair** window works without opening Studio. It derives the
-installed version from registration and offers an explicit full installer, including
-same-version reinstallation; older versions are rejected. Its repair check remains a
+The production Maintenance utility opens **Update & Repair** without starting Studio.
+It reads the installed version from registration and offers a full installer
+for that version or a newer release. It rejects older versions. Its repair check remains a
 separate action, followed by the same Download and Install flow. The full repair path remains
 available when a patch is incompatible or Studio cannot start. It requires a registered
 installation; first installation uses the full installer normally. All Studio instances

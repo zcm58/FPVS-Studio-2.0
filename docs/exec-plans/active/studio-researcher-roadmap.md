@@ -1065,8 +1065,8 @@ individually and then together in a fresh process.
   The unsigned setup SHA-256 is
   `aca740b20a6623ba01b8677b885db5be4f7db030c99baadd03e590e6c15ceda5`.
   Both native origin checks passed for Studio (696 files) and the separate
-  updater diagnostic (69). Preview omits the updater, patches and public
-  update manifests. Production setup and pre-upload checks rejected it.
+  updater diagnostic (69). This earlier Preview omitted the updater, patches
+  and public update manifests. Production setup and pre-upload checks rejected it.
 - [x] Inspect the wizard, cancel, reject an alternate destination, then
   install alongside 3.2.1. Verify all 6,364 owned files, launch the installed
   application and check first-run exit. Confirm Preview alone opens from
@@ -1097,15 +1097,46 @@ rollback still need qualification.
 
 #### Phase 7 Windows maintenance
 
-- [ ] Add Repair, Uninstall and Uninstall and reset to Advanced and the
-  independent utility. Save before closing, block active sessions and require
-  explicit review of the selected operation.
-- [ ] Separate per-user registrations, installer identity, caches and local
-  settings. Keep all research data. Repair Preview offline from its own
-  original installer and retain authenticated production repair.
-- [ ] Exercise link, cancellation, mismatch and busy guards, verify visible
-  UI and both frozen applications, rebuild and rehearse the Preview lifecycle.
-  Record qualification here before the promotion decision.
+- [x] Add **Repair**, **Uninstall** and **Uninstall and reset** in
+  Settings > Advanced and the independent Windows Maintenance utility.
+  Preserve the save and session checks, require explicit review, and
+  give Cancel initial focus. See [maintenance scope](../../PACKAGING.md#windows-maintenance).
+- [x] Keep Preview installation, registration, settings and caches separate.
+  Use the original installer's fingerprint for offline Preview repair.
+  Retain verified production repair. Limit reset to this installation's
+  preferences for the current account.
+- [x] Build the unsigned 4.0.0 Windows Preview from clean integration commit
+  `e5f568459e40192f937ea35e54aaf122b5ab69a4`. Setup SHA-256 is
+  `a71a91e6468dd1a98d4e6aebc54d32531898e8b8b0b3072efdcb04535e3c6cfe`.
+  Studio (696 native files) and the included utility (69) passed origin
+  checks. The independent production utility also passed its build check.
+  The production release gate rejected the Preview artifact.
+- [x] Verify 6,365 installed files after fresh setup, restoration of a missing
+  metadata file and reinstallation after ordinary uninstall. Verify both Start
+  menu targets and installer fingerprints. A simulated active Studio mutex
+  blocked setup before file writes (exit 7). A wrong installer failed the
+  maintenance check. Validate all three launch commands with process creation
+  intercepted, then exercise native setup and both removal modes separately.
+- [x] Inspect all installed utility reviews and cancel. A synthetic Qt Settings
+  session handed off to the installed reset review and closed the test window.
+  Ordinary uninstall retained the preferences and cleared the staged helper
+  and test update cache. Reset removed the preferences. The synthetic project,
+  run, template, log and unrelated files in both installation and settings
+  folders survived. Studio 3.2.1 registration location, version, executable
+  and preferences matched the baseline throughout. Remove the test installation.
+
+Precommit passed 7,467 tests and 24 subtests with 43 platform or privilege
+skips. Focused checks passed 259 packaging, 377 updates (four skips) and
+214 GUI cases. Native Windows Qt passed 20 maintenance cases at each of 100%
+and 125% scale plus 12 updater cases. Light and dark layouts fit at minimum
+and default sizes. The 15-step synthetic Windows patch and repair sequence
+also passed.
+
+The installed Preview loaded 14 dependencies with no Python on PATH. Both
+scales passed 36 Settings layouts, two scrolling checks and 59 simulated
+online states. Synthetic fullscreen playback completed 50 of 50 frames at
+1920 × 1080. Production upgrade, rollback, live release downloads, physical
+controller, recording, display timing and EEG markers remain separate checks.
 
 ### 7B. Release decision
 
