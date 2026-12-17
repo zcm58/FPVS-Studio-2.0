@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path, PureWindowsPath
 
 from PyInstaller.utils.hooks import copy_metadata
@@ -16,6 +17,7 @@ app_icon = src_root / "fpvs_studio" / "assets" / "fpvs-studio.ico"
 allowed_gui_modules = {
     "fpvs_studio.gui",
     "fpvs_studio.gui.updater_window",
+    "fpvs_studio.gui.maintenance_dialog",
     "fpvs_studio.gui.update_dialog",
     "fpvs_studio.gui.update_lifecycle",
     "fpvs_studio.gui.update_progress",
@@ -50,7 +52,10 @@ a = Analysis(
     hiddenimports=["fpvs_studio.gui.updater_window"],
     hookspath=[],
     hooksconfig={},
-    runtime_hooks=[str(Path(SPECPATH) / "updater_qt_runtime.py")],
+    runtime_hooks=(
+        ([str(Path(SPECPATH) / "studio_preview.py")] if "--studio-preview" in sys.argv[1:] else [])
+        + [str(Path(SPECPATH) / "updater_qt_runtime.py")]
+    ),
     excludes=[
         "PyQt5",
         "PyQt6",

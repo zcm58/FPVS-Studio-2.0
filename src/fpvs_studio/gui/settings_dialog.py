@@ -7,7 +7,16 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QRectF, QSignalBlocker, QSize, Qt, QUrl, QVariantAnimation
+from PySide6.QtCore import (
+    QEasingCurve,
+    QRectF,
+    QSignalBlocker,
+    QSize,
+    Qt,
+    QUrl,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtGui import QColor, QDesktopServices, QHideEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -15,6 +24,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -213,6 +223,8 @@ class _ThemeSelector(QWidget):
 
 class AppSettingsDialog(QDialog):
     """Expose computer defaults and project recording overrides."""
+
+    maintenance_requested = Signal(str)
 
     def __init__(
         self,
@@ -699,6 +711,28 @@ class AppSettingsDialog(QDialog):
         self.developer_status.setObjectName("developer_mode_status")
         self.developer_status.setWordWrap(True)
         advanced_layout.addWidget(self.developer_status)
+        self.maintenance_busy = False
+        if sys.platform == "win32" and getattr(sys, "frozen", False):
+            advanced_layout.addWidget(_section_title("Maintenance", advanced))
+            review = QLabel("Studio closes before you review and confirm the changes.", advanced)
+            mark_text_role(review, "supporting")
+            review.setWordWrap(True)
+            advanced_layout.addWidget(review)
+            controls = QGridLayout()
+            for column, (action, text) in enumerate((
+                ("repair", "Repair…"), ("uninstall", "Uninstall…"),
+                ("reset", "Uninstall and reset…"),
+            )):
+                button = QPushButton(text, advanced)
+                button.setObjectName(f"settings_maintenance_{action}")
+                button.setAutoDefault(False)
+                mark_secondary_action(button)
+                button.clicked.connect(
+                    lambda checked=False, key=action: self.maintenance_requested.emit(key)
+                )
+                controls.addWidget(button, 0, column)
+            controls.setColumnStretch(3, 1)
+            advanced_layout.addLayout(controls)
         advanced_layout.addStretch(1)
         diagnostics = QWidget(self)
         diagnostics.setObjectName("settings_diagnostics_page")
@@ -993,6 +1027,10 @@ class AppSettingsDialog(QDialog):
         self._category_focus_controls[1] = self.recording_editor.backend_combo
         if self.navigation.currentRow() == 1:
             QWidget.setTabOrder(self.navigation, self.recording_editor.backend_combo)
+
+    def reject(self) -> None:
+        if not self.maintenance_busy:
+            super().reject()
 
     def _apply_recording_setup(self) -> None:
         if self._on_recording_configuration_changed is None:

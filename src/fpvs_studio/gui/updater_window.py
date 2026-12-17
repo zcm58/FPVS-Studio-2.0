@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from fpvs_studio import APP_NAME
 from fpvs_studio.gui.components import (
     apply_studio_theme,
     mark_primary_action,
@@ -369,13 +370,14 @@ def _show_startup_error(error: Exception) -> None:
 def run_updater_gui(
     *,
     apply_mode: bool = False,
+    review: str | None = None,
     smoke_report: Path | None = None,
     startup_error: Exception | None = None,
 ) -> int:
     """Create the independent Qt application only after backend mode dispatch."""
     app = QApplication([sys.argv[0]])
-    app.setApplicationName("FPVS Studio Updater")
-    app.setOrganizationName("FPVS Studio")
+    app.setApplicationName(f"{APP_NAME} Maintenance")
+    app.setOrganizationName(APP_NAME)
     if smoke_report is not None:
         return run_visible_smoke(app, smoke_report)
     if apply_mode and not installer_updates_supported():
@@ -402,6 +404,10 @@ def run_updater_gui(
         )
         # Capture the native handle on the GUI thread before the worker starts.
         progress_window = int(window.winId())
+    elif installer_updates_supported():
+        from fpvs_studio.gui.maintenance_dialog import MaintenanceDialog
+
+        window = MaintenanceDialog(review)
     else:
         window = UpdaterWindow()
     window.show()

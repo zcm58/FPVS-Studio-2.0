@@ -76,6 +76,7 @@ tests/gui/test_setup_review.py
 tests/gui/test_setup_wizard_shell.py
 tests/gui/test_setup_workspace.py
 tests/gui/test_special_conditions.py
+tests/gui/test_studio_maintenance.py
 tests/gui/test_study_versions.py
 tests/gui/test_theme_preferences.py
 tests/gui/test_trigger_tester.py

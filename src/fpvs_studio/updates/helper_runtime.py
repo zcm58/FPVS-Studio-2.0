@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
+from fpvs_studio import IS_PREVIEW
 from fpvs_studio.updates.cache import default_update_cache_dir, discard_file, verified_installer
 from fpvs_studio.updates.cache_io import (
     check_cancel,
@@ -43,7 +44,8 @@ UPDATER_FILENAME = "FPVS Studio Updater.exe"
 STUDIO_FILENAME = "FPVS Studio.exe"
 _UNINSTALL_KEY = (
     r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
-    r"\{C0EAFB18-1DC5-4C77-8FDB-F6C1E7874694}_is1"
+    + (r"\{D2AC0288-0D26-4CF1-A70A-EC02B245893F}_is1" if IS_PREVIEW else
+       r"\{C0EAFB18-1DC5-4C77-8FDB-F6C1E7874694}_is1")
 )
 _STAGED_NAME = re.compile(r"updater-[0-9a-f]{64}\.exe\Z")
 _PART_NAME = re.compile(r"updater-[0-9a-f]{32}\.part\Z")

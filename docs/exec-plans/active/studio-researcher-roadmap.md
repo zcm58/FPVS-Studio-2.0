@@ -1095,6 +1095,18 @@ on both b759ded and 6f373f7. All five cases passed individually. Physical
 controller, display timing, recording, EEG markers, production upgrade and
 rollback still need qualification.
 
+#### Phase 7 Windows maintenance
+
+- [ ] Add Repair, Uninstall and Uninstall and reset to Advanced and the
+  independent utility. Save before closing, block active sessions and require
+  explicit review of the selected operation.
+- [ ] Separate per-user registrations, installer identity, caches and local
+  settings. Keep all research data. Repair Preview offline from its own
+  original installer and retain authenticated production repair.
+- [ ] Exercise link, cancellation, mismatch and busy guards, verify visible
+  UI and both frozen applications, rebuild and rehearse the Preview lifecycle.
+  Record qualification here before the promotion decision.
+
 ### 7B. Release decision
 
 - [ ] Review support, migration, installer, update and hardware readiness.

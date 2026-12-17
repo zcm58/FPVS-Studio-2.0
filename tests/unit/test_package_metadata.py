@@ -408,7 +408,8 @@ def test_inno_runtime_constant_literals_are_known() -> None:
     known_constants = {
         "app", "localappdata", "userappdata", "userdocs", "userdesktop",
         "commonappdata", "commonpf", "commoncf", "win", "sys", "tmp",
-        "param:progresswnd|0",
+        "param:progresswnd|0", "param:resetstudio|0", "param:studiomaintenance|0",
+        "srcexe", "uninstallexe", "#appname",  # AppName is resolved at compile time.
     }
     source = "\n".join(
         path.read_text(encoding="utf-8")
@@ -456,7 +457,7 @@ def test_inno_profile_root_lookup_is_noncreating_and_fails_closed() -> None:
 def test_uninstall_cache_uses_backend_lock_and_strict_filename_matching() -> None:
     assert "if CurUninstallStep = usPostUninstall then" in INNO_SCRIPT_TEXT
     assert "UpdateCleanupCacheOnUninstall" in INNO_SCRIPT_TEXT
-    assert r"{localappdata}\FPVS Studio\updates" in INNO_CACHE_TEXT
+    assert r"{localappdata}\{#AppName}\updates" in INNO_CACHE_TEXT
     assert ".fpvs-update.lock" in INNO_CACHE_TEXT
     assert "UpdateLockFile(LockHandle, 3, 0, 1, 0, Overlapped)" in INNO_CACHE_TEXT
     assert "OwnedShareRead or OwnedShareWrite" in INNO_CACHE_TEXT
@@ -481,10 +482,10 @@ def test_uninstall_helper_cache_reuses_pinned_lock_protocol_and_strict_names() -
     assert "UpdateOwnedPayloadName(FindRec.Name, Helpers)" in INNO_CACHE_TEXT
     assert "UpdateDeleteCachePayload(Root, FindRec.Name, Helpers)" in INNO_CACHE_TEXT
     cleanup = INNO_CACHE_TEXT.split("procedure UpdateCleanupCacheOnUninstall;", 1)[1]
-    assert r"ExpandConstant('{localappdata}\FPVS Studio\updates')), False)" in cleanup
-    assert r"ExpandConstant('{localappdata}\FPVS Studio\updater-helper')), True)" in cleanup
+    assert r"ExpandConstant('{localappdata}\{#AppName}\updates')), False)" in cleanup
+    assert r"ExpandConstant('{localappdata}\{#AppName}\updater-helper')), True)" in cleanup
     assert "UpdateRemoveQuiescentCache(RemoveBackslashUnlessRoot(" in cleanup
-    assert r"ExpandConstant('{localappdata}\FPVS Studio\updater-install'))" in cleanup
+    assert r"ExpandConstant('{localappdata}\{#AppName}\updater-install'))" in cleanup
     assert "FindFirst(" not in cleanup
 
 
@@ -986,7 +987,7 @@ def test_installer_builds_and_checks_updater_before_final_ownership_inventory() 
     assert BUILD_INSTALLER_TEXT.index("& $BuildUpdaterScript -BuildLabel $BuildLabel") < (
         BUILD_INSTALLER_TEXT.index("Invoke-Native -File $Python -Arguments @(")
     )
-    assert 'Name: "{group}\\FPVS Studio Update & Repair"' in INNO_SCRIPT_TEXT
+    assert 'Name: "{group}\\{#AppName} Maintenance"' in INNO_SCRIPT_TEXT
     assert "Check: UpdaterShortcutRequested" in INNO_SCRIPT_TEXT
     assert "Result := ShortcutsRequested and FileExists" in INNO_SCRIPT_TEXT
     assert "(Pos('/NOLAUNCH=1', Uppercase(GetCmdTail)) = 0)" in INNO_SCRIPT_TEXT

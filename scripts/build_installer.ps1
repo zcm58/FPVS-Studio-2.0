@@ -176,10 +176,7 @@ try {
         throw 'Rebuild the Studio executable on clean main with build_exe.ps1 and the same BuildLabel.'
     }
     Write-Output "Building the independent FPVS Studio updater before final bundle inventory..."
-    if ($PreRelease -and (Test-Path -LiteralPath (Join-Path $BundleRoot 'Updater'))) {
-        throw 'Unexpected production updater in preview bundle. Rebuild the preview executable.'
-    }
-    & $BuildUpdaterScript -BuildLabel $BuildLabel -AllowVisibleGui:$AllowVisibleGui -AuditOnly:$PreRelease
+    & $BuildUpdaterScript -BuildLabel $BuildLabel -AllowVisibleGui:$AllowVisibleGui -PreRelease:$PreRelease
     if ($LASTEXITCODE -ne 0) {
         throw "Command failed with exit code ${LASTEXITCODE}: $BuildUpdaterScript"
     }

@@ -21,6 +21,7 @@ from threading import Event
 
 from packaging.version import Version
 
+from fpvs_studio import APP_NAME
 from fpvs_studio.updates.cache_io import (
     CacheDirectory,
     check_cancel,
@@ -60,7 +61,7 @@ def default_update_cache_dir() -> Path:
 
     local_app_data = os.environ.get("LOCALAPPDATA")
     base = Path(local_app_data) if local_app_data else Path(tempfile.gettempdir())
-    return base / "FPVS Studio" / "updates"
+    return base / APP_NAME / "updates"
 
 
 def recognized_cache_entry(name: str) -> CacheEntry | None:

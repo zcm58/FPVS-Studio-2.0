@@ -122,9 +122,7 @@ Source: "{#OwnedInventoryRoot}\legacy-owned-files.txt"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Check: ShortcutsRequested
-#ifndef StudioPreview
-Name: "{group}\FPVS Studio Update & Repair"; Filename: "{app}\{#UpdaterExeName}"; WorkingDir: "{app}"; Check: UpdaterShortcutRequested
-#endif
+Name: "{group}\{#AppName} Maintenance"; Filename: "{app}\{#UpdaterExeName}"; WorkingDir: "{app}"; Check: UpdaterShortcutRequested
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; Check: ShortcutsRequested
 
 [Run]
@@ -135,6 +133,104 @@ Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait
 #include "updater_cache.iss"
 #ifdef PatchFromVersion
 #include "patch_upgrade.iss"
+#endif
+
+#ifndef IsLifecycleFixture
+// Pin this build's uninstaller and (for offline Preview repair) original setup.
+procedure MaintenanceRecord;
+var
+  Key, Hash: String;
+begin
+  Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#AppIdGuid}}_is1';
+  if not RegKeyExists(HKCU, Key) then
+    Exit;
+  RegDeleteValue(HKCU, Key, 'StudioUninstallSHA256');
+  if OwnedHashFile(ExpandConstant('{uninstallexe}'), Hash) then
+    RegWriteStringValue(HKCU, Key, 'StudioUninstallSHA256', Hash);
+#ifdef StudioPreview
+  RegDeleteValue(HKCU, Key, 'StudioSetupSHA256');
+  if OwnedHashFile(ExpandConstant('{srcexe}'), Hash) then begin
+    RegWriteStringValue(HKCU, Key, 'StudioSetupPath', ExpandConstant('{srcexe}'));
+    RegWriteStringValue(HKCU, Key, 'StudioSetupSHA256', Hash);
+  end;
+#endif
+end;
+
+function MaintenanceCreate(Attributes: THandle; InitialOwner: Boolean; Name: String): THandle;
+  external 'CreateMutexW@kernel32.dll stdcall';
+
+var
+  MaintenanceHandle: THandle;
+
+procedure MaintenanceRelease;
+begin
+  if MaintenanceHandle <> 0 then begin
+    OwnedCloseHandle(MaintenanceHandle);
+    MaintenanceHandle := 0;
+  end;
+end;
+
+function MaintenanceEnter: Boolean;
+begin
+  if MaintenanceHandle = 0 then begin
+    MaintenanceHandle := MaintenanceCreate(0, False, 'Local\{#AppIdGuid}-Maintenance');
+    if OwnedLastError = 183 then begin
+      MaintenanceRelease;
+      Result := False;
+      Exit;
+    end;
+  end;
+  Result := (MaintenanceHandle <> 0) and (not CheckForMutexes('Local\{#AppIdGuid}-Studio'));
+  if not Result then
+    MaintenanceRelease;
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := MaintenanceEnter;
+  if not Result then
+    MsgBox('Close {#AppName} and finish other maintenance before uninstalling.',
+      mbError, MB_OK);
+end;
+
+// Only this installation's QSettings file. Never follow values stored in the INI.
+function MaintenanceReset: Boolean;
+var
+  Root, Path: String;
+  Guards: TOwnedHandles;
+  Handle: THandle;
+  Missing: Boolean;
+  DeleteFlag: Byte;
+begin
+  Result := False;
+  Root := ExpandConstant('{userappdata}\{#AppName}');
+  Path := OwnedTarget(Root, '{#AppName}.ini');
+  if not OwnedSafeInstallRoot(Root) then
+    Exit;
+  if not OwnedOpenRegular(Path, True, Handle, Guards, Missing) then begin
+    Result := Missing;
+    Exit;
+  end;
+  try
+    DeleteFlag := 1;
+    Result := OwnedSetDisposition(Handle, 4, DeleteFlag, 1);
+  finally
+    OwnedCloseHandle(Handle);
+    OwnedReleaseGuards(Guards);
+  end;
+end;
+
+procedure MaintenanceFinish;
+begin
+  if ExpandConstant('{param:STUDIOMAINTENANCE|0}') <> '1' then
+    Exit;
+  // Give the staged one-file loader a bounded opportunity to release its image.
+  Sleep(750);
+  if ExpandConstant('{param:RESETSTUDIO|0}') = '1' then
+    if not MaintenanceReset then
+      MsgBox('Studio was removed, but Windows could not safely reset your preferences. ' +
+        'Your projects were kept.', mbError, MB_OK);
+end;
 #endif
 
 function RelaunchRequested: Boolean; forward;
@@ -186,6 +282,12 @@ begin
     if Result <> '' then
       Exit;
 #endif
+#ifndef IsLifecycleFixture
+    if not MaintenanceEnter then begin
+      Result := 'Finish any active experiment and close {#AppName} before continuing.';
+      Exit;
+    end;
+#endif
     Result := OwnedPrepareUpgrade;
   except
     Result := 'Could not safely prepare the application upgrade: ' + GetExceptionMessage;
@@ -196,6 +298,15 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
+#ifndef IsLifecycleFixture
+  if CurStep = ssDone then begin
+    try
+      MaintenanceRecord;
+    except
+      Log('Maintenance registration failed: ' + GetExceptionMessage);
+    end;
+  end;
+#endif
   // Inno has committed here. Relaunch only after obsolete metadata is reconciled.
   if CurStep = ssPostInstall then begin
 #ifdef PatchFromVersion
@@ -212,6 +323,9 @@ begin
 #else
     OwnedRemoveRecoveredPatchMarker;
 #endif
+#ifndef IsLifecycleFixture
+    MaintenanceRelease;
+#endif
     if RelaunchRequested and (not WizardSilent) then
       if not Exec(OwnedTarget(ExpandConstant('{app}'), '{#AppExeName}'), '', ExpandConstant('{app}'),
         SW_SHOWNORMAL, ewNoWait, ResultCode) then
@@ -221,6 +335,9 @@ end;
 
 procedure DeinitializeSetup;
 begin
+#ifndef IsLifecycleFixture
+  MaintenanceRelease;
+#endif
   OwnedDisposeState;
 end;
 
@@ -233,7 +350,8 @@ begin
       Log('Nonfatal ownership-journal uninstall cleanup error: ' + GetExceptionMessage);
     end;
     try
-#if !defined(IsLifecycleFixture) && !defined(StudioPreview)
+#ifndef IsLifecycleFixture
+      MaintenanceFinish;
       UpdateCleanupCacheOnUninstall;
 #endif
     except

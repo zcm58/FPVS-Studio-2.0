@@ -1,6 +1,7 @@
 param(
     [string]$BuildLabel,
     [switch]$AllowVisibleGui,
+    [switch]$PreRelease,
     [switch]$AuditOnly
 )
 
@@ -14,7 +15,7 @@ $BuildPaths = Get-PackagingBuildPaths -RepoRoot $RepoRoot -BuildLabel $BuildLabe
 $Python = Resolve-RepoPython -RepoRoot $RepoRoot
 $UpdaterWorkRoot = $BuildPaths.UpdaterWorkRoot
 $UpdaterRoot = if ($AuditOnly) {
-    # Exercise the second native audit without shipping a production repair tool in Preview.
+    # Isolated smoke build for development.
     Join-Path $UpdaterWorkRoot "diagnostic"
 } else {
     Join-Path $BuildPaths.BundleRoot "Updater"
@@ -43,12 +44,14 @@ try {
 
     Remove-PackagingOutput -RepoRoot $RepoRoot -TargetPath $UpdaterWorkRoot
     Remove-PackagingOutput -RepoRoot $RepoRoot -TargetPath $UpdaterRoot
-    Invoke-PackagingPyInstaller -Python $Python -Arguments @(
+    $specOptions = @()
+    if ($PreRelease) { $specOptions = @("--", "--studio-preview") }
+    Invoke-PackagingPyInstaller -Python $Python -Arguments (@(
         "--noconfirm", "--clean",
         "--workpath", $UpdaterWorkRoot,
         "--distpath", $UpdaterRoot,
         "packaging\pyinstaller\fpvs_updater.spec"
-    )
+    ) + $specOptions)
     $updaterExe = Join-Path $UpdaterRoot "FPVS Studio Updater.exe"
     if (-not (Test-Path -LiteralPath $updaterExe -PathType Leaf)) {
         throw "Expected updater executable was not created: $updaterExe"
@@ -78,7 +81,8 @@ try {
         $process.Dispose()
     }
     $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
-    if ($report.version -ne $appVersion -or $report.frozen -ne $true -or
+    if ($report.preview -ne [bool]$PreRelease -or
+        $report.version -ne $appVersion -or $report.frozen -ne $true -or
         $report.protocol_version -ne 1 -or $report.gui_loaded -ne $false) {
         throw "Updater packaging diagnostic rejected metadata, process mode, or GUI independence: $reportPath"
     }

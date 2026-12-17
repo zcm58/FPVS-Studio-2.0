@@ -1118,12 +1118,55 @@ class StudioController(QObject):
             on_attentional_blink_pilot_mode_changed=self.set_attentional_blink_pilot_mode_enabled,
             parent=parent,
         )
+        dialog.maintenance_requested.connect(
+            lambda action: self._request_maintenance(dialog, action)
+        )
         automatic_reports.changed.connect(dialog.set_crash_reporting_state)
         dialog.set_crash_reporting_state(
             automatic_reports.enabled, automatic_reports.status, automatic_reports.busy,
         )
         dialog.exec()
         automatic_reports.changed.disconnect(dialog.set_crash_reporting_state)
+
+    def _request_maintenance(self, dialog: AppSettingsDialog, action: str) -> None:
+        """Save the draft before asking the independent utility to open a review."""
+        from fpvs_studio.gui.update_lifecycle import wait_for_website_export
+        from fpvs_studio.updates.maintenance import open_review
+
+        if dialog.maintenance_busy or self._update_lifecycle.is_shutting_down:
+            return
+        if wait_for_website_export(dialog):
+            return
+        window = self.main_window
+        if window is not None and (
+            not window._allow_project_handoff_during_launch()
+            or not window._allow_project_handoff_during_fixation_load()
+            or not window.prepare_project_handoff()
+        ):
+            return
+        dialog.maintenance_busy = True
+        dialog.setEnabled(False)
+
+        def finished(result: UpdateTaskResult) -> None:
+            if not isValid(dialog):
+                return
+            dialog.maintenance_busy = False
+            dialog.setEnabled(True)
+            if result.cancelled:
+                return
+            if result.error:
+                _show_error(dialog, "Open Maintenance", result.error)
+                return
+            dialog.accept()
+            if window is not None and self.main_window is window:
+                window.close_for_project_handoff()
+            elif self.welcome_window is not None:
+                self.welcome_window.close()
+
+        job = self._update_lifecycle.start_task(
+            lambda _progress, cancel: open_review(action, cancel), keep_success_on_cancel=True,
+        )
+        job.finished.connect(finished)
 
     def show_library(self) -> None:
         """Open the app-owned Experiment Library without changing the current project."""

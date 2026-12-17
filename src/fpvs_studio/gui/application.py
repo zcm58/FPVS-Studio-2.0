@@ -54,7 +54,16 @@ def create_application(argv: list[str] | None = None) -> QApplication:
 def run_gui_app(argv: list[str] | None = None) -> int:
     """Run the FPVS Studio authoring GUI."""
 
+    from PySide6.QtWidgets import QMessageBox
+
+    from fpvs_studio.updates.maintenance import register_running_studio
+
     app = create_application(argv)
+    if not register_running_studio():
+        QMessageBox.information(
+            None, APP_NAME, "Wait for maintenance to finish before opening Studio.",
+        )
+        return 1
     controller = StudioController(app)
     lifecycle = update_lifecycle(app)
     lifecycle.begin_startup()

@@ -278,13 +278,13 @@ begin
   // These exact app-owned roots are independent of project and temporary trees.
   try
     UpdateCleanupCacheRoot(RemoveBackslashUnlessRoot(
-      ExpandConstant('{localappdata}\FPVS Studio\updates')), False);
+      ExpandConstant('{localappdata}\{#AppName}\updates')), False);
   except
     Log('Update cache: nonfatal payload cleanup error: ' + GetExceptionMessage);
   end;
   try
     UpdateCleanupCacheRoot(RemoveBackslashUnlessRoot(
-      ExpandConstant('{localappdata}\FPVS Studio\updater-helper')), True);
+      ExpandConstant('{localappdata}\{#AppName}\updater-helper')), True);
   except
     Log('Update cache: nonfatal helper cleanup error: ' + GetExceptionMessage);
   end;
@@ -292,7 +292,7 @@ begin
     // The installation coordinator stores only its lock here. Never enumerate or
     // remove payloads; unknown files prevent removal of the containing directory.
     UpdateRemoveQuiescentCache(RemoveBackslashUnlessRoot(
-      ExpandConstant('{localappdata}\FPVS Studio\updater-install')));
+      ExpandConstant('{localappdata}\{#AppName}\updater-install')));
   except
     Log('Update cache: nonfatal installation lock cleanup error: ' + GetExceptionMessage);
   end;
