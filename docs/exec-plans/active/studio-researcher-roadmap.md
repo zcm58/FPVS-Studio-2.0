@@ -1057,15 +1057,43 @@ All 143 selected visible Qt tests and 214 GUI-focused checks passed. One
 12-test Home batch stalled after an assertion had passed. All 12 passed
 individually and then together in a fresh process.
 
-#### Windows preview installer
+#### Windows preview installer, December 17, 2026
 
-- Build a dedicated per-user Windows preview from a clean integration commit.
-  Retain the production main guard, isolate settings and installation identity,
-  and exclude production updates, patch builds and publication.
-- Verify source and bundle hashes, both native dependency tables, Windows
-  setup, installed-file parity, packaged GUI and synthetic playback. Check
-  reinstall and removal without replacing an existing Studio installation.
-- Record the candidate, checks and remaining release gates here.
+- [x] Build Windows Preview 4.0.0 from clean integration commit
+  `6f373f7aade51c5e526c77f8a3e0fac265a41161`.
+  Follow [the preview instructions](../../PACKAGING.md#windows-preview-for-integration-testing).
+  The unsigned setup SHA-256 is
+  `aca740b20a6623ba01b8677b885db5be4f7db030c99baadd03e590e6c15ceda5`.
+  Both native origin checks passed for Studio (696 files) and the separate
+  updater diagnostic (69). Preview omits the updater, patches and public
+  update manifests. Production setup and pre-upload checks rejected it.
+- [x] Inspect the wizard, cancel, reject an alternate destination, then
+  install alongside 3.2.1. Verify all 6,364 owned files, launch the installed
+  application and check first-run exit. Confirm Preview alone opens from
+  its Start menu shortcut. Reinstall after removing one owned file, compare
+  all files again, then uninstall. An unrelated file survived both operations.
+  The production version, install path, executable and settings content
+  matched the baseline after removal.
+- [x] With Python absent from PATH, installed Preview loaded 14 runtime
+  dependencies. Both at normal scale and at 125% it passed 36 Settings
+  layouts, two scrolling checks and 59 simulated online workflow screens.
+  Fullscreen synthetic playback completed 50 of 50 frames at 1920 × 1080
+  with strict timing disabled and a null trigger backend. This checks
+  rendering only.
+
+The desktop test launcher initially opened 3.2.1.
+It was closed at Welcome. Its settings timestamp changed with identical
+content. A comparison after the first direct Preview run also flagged a
+difference once. Follow-up comparisons in both profiles matched. Repeating
+the direct and shortcut launches verified the Preview path, clean exits
+and unchanged production file hashes and settings timestamp.
+
+Precommit passed 7,439 tests and 24 subtests with 43 platform or privilege
+skips. In an additional five-case native Qt group the process crashed while
+waiting for a simulated macOS source update prompt on Windows. It occurred
+on both b759ded and 6f373f7. All five cases passed individually. Physical
+controller, display timing, recording, EEG markers, production upgrade and
+rollback still need qualification.
 
 ### 7B. Release decision
 
