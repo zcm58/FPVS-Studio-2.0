@@ -24,6 +24,8 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.enums import ExperimentCategory
+from fpvs_studio.core.models import FixationCue, FixationTaskSettings, PeripheralFixation
+from fpvs_studio.core.peripheral_fixation import fixation_rectangles
 from fpvs_studio.core.randomization import supports_independent_randomization
 from fpvs_studio.core.validation import ConditionFixationGuidance
 from fpvs_studio.gui.components import (
@@ -44,16 +46,73 @@ from fpvs_studio.gui.window_helpers import (
 )
 from fpvs_studio.gui.workspace_icons import color_swatch
 
+_LAYOUT_NAMES = {
+    "cross": "Fixation cross",
+    "vertical_bars": "Vertical bars",
+    "horizontal_bars": "Horizontal bars",
+    "border": "Screen border",
+}
+_RULE_NAMES = {
+    "both": "Both bars together",
+    "single": "Exactly one bar",
+    "any": "One or both bars",
+}
+
+
+def fixation_name(settings: FixationTaskSettings) -> str:
+    return _LAYOUT_NAMES[settings.peripheral.layout if settings.peripheral else "cross"]
+
+
+def fixation_rule_summary(settings: FixationTaskSettings) -> str:
+    task = settings.peripheral
+    if task is None or not settings.show_cross:
+        return ""
+    if task.layout == "border":
+        return "The whole border changes together."
+    if not settings.enabled:
+        return "Color changes are off."
+    low = high = settings.changes_per_sequence
+    if settings.target_count_mode == "randomized":
+        low, high = settings.target_count_min, settings.target_count_max
+    if not high:
+        return "Set changes in Fixation to schedule targets."
+    if task.rule == "any":
+        return "Every color change is a target."
+    if high == 1:
+        return "A single change is always a target. Use at least two for distractors."
+
+    def amount(first: int, last: int, label: str) -> str:
+        return (f"{first} {label}{'' if first == 1 else 's'}" if first == last
+                else f"{first}–{last} {label}s")
+
+    first, last = task.target_count(low), task.target_count(high)
+    targets = amount(first, last, "target")
+    distractors = amount(low - first, high - last, "distractor")
+    return f"{targets} and {distractors} per condition."
+
+
+def fixation_review(settings: FixationTaskSettings) -> str:
+    task = settings.peripheral
+    if task is None:
+        return ""
+    parts = [fixation_name(settings), f"{task.thickness_px} px"]
+    if task.sides and settings.enabled:
+        parts.append(_RULE_NAMES[task.rule])
+        if task.rule != "any":
+            parts.append(fixation_rule_summary(settings))
+    return " · ".join(parts)
+
+
 _BASE_COLOR_OPTIONS = (("Blue", "#0000FF"), ("White", "#FFFFFF"))
 _TARGET_COLOR_OPTIONS = (("Red", "#FF0000"),)
 _DEFAULT_BASE_COLOR = "#0000FF"
 _DEFAULT_TARGET_COLOR = "#FF0000"
-_BASE_COLOR_TOOLTIP = "Normal fixation cross color shown during presentation."
+_BASE_COLOR_TOOLTIP = "Normal fixation color shown during presentation."
 _TARGET_COLOR_TOOLTIP = (
-    "Temporary fixation cross color participants respond to during the accuracy task."
+    "Temporary color used for each change."
 )
 _RESPONSE_KEY_TOOLTIP = (
-    "Key participants press when the fixation cross changes color during the accuracy task."
+    "Key participants press when they see a target."
 )
 _KEYBOARD_ROWS = (
     (
@@ -163,6 +222,11 @@ def _selected_color(
     return previous if value == _color_text(previous) else value
 
 
+def _change_count(row: ConditionFixationGuidance) -> str:
+    count = row.recommended_max_color_changes_per_condition
+    return "1 change" if count == 1 else f"{count} changes"
+
+
 def _fixation_settings_error_message(error: Exception) -> str | None:
     if not isinstance(error, ValidationError):
         return None
@@ -226,7 +290,7 @@ class ResponseKeyPickerPopover(QFrame):
 
 
 class FixationCrossPreview(QWidget):
-    """Paint a lightweight preview of default and changed fixation crosses."""
+    """Preview changes and the expected response without playing the stimulus stream."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -240,6 +304,8 @@ class FixationCrossPreview(QWidget):
         self.cross_size_px = 44
         self.line_width_px = 3
         self.show_cross = True
+        self.peripheral: PeripheralFixation | None = None
+        self.scored = True
 
     def set_preview_settings(
         self,
@@ -250,6 +316,8 @@ class FixationCrossPreview(QWidget):
         cross_size_px: int,
         line_width_px: int,
         show_cross: bool = True,
+        peripheral: PeripheralFixation | None = None,
+        scored: bool = True,
     ) -> None:
         self.background_color = background_color
         self.base_color = base_color
@@ -257,6 +325,13 @@ class FixationCrossPreview(QWidget):
         self.cross_size_px = cross_size_px
         self.line_width_px = line_width_px
         self.show_cross = show_cross
+        self.peripheral = peripheral
+        self.scored = scored
+        self.setAccessibleName("Fixation preview")
+        self.setAccessibleDescription(
+            _RULE_NAMES[peripheral.rule] if peripheral and peripheral.sides
+            else "Whole border changes" if peripheral else "Cross changes color"
+        )
         self.update()
 
     def preview_state(self) -> tuple[str, str, str, int, int]:
@@ -275,7 +350,12 @@ class FixationCrossPreview(QWidget):
         painter.fillRect(self.rect(), _preview_color(self.background_color, fallback="#000000"))
         if not self.show_cross:
             painter.setPen(QColor("#94a3b8"))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Fixation cross off")
+            text = "Fixation off" if self.peripheral else "Fixation cross off"
+            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, text)
+            return
+
+        if self.peripheral is not None:
+            self._paint_peripheral(painter, self.peripheral)
             return
 
         half_width = max(1, self.width() // 2)
@@ -308,6 +388,50 @@ class FixationCrossPreview(QWidget):
             radius = cross_size // 2
             painter.drawLine(center_x - radius, center_y, center_x + radius, center_y)
             painter.drawLine(center_x, center_y - radius, center_x, center_y + radius)
+
+
+    def _paint_peripheral(self, painter: QPainter, task: PeripheralFixation) -> None:
+        # Separate small screens make simultaneous and one-sided changes comparable
+        # without relying on color alone or introducing a repeating flash in Setup.
+        painter.fillRect(self.rect(), self.palette().window())
+        painter.setPen(self.palette().windowText().color())
+        examples: list[tuple[str, FixationCue | None]] = [("Default", None)]
+        rows = 2 if task.sides and self.height() >= 270 else 1
+        if task.sides:
+            if rows == 2:
+                examples.append(("Both bars", task.cue_for("both")))
+                for side in task.sides:
+                    examples.append((f"{side.title()} only", task.cue_for(side)))
+            else:
+                examples.extend([
+                    ("One bar", task.cue_for(task.sides[0])), ("Both bars", task.cue_for("both")),
+                ])
+        else:
+            examples.append(("Change", task.cue_for("border")))
+        columns = len(examples) // rows
+        cell = self.width() // columns
+        row_height = self.height() // rows
+        width = max(24, min(cell - 20, (row_height - 64) * 16 // 9))
+        height = width * 9 // 16
+        # Keep thin edges legible even when the monitor is scaled down.
+        thickness = max(3, min(height // 3, round(width * task.thickness_px / 640)))
+        sample = task.model_copy(update={"thickness_px": thickness})
+        rectangles = fixation_rectangles(sample, width, height)
+        for index, (label, cue) in enumerate(examples):
+            left = cell * (index % columns)
+            center_y = row_height * (index // columns) + row_height // 2
+            x, y = left + (cell - width) // 2, center_y - height // 2
+            painter.drawText(left, y - 28, cell, 24, Qt.AlignmentFlag.AlignCenter, label)
+            painter.fillRect(x, y, width, height, QColor(self.background_color))
+            for side, dx, dy, w, h in rectangles:
+                changed = cue and cue.region in (side, "both")
+                color = self.target_color if changed else self.base_color
+                painter.fillRect(x + dx, y + dy, w, h, QColor(color))
+            if cue and self.scored:
+                answer = "Press" if cue.role == "target" else "Wait"
+                painter.drawText(
+                    left, y + height + 4, cell, 24, Qt.AlignmentFlag.AlignCenter, answer,
+                )
 
 
 class FixationSettingsEditor(QWidget):
@@ -343,6 +467,43 @@ class FixationSettingsEditor(QWidget):
         form_spacing = 8 if compact else 7
         section_spacing = 12 if compact else 8
 
+        self.task_combo = QComboBox(self)
+        self.task_combo.setObjectName("fixation_task_combo")
+        self.task_combo.setAccessibleName("Fixation task")
+        for layout_key, label in _LAYOUT_NAMES.items():
+            self.task_combo.addItem(label, layout_key)
+        self.task_combo.currentIndexChanged.connect(self._select_task)
+        self.rule_combo = QComboBox(self)
+        self.rule_combo.setObjectName("fixation_rule_combo")
+        self.rule_combo.setAccessibleName("Respond to")
+        for rule, label in _RULE_NAMES.items():
+            self.rule_combo.addItem(label, rule)
+        self.rule_combo.currentIndexChanged.connect(
+            lambda: self._change_task(rule=self.rule_combo.currentData())
+        )
+        self.target_share = QSpinBox(self)
+        self.target_share.setObjectName("fixation_target_share")
+        self.target_share.setRange(1, 99)
+        self.target_share.setSuffix("%")
+        self.target_share.setAccessibleName("Target share")
+        self.target_share.setToolTip(
+            "Round to the nearest whole change. With two or more changes, "
+            "each condition has at least one target and one distractor."
+        )
+        self.target_share.valueChanged.connect(
+            lambda value: self._change_task(target_percent=value)
+        )
+        self.thickness = QSpinBox(self)
+        self.thickness.setObjectName("fixation_thickness")
+        self.thickness.setRange(1, 200)
+        self.thickness.setAccessibleName("Thickness in pixels")
+        self.thickness.valueChanged.connect(lambda value: self._change_task(thickness_px=value))
+        self.rule_note = QLabel(self)
+        self.rule_note.setObjectName("fixation_rule_note")
+        self.rule_note.setWordWrap(True)
+        self.rule_note.setMinimumWidth(0)
+        self.rule_note.setProperty("setupMetricLabel", "true")
+
         self.fixation_enabled_checkbox = QCheckBox(
             "Enable fixation color changes per condition", self
         )
@@ -352,7 +513,7 @@ class FixationSettingsEditor(QWidget):
         self.show_cross_checkbox = QCheckBox("Show fixation cross", self)
         self.show_cross_checkbox.setObjectName("show_fixation_cross_checkbox")
         self.show_cross_checkbox.setToolTip(
-            "Show the cross before and during the stream. Turning this off also disables "
+            "Show fixation before and during the stream. Turning this off also disables "
             "fixation color changes, accuracy responses and the fixation tutorial."
         )
         self.show_cross_checkbox.toggled.connect(self._apply_cross_visibility)
@@ -365,7 +526,7 @@ class FixationSettingsEditor(QWidget):
         self.fixation_accuracy_checkbox.stateChanged.connect(self._on_fixation_controls_changed)
         self.fixation_accuracy_checkbox.setVisible(section_mode in {"all", "response"})
         self._recommended_change_cap: int | None = None
-        self._last_automatic_adjustment: tuple[int, int, int, bool] | None = None
+        self._feasible_change_cap: int | None = None
 
         self.target_count_mode_combo = QComboBox(self)
         self.target_count_mode_combo.setObjectName("target_count_mode_combo")
@@ -398,6 +559,11 @@ class FixationSettingsEditor(QWidget):
         self.target_count_max_spin.setObjectName("target_count_max_spin")
         self.target_count_max_spin.setRange(0, 1000)
         self.target_count_max_spin.valueChanged.connect(self._apply_fixation_settings)
+
+        for spin in (
+            self.changes_per_sequence_spin, self.target_count_min_spin, self.target_count_max_spin,
+        ):
+            spin.setKeyboardTracking(False)
 
         self.no_repeat_count_checkbox = QCheckBox(
             "Use different change counts in consecutive runs",
@@ -476,17 +642,23 @@ class FixationSettingsEditor(QWidget):
         self.response_window_spin.setRange(0.1, 10.0)
         self.response_window_spin.setDecimals(2)
         self.response_window_spin.setSingleStep(0.1)
-        self.response_window_spin.valueChanged.connect(self._apply_fixation_settings)
+        self.response_window_spin.valueChanged.connect(
+            lambda value: self._update_fixation(response_window_seconds=value)
+        )
 
         self.cross_size_spin = QSpinBox(self)
         self.cross_size_spin.setObjectName("cross_size_spin")
         self.cross_size_spin.setRange(1, 1000)
-        self.cross_size_spin.valueChanged.connect(self._apply_fixation_settings)
+        self.cross_size_spin.valueChanged.connect(
+            lambda value: self._update_fixation(cross_size_px=value)
+        )
 
         self.line_width_spin = QSpinBox(self)
         self.line_width_spin.setObjectName("line_width_spin")
         self.line_width_spin.setRange(1, 1000)
-        self.line_width_spin.valueChanged.connect(self._apply_fixation_settings)
+        self.line_width_spin.valueChanged.connect(
+            lambda value: self._update_fixation(line_width_px=value)
+        )
 
         if framed:
             self.fixation_panel: SectionCard | QWidget = SectionCard(
@@ -522,6 +694,7 @@ class FixationSettingsEditor(QWidget):
         self.fixation_behavior_group = QWidget(self.fixation_panel)
         self.fixation_behavior_layout = QFormLayout(self.fixation_behavior_group)
         self.fixation_behavior_layout.setVerticalSpacing(form_spacing)
+        self.fixation_behavior_layout.addRow("Fixation task", self.task_combo)
         self.fixation_behavior_layout.addRow(
             "Number of color changes", self.target_count_mode_combo,
         )
@@ -571,6 +744,10 @@ class FixationSettingsEditor(QWidget):
             self.response_key_edit.setMaximumWidth(120)
             response_key_row.setMaximumWidth(280)
             response_key_row_layout.addStretch(1)
+        self.response_layout = response_layout
+        response_layout.addRow("Respond to", self.rule_combo)
+        response_layout.addRow("Target share", self.target_share)
+        response_layout.addRow(self.rule_note)
         response_layout.addRow("Response key", response_key_row)
         response_layout.addRow("Response window (s)", self.response_window_spin)
         response_group_layout.addWidget(self.response_controls_group)
@@ -580,6 +757,8 @@ class FixationSettingsEditor(QWidget):
         appearance_layout.setVerticalSpacing(form_spacing)
         appearance_layout.addRow("Default color", self.base_color_combo)
         appearance_layout.addRow("Change color", self.target_color_combo)
+        self.appearance_layout = appearance_layout
+        appearance_layout.addRow("Thickness (px)", self.thickness)
         appearance_layout.addRow("Cross size (px)", self.cross_size_spin)
         appearance_layout.addRow("Line width (px)", self.line_width_spin)
         for form in (self.fixation_behavior_layout, timing_layout, response_layout,
@@ -592,6 +771,11 @@ class FixationSettingsEditor(QWidget):
                             self.min_gap_spin, self.pre_stream_fixation_spin,
                             self.response_window_spin, self.cross_size_spin, self.line_width_spin):
                 control.setMaximumWidth(160)
+            self.task_combo.setMaximumWidth(240)
+            self.rule_combo.setMinimumWidth(185)
+            self.rule_combo.setMaximumWidth(240)
+            self.target_share.setMaximumWidth(160)
+            self.thickness.setMaximumWidth(160)
             self.target_count_mode_combo.setMaximumWidth(240)
             self.base_color_combo.setMaximumWidth(160)
             self.target_color_combo.setMaximumWidth(160)
@@ -640,6 +824,14 @@ class FixationSettingsEditor(QWidget):
         self.fixation_adjustment_label.setProperty("statusBadge", "true")
         self.fixation_adjustment_label.setProperty("statusState", "info")
         self.fixation_adjustment_label.setVisible(False)
+        self.apply_limit_button = QPushButton(self.fixation_panel)
+        self.apply_limit_button.setObjectName("apply_fixation_limit")
+        mark_secondary_action(self.apply_limit_button)
+        self.apply_limit_button.clicked.connect(self._apply_recommended_change_cap)
+        self.apply_limit_button.hide()
+        adjustment = QHBoxLayout()
+        adjustment.addWidget(self.fixation_adjustment_label, 1)
+        adjustment.addWidget(self.apply_limit_button)
 
         settings_column = QWidget(self.fixation_panel)
         settings_column_layout = QVBoxLayout(settings_column)
@@ -650,7 +842,7 @@ class FixationSettingsEditor(QWidget):
         if section_mode in {"all", "fixation"}:
             if not guidance_after_sections:
                 settings_column_layout.addWidget(feasibility_card)
-                settings_column_layout.addWidget(self.fixation_adjustment_label)
+                settings_column_layout.addLayout(adjustment)
         else:
             feasibility_card.setVisible(False)
         self.fixation_behavior_panel = _settings_section(
@@ -726,7 +918,7 @@ class FixationSettingsEditor(QWidget):
             settings_column_layout.addLayout(settings_grid)
         if guidance_after_sections:
             settings_column_layout.addWidget(feasibility_card)
-            settings_column_layout.addWidget(self.fixation_adjustment_label)
+            settings_column_layout.addLayout(adjustment)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -789,23 +981,66 @@ class FixationSettingsEditor(QWidget):
         self._document.project_changed.connect(self.refresh)
         self.refresh()
 
+    def _select_task(self) -> None:
+        layout = self.task_combo.currentData()
+        if layout == "cross":
+            self._update_fixation(peripheral=None)
+            return
+        old = self._document.project.settings.fixation_task.peripheral
+        rule = old.rule if old and old.sides else "both"
+        self._update_fixation(peripheral=PeripheralFixation(
+            layout=layout, rule="any" if layout == "border" else rule,
+            thickness_px=old.thickness_px if old else 20,
+            target_percent=old.target_percent if old else 50,
+        ))
+
+    def _change_task(self, **updates: object) -> None:
+        task = self._document.project.settings.fixation_task.peripheral
+        if task:
+            self._update_fixation(peripheral={**task.model_dump(), **updates})
+
+    def _refresh_task(self, fixation: FixationTaskSettings) -> None:
+        task = fixation.peripheral
+        bars = bool(task and task.sides)
+        with QSignalBlocker(self.task_combo):
+            layout = task.layout if task else "cross"
+            self.task_combo.setCurrentIndex(self.task_combo.findData(layout))
+        with QSignalBlocker(self.rule_combo):
+            self.rule_combo.setCurrentIndex(self.rule_combo.findData(task.rule if task else "both"))
+        with QSignalBlocker(self.target_share):
+            self.target_share.setValue(task.target_percent if task else 50)
+        with QSignalBlocker(self.thickness):
+            self.thickness.setValue(task.thickness_px if task else 20)
+        self.show_cross_checkbox.setText("Show fixation task" if task else "Show fixation cross")
+        title = self.fixation_appearance_panel.findChild(
+            QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly,
+        )
+        if title:
+            title.setText(
+                f"{fixation_name(fixation)} appearance" if task else "Fixation Cross Appearance"
+            )
+        self.rule_note.setText(fixation_rule_summary(fixation))
+        self.rule_note.setToolTip(
+            self.target_share.toolTip() if task and task.rule != "any" else ""
+        )
+        _set_form_row_visible(self.response_layout, self.rule_combo, bars)
+        _set_form_row_visible(self.response_layout, self.rule_note, bars)
+        _set_form_row_visible(
+            self.response_layout, self.target_share, bool(bars and task and task.rule != "any"),
+        )
+        _set_form_row_visible(self.appearance_layout, self.thickness, task is not None)
+        for control in (self.cross_size_spin, self.line_width_spin):
+            _set_form_row_visible(self.appearance_layout, control, task is None)
+
     def refresh(self) -> None:
         fixation = self._document.project.settings.fixation_task
+        self._refresh_task(fixation)
         self.show_cross_checkbox.setVisible(
             self._document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
             and self._section_mode in {"all", "fixation"}
         )
         with QSignalBlocker(self.show_cross_checkbox):
             self.show_cross_checkbox.setChecked(fixation.show_cross)
-        current_counts = (
-            fixation.changes_per_sequence,
-            fixation.target_count_min,
-            fixation.target_count_max,
-            fixation.no_immediate_repeat_count,
-        )
-        if self._last_automatic_adjustment != current_counts:
-            self._last_automatic_adjustment = None
-            self.fixation_adjustment_label.setVisible(False)
         with QSignalBlocker(self.fixation_enabled_checkbox):
             self.fixation_enabled_checkbox.setChecked(fixation.show_cross)
         with QSignalBlocker(self.fixation_accuracy_checkbox):
@@ -814,12 +1049,6 @@ class FixationSettingsEditor(QWidget):
             self.target_count_mode_combo.setCurrentIndex(
                 self.target_count_mode_combo.findData(fixation.target_count_mode)
             )
-        with QSignalBlocker(self.changes_per_sequence_spin):
-            self.changes_per_sequence_spin.setValue(fixation.changes_per_sequence)
-        with QSignalBlocker(self.target_count_min_spin):
-            self.target_count_min_spin.setValue(fixation.target_count_min)
-        with QSignalBlocker(self.target_count_max_spin):
-            self.target_count_max_spin.setValue(fixation.target_count_max)
         with QSignalBlocker(self.no_repeat_count_checkbox):
             self.no_repeat_count_checkbox.setChecked(fixation.no_immediate_repeat_count)
         with QSignalBlocker(self.target_duration_spin):
@@ -844,19 +1073,25 @@ class FixationSettingsEditor(QWidget):
             self.line_width_spin.setValue(fixation.line_width_px)
         self._update_fixation_visibility_state()
         self._refresh_condition_guidance()
-        self._apply_recommended_change_cap()
+        self._refresh_count_controls()
         self._refresh_preview()
 
     def _update_fixation_visibility_state(self) -> None:
         show_cross = self._document.project.settings.fixation_task.show_cross
         self.fixation_accuracy_checkbox.setEnabled(show_cross)
+        task = self._document.project.settings.fixation_task.peripheral
+        note = "Shows the fixation cross before the stream starts."
+        if task and task.sides:
+            location = "left and right" if task.layout == "vertical_bars" else "top and bottom"
+            note = f"Bars appear at the {location}. Choose the target rule in Response."
+        elif task:
+            note = "The whole border changes together."
         self.pre_stream_fixation_note.setText(
-            "Shows the fixation cross before the stream starts."
-            if show_cross else "Shows a blank screen before the stream starts."
+            note if show_cross else "Shows a blank screen before the stream starts."
         )
         self.pre_stream_fixation_spin.setToolTip(
             "Time after Space is pressed and before condition frame zero. "
-            + ("Shows the fixation cross." if show_cross else "Shows a blank screen.")
+            + (note if show_cross else "Shows a blank screen.")
         )
 
         show_fixation_sections = self._section_mode in {"all", "fixation"}
@@ -935,7 +1170,7 @@ class FixationSettingsEditor(QWidget):
         guidance_rows: list[ConditionFixationGuidance] | None,
         guidance_error: Exception | None,
     ) -> str:
-        label = "Effective maximum changes per condition"
+        label = "Recommended maximum changes per condition"
         if guidance_error is not None:
             return f"{label}: unavailable ({guidance_error})"
         if not guidance_rows:
@@ -970,6 +1205,10 @@ class FixationSettingsEditor(QWidget):
             guidance_rows = self._document.fixation_guidance(refresh_hz=refresh_hz)
         except Exception as error:
             guidance_error = error
+        self._feasible_change_cap = min(
+            (row.estimated_max_color_changes_per_condition for row in guidance_rows or ()),
+            default=None,
+        )
         self._recommended_change_cap = self._recommended_project_change_cap(
             guidance_rows,
             guidance_error,
@@ -982,8 +1221,8 @@ class FixationSettingsEditor(QWidget):
         )
         details = _FIXATION_FEASIBILITY_TOOLTIP_TEXT
         if guidance_rows:
-            details += "\nThe smallest condition limit applies to the whole project.\n" + "\n".join(
-                f"{row.condition_name}: {row.recommended_max_color_changes_per_condition} changes "
+            details += "\nThe lowest recommendation is shown for the project.\n" + "\n".join(
+                f"{row.condition_name}: {_change_count(row)} "
                 f"({row.condition_duration_seconds:g} s)"
                 for row in guidance_rows
             )
@@ -991,7 +1230,7 @@ class FixationSettingsEditor(QWidget):
         if self.condition_limits is not None:
             limits = tuple(
                 (row.condition_id,
-                 f"Up to {row.recommended_max_color_changes_per_condition} changes"
+                 f"Up to {_change_count(row)}"
                  f"   ·   {row.condition_duration_seconds:g} s   ·   {row.condition_name}")
                 for row in (guidance_rows or ())
             )
@@ -1007,58 +1246,64 @@ class FixationSettingsEditor(QWidget):
                     combo.setCurrentIndex(max(0, combo.findData(previous)))
             combo.setVisible(len(limits) > 1)
 
+    def _refresh_count_controls(self) -> None:
+        """Display authored counts intact, including values above today's recommendation."""
+        fixation = self._document.project.settings.fixation_task
+        cap = self._recommended_change_cap
+        limit = cap if cap is not None else 1000
+        for spin, count in (
+            (self.changes_per_sequence_spin, fixation.changes_per_sequence),
+            (self.target_count_min_spin, fixation.target_count_min),
+            (self.target_count_max_spin, fixation.target_count_max),
+        ):
+            with QSignalBlocker(spin):
+                spin.setMaximum(max(limit, count))
+                spin.setValue(count)
+        randomized = fixation.target_count_mode == "randomized"
+        current = fixation.target_count_max if randomized else fixation.changes_per_sequence
+        offer = (
+            cap is not None and current > cap and fixation.show_cross
+            and self._section_mode in {"all", "fixation"}
+        )
+        self.fixation_adjustment_label.setVisible(offer)
+        self.apply_limit_button.setVisible(offer)
+        if not offer or cap is None:
+            return
+        if fixation.target_onset_window is not None:
+            self.apply_limit_button.hide()
+            self.fixation_adjustment_label.setText(
+                "The target window requires one change. Lengthen the condition to fit it."
+            )
+            return
+        if randomized:
+            low = min(fixation.target_count_min, cap)
+            value = f"{low}–{cap}" if low != cap else str(cap)
+            note = f"The current range is {fixation.target_count_min}–{current}."
+            if low == cap and fixation.no_immediate_repeat_count:
+                note += " Using one count allows consecutive repeats."
+        else:
+            value = str(cap)
+            note = f"The current count of {current} exceeds the recommended limit."
+        required = fixation.target_count_min if randomized else current
+        if self._feasible_change_cap is not None and required > self._feasible_change_cap:
+            note += " The changes do not fit. Lengthen the stream or reduce the count."
+        self.fixation_adjustment_label.setText(note)
+        self.apply_limit_button.setText(f"Use {value} per condition")
+
     def _apply_recommended_change_cap(self) -> None:
         cap = self._recommended_change_cap
-        maximum = cap if cap is not None else 1000
-        fixation = self._document.project.settings.fixation_task
-        previous = (
-            fixation.changes_per_sequence,
-            fixation.target_count_min,
-            fixation.target_count_max,
-            fixation.no_immediate_repeat_count,
-        )
-        fixed = min(fixation.changes_per_sequence, maximum)
-        target_max = min(fixation.target_count_max, maximum)
-        target_min = min(fixation.target_count_min, target_max)
-        no_repeat = fixation.no_immediate_repeat_count and target_min != target_max
-        with QSignalBlocker(self.changes_per_sequence_spin):
-            self.changes_per_sequence_spin.setMaximum(maximum)
-            self.changes_per_sequence_spin.setValue(fixed)
-        with QSignalBlocker(self.target_count_max_spin):
-            self.target_count_max_spin.setMaximum(maximum)
-            self.target_count_max_spin.setValue(target_max)
-        with QSignalBlocker(self.target_count_min_spin):
-            self.target_count_min_spin.setMaximum(maximum)
-            self.target_count_min_spin.setValue(target_min)
-        with QSignalBlocker(self.no_repeat_count_checkbox):
-            self.no_repeat_count_checkbox.setChecked(no_repeat)
-        adjusted = (fixed, target_min, target_max, no_repeat)
-        if adjusted == previous:
+        if cap is None:
             return
-        # Compare with the model: setMaximum() can clamp a spin box before its
-        # value is read. Persist only these existing cap-policy adjustments.
-        self._document.update_fixation_settings(
-            changes_per_sequence=fixed,
-            target_count_min=target_min,
-            target_count_max=target_max,
-            no_immediate_repeat_count=no_repeat,
-        )
-        changes = [
-            f"{label} {old} → {new}"
-            for label, old, new in (
-                ("fixed changes", previous[0], fixed),
-                ("minimum", previous[1], target_min),
-                ("maximum", previous[2], target_max),
+        fixation = self._document.project.settings.fixation_task
+        if fixation.target_count_mode == "randomized" and fixation.target_count_max > cap:
+            low = min(fixation.target_count_min, cap)
+            self._update_fixation(
+                target_count_min=low,
+                target_count_max=cap,
+                no_immediate_repeat_count=fixation.no_immediate_repeat_count and low < cap,
             )
-            if old != new
-        ]
-        message = "Adjusted automatically to the project limit: " + "; ".join(changes) + "."
-        if previous[3] and not no_repeat:
-            repeat_note = "Repeated counts are allowed because the range now has one value."
-            message = f"{message} {repeat_note}" if changes else repeat_note
-        self._last_automatic_adjustment = adjusted
-        self.fixation_adjustment_label.setText(message)
-        self.fixation_adjustment_label.setVisible(self._section_mode in {"all", "fixation"})
+        elif fixation.target_count_mode == "fixed" and fixation.changes_per_sequence > cap:
+            self._update_fixation(changes_per_sequence=cap)
 
     def _change_color(self, combo: QComboBox) -> None:
         if combo.currentData() is None:
@@ -1074,7 +1319,11 @@ class FixationSettingsEditor(QWidget):
             if not color.isValid() or color == QColor(previous):
                 return
             _select_color_combo_value(combo, color.name().upper())
-        self._apply_fixation_settings()
+        fixation = self._document.project.settings.fixation_task
+        if combo is self.base_color_combo:
+            self._update_fixation(base_color=_selected_color(combo, fixation.base_color))
+        else:
+            self._update_fixation(target_color=_selected_color(combo, fixation.target_color))
 
     def _refresh_preview(self) -> None:
         if self.preview_widget is None:
@@ -1088,6 +1337,8 @@ class FixationSettingsEditor(QWidget):
             cross_size_px=fixation.cross_size_px,
             line_width_px=fixation.line_width_px,
             show_cross=fixation.show_cross,
+            peripheral=fixation.peripheral,
+            scored=fixation.accuracy_task_enabled,
         )
 
     def _apply_cross_visibility(self, checked: bool) -> None:
@@ -1096,7 +1347,7 @@ class FixationSettingsEditor(QWidget):
             updates.update(
                 enabled=False, accuracy_task_enabled=False, participant_tutorial_enabled=False
             )
-        self._document.update_fixation_settings(**updates)
+        self._update_fixation(**updates)
 
     def _on_fixation_enabled_toggled(self) -> None:
         if not self.fixation_enabled_checkbox.isChecked():
@@ -1125,12 +1376,14 @@ class FixationSettingsEditor(QWidget):
         normalized = key.strip().lower() or "space"
         with QSignalBlocker(self.response_key_edit):
             self.response_key_edit.setText(normalized)
-        self._apply_fixation_settings()
+        self._update_fixation(response_key=normalized, response_keys=[normalized])
 
     def _normalized_target_count_values(self) -> tuple[int, int, bool]:
         target_min = self.target_count_min_spin.value()
         target_max = self.target_count_max_spin.value()
         no_immediate_repeat = self.no_repeat_count_checkbox.isChecked()
+        if self.target_count_mode_combo.currentData() != "randomized":
+            return target_min, target_max, no_immediate_repeat
         if target_min > target_max:
             target_max = target_min
             with QSignalBlocker(self.target_count_max_spin):
@@ -1142,34 +1395,25 @@ class FixationSettingsEditor(QWidget):
         return target_min, target_max, no_immediate_repeat
 
     def _apply_fixation_settings(self) -> None:
+        fixation = self._document.project.settings.fixation_task
+        target_min, target_max, no_repeat = self._normalized_target_count_values()
+        self._update_fixation(
+            enabled=fixation.show_cross,
+            accuracy_task_enabled=(
+                fixation.show_cross and self.fixation_accuracy_checkbox.isChecked()
+            ),
+            target_count_mode=self.target_count_mode_combo.currentData(),
+            changes_per_sequence=self.changes_per_sequence_spin.value(),
+            target_count_min=target_min,
+            target_count_max=target_max,
+            no_immediate_repeat_count=no_repeat,
+            target_duration_ms=self.target_duration_spin.value(),
+            min_gap_ms=self.min_gap_spin.value(),
+        )
+
+    def _update_fixation(self, **updates: object) -> None:
         try:
-            fixation = self._document.project.settings.fixation_task
-            response_key = self.response_key_edit.text().strip().lower() or "space"
-            target_count_min, target_count_max, no_immediate_repeat = (
-                self._normalized_target_count_values()
-            )
-            self._document.update_fixation_settings(
-                enabled=self._document.project.settings.fixation_task.show_cross,
-                accuracy_task_enabled=(
-                    self._document.project.settings.fixation_task.show_cross
-                    and self.fixation_accuracy_checkbox.isChecked()
-                ),
-                target_count_mode=self.target_count_mode_combo.currentData(),
-                changes_per_sequence=self.changes_per_sequence_spin.value(),
-                target_count_min=target_count_min,
-                target_count_max=target_count_max,
-                no_immediate_repeat_count=no_immediate_repeat,
-                target_duration_ms=self.target_duration_spin.value(),
-                min_gap_ms=self.min_gap_spin.value(),
-                max_gap_ms=self._document.project.settings.fixation_task.max_gap_ms,
-                base_color=_selected_color(self.base_color_combo, fixation.base_color),
-                target_color=_selected_color(self.target_color_combo, fixation.target_color),
-                response_key=response_key,
-                response_window_seconds=self.response_window_spin.value(),
-                response_keys=[response_key],
-                cross_size_px=self.cross_size_spin.value(),
-                line_width_px=self.line_width_spin.value(),
-            )
+            self._document.update_fixation_settings(**updates)
             self._refresh_preview()
         except Exception as error:
             display_error = error

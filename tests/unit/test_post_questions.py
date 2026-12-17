@@ -51,6 +51,7 @@ def question_project(sample_project):
     project.settings.fixation_task.enabled = False
     project.conditions.append(project.conditions[0].model_copy(deep=True, update={
         "condition_id": "houses", "name": "Houses", "order_index": 1,
+        "trigger_code": 2,
     }))
     project.conditions[0].presentation_count = 3
     project.conditions[1].presentation_count = 2

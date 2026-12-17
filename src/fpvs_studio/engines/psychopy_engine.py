@@ -33,6 +33,7 @@ from fpvs_studio.core.execution import (
     RuntimeMetadata,
 )
 from fpvs_studio.core.experiment_categories import RETIRED_IMAGE_PAIR_MESSAGE
+from fpvs_studio.core.models import FixationCue
 from fpvs_studio.core.paths import resolve_project_relative_path
 from fpvs_studio.core.run_spec import FixationEvent, RunSpec, TriggerEvent
 from fpvs_studio.engines.base import (
@@ -94,6 +95,7 @@ from fpvs_studio.engines.psychopy_window import (
     close_presentation_window,
     confirm_windows_window_display,
     create_fixation_stim,
+    create_peripheral_stimuli,
     create_presentation_window,
     drawable_size_px,
     selected_macos_display_id,
@@ -345,12 +347,23 @@ class PsychoPyEngine(PresentationEngine):
         run_spec: RunSpec,
         *,
         target_delay_seconds: float,
+        practice_cue: FixationCue | None = None,
     ) -> FixationTutorialAttemptResult:
         self.open_session(runtime_options=self._runtime_options)
         visual = self._require_visual()
         window = self._require_window()
         keyboard = self._require_keyboard()
-        fixation_stim = create_fixation_stim(visual=visual, window=window, run_spec=run_spec)
+        if run_spec.fixation.peripheral is not None:
+            stimuli = create_peripheral_stimuli(visual=visual, window=window, run_spec=run_spec)
+            if practice_cue is None or practice_cue != run_spec.fixation.peripheral.cue_for(
+                practice_cue.region,
+            ):
+                raise ValueError("A peripheral practice attempt needs a matching cue.")
+            fixation_stim: Any = stimuli["normal"]
+            changed_stim = stimuli[practice_cue.region]
+        else:
+            fixation_stim = create_fixation_stim(visual=visual, window=window, run_spec=run_spec)
+            changed_stim = fixation_stim
         target_delay_frames = max(
             1,
             round(float(target_delay_seconds) * float(run_spec.display.refresh_hz)),
@@ -364,7 +377,8 @@ class PsychoPyEngine(PresentationEngine):
             window.frameIntervals = []
         try:
             keyboard.clearEvents()
-            fixation_stim.lineColor = run_spec.fixation.default_color
+            if practice_cue is None:
+                fixation_stim.lineColor = run_spec.fixation.default_color
             for _frame_index in range(target_delay_frames):
                 if self._aborted:
                     return FixationTutorialAttemptResult(hit=False, aborted=True)
@@ -375,11 +389,15 @@ class PsychoPyEngine(PresentationEngine):
 
             keyboard.clock.reset()
             keyboard.clearEvents()
-            fixation_stim.lineColor = run_spec.fixation.target_color
+            if practice_cue is None:
+                fixation_stim.lineColor = run_spec.fixation.target_color
             for frame_index in range(response_window_frames):
                 if self._aborted:
                     return FixationTutorialAttemptResult(hit=False, aborted=True)
-                fixation_stim.draw()
+                if practice_cue is None or frame_index < run_spec.fixation.target_duration_frames:
+                    changed_stim.draw()
+                else:
+                    fixation_stim.draw()
                 window.flip()
                 keys = keyboard.getKeys(
                     keyList=key_list,
@@ -441,7 +459,14 @@ class PsychoPyEngine(PresentationEngine):
             default_fixation_stim = None
             target_fixation_stim = None
             fixation_stimuli: tuple[Any, ...] = ()
-            if run_spec.fixation.show_cross:
+            peripheral: dict[str, Any] = {}
+            if run_spec.fixation.show_cross and run_spec.fixation.peripheral is not None:
+                peripheral = create_peripheral_stimuli(
+                    visual=visual, window=window, run_spec=run_spec,
+                )
+                default_fixation_stim = peripheral["normal"]
+                fixation_stimuli = tuple(peripheral.values())
+            elif run_spec.fixation.show_cross:
                 default_fixation_stim = create_fixation_stim(
                     visual=visual, window=window, run_spec=run_spec,
                     color=run_spec.fixation.default_color,
@@ -468,7 +493,7 @@ class PsychoPyEngine(PresentationEngine):
             plan = self._build_playback_plan(
                 run_spec, prepared_sequence=resources.prepared_sequence,
                 default_fixation_stim=default_fixation_stim,
-                target_fixation_stim=target_fixation_stim,
+                target_fixation_stim=target_fixation_stim, peripheral=peripheral,
             )
             return _PreparedPlayback(
                 run_spec, project_root, resources, default_fixation_stim, readiness, plan,
@@ -1122,6 +1147,7 @@ class PsychoPyEngine(PresentationEngine):
         prepared_sequence: Any,
         default_fixation_stim: Any,
         target_fixation_stim: Any,
+        peripheral: Mapping[str, Any] | None = None,
     ) -> list[tuple[Any | None, Any, tuple[TriggerEvent, ...], tuple[FixationEvent, ...]]]:
         """Compile model-heavy frame decisions into bound draw calls before playback."""
 
@@ -1170,7 +1196,8 @@ class PsychoPyEngine(PresentationEngine):
             prepared_draw_sequence.append(stimulus_draw)
         contrast_draw_by_identity_and_frame: dict[tuple[int, int], Any] = {}
         default_fixation_draw = default_fixation_stim.draw if run_spec.fixation.show_cross else None
-        target_fixation_draw = target_fixation_stim.draw if run_spec.fixation.show_cross else None
+        target_fixation_draw = target_fixation_stim.draw if target_fixation_stim else None
+        regional_draws = {name: stim.draw for name, stim in (peripheral or {}).items()}
         target_onset_lookup: dict[int, list[FixationEvent]] = {}
         ordered_fixation_events = sorted(
             run_spec.fixation_events,
@@ -1228,9 +1255,10 @@ class PsychoPyEngine(PresentationEngine):
                     <= frame_index
                     < fixation_event.start_frame + fixation_event.duration_frames
                 )
-            fixation_draw = (
-                target_fixation_draw if target_active else default_fixation_draw
-            )
+            fixation_draw = default_fixation_draw
+            if target_active:
+                cue = ordered_fixation_events[fixation_index].cue
+                fixation_draw = regional_draws[cue.region] if cue else target_fixation_draw
             plan.append(
                 (
                     stimulus_draw,

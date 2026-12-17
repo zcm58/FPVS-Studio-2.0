@@ -110,6 +110,7 @@ _THEME_MODES = frozenset({"light", "dark", "auto"})
 _BIOSEMI_RECORDING_CONFIRMATION_KEY = "launch/require_biosemi_recording_confirmation"
 _SOPHIA_MODE_TICKER_KEY = "launch/show_sophia_mode_ticker"
 _EXPERIMENT_TEST_MODE_KEY = "launch/experiment_test_mode"
+_TEST_DEMOGRAPHICS_KEY = "launch/show_test_demographics"
 _AB_PILOT_MODE_KEY = "launch/attentional_blink_pilot_mode"
 _LEGACY_LINUX_DEVELOPMENT_TEST_MODE_KEY = "launch/linux_development_test_mode"
 _MAX_RECENT_PROJECTS = 8
@@ -705,6 +706,12 @@ class StudioController(QObject):
         if self.main_window is not None:
             self.main_window.document.set_show_sophia_mode_ticker(enabled)
 
+    def _save_test_demographics(self, enabled: bool) -> None:
+        self._save_preference(
+            _TEST_DEMOGRAPHICS_KEY, enabled,
+            "Could not save the Test Mode preference. Check Settings access and retry.",
+        )
+
     def experiment_test_mode_enabled(self) -> bool:
         """Return the explicit local-testing choice for this app session only."""
 
@@ -1292,6 +1299,10 @@ class StudioController(QObject):
         )
         document.set_show_sophia_mode_ticker(self.show_sophia_mode_ticker())
         document.set_experiment_test_mode_enabled(self.experiment_test_mode_enabled())
+        document.show_test_demographics = bool(
+            self._settings.value(_TEST_DEMOGRAPHICS_KEY, False, type=bool)
+        )
+        document.save_test_demographics_preference = self._save_test_demographics
         document.set_attentional_blink_pilot_mode_enabled(
             self.attentional_blink_pilot_mode_enabled()
         )

@@ -889,3 +889,36 @@ def test_completed_wired_handoff_compares_available_transport_fields(
     path.write_text(json.dumps(payload), encoding="utf-8")
     loaded = read_project_config(path)
     assert getattr(loaded.completed_session.acquisition_evidence.recording, field) is None
+
+
+@pytest.mark.parametrize("source", ["ambiguous", "edited"])
+def test_plan_only_handoff_preserves_recorded_starts(
+    multi_condition_project, multi_condition_project_root, source,
+):
+    project, root = multi_condition_project, multi_condition_project_root
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    directory = root / "runs" / plan.session_id
+    path = directory / "session_plan.json"
+    if source == "ambiguous":
+        project.conditions[1].trigger_code = 1
+        for entry in plan.ordered_entries():
+            if entry.condition_id == project.conditions[1].condition_id:
+                spec = entry.run_spec
+                spec.condition.trigger_code = 1
+                next(t for t in spec.trigger_events if t.label == "condition_start").code = 1
+    else:
+        project.conditions[1].trigger_code = 37
+    write_json_file(path, plan)
+    saved = path.read_bytes()
+    with pytest.raises(ProjectConfigError, match="(?i)trigger code"):
+        export_project_config(project, root, completed_session_dir=directory)
+    assert path.read_bytes() == saved
+    project.conditions[1].trigger_code = 2
+    if source == "edited":
+        config = export_project_config(project, root, completed_session_dir=directory)
+        assert config.toolbox.event_map[project.conditions[1].name] == 2
+    else:
+        # Renumbering the editable copy cannot repair markers already recorded.
+        with pytest.raises(ProjectConfigError, match="(?i)trigger code"):
+            export_project_config(project, root, completed_session_dir=directory)
+    assert path.read_bytes() == saved

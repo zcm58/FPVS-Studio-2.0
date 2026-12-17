@@ -387,6 +387,7 @@ def test_mixed_project_ordinary_subsets_use_independent_domains_without_changing
 ):
     sample_project.conditions.append(sample_project.conditions[0].model_copy(deep=True, update={
         "condition_id": "masked", "name": "Masked", "order_index": 1,
+        "trigger_code": 2,
     }))
     project = assign_modifier(
         sample_project, create_masking_modifier(variant="color"), ["masked"],

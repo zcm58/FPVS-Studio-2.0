@@ -10,6 +10,8 @@ from operator import attrgetter
 from pathlib import Path
 
 from fpvs_studio.core.execution import (
+    FixationResponseRecord,
+    ResponseRecord,
     RunExecutionSummary,
     SessionExecutionSummary,
 )
@@ -329,18 +331,28 @@ def _write_result_tables(
         else:
             write_csv(output_dir / name, header, run_rows(summary))
 
+    runs = summary.run_results if isinstance(summary, SessionExecutionSummary) else [summary]
+    peripheral = any(event.cue for run in runs for event in run.fixation_responses)
+    extra = ["changed_region", "cue_role"] if peripheral else []
+
     def scored_rows(
-        run: RunExecutionSummary, records: Iterable[object], fields: attrgetter,
+        run: RunExecutionSummary, records: Iterable[FixationResponseRecord | ResponseRecord],
+        fields: attrgetter,
     ) -> Iterable[tuple[object, ...]]:
         source = run.runtime_metadata.fixation_rt_scoring_source if run.runtime_metadata else ""
-        return ((*fields(record), source) for record in records)
+        for record in records:
+            if peripheral:
+                cue = record.cue
+                yield (*fields(record), source, cue.region if cue else "", cue.role if cue else "")
+            else:
+                yield (*fields(record), source)
 
     write_table(
-        "fixation_events.csv", _FIXATION_EVENTS_HEADER,
+        "fixation_events.csv", _FIXATION_EVENTS_HEADER + extra,
         lambda run: scored_rows(run, run.fixation_responses, _fixation_fields),
     )
     write_table(
-        "responses.csv", _RESPONSES_HEADER,
+        "responses.csv", _RESPONSES_HEADER + extra,
         lambda run: scored_rows(run, run.response_log, _response_fields),
     )
     write_table("frame_intervals.csv", _FRAME_INTERVALS_HEADER,

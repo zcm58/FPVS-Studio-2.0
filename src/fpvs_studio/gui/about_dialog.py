@@ -22,7 +22,11 @@ from PySide6.QtWidgets import (
 from fpvs_studio import __version__
 from fpvs_studio.core.masking import condition_masking
 from fpvs_studio.core.models import AttentionalBlinkStreamSettings, ProjectFile
-from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES, is_reserved_assignment
+from fpvs_studio.core.trigger_codes import (
+    RESERVED_TRIGGER_CODES,
+    is_reserved_assignment,
+    start_code_conflicts,
+)
 from fpvs_studio.gui.components import DialogHeader, apply_dialog_theme, mark_text_role
 from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.detection_motion import PreviewValue
@@ -94,7 +98,11 @@ def _project_codes(project: ProjectFile) -> list[tuple[str, str]]:
             markers.add(oddball)
     if not starts:
         return [("—", "No conditions in this project")]
-    return [(str(code), event) for code, event in sorted([*starts, *markers])]
+    shared = start_code_conflicts(project).keys() - RESERVED_TRIGGER_CODES.keys()
+    return [
+        (str(code), f"Code conflict — {event}" if code in shared else event)
+        for code, event in sorted([*starts, *markers])
+    ]
 
 
 def _table(rows: list[tuple[str, str]], name: str) -> QTableWidget:

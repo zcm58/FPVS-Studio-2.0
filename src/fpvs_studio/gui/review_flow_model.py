@@ -341,7 +341,10 @@ def build_flow(project: ProjectFile, *, preview_seed: int = 0) -> Flow:
     )
     tutorial = (has_standard and not masking_only and fixation.accuracy_task_enabled
                 and fixation.participant_tutorial_enabled)
-    detail = fixation.tutorial.summary() if tutorial and fixation.tutorial else ""
+    detail = (
+        fixation.tutorial.summary(include_cross=fixation.peripheral is None)
+        if tutorial and fixation.tutorial else ""
+    )
     start = [Node("Fixation tutorial", detail or ("On" if tutorial else "Off"),
                   "tutorial", "project",
                   tooltip="Masking uses its own instructions." if masking_only else

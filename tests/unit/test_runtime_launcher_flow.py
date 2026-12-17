@@ -1509,3 +1509,72 @@ def test_custom_tutorial_rounds_repeat_and_frozen_plan(
     assert outputs["tutorial_fixation_colors"] == [("#112233", "#ABCDEF")] * 9
     assert outputs["transitions"][0]["body"].startswith("Watch closely.")
     assert outputs["run_ids"] == [entry.run_id for entry in plan.ordered_entries()]
+
+
+def test_bar_practice_followed_by_distractor_and_target_exports(
+    multi_condition_project, multi_condition_project_root,
+):
+    from fpvs_studio.core.execution import ResponseRecord
+    from fpvs_studio.core.models import PeripheralFixation, TutorialCross, TutorialSettings
+
+    project, root = multi_condition_project, multi_condition_project_root
+    fixation = project.settings.fixation_task
+    fixation.accuracy_task_enabled = fixation.participant_tutorial_enabled = True
+    fixation.peripheral = PeripheralFixation(layout="horizontal_bars", rule="both")
+    fixation.tutorial = TutorialSettings(cross=TutorialCross(
+        default_color="#112233", target_color="#ABCDEF", cross_size_px=41, line_width_px=5,
+    ))
+    plan = compile_session_plan(project, refresh_hz=60, project_root=root, random_seed=99)
+    plan = SessionPlan.model_validate_json(plan.model_dump_json())
+    practice = []
+    outputs = {}
+
+    class Engine(StubEngine):
+        def run_fixation_tutorial_attempt(self, spec, *, practice_cue, **kwargs):
+            assert spec.fixation.default_color != "#112233"
+            practice.append(practice_cue.region)
+            # Make a false alarm on the first single and then withhold on the retry.
+            return FixationTutorialAttemptResult(hit=len(practice) <= 2)
+
+        def run_condition(self, run_spec, project_root, **kwargs):
+            summary = super().run_condition(run_spec, project_root, **kwargs)
+            summary.response_log = [
+                ResponseRecord(response_index=i, key="space", frame_index=event.start_frame + 1)
+                for i, event in enumerate(run_spec.fixation_events)
+            ]
+            return summary
+
+    register_engine("bar-practice", lambda: Engine(outputs))
+    try:
+        summary = launch_session(
+            root, plan, participant_number=PARTICIPANT_NUMBER,
+            launch_settings=LaunchSettings(
+                experiment_test_mode=True, serial_enabled=False, engine_name="bar-practice",
+            ),
+        )
+    finally:
+        unregister_engine("bar-practice")
+    assert not summary.aborted
+    assert practice == ["both", "top", "top", "bottom"]
+    assert "both bars" in outputs["transitions"][0]["body"]
+    assert all("cross" not in str(screen) for screen in outputs["transitions"])
+    for run in summary.run_results:
+        stats = run.fixation_task_summary
+        assert (stats.total_targets, stats.hit_count, stats.false_alarm_count) == (1, 1, 1)
+        assert RunExecutionSummary.model_validate_json(run.model_dump_json()) == run
+    paths = list((root / "runs").rglob("fixation_events.csv"))
+    assert paths
+    for path in paths:
+        events = _read_csv_rows(path)
+        presses = _read_csv_rows(path.with_name("responses.csv"))
+        assert len(events) == len(presses) > 0
+        for event, press in zip(events, presses, strict=True):
+            assert event["cue_role"] == press["cue_role"]
+            assert event["event_index"] == press["matched_event_index"]
+            assert event["changed_region"] == press["changed_region"]
+            if event["cue_role"] == "distractor":
+                assert press["changed_region"] in {"top", "bottom"}
+                assert press["outcome"] == event["outcome"] == "false_alarm"
+                assert press["correct"].lower() == "false"
+            else:
+                assert press["changed_region"] == "both" and press["outcome"] == "hit"

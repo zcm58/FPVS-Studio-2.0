@@ -519,20 +519,65 @@ class TutorialSettings(FPVSBaseModel):
     allow_repeat: bool = False
     cross: TutorialCross | None = None
 
-    def summary(self) -> str:
+    def summary(self, *, include_cross: bool = True) -> str:
         parts = [f"{self.rounds} rounds" if self.rounds > 1 else "1 round"]
         if self.allow_repeat:
             parts.append("repeat with R")
-        if self.cross:
+        if self.cross and include_cross:
             parts.append(f"custom cross {self.cross.cross_size_px} px")
         if self.instructions:
             parts.append("custom instructions")
         return " · ".join(parts)
 
 
-class FixationTaskSettings(FPVSBaseModel):
-    """Project-level fixation-cross color-change task settings."""
+FixationRegion = Literal["left", "right", "top", "bottom", "both", "border"]
 
+
+class FixationCue(FPVSBaseModel):
+    """Physical change and expected behavior, frozen together for replay and scoring."""
+
+    region: FixationRegion
+    role: Literal["target", "distractor"]
+
+
+class PeripheralFixation(FPVSBaseModel):
+    """Paired bars or a continuous border. Thickness is in display pixels."""
+
+    layout: Literal["vertical_bars", "horizontal_bars", "border"]
+    rule: Literal["both", "single", "any"] = "any"
+    target_percent: StrictInt = Field(default=50, ge=1, le=99)
+    thickness_px: StrictInt = Field(default=20, ge=1, le=200)
+
+    @model_validator(mode="after")
+    def validate_rule(self) -> PeripheralFixation:
+        if self.layout == "border" and self.rule != "any":
+            raise ValueError("The entire border changes together.")
+        return self
+
+    @property
+    def sides(self) -> tuple[FixationRegion, ...]:
+        if self.layout == "border":
+            return ()
+        return ("left", "right") if self.layout == "vertical_bars" else ("top", "bottom")
+
+    def cue_for(self, region: FixationRegion) -> FixationCue:
+        if region not in (*self.sides, "both" if self.sides else "border"):
+            raise ValueError("The fixation change does not match the selected layout.")
+        required_rule = "both" if region == "both" else "single"
+        target = self.rule in ("any", required_rule)
+        return FixationCue(region=region, role="target" if target else "distractor")
+
+    def target_count(self, changes: int) -> int:
+        """Round halves up. Keep both roles when possible, favor a lone target."""
+        if self.rule == "any" or changes < 2:
+            return changes
+        return max(1, min(changes - 1, (changes * self.target_percent + 50) // 100))
+
+
+class FixationTaskSettings(FPVSBaseModel):
+    """Project-level fixation color-change task settings."""
+
+    peripheral: PeripheralFixation | None = None
     show_cross: bool = True
     enabled: bool = True
     accuracy_task_enabled: bool = True
@@ -564,6 +609,8 @@ class FixationTaskSettings(FPVSBaseModel):
         data: dict[str, Any] = handler(self)
         if self.tutorial is None:
             data.pop("tutorial", None)
+        if self.peripheral is None:
+            data.pop("peripheral", None)
         if self.target_onset_window is None:
             # Preserve existing persisted settings and protocol fingerprints when unused.
             data.pop("target_onset_window", None)

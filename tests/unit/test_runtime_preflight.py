@@ -805,3 +805,78 @@ def test_preflight_rejects_unknown_stimulus_modality(sample_project, sample_proj
 
     with pytest.raises(PreflightError, match="unknown modality"):
         preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
+
+
+@pytest.mark.parametrize("starts,oddball", [((56, 56), 55), ((56, 57), 57), ((201, 57), 201)])
+def test_trigger_map_must_survive_toolbox_import(
+    multi_condition_project, multi_condition_project_root, starts, oddball,
+):
+    from fpvs_studio.core.compiler import CompileError
+    from fpvs_studio.core.project_config import ProjectConfigError, export_project_config
+    from fpvs_studio.core.validation import validate_project
+
+    project, root = multi_condition_project, multi_condition_project_root
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = oddball != 55
+    project.settings.triggers.oddball_trigger_code = oddball
+    for condition, code in zip(project.conditions, (*starts, 3, 4), strict=True):
+        condition.trigger_code = code
+    assert not validate_project(project, refresh_hz=60).is_valid
+    with pytest.raises(CompileError, match="(?i)trigger code"):
+        compile_session_plan(project, project_root=root, refresh_hz=60)
+    with pytest.raises(ProjectConfigError, match="(?i)trigger code"):
+        export_project_config(project, root)
+    for condition, code in zip(project.conditions, (54, 56, 3, 4), strict=True):
+        condition.trigger_code = code
+    assert validate_project(project, refresh_hz=60).is_valid
+    assert export_project_config(project, root).toolbox.oddball_trigger_code == oddball
+
+
+def test_frozen_session_rejects_conflicting_starts_but_allows_repeated_runs(
+    multi_condition_project, multi_condition_project_root,
+):
+    project, root = multi_condition_project, multi_condition_project_root
+    for index, condition in enumerate(project.conditions, 1):
+        condition.trigger_code = index
+    plan = compile_session_plan(project, project_root=root, random_seed=311, refresh_hz=60)
+    options = {"experiment_test_mode": True, "verify_refresh_rate": False}
+    preflight_session_plan(root, plan, engine=_PreflightEngine(), runtime_options=options)
+    for entry in plan.ordered_entries():
+        spec = entry.run_spec
+        if spec.condition.trigger_code == 2:
+            spec.condition.trigger_code = 1
+            next(e for e in spec.trigger_events if e.label == "condition_start").code = 1
+    with pytest.raises(PreflightError, match="(?i)trigger code"):
+        preflight_session_plan(root, plan, engine=_PreflightEngine(), runtime_options=options)
+
+
+def test_frozen_run_rejects_custom_oddball_sharing_start(sample_project, sample_project_root):
+    from fpvs_studio.runtime.recording import validate_recording_trigger_schedule
+
+    sample_project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    sample_project.settings.triggers.oddball_trigger_code = 201
+    spec = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    validate_recording_trigger_schedule(spec, {"experiment_test_mode": True})
+    spec.condition.trigger_code = 201
+    next(e for e in spec.trigger_events if e.label == "condition_start").code = 201
+    with pytest.raises(ValueError, match="201"):
+        validate_recording_trigger_schedule(spec, {"experiment_test_mode": True})
+
+
+def test_legacy_trigger_group_can_be_repaired_one_start_at_a_time(multi_condition_project):
+    from fpvs_studio.core.trigger_codes import require_available_codes
+
+    project = multi_condition_project
+    for condition in project.conditions[:3]:
+        condition.trigger_code = 56
+    partial = project.model_copy(deep=True)
+    partial.conditions[0].trigger_code = 57
+    partial.conditions[1].name = "Renamed"
+    require_available_codes(partial, project)
+    with pytest.raises(ValueError, match="56"):
+        require_available_codes(partial)
+    partial.conditions[3].trigger_code = 56
+    with pytest.raises(ValueError, match="56"):
+        require_available_codes(partial, project)
+    partial.conditions[3].trigger_code = 4
+    partial.conditions[1].trigger_code = 60
+    require_available_codes(partial)

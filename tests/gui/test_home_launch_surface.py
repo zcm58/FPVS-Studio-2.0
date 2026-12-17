@@ -1094,6 +1094,7 @@ def test_configured_demographics_reach_both_launch_surfaces(qtbot, tmp_path, mon
         DemographicsQuestion(id="language", prompt="First language", kind="text"),
     ]
     document = ProjectDocument(project_root=tmp_path, project=project)
+    document.show_test_demographics = True
     document.set_experiment_test_mode_enabled(pilot)
     document.set_attentional_blink_pilot_mode_enabled(pilot)
     window = StudioMainWindow(

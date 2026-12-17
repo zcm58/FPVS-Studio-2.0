@@ -185,6 +185,13 @@ class RandomizationEditor(QWidget):
             title = "Set image order in Conditions → Trial design"
         elif local:
             title += " (ordinary conditions)"
+        fixation_title = (
+            "Fixation timing and patterns"
+            if self._document.project.settings.fixation_task.peripheral
+            else "Fixation cross color change timing"
+        )
+        self.heading_labels["fixation"].setText(fixation_title)
+        self.mode_combos["fixation"].setAccessibleName(fixation_title)
         self.heading_labels["stimulus"].setText(title)
         self.mode_combos["stimulus"].setAccessibleName(title)
         self.mode_combos["stimulus"].setVisible(not only_detection)
@@ -223,6 +230,9 @@ class RandomizationEditor(QWidget):
                 text = ("Every participant receives the same image / word order for each "
                         "condition presentation." if fixed else
                         "Image / word order is randomized separately for each participant.")
+            elif domain == "fixation" and self._document.project.settings.fixation_task.peripheral:
+                text = ("Every participant sees the same changes at the same times." if fixed else
+                        "Change times and patterns are randomized separately for each participant.")
             elif domain == "fixation":
                 text = ("Every participant receives the same fixation cross color change times "
                         "for each condition presentation." if fixed else

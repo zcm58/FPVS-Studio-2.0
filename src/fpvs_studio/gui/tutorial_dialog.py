@@ -31,6 +31,7 @@ from fpvs_studio.gui.fixation_settings_page import (
     _TARGET_COLOR_OPTIONS,
     FixationCrossPreview,
     _populate_color_combo,
+    fixation_name,
 )
 from fpvs_studio.gui.window_helpers import _color_text, _select_color_combo_value
 
@@ -82,19 +83,20 @@ class TutorialDialog(QDialog):
         rounds.setBuddy(self.rounds)
         practice.addWidget(rounds)
         practice.addWidget(self.rounds)
-        hits = QLabel("3 hits per round", self)
+        hits = QLabel("3 correct per round" if fixation.peripheral else "3 hits per round", self)
         mark_text_role(hits, "supporting")
         practice.addWidget(hits)
         practice.addStretch()
         practice.addWidget(self.repeat)
         root.addLayout(practice)
         cross = QHBoxLayout()
-        heading = QLabel("Fixation cross", self)
+        heading = QLabel(fixation_name(fixation), self)
         mark_text_role(heading, "sectionTitle")
         cross.addWidget(heading)
         cross.addStretch()
         self.inherit = QCheckBox("Use experiment settings", self)
-        self.inherit.setChecked(draft.cross is None)
+        self.inherit.setChecked(draft.cross is None or fixation.peripheral is not None)
+        self.inherit.setVisible(fixation.peripheral is None)
         cross.addWidget(self.inherit)
         root.addLayout(cross)
         self.fields = QWidget(self)
@@ -130,6 +132,7 @@ class TutorialDialog(QDialog):
             label.setBuddy(control)
             form.addRow(label, control)
         row = QHBoxLayout()
+        self.fields.setVisible(fixation.peripheral is None)
         row.addWidget(self.fields, 1)
         self.preview = FixationCrossPreview(self)
         row.addWidget(self.preview, 1)
@@ -205,6 +208,7 @@ class TutorialDialog(QDialog):
     def _preview(self) -> None:
         settings = self.document.project.settings
         self.preview.set_preview_settings(
+            peripheral=settings.fixation_task.peripheral,
             background_color=_color_text(settings.display.background_color),
             base_color=self.base.currentData(), target_color=self.target.currentData(),
             cross_size_px=self.size_px.value(), line_width_px=self.width_px.value(),
@@ -219,7 +223,8 @@ class TutorialDialog(QDialog):
                 self._count_text()
                 self.instructions.setFocus()
                 return
-            cross = None
+            fixation = self.document.project.settings.fixation_task
+            cross = fixation.tutorial.cross if fixation.peripheral and fixation.tutorial else None
             if not self.inherit.isChecked():
                 if QColor(self.colors[self.base]) == QColor(self.colors[self.target]):
                     raise ValueError("Choose two different tutorial colors.")

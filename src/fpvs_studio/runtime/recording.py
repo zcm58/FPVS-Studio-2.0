@@ -189,16 +189,41 @@ def validate_production_recording(options: Mapping[str, object] | None = None) -
 
 def validate_recording_trigger_schedule(
     run_spec: RunSpec, options: Mapping[str, object] | None = None,
+    *, session_codes: dict[int, str] | None = None,
 ) -> None:
-    """Reject reserved assignments and impossible pulse spacing before playback."""
+    """Reject ambiguous markers and impossible pulse spacing before playback."""
 
+    # A repeated presentation keeps its start code. Automatic catch trials can
+    # sample a different source condition in each block but share a catch marker.
+    owners = {} if session_codes is None else session_codes
+    scene = run_spec.scene_stream
+    owner = (
+        "catch trial" if scene is not None and scene.is_catch_trial
+        else f"condition {run_spec.condition.condition_id}"
+    )
     start = run_spec.condition.trigger_code
     if start is not None and is_reserved_assignment(start):
         raise RecordingConfigurationError(reserved_code_message(start, "the condition start"))
+    if start is not None and owners.setdefault(start, owner) != owner:
+        raise RecordingConfigurationError(
+            f"Trigger code {start} is shared by {owner} and {owners[start]}."
+        )
     for event in run_spec.trigger_events:
         oddball = event.label in ("oddball_onset", "t1_onset")
         if is_reserved_assignment(event.code, oddball=oddball):
             raise RecordingConfigurationError(reserved_code_message(event.code))
+        if event.label == "condition_start":
+            if start is not None and event.code != start:
+                raise RecordingConfigurationError(
+                    f"Trigger code {event.code} does not match the condition start ({start})."
+                )
+            role = owner
+        else:
+            role = "oddball onset" if oddball else event.label
+        if owners.setdefault(event.code, role) != role:
+            raise RecordingConfigurationError(
+                f"Trigger code {event.code} is shared by {role} and {owners[event.code]}."
+            )
     effective = validate_recording_configuration(options)
     if effective not in ("brainproducts_triggerbox", "brainproducts_parallel", *_TTL_OUTPUTS):
         return

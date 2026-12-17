@@ -257,7 +257,8 @@ class DocumentConditionMixin:
             number += 1
         return f"Condition {number}"
 
-    def _next_condition_trigger(self, *, preferred: int = 1) -> int:
+    def unavailable_start_codes(self) -> set[int]:
+        """Numbers to skip when adding a condition or stepping its start code."""
         used = {c.trigger_code for c in self._project.conditions}
         used.update(RESERVED_TRIGGER_CODES)
         used.add(self._project.settings.triggers.oddball_trigger_code)
@@ -277,6 +278,10 @@ class DocumentConditionMixin:
             if isinstance(c.attentional_blink, AttentionalBlinkStreamSettings)
             and c.attentional_blink.distractor_trigger_code is not None
         )
+        return used
+
+    def _next_condition_trigger(self, *, preferred: int = 1) -> int:
+        used = self.unavailable_start_codes()
         if 1 <= preferred <= 255 and preferred not in used:
             return preferred
         for code in range(1, 256):

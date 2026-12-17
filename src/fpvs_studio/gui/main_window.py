@@ -82,9 +82,9 @@ from fpvs_studio.gui.run_page import (
     BioSemiRecordingConfirmationDialog,
     ParticipantNumberDialog,
     ParticipantSessionCheckTask,
-    TestModeLaunchConfirmationDialog,
     TestModeLaunchSelection,
     confirm_brainvision_recording,
+    confirm_test_mode_launch,
 )
 from fpvs_studio.gui.setup_wizard_page import SetupWizardPage
 from fpvs_studio.gui.trigger_tester import TriggerTesterDialog
@@ -1594,18 +1594,7 @@ class StudioMainWindow(QMainWindow):
         return dialog.exec() == int(dialog.DialogCode.Accepted)
 
     def _confirm_test_mode_launch(self) -> TestModeLaunchSelection | None:
-        dialog = TestModeLaunchConfirmationDialog(
-            self,
-            conditions=[
-                (condition.condition_id, condition.name)
-                for condition in self.document.ordered_conditions()
-            ],
-        )
-        if dialog.exec() != int(dialog.DialogCode.Accepted):
-            return None
-        return TestModeLaunchSelection(
-            selected_condition_ids=dialog.selected_condition_ids
-        )
+        return confirm_test_mode_launch(self, self.document)
 
     def _collect_launch_participant_details(self) -> ParticipantLaunchDetails | None:
         if self.document.experiment_test_mode_enabled:

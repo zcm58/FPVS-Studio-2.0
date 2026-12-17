@@ -219,7 +219,13 @@ models per frame. During playback, Python GC is paused, interval/key/target data
 collected as primitive values, and core result models are constructed after the
 terminal flip. Default and target fixation crosses are separate pre-primed stimuli, so
 changing the secondary attention task does not mutate a PsychoPy property on every FPVS
-frame.
+frame. Peripheral layouts bind default and changed rectangles in drawable pixels
+before playback. Bars extend along both opposite edges. Border corners belong
+to the horizontal pieces so the four rectangles meet without overlap. All parts
+of a cue draw before the same flip. The prepared plan selects a bound draw
+for the frozen region and captures the onset for distractors as well as targets.
+Practice takes an optional `practice_cue` and reports whether a key was pressed.
+Runtime decides whether pressing or withholding was correct.
 
 Only PsychoPy's PTB and ioHub keyboard backends provide fixation timestamps used for
 same-clock RT scoring. The `event` or an unknown backend uses whole-condition frame

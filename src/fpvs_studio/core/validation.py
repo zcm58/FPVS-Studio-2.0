@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import ceil, copysign, floor, isclose, isfinite
 
+from fpvs_studio.core.compiler_support import display_background_color
 from fpvs_studio.core.condition_timing import (
     effective_condition_base_hz,
     resolve_condition_stream_timing,
@@ -46,7 +47,12 @@ from fpvs_studio.core.models import (
 )
 from fpvs_studio.core.presentation import PresentationRole, resolve_role_presentation
 from fpvs_studio.core.template_library import default_template
-from fpvs_studio.core.trigger_codes import reserved_assignments, reserved_code_message
+from fpvs_studio.core.trigger_codes import (
+    RESERVED_TRIGGER_CODES,
+    reserved_assignments,
+    reserved_code_message,
+    start_code_conflicts,
+)
 
 APPROVED_MONITOR_REFRESH_RATES_HZ: tuple[float, ...] = (
     59.94,
@@ -240,6 +246,14 @@ def validate_fixation_settings(settings: FixationTaskSettings) -> list[Validatio
     """Return user-facing fixation-task validation issues."""
 
     issues: list[ValidationIssue] = []
+    if settings.peripheral and settings.enabled and (
+        display_background_color(settings.base_color).casefold()
+        == display_background_color(settings.target_color).casefold()
+    ):
+        issues.append(ValidationIssue(
+            location="settings.fixation_task.target_color",
+            message="Choose different default and change colors in Response.",
+        ))
     if not settings.show_cross and (
         settings.enabled or settings.accuracy_task_enabled or settings.participant_tutorial_enabled
     ):
@@ -880,6 +894,9 @@ def validate_project(
     issues = validate_experiment_category(project)
     for field, code in reserved_assignments(project).items():
         issues.append(ValidationIssue(location=field, message=reserved_code_message(code)))
+    for code, message in start_code_conflicts(project).items():
+        if code not in RESERVED_TRIGGER_CODES:
+            issues.append(ValidationIssue(location="conditions.trigger_code", message=message))
     stimulus_sets = {item.set_id: item for item in project.stimulus_sets}
     task_modules = {item.task_id: item for item in project.task_modules}
 

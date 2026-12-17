@@ -187,6 +187,7 @@ def _build_project(project_id: str, project_name: str, *, condition_count: int) 
     conditions = [
         Condition(
             condition_id=f"condition-{index + 1}",
+            trigger_code=index + 1,
             name=f"Condition {index + 1}",
             instructions=f"Instructions for condition {index + 1}.",
             base_stimulus_set_id="base-set",

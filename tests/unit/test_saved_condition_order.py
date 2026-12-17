@@ -26,6 +26,7 @@ def order_project(sample_project):
     project.settings.session.session_seed = 10
     project.conditions.append(project.conditions[0].model_copy(deep=True, update={
         "condition_id": "houses", "name": "Houses", "order_index": 1,
+        "trigger_code": 2,
     }))
     return project
 
@@ -199,6 +200,7 @@ def test_exact_manual_order_reuses_occurrence_schedules_and_has_distinct_protoco
     project.settings.fixation_task.min_gap_ms = 100
     project.conditions.append(project.conditions[0].model_copy(deep=True, update={
         "condition_id": "objects", "name": "Objects", "order_index": 2,
+        "trigger_code": 3,
     }))
     counts = {"faces": 2, "houses": 2, "objects": 1}
     first_order = ["faces", "houses", "faces", "objects", "houses"]

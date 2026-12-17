@@ -37,6 +37,7 @@ from fpvs_studio.core.enums import (
     SessionOrderingPolicy,
 )
 from fpvs_studio.core.models import (
+    FixationCue,
     FPVSBaseModel,
     RandomizationAlgorithmVersion,
     RandomizationModes,
@@ -53,7 +54,7 @@ from fpvs_studio.core.recording_hardware import (
 from fpvs_studio.core.run_spec import RunRandomizationSpec
 from fpvs_studio.core.task_models import TaskResponseRecord
 
-FixationOutcome = Literal["hit", "miss"]
+FixationOutcome = Literal["hit", "miss", "false_alarm", "correct_rejection", "unscored"]
 ResponseOutcome = Literal["hit", "false_alarm"]
 FixationRtScoringSource = Literal[
     "hardware_timestamp",
@@ -305,7 +306,20 @@ class AttentionalBlinkOnsetRecord(FPVSBaseModel):
     time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
-class ResponseRecord(FPVSBaseModel):
+class _CuedRecord(FPVSBaseModel):
+    """Keep the original wire shape for responses without a peripheral cue."""
+
+    cue: FixationCue | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_response(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.cue is None:
+            data.pop("cue", None)
+        return data
+
+
+class ResponseRecord(_CuedRecord):
     """One captured participant response during a run."""
 
     response_index: int = Field(ge=0)
@@ -327,8 +341,8 @@ class ResponseRecord(FPVSBaseModel):
         return cleaned
 
 
-class FixationResponseRecord(FPVSBaseModel):
-    """Outcome for one scheduled fixation-color target event."""
+class FixationResponseRecord(_CuedRecord):
+    """Outcome for a scheduled fixation change, including withheld responses."""
 
     event_index: int = Field(ge=0)
     start_frame: int = Field(ge=0)
@@ -344,6 +358,7 @@ class FixationResponseRecord(FPVSBaseModel):
 
     @model_validator(mode="after")
     def validate_response_fields(self) -> FixationResponseRecord:
+        distractor = self.cue is not None and self.cue.role == "distractor"
         if self.responded:
             if (
                 self.first_response_key is None
@@ -359,7 +374,9 @@ class FixationResponseRecord(FPVSBaseModel):
                 raise ValueError(
                     "Timestamp-scored fixation responses require target and response times."
                 )
-            if self.outcome != "hit":
+            if distractor and self.outcome != "false_alarm":
+                raise ValueError("A response to a distractor must be a false alarm.")
+            if not distractor and self.outcome != "hit":
                 raise ValueError("Responded fixation events must use the 'hit' outcome.")
         else:
             if (
@@ -370,7 +387,11 @@ class FixationResponseRecord(FPVSBaseModel):
                 or self.rt_s is not None
             ):
                 raise ValueError("Missed fixation events may not include response metadata.")
-            if self.outcome != "miss":
+            if self.cue is not None and self.outcome == "unscored":
+                return self
+            if distractor and self.outcome != "correct_rejection":
+                raise ValueError("An unanswered distractor must be a correct rejection.")
+            if not distractor and self.outcome != "miss":
                 raise ValueError("Unanswered fixation events must use the 'miss' outcome.")
         return self
 

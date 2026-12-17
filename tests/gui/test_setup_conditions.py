@@ -1819,3 +1819,49 @@ def test_advanced_conditions_image_picker_starts_in_project_stimuli_folder(
         ("Choose Base Stimulus Folder", expected_start),
         ("Choose Oddball Stimulus Folder", expected_start),
     ]
+
+
+def test_trigger_editor_avoids_occupied_codes_and_repairs_older_studies(
+    qtbot, controller, tmp_path, monkeypatch,
+):
+    document, window = _open_created_project(controller, qtbot, tmp_path, "Shared markers")
+    first = document.create_condition(name="Faces")
+    second = document.create_condition(name="Places")
+    document.update_condition(first, trigger_code=54)
+    document.update_condition(second, trigger_code=56)
+    document.update_trigger_settings(
+        allow_nonstandard_oddball_trigger_code=True, oddball_trigger_code=57,
+    )
+    window.show_setup_wizard(step_key="conditions")
+    guide = window.setup_wizard_page
+    step = guide.condition_setup_step
+    step._select_condition(first)
+    errors = []
+    monkeypatch.setattr(
+        "fpvs_studio.gui.condition_setup_step._show_error_dialog",
+        lambda _parent, _title, error: errors.append(str(error)),
+    )
+    spin = step.trigger_code_spin
+    spin.stepUp()
+    assert spin.value() == 60
+    spin.stepDown()
+    assert spin.value() == 54 and not errors
+    for code in (56, 57):
+        spin.setFocus()
+        spin.selectAll()
+        qtbot.keyClicks(spin, str(code))
+        qtbot.keyClick(spin, Qt.Key.Key_Return)
+        QApplication.processEvents()
+        assert spin.value() == document.get_condition(first).trigger_code == 54
+        assert len(errors) == 1 and str(code) in errors.pop()
+
+    document.get_condition(first).trigger_code = 56
+    document.save()
+    step.refresh()
+    assert "56" in guide._condition_setup_blocker()
+    assert step.trigger_check_status.text() != "Complete"
+    document.update_condition(first, name="Renamed")
+    spin.setValue(54)
+    assert document.get_condition(first).trigger_code == 54
+    assert document.get_condition(second).trigger_code == 56
+    assert step.trigger_check_status.text() == "Complete"

@@ -387,7 +387,7 @@ def test_contrast_modulation_background_guidance_fits_setup_minimum(
     assert guide._document.project.settings.display.background_color == "#000000"
 
 
-def test_fixation_limit_and_automatic_adjustment_fit_setup_minimum(
+def test_fixation_limit_and_explicit_adjustment_fit_setup_minimum(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -399,12 +399,18 @@ def test_fixation_limit_and_automatic_adjustment_fit_setup_minimum(
     window.document.update_condition(
         condition_id, sequence_count=1, oddball_cycle_repeats_per_sequence=72
     )
+    window.document.update_fixation_settings(
+        target_count_mode="randomized", target_count_min=8, target_count_max=13,
+        no_immediate_repeat_count=True,
+    )
     window.show_setup_wizard(step_key="fixation")
     editor = guide.fixation_schedule_editor
 
     assert condition_name in editor.fixation_feasibility_label.toolTip()
-    assert "Effective maximum changes per condition: 7" in editor.fixation_feasibility_label.text()
+    guidance = editor.fixation_feasibility_label.text()
+    assert "Recommended maximum changes per condition: 7" in guidance
     assert editor.fixation_adjustment_label.isVisible()
+    assert editor.apply_limit_button.isVisible()
     for width, height in ((1120, 720), (1180, 760)):
         window.resize(width, height)
         QApplication.processEvents()

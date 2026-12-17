@@ -511,6 +511,7 @@ class ConditionsPage(QWidget):
         if not self._instructions_committer.pending:
             _sync_text_editor_contents(self.instructions_edit, condition.instructions)
         with QSignalBlocker(self.trigger_code_spin):
+            self.trigger_code_spin.unavailable_codes = self._document.unavailable_start_codes()
             self.trigger_code_spin.setValue(condition.trigger_code)
         with QSignalBlocker(self.sequence_count_spin):
             self.sequence_count_spin.setValue(condition.sequence_count)

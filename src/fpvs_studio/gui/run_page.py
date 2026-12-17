@@ -230,14 +230,18 @@ class ParticipantNumberDialog(QDialog):
         manual_removed_electrodes: Mapping[str, Sequence[str]] | None = None,
         demographics_questions: Sequence[DemographicsQuestion] | None = None,
         preview: bool = False,
+        rehearsal: bool = False,
     ) -> None:
         super().__init__(parent)
         self._preview = preview
+        self._rehearsal = rehearsal
         self._saved_manual_removed_electrodes = {
             key: tuple(value)
             for key, value in (manual_removed_electrodes or {}).items()
         }
         self.setWindowTitle("Demographics Preview" if preview else "Participant Information")
+        if rehearsal:
+            self.setWindowTitle("Demographics — Test Mode")
         self.setModal(True)
         self.setMinimumSize(600, 360)
         self.resize(600, 360)
@@ -322,6 +326,10 @@ class ParticipantNumberDialog(QDialog):
             self.button_box.setStandardButtons(
                 QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             )
+            if rehearsal:
+                launch = self.button_box.button(QDialogButtonBox.StandardButton.Ok)
+                launch.setText("Launch Test")
+                mark_primary_action(launch)
             self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
 
@@ -331,13 +339,13 @@ class ParticipantNumberDialog(QDialog):
         layout.addWidget(self.demographics_error)
         layout.addWidget(self.manual_removed_electrodes_label)
         layout.addWidget(self.manual_removed_electrodes_edit)
-        if not preview:
+        if not (preview or rehearsal):
             stop_hint = QLabel("Press Escape during recording to stop. Review Interrupted Sessions "
                                "before continuing.", self)
             stop_hint.setWordWrap(True)
             layout.addWidget(stop_hint)
         layout.addWidget(self.button_box)
-        if preview:
+        if preview or rehearsal:
             participant_number_label.hide()
             self.participant_number_edit.hide()
             self.manual_removed_electrodes_label.hide()
@@ -363,6 +371,8 @@ class ParticipantNumberDialog(QDialog):
     def participant_metadata(self) -> ParticipantMetadata:
         """Return validated launch-time participant metadata."""
 
+        if self._rehearsal:
+            raise RuntimeError("Test Mode does not collect participant metadata.")
         return collect_demographics(
             self._demographics_questions,
             self.demographics_scroll.answers(),
@@ -394,6 +404,10 @@ class ParticipantNumberDialog(QDialog):
         self.manual_removed_electrodes_edit.setText(", ".join(saved))
 
     def accept(self) -> None:
+        if self._rehearsal:
+            if self._validate_demographics():
+                super().accept()
+            return
         if self._preview:
             if self._validate_demographics():
                 self.demographics_error.setText("Responses are valid.")
@@ -429,7 +443,13 @@ class ParticipantNumberDialog(QDialog):
 
     def _validate_demographics(self) -> bool:
         try:
-            _ = self.participant_metadata
+            if self._rehearsal:
+                # Validate in place. Never construct answer snapshots for a test run.
+                answers = self.demographics_scroll.answers()
+                for question in self._demographics_questions:
+                    question.validate_answer(answers.get(question.id))
+            else:
+                _ = self.participant_metadata
         except DemographicsResponseError as error:
             self.demographics_error.setText(str(error))
             self.demographics_error.setToolTip(f"<p>{escape(str(error))}</p>")
@@ -566,6 +586,7 @@ class TestModeLaunchConfirmationDialog(QDialog):
         parent: QWidget | None = None,
         *,
         conditions: Sequence[tuple[str, str]] = (),
+        rehearse_demographics: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("test_mode_launch_confirmation_dialog")
@@ -577,9 +598,9 @@ class TestModeLaunchConfirmationDialog(QDialog):
         prompt = (
             "Experiment Test Mode is enabled. This launch verifies experiment setup "
             "and behavior without lab hardware. Serial-port validation and output, the "
-            "recording reminder, connected-display refresh verification, and "
-            "participant information collection are disabled. The run uses reserved "
-            "test ID 0. Fullscreen presentation, compiled timing and asset validation, "
+            "recording reminder and connected-display refresh verification are disabled. "
+            "The run uses reserved test ID 0. "
+            "Fullscreen presentation, compiled timing and asset validation, "
             "runtime timing QC, condition tasks, and normal test outputs remain enabled. "
             "Choose the full session or one condition for this launch."
         )
@@ -593,6 +614,8 @@ class TestModeLaunchConfirmationDialog(QDialog):
                 "Press Escape to abort; Command+Tab can return to Studio. "
                 "Choose the full session or one condition for this launch."
             )
+        if not rehearse_demographics and sys.platform != "darwin":
+            prompt += " This launch skips participant information collection."
         self.prompt_label = QLabel(prompt, self)
         self.prompt_label.setObjectName("test_mode_launch_confirmation_prompt")
         self.prompt_label.setWordWrap(True)
@@ -637,7 +660,9 @@ class TestModeLaunchConfirmationDialog(QDialog):
         self.button_box.setObjectName("test_mode_launch_confirmation_button_box")
         self.launch_button = self.button_box.button(QDialogButtonBox.StandardButton.Ok)
         self.launch_button.setObjectName("test_mode_launch_confirmation_continue_button")
-        self.launch_button.setText("Launch Test")
+        self.launch_button.setText(
+            "Continue to questionnaire" if rehearse_demographics else "Launch Test"
+        )
         self.launch_button.setEnabled(False)
         self.button_box.accepted.connect(self.accept)
         self.button_box.rejected.connect(self.reject)
@@ -667,6 +692,35 @@ class TestModeLaunchConfirmationDialog(QDialog):
             self.acknowledgement_checkbox.setFocus()
             return
         super().accept()
+
+
+def confirm_test_mode_launch(
+    parent: QWidget, document: ProjectDocument,
+) -> TestModeLaunchSelection | None:
+    """Return only the test scope, even when rehearsing the questionnaire."""
+    questions = document.project.demographics_questions if document.show_test_demographics else []
+    confirmation = TestModeLaunchConfirmationDialog(
+        parent,
+        conditions=[(c.condition_id, c.name) for c in document.ordered_conditions()],
+        rehearse_demographics=bool(questions),
+    )
+    try:
+        if confirmation.exec() != int(QDialog.DialogCode.Accepted):
+            return None
+        selection = TestModeLaunchSelection(confirmation.selected_condition_ids)
+    finally:
+        confirmation.deleteLater()
+
+    if questions:
+        rehearsal = ParticipantNumberDialog(
+            parent, demographics_questions=questions, rehearsal=True,
+        )
+        try:
+            if rehearsal.exec() != int(QDialog.DialogCode.Accepted):
+                return None
+        finally:
+            rehearsal.deleteLater()
+    return selection
 
 
 def _coerce_participant_launch_details(
@@ -1213,18 +1267,7 @@ class RunPage(QWidget):
         return dialog.exec() == int(QDialog.DialogCode.Accepted)
 
     def _confirm_test_mode_launch(self) -> TestModeLaunchSelection | None:
-        dialog = TestModeLaunchConfirmationDialog(
-            self,
-            conditions=[
-                (condition.condition_id, condition.name)
-                for condition in self._document.ordered_conditions()
-            ],
-        )
-        if dialog.exec() != int(QDialog.DialogCode.Accepted):
-            return None
-        return TestModeLaunchSelection(
-            selected_condition_ids=dialog.selected_condition_ids
-        )
+        return confirm_test_mode_launch(self, self._document)
 
     def _collect_launch_participant_details(self) -> ParticipantLaunchDetails | None:
         if self._document.experiment_test_mode_enabled:

@@ -981,6 +981,82 @@ options, and a mixed study. The focused GUI and documentation checks passed
 (214 and 13 respectively). The final repository precommit passed with
 7,389 tests and 24 subtests. Platform and permission limits skipped 43 tests.
 
+#### December 17 • Source checks before installer qualification
+
+**December 17 follow-up.** On the 148acf2 integration base, duplicate
+starts and custom oddballs that matched starts passed Studio and failed
+Toolbox import. Opening Setup also cut the Navigation example from eight
+fixation targets to four without a count edit. Regressions reproduced both
+paths before the fixes. The second pass found the same marker problem
+with automatic catches, an edited study map paired with an older plan,
+and an appearance edit enabling a disabled fixation task.
+
+- [x] Block ambiguous assignments before compilation, launch or new export.
+  Allow explicit repairs one at a time. Compare plan-only historical exports
+  with recorded starts and oddball events. Keep existing evidence intact.
+- [x] Preserve authored settings through Setup and show the count or range
+  in Review. The six light/dark Navigation saves at 1120 × 820 kept all
+  eight original targets for view-only and restored-timing paths. Only
+  accepting the suggestion reduced the count to four. Stimuli, markers and
+  response keys matched. Space scored 8/8 and F scored 0/8 on both clocks.
+- [x] Check all 256 default starts and 252 custom oddball collisions.
+  Seven valid plans with 109 runs and 2,713 markers matched 148acf2 byte
+  for byte. Ten compiler fixture digests were checked against that commit
+  with distinct starts. Restoring the old marker fields recovered the
+  previous hashes.
+- [x] Repeat 5,120 storage actions. Compact and full recovery each retained
+  88 evidence files unchanged, rejected 22 stale continuations and completed
+  the same 24 entries in 23 visits as the uninterrupted control.
+- [x] Verify serial and Unicorn simulations with Toolbox 2503d2f. Both
+  reopened with 43 sender attempts including 42 oddballs. Five supported
+  handoffs reopened with exact maps. Four archived ambiguous examples and
+  both unsupported masking examples were rejected as expected.
+
+Precommit passed 7,398 tests and 24 subtests with 43 platform or privilege
+skips. GUI, core, runtime, project I/O and compiler focused routes passed.
+All 799 visible tests passed across 20 files. Long Qt runs had stalled.
+A nine-case probe found a closed main window still alive in a later test.
+Draining deferred deletion between GUI tests left zero such windows.
+The same 460-case and 339-case groups then reached interpreter exit.
+A common cause for every stall remains unconfirmed. Toolbox passed 306
+importer, evidence and cohort tests.
+
+In ten fresh-process compact launch pairs each version finished first five
+times. Median simulated launch time for 24 entries was 2.906 seconds before
+and 2.923 after. The median for marker checks was 0.251 and 0.326 ms
+respectively, including both checks before launch. Two matched full
+recovery pairs differed by −0.75 and +2.08 seconds over 23 visits. The
+samples do not establish a consistent end-to-end speed change. No frame
+callback or compiled schedule changed.
+
+The [Windows worksheet](../../agent/phase-6-lab-checks.md) covers physical
+checks. Source results leave installer, real controller, fullscreen display,
+EEG receipt and beta qualification open.
+
+#### Test Mode demographics follow-up, December 17, 2026
+
+[Setup > Demographics](../../GUI_WORKFLOW.md#demographics-setup) keeps the
+draft preview and offers a default-off, per-user preference on this computer.
+Home and Run share a confirmation step. The optional form validates the
+answers in memory and only the test condition selection continues to launch.
+Production and pilot collection remain separate.
+
+Visible Windows checks at `1120x820` in both themes covered draft preview,
+required answers, cancellation and startup in a second process. The preference
+persisted across projects and restart while Test Mode started off. Alternating
+Home and Run for 24 extra checks showed blank forms and released dialogs.
+
+With the test presenter, six launches covered single-condition and full
+runs, tutorials on and off, compact and full exports and the default bypass.
+Test ID `0` retained its usual session records. Demographic fields were empty,
+fixation colors matched the compiled settings and each set of 79 files and
+24 archive entries contained no synthetic answer. This was a source check
+without physical presentation or EEG equipment.
+
+All 143 selected visible Qt tests and 214 GUI-focused checks passed. One
+12-test Home batch stalled after an assertion had passed. All 12 passed
+individually and then together in a fresh process.
+
 ### 7B. Release decision
 
 - [ ] Review support, migration, installer, update and hardware readiness.

@@ -122,17 +122,19 @@ def _scenario(project: ProjectFile, root: Path, kind: str) -> ProjectFile:
 # including schedules, task orders, answer keys and seeds, contributes to the digest.
 # The image-pool refill guard changes only image_path and stimulus_id in the image,
 # counting and memory stimulus sequences.
+# Ordinary starts 1–4 match 148acf2 with the same inputs. Restoring only the start
+# metadata and corresponding events to 1 reproduces all prior digests.
 _BASELINE_DIGESTS = {
-    ("image", 42): "21d7e80bb1f741be5d085f692f9bb529151dbb4cca1cff34061483d5495870b4",
-    ("image", 83): "06d587baff3b0d6a406738b332ce310d97a19df44aaa14a5d9377ed8f686b559",
-    ("word", 42): "6d1dccc74a744ad2be48fca53353ee43ddb11447a70640c4265fe6d461577c2d",
-    ("word", 83): "a831870b141e96379ce128c09d47034f7b84e60678acc8bf55afa81579c4a6ae",
+    ("image", 42): "22e44c832fc880930f1d2f89114461038694d7cb7488346d8e413ed85d9421c4",
+    ("image", 83): "c82ecaa367c61c19d8177f5f92d20d1820bd72e2c98815941416725e828c5835",
+    ("word", 42): "7a980ea328cd77f873ab5c2a051240ab85eddbe782ef005577b18b80291cad3f",
+    ("word", 83): "9e22e101861dfced9c723872f1d2fed58752775a9bfed56844ef7697cc693525",
     ("ab", 42): "fe6618028685e8267b3a057153baf5f55e88560bd10c8ff8fb18f0c887136301",
     ("ab", 83): "221d8dcbc373e3055e0b2b91dabd7a6e6eed2d28f4e4b0b01f35238e8a13cba3",
-    ("counting", 42): "8e9f654dae483695c973774830497e97d04cc836a53086205f30c96913fd3a39",
-    ("counting", 83): "bd94354fe0eaef764cf189b525e54d8157eda00bfb454c63841180e2d055c406",
-    ("memory", 42): "dbc4e585f2e154d81c406f8dec8ae7f36f7c9d68a64d8dd47335be49cfa7889b",
-    ("memory", 83): "6cdeee5ea2391bb3d17ed9f0dcd967fb716d49ecb75e5ac5b926d21d763a1111",
+    ("counting", 42): "a72868ff1ca0ffc1abde5794c8d12b94a134dcb0efc2a1d37f6fefa1f0ee7277",
+    ("counting", 83): "bf80c14117853cfd22335121b8484f712fb4636d7ee1e79596acebcd48f4826b",
+    ("memory", 42): "1b7cf22803c659fbccecb7cf860211592079be110b2fcd8f77f4d16d0df9103d",
+    ("memory", 83): "2c6b260802c2e68d46045d32d7fd1ab6cd941f8682af6389d04d0d258b006ceb",
 }
 
 

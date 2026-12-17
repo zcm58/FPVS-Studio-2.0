@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from importlib import import_module
 from typing import Any
 
+from fpvs_studio.core.peripheral_fixation import fixation_rectangles
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.engines.psychopy_graphics_lifetime import release_failed_graphics_frames
 
@@ -283,3 +284,41 @@ def create_fixation_stim(
         fillColor=None,
         autoLog=False,
     )
+
+
+class PeripheralStimulus:
+    """One prebuilt configuration, drawn in full before a single window flip."""
+
+    def __init__(self, parts: tuple[Any, ...]) -> None:
+        self._draws = tuple(part.draw for part in parts)
+
+    def draw(self) -> None:
+        for draw in self._draws:
+            draw()
+
+
+def create_peripheral_stimuli(
+    *, visual: Any, window: Any, run_spec: RunSpec,
+) -> dict[str, PeripheralStimulus]:
+    """Bind normal/changed rectangles once per edge, shared across all patterns."""
+    style = run_spec.fixation
+    task = style.peripheral
+    assert task is not None
+    width, height = drawable_size_px(window)
+    parts = []
+    for side, x, y, w, h in fixation_rectangles(task, width, height):
+        variants = tuple(
+            visual.Rect(
+                window, units="pix", width=w, height=h,
+                pos=(x + (w - width) / 2, (height - h) / 2 - y),
+                fillColor=color, lineColor=None, lineWidth=0, autoLog=False,
+            )
+            for color in (style.default_color, style.target_color)
+        )
+        parts.append((side, variants))
+    return {
+        region: PeripheralStimulus(tuple(
+            variants[1 if region in ("both", side) else 0] for side, variants in parts
+        ))
+        for region in ("normal", *task.sides, "both" if task.sides else "border")
+    }

@@ -45,7 +45,7 @@ def masking_project(variants=("color", "number")):
                     oddball_stimulus_set_id="modifier-owned-target",
                     sequence_count=1,
                     order_index=len(project.conditions),
-                    trigger_code=1 if variant == "color" else 3,
+                    trigger_code=len(project.conditions) + 1,
                 )
             )
             project = assign_modifier(
@@ -139,7 +139,7 @@ def test_nominal_source_frames_questions_and_independent_triplet_randomization(t
             assert run.display.total_frames == 2400
             assert run.condition.total_stimuli == 200
             assert [(event.frame_index, event.code) for event in run.trigger_events] == [
-                (0, 1 if variant == "color" else 3)
+                (0, int(entry.condition_id.split("-")[1]) + (0 if variant == "color" else 3))
             ]
             roles = Counter(event.role for event in scene.events)
             assert roles["base"] == 160 and roles["target"] == roles["mask"] == 40
@@ -643,3 +643,24 @@ def test_catch_condition_last_occurrence_tasks_follow_actual_scheduled_count(tmp
             catch_occurrences.update(index for index, entry in enumerate(entries)
                                      if entry.run_spec.scene_stream.is_catch_trial)
     assert catch_occurrences == {0, 1, 2, 3}
+
+
+def test_automatic_catch_cannot_share_custom_oddball_without_optional_markers(tmp_path):
+    from fpvs_studio.core.project_config import ProjectConfigError
+
+    project = catch_project()
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    project.settings.triggers.oddball_trigger_code = 10
+    report = validate_project(project, refresh_hz=60)
+    assert any("Color catch" in item.message and "oddball" in item.message
+               for item in report.issues)
+    with pytest.raises(CompileError, match="Trigger code 10"):
+        compile_session_plan(project, project_root=tmp_path, refresh_hz=60)
+    with pytest.raises(ProjectConfigError, match="Trigger code 10"):
+        export_project_config(project, tmp_path)
+
+    project.settings.triggers.oddball_trigger_code = 13
+    assert validate_project(project, refresh_hz=60).is_valid
+    toolbox = export_project_config(project, tmp_path).toolbox
+    assert toolbox.event_map["Color catch"] == 10
+    assert toolbox.oddball_trigger_code == 13

@@ -287,3 +287,67 @@ def test_timestamp_scoring_falls_back_when_task_response_time_is_missing() -> No
     assert fixation_results[0].target_onset_time_s is None
     assert fixation_results[0].rt_s is None
     assert scored_responses[0].outcome == "hit"
+
+
+@pytest.mark.parametrize("timestamps", [False, True])
+@pytest.mark.parametrize("rule", ["both", "single"])
+def test_distractor_response_is_a_linked_false_alarm_not_a_hit(rule, timestamps):
+    from fpvs_studio.core.models import PeripheralFixation
+
+    task = PeripheralFixation(layout="vertical_bars", rule=rule)
+    regions = ("left", "both", "right", "both") if rule == "both" else (
+        "both", "left", "both", "right",
+    )
+    events = [
+        FixationEvent(event_index=i, start_frame=i * 100, duration_frames=5,
+                      cue=task.cue_for(region))
+        for i, region in enumerate(regions)
+    ]
+    onsets = [
+        FixationTargetOnsetRecord(event_index=i, frame_index=i * 100, time_s=i + 0.1)
+        for i in range(4)
+    ]
+    presses = [
+        ResponseRecord(response_index=i, key=key, frame_index=frame, time_s=frame / 100 + 0.1)
+        for i, (key, frame) in enumerate([
+            ("space", 6), ("space", 7), ("space", 110), ("other", 210), ("space", 350),
+        ])
+    ]
+    results, log = score_fixation_responses(
+        events, presses, response_key="space", response_window_frames=50, refresh_hz=100,
+        fixation_target_onsets=onsets if timestamps else (),
+    )
+    assert [r.outcome for r in results] == ["false_alarm", "hit", "correct_rejection", "miss"]
+    assert [r.outcome for r in log] == ["false_alarm", "false_alarm", "hit", None, "false_alarm"]
+    assert [r.matched_event_index for r in log] == [0, None, 1, None, None]
+    assert log[0].correct is False and log[0].cue == results[0].cue == events[0].cue
+    assert log[0].rt_frames == 6 and results[0].response_frame == 6
+    assert log[0].rt_s == (pytest.approx(0.06) if timestamps else None)
+    summary = build_fixation_task_summary(results, log, refresh_hz=100)
+    assert (summary.total_targets, summary.hit_count, summary.miss_count) == (2, 1, 1)
+    assert summary.false_alarm_count == 3
+    assert summary.accuracy_percent == 50 and summary.mean_rt_ms == pytest.approx(100)
+    partial, _ = score_fixation_responses(
+        events, presses[:1], response_key="space", response_window_frames=50, refresh_hz=100,
+        fixation_target_onsets=onsets[:1], completed_frames=20,
+    )
+    assert len(partial) == 1 and partial[0].outcome == "false_alarm"
+    assert partial[0].rt_s == pytest.approx(0.06)
+
+
+def test_unobserved_distractor_window_cannot_earn_correct_rejection():
+    from fpvs_studio.core.models import PeripheralFixation
+
+    task = PeripheralFixation(layout="vertical_bars", rule="both")
+    events = [FixationEvent(
+        event_index=0, start_frame=20, duration_frames=3, cue=task.cue_for("left"),
+    )]
+    for end, enabled, expected in [
+        (20, True, []), (21, True, ["unscored"]), (49, True, ["unscored"]),
+        (50, True, ["correct_rejection"]), (100, False, ["unscored"]),
+    ]:
+        results, _ = score_fixation_responses(
+            events, [], response_key="space", response_window_frames=30,
+            completed_frames=end, scoring_enabled=enabled,
+        )
+        assert [r.outcome for r in results] == expected

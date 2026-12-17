@@ -10,13 +10,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
     QWidget,
 )
-from tests.gui.helpers import assert_visible_children_within_parent
+from tests.gui.helpers import assert_visible_children_within_parent, open_created_project
 
 from fpvs_studio.core.demographics import (
     DEMOGRAPHICS_OPTION_COUNT_LIMIT,
@@ -189,3 +190,51 @@ def test_launch_layout_keeps_explicit_prompt_width(qtbot):
     launch = DemographicsForm(default_demographics_questions(), owner, prompt_width=134)
     assert launch.findChild(QLabel, "participant_age_prompt").width() == 134
     assert launch.findChild(QLabel, "participant_sex_prompt").width() == 134
+
+
+def test_rehearsal_preference_survives_project_switch_without_saving_drafts(
+    controller, qtbot, tmp_path,
+):
+    document, window = open_created_project(controller, qtbot, tmp_path, "Questionnaire")
+    qtbot.waitUntil(lambda: not controller.welcome_window.isVisible())
+    window.show_setup_wizard(step_key="demographics")
+    step = window.setup_wizard_page.demographics_setup_step
+    toggle = step.test_demographics_checkbox
+    assert toggle.isVisible() and not toggle.isChecked()
+    assert not document.show_test_demographics
+    assert any(
+        "skips demographics by default" in label.text() and label.isVisible()
+        for label in step.findChildren(QLabel)
+    )
+    original = document.project_file_path.read_bytes()
+    step.editor.prompt_edit.setText("Unapplied draft wording")
+    toggle.click()
+    assert document.show_test_demographics
+    assert not document.experiment_test_mode_enabled and not document.dirty
+    assert step.has_pending_edits()
+    assert step.editor.prompt_edit.text() == "Unapplied draft wording"
+    step.discard_button.click()
+    assert not step.has_pending_edits() and toggle.isChecked()
+    assert document.project_file_path.read_bytes() == original
+
+    other, second = open_created_project(controller, qtbot, tmp_path, "Next project")
+    second.show_setup_wizard(step_key="demographics")
+    next_toggle = second.setup_wizard_page.demographics_setup_step.test_demographics_checkbox
+    assert next_toggle.isChecked() and other.show_test_demographics
+    next_toggle.click()
+    assert not other.show_test_demographics and not other.dirty
+
+
+def test_rehearsal_preference_write_failure_restores_check(qtbot, tmp_path, monkeypatch):
+    document, _root, step = _workspace(qtbot, tmp_path)
+    messages = []
+
+    def fail(_enabled):
+        raise OSError("Settings unavailable")
+
+    document.save_test_demographics_preference = fail
+    monkeypatch.setattr(QMessageBox, "warning", lambda _, title, text: messages.append(text))
+    step.test_demographics_checkbox.click()
+    assert messages == ["Settings unavailable"]
+    assert not step.test_demographics_checkbox.isChecked()
+    assert not document.show_test_demographics and not step.has_pending_edits()

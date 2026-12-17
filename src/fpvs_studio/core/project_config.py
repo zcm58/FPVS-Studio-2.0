@@ -95,6 +95,7 @@ from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.task_assets import owned_image_references
 from fpvs_studio.core.trigger_codes import (
     require_available_codes,
+    start_code_conflicts,
     validate_oddball_trigger_code_policy,
 )
 from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
@@ -152,10 +153,14 @@ def export_project_config(
             require_available_codes(project)
         except ValueError as error:
             raise ProjectConfigError(str(error)) from error
+    elif shared := start_code_conflicts(project):
+        raise ProjectConfigError(next(iter(shared.values())))
     resolved_manifest = _resolve_manifest(project_root, manifest)
     session_plan = (
         read_completed_session_plan(completed_session_dir) if completed_session_dir else None
     )
+    if session_plan is not None:
+        _check_recorded_markers(project, session_plan)
     recording = (
         project.settings.recording.model_copy(deep=True) if project.settings.recording else None
     )
@@ -614,6 +619,37 @@ def _stimulus_provenance(
         generated_at=manifest.generated_at,
         sets=manifest.sets,
     )
+
+
+def _check_recorded_markers(project: ProjectFile, session_plan: SessionPlan) -> None:
+    """Do not pair an edited map with an older plan that lacks a launch snapshot."""
+    from fpvs_studio.core.masking import condition_masking
+
+    conditions = {item.condition_id: item for item in project.conditions}
+    oddball = project.settings.triggers.oddball_trigger_code
+    for entry in session_plan.ordered_entries():
+        spec = entry.run_spec
+        condition = conditions.get(entry.condition_id)
+        if condition is None:
+            raise ProjectConfigError(
+                f"The original condition {entry.condition_name!r} is missing. "
+                "Export from the study version used for recording."
+            )
+        start = condition.trigger_code
+        if spec.scene_stream and spec.scene_stream.is_catch_trial and not condition.masking_catch:
+            masking = condition_masking(project, condition)
+            if masking is None or masking.catch_trial is None:
+                raise ProjectConfigError("The original catch trigger code is missing.")
+            start = masking.catch_trial.trigger_code
+        if spec.condition.trigger_code not in (None, start) or any(
+            (event.label == "condition_start" and event.code != start)
+            or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball)
+            for event in spec.trigger_events
+        ):
+            raise ProjectConfigError(
+                f"Trigger codes for {entry.condition_name!r} differ from the recorded session. "
+                "Export from the study version used for recording."
+            )
 
 
 def _completed_session_config(

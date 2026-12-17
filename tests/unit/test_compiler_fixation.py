@@ -168,3 +168,104 @@ def test_fixation_window_requires_enabled_visible_single_fixed_target(overrides)
             },
             **overrides,
         })
+
+
+@pytest.mark.parametrize("layout", ["vertical_bars", "horizontal_bars", "border"])
+@pytest.mark.parametrize("rule", ["both", "single", "any"])
+def test_peripheral_schedule_controls_roles_without_moving_frames(
+    sample_project, sample_project_root, layout, rule,
+):
+    from fpvs_studio.core.compiler import compile_run_spec
+    from fpvs_studio.core.models import PeripheralFixation
+    from fpvs_studio.core.run_spec import RunSpec
+
+    if layout == "border" and rule != "any":
+        with pytest.raises(ValueError, match="entire border"):
+            PeripheralFixation(layout=layout, rule=rule)
+        return
+    fixation = sample_project.settings.fixation_task
+    fixation.accuracy_task_enabled = True
+    options = dict(refresh_hz=60, project_root=sample_project_root, random_seed=11, run_id="cue")
+    before = compile_run_spec(sample_project, **options)
+    assert "peripheral" not in fixation.model_dump()
+    assert "peripheral" not in before.fixation.model_dump()
+    assert all("cue" not in event.model_dump() for event in before.fixation_events)
+    task = PeripheralFixation(layout=layout, rule=rule, target_percent=30)
+    fixation.peripheral = task
+    after = compile_run_spec(sample_project, **options)
+    assert after.stimulus_sequence == before.stimulus_sequence
+    assert after.trigger_events == before.trigger_events
+    assert [e.model_dump(exclude={"cue"}) for e in after.fixation_events] == [
+        e.model_dump() for e in before.fixation_events
+    ]
+    assert after.fixation.realized_target_count == (2 if rule == "any" else 1)
+    assert all(e.cue == task.cue_for(e.cue.region) for e in after.fixation_events)
+    assert RunSpec.model_validate_json(after.model_dump_json()) == after
+    assert compile_run_spec(sample_project, **options).fixation_events == after.fixation_events
+    broken = after.model_dump()
+    broken["fixation_events"][0]["cue"] = None
+    with pytest.raises(ValueError, match="cue"):
+        RunSpec.model_validate(broken)
+    fixation.peripheral = None
+    assert compile_run_spec(sample_project, **options).model_dump_json() == before.model_dump_json()
+
+
+@pytest.mark.parametrize("rule", ["both", "single", "any"])
+def test_balanced_peripheral_cues_replay_for_short_and_odd_counts(rule):
+    from collections import Counter
+
+    from fpvs_studio.core.models import PeripheralFixation
+    from fpvs_studio.core.peripheral_fixation import schedule_cues
+
+    for share in (1, 30, 50, 99):
+        task = PeripheralFixation(layout="horizontal_bars", rule=rule, target_percent=share)
+        for n in range(16):
+            cues = schedule_cues(task, n, seed=314)
+            assert cues == schedule_cues(task, n, seed=314)
+            counts = Counter(cue.region for cue in cues)
+            assert len(cues) == n
+            assert abs(counts["top"] - counts["bottom"]) <= 1
+            assert set(counts) <= {"top", "bottom", "both"}
+            targets = sum(cue.role == "target" for cue in cues)
+            assert targets == task.target_count(n)
+            if n < 2 or rule == "any":
+                assert targets == n
+            elif rule == "both":
+                assert 0 < targets == counts["both"] < n
+            else:
+                assert 0 < targets == n - counts["both"] < n
+    assert PeripheralFixation(layout="vertical_bars", rule="both").target_count(5) == 3
+
+
+def test_edge_geometry_covers_the_outer_pixels_only():
+    from fpvs_studio.core.models import PeripheralFixation
+    from fpvs_studio.core.peripheral_fixation import fixation_rectangles
+
+    for layout in ("vertical_bars", "horizontal_bars", "border"):
+        task = PeripheralFixation(layout=layout, thickness_px=2)
+        pixels = [
+            (i, j) for _, x, y, w, h in fixation_rectangles(task, 21, 13)
+            for i in range(x, x + w) for j in range(y, y + h)
+        ]
+        assert len(pixels) == len(set(pixels))
+        assert set(pixels) == {
+            (i, j) for i in range(21) for j in range(13)
+            if (layout != "horizontal_bars" and (i < 2 or i >= 19))
+            or (layout != "vertical_bars" and (j < 2 or j >= 11))
+        }
+        with pytest.raises(ValueError, match="thickness"):
+            fixation_rectangles(task, 4, 4)
+
+
+def test_peripheral_rgb_equivalents_cannot_hide_color_change(sample_project, sample_project_root):
+    from fpvs_studio.core.compiler import compile_run_spec
+    from fpvs_studio.core.models import PeripheralFixation
+    from fpvs_studio.core.validation import validate_fixation_settings
+
+    task = sample_project.settings.fixation_task
+    task.peripheral = PeripheralFixation(layout="border")
+    task.base_color, task.target_color = (255, 0, 0), "#f00"
+    assert any("different default" in i.message for i in validate_fixation_settings(task))
+    task.target_color = "#0F0"
+    run = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    assert (run.fixation.default_color, run.fixation.target_color) == ("#FF0000", "#00FF00")

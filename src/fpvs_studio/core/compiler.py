@@ -83,6 +83,7 @@ from fpvs_studio.core.models import (
     ProjectFile,
     RandomizationSeeds,
 )
+from fpvs_studio.core.peripheral_fixation import fixation_rectangles, schedule_cues
 from fpvs_studio.core.presentation import resolve_pre_stream_fixation_seconds
 from fpvs_studio.core.randomization import (
     RANDOMIZATION_ALGORITHM_VERSION,
@@ -267,7 +268,7 @@ def _compile_prepared_run(
     fixation_settings = project.settings.fixation_task
     if recipe is not None:
         fixation_settings = fixation_settings.model_copy(update={
-            "show_cross": recipe.show_fixation, "enabled": False,
+            "show_cross": recipe.show_fixation, "enabled": False, "peripheral": None,
             "participant_tutorial_enabled": False, "accuracy_task_enabled": False,
         })
         realized_target_count = 0
@@ -363,6 +364,24 @@ def _compile_prepared_run(
         else []
     )
 
+    task = fixation_settings.peripheral
+    format_color = display_background_color if task else color_to_string
+    if task is not None and fixation_settings.show_cross:
+        display = project.settings.display
+        if not display.use_current_screen_resolution:
+            try:
+                fixation_rectangles(task, display.screen_width_px, display.screen_height_px)
+            except ValueError as exc:
+                raise CompileError(str(exc)) from exc
+        cues = schedule_cues(
+            task, len(fixation_events),
+            seed=randomization.fixation_onset_seed if randomization else random_seed,
+        )
+        fixation_events = [
+            event.model_copy(update={"cue": cue})
+            for event, cue in zip(fixation_events, cues, strict=True)
+        ]
+
     return RunSpec(
         detection=recipe, detection_image_seed=detection_image_seed,
         schema_version=(
@@ -414,6 +433,7 @@ def _compile_prepared_run(
             total_frames=total_frames,
         ),
         fixation=FixationStyleSpec(
+            peripheral=task.model_copy() if task and fixation_settings.show_cross else None,
             show_cross=fixation_settings.show_cross,
             accuracy_task_enabled=fixation_settings.accuracy_task_enabled,
             participant_tutorial_enabled=(
@@ -425,8 +445,8 @@ def _compile_prepared_run(
                 if fixation_settings.tutorial and fixation_settings.accuracy_task_enabled
                 and fixation_settings.participant_tutorial_enabled else None
             ),
-            default_color=color_to_string(fixation_settings.base_color),
-            target_color=color_to_string(fixation_settings.target_color),
+            default_color=format_color(fixation_settings.base_color),
+            target_color=format_color(fixation_settings.target_color),
             response_key=fixation_settings.response_key,
             response_window_frames=response_window_frames,
             response_keys=[fixation_settings.response_key]
@@ -435,7 +455,7 @@ def _compile_prepared_run(
             cross_size_px=fixation_settings.cross_size_px,
             line_width_px=fixation_settings.line_width_px,
             target_duration_frames=target_duration_frames,
-            realized_target_count=resolved_target_count if fixation_settings.enabled else 0,
+            realized_target_count=sum(event.is_target for event in fixation_events),
         ),
         presentation=presentation,
         attentional_blink=attentional_blink,

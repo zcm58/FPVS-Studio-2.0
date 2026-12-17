@@ -291,6 +291,12 @@ fixation task without consulting editable project models:
   single round and inherited style respectively. The compiler omits unused
   tutorial settings from the run. Practice uses a separate copy of the style.
   Its controls never enter the frame, stimulus, fixation-event or marker schedule.
+- optional `peripheral` holds `layout` (`vertical_bars`, `horizontal_bars`, or
+  `border`), `thickness_px`, `rule` (`both`, `single`, or `any`) and
+  `target_percent` (1–99, default 50, used for selective rules only).
+  A border requires `any`. Absent `peripheral` selects the legacy cross.
+  `show_cross` controls visibility for all layouts. A practice cross override
+  is dormant for a peripheral task.
 - cross size in pixels
 - cross line width in pixels
 - target duration in frames
@@ -301,7 +307,21 @@ participant reports colorblindness. This does not mutate editable project settin
 
 ### `FixationEvent`
 
-Each fixation event contains a concrete target onset and duration in frames.
+Each fixation event contains a concrete change onset and duration in frames.
+Peripheral events also carry a frozen `cue.region` (left, right, top, bottom,
+both or border) and `cue.role` (target or distractor). Cross events omit
+`cue` and always count as targets. `realized_target_count` counts targets.
+The original fixed or randomized change count includes distractors.
+
+The compiler allocates roles after scheduling all onsets. The separate
+`peripheral-fixation-v1` stream uses the fixation onset seed or the legacy
+run seed. For selective rules the nearest integer target count rounds halves
+up and retains both roles when possible. A lone event is a target. Single
+sides balance to within one event. Under `any`, all three bar patterns balance
+to within one event. Border changes are simultaneous on all four edges.
+Changing the rule preserves image order, onset frames and markers. Linked
+continuations use the saved cues. Runtime checks role, region and count
+consistency without sampling a new sequence.
 
 New compilations round authored decimal durations up to whole frames without
 adding a frame at exact boundaries. The effective scoring window is the compiled
@@ -314,7 +334,7 @@ design. It never extends the stream or changes previously compiled plans or scor
 Editable `FixationTaskSettings.target_onset_window` optionally restricts the single
 target's onset using `earliest_seconds_before_end` and
 `latest_seconds_before_end`, measured backward from the end of the stimulus stream.
-It requires a visible, enabled cross with exactly one fixed color change. The
+It requires a visible, enabled task with exactly one fixed color change. The
 compiler samples an inclusive seeded frame window and rejects a window that cannot
 fit the run, target duration and minimum-gap edge buffers. The pre-stream fixation
 phase is outside this interval. Only the resulting concrete `FixationEvent` enters
@@ -355,6 +375,12 @@ boundaries. Only the oddball and equivalent target onsets may use 55.
 A nonstandard oddball override leaves 55 reserved. Condition starts and
 optional markers must avoid all four codes. Codes 56 and 57 are available
 subject to the project's own marker assignments.
+
+One start code identifies one condition across its repeated presentations.
+Automatic catches use one distinct start per variant across sampled source
+conditions. All starts must differ from the configured oddball, including
+an explicit override. This check runs before compiling a run or session.
+Existing saved studies stay readable for explicit correction.
 
 ## Export relationship
 

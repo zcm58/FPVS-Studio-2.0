@@ -2015,3 +2015,19 @@ def test_source_failed_check_keeps_pull_guidance_without_installer_advice(
     assert dialog.status_label.height() + 1 >= dialog.status_label.heightForWidth(
         dialog.status_label.width()
     )
+
+
+def test_about_marks_both_assignments_in_an_old_trigger_conflict(multi_condition_project):
+    from fpvs_studio.gui.about_dialog import _project_codes
+
+    project = multi_condition_project
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    project.settings.triggers.oddball_trigger_code = 201
+    for condition, code in zip(project.conditions, (56, 56, 57, 201), strict=True):
+        condition.trigger_code = code
+    rows = _project_codes(project)
+    for number in ("56", "201"):
+        conflicts = [text for code, text in rows if code == number]
+        assert len(conflicts) == 2
+        assert all("conflict" in text for text in conflicts)
+    assert ("57", "Start — Condition 3") in rows

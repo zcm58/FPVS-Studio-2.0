@@ -181,13 +181,15 @@ a question, report a fixation change or authorize a researcher override.
 In **Setup > Project**, choose **Edit…** beside **Enable participant tutorial**.
 Leave the introduction blank for standard instructions or enter up to
 600 characters. Studio always gives the configured response key.
-Choose 1–10 practice rounds, each requiring three hits.
+Choose 1–10 practice rounds, each requiring three correct attempts.
 **Allow R to repeat practice** offers another round on the last
 results page. Space or the mapped Continue button starts the experiment.
-Under **Fixation cross**, clear **Use experiment settings** to change
+For a cross task, clear **Use experiment settings** under **Fixation cross** to change
 both colors, size and line width for practice only. Recheck it to follow
 future experiment edits. While the editor is open, switching back restores
 the practice draft. Applying with the box checked discards the override.
+Bar and border practice follows the experimental layout, colors and response rule.
+The editor keeps an existing practice cross for a later switch back to the cross task.
 Apply, check **Review**, and save Setup. Cancel discards the draft.
 The participant's accessible color preset takes precedence in both practice
 and playback. Practice requires fixation accuracy and an eligible condition.
@@ -341,7 +343,7 @@ and the fixed start key. Image geometry pairs **Stimulus size** (or **Viewing ge
 for masking) with **Display calibration**. The scaled diagram shows the calibrated
 screen and only the constrained axis for natural sizing. A two-axis box represents
 an authored rectangle. Masking keeps its own geometry per activity. Response
-places the key, accuracy window and cross controls beside a shared preview. Display’s refresh
+places the key, accuracy window and appearance controls beside a shared preview. Display’s refresh
 check and Response’s key picker use the same compact height and corner radius as
 their neighboring fields. Review opens Experiment flow. Settings summary pairs Project
 with Conditions and Timing with Display; Session spans the two rows beside Image Size
@@ -405,6 +407,19 @@ defaults** replaces the draft with the original four questions in Studio order.
 Save Setup to persist the list in `project.json`.
 Project bundles and `.fpvsconfig` setup handoffs carry the authored questions.
 
+Test Mode skips demographics by default. Select **Show on every test launch**
+to try the questionnaire after confirming a test from Home or Run. This
+preference applies to all projects for the current user on this computer.
+Test Mode itself still starts off each time Studio opens. For a one-time
+check of the draft, choose **Preview questionnaire** without starting a run.
+
+During a test, **Launch Test** checks required answers and formats. Cancel
+or Escape stops the launch. Each rehearsal starts blank and discards answers
+before playback. It collects no participant number or electrode changes.
+Answers never reach visit records, reports or fixation color selection.
+An empty questionnaire skips this step. Pilot Mode and participant visits
+continue to collect answers normally.
+
 In an approved visible session, open Setup at `1120x820` and use Next from Project
 to reach Demographics. Add a long multiple-choice question, edit its choices, enable
 Other, duplicate the question, and drag it above a default. In Light and Dark,
@@ -418,6 +433,12 @@ that Participant Information from Home and Run shows the same order and controls
 Check the empty and restored questionnaires. Complete a compact session with a
 paragraph and checkbox selections, then inspect **Demographic Answers** in
 **View > Open Participant Results Workbook**.
+
+For a test launch, first leave **Show on every test launch** off. Check that
+confirming a condition skips the questionnaire. Turn the preference on and
+try the form from both Home and Run. Cancel once, then enter a distinctive
+synthetic answer and complete a test. The next form should be blank. Check
+that test ID `0` has no demographic answers in the results or exports.
 
 ## Launch
 
@@ -926,8 +947,13 @@ A recording sends 58 on an orderly early exit and 59 before the first activity
 in a linked continuation. A standalone rerun has no restart code. Test and
 Pilot send neither. Crashes or connection loss can prevent a marker.
 
-In older projects, change conflicting assignments in Setup before recording.
-The code controls skip reserved numbers. Studio never silently renumbers a study.
+Give each condition a different start code. The same condition keeps its
+code across repeats. Keep any custom oddball code separate from all starts,
+including automatic catches. The start controls skip reserved and occupied
+numbers when stepping. Typing a conflict leaves the previous value intact.
+
+In older projects, **This project** marks shared codes. Correct them one at
+a time in Setup before recording or exporting. Studio never renumbers a study.
 Keep the original files and trigger definitions for earlier recordings.
 A changed protocol cannot resume a frozen schedule. Check actual receipt
 on the recorder, including any configured save or pause controls.
@@ -1545,7 +1571,7 @@ The authoring window is organized around two user-facing modes:
     cross is off, and any configured lead-in becomes a blank interval. The choice
     applies to native letter-stream AB experiments and persists
     with the project. Existing projects default to showing the cross.
-  - FPVS Oddball Paradigm Fixation keeps color changes enabled and exposes schedule, capped target counts,
+  - FPVS Oddball Paradigm Fixation shows the schedule, target counts,
     timing, and the fixation-only lead-in shown after Space but before condition onset;
     new projects default to randomized 8–13 color changes per condition, a 300 ms color
     change duration, and a two-second lead-in, while migrated legacy projects retain zero
@@ -1957,7 +1983,9 @@ and physical timing require inspection of the saved recording and measurement.
 
 When Experiment Test Mode is enabled, launch first applies the same full-project
 validation gate as a production launch, then replaces participant collection with an
-explicit acknowledgement and a `Condition to run` selector. The selector defaults to
+explicit acknowledgement and a `Condition to run` selector. The optional
+[questionnaire rehearsal](#demographics-setup) follows that confirmation.
+The selector defaults to
 `All conditions (current behavior)` each time the dialog opens; choosing one numbered
 condition passes its stable condition ID only to that accepted launch. The selection is
 not saved in app settings or the project, and no dedicated selector field is added to
@@ -2325,7 +2353,7 @@ The current GUI supports:
 - configuring fixation settings, with the fixation accuracy task (Space within 1.0 s of
   each fixation color change) and participant tutorial enabled by default while remaining
   independently user-configurable
-- configuring fixed or randomized fixation target counts per condition run; compiled
+- configuring fixed or randomized fixation change counts per condition run. Compiled
   color changes are balanced across the full condition with seeded jitter and
   deterministic no-immediate-repeat behavior across consecutive compiled runs
 - checking for app updates from `Help > Check for Updates`
@@ -2382,16 +2410,39 @@ Current honest behavior:
 
 ## Fixation Accuracy Task
 
-When enabled in `Fixation & Session`:
+In **Setup → Fixation**, choose **Fixation cross** (the default), **Vertical bars**
+(left and right), **Horizontal bars** (top and bottom), or **Screen border**.
+Set the number of changes per condition, duration and minimum gap. Count a
+simultaneous change once. A border always changes as one piece. Detection and
+native masking keep their own fixation settings.
 
-- each fixation color change is treated as a response target
-- the participant responds with `Space` within `1.0` second of target onset
-- the optional participant tutorial teaches the response task before the first
-  condition and is skipped when disabled
-- each practice round requires three successful detections. Missed attempts do not
-  reset prior hits
-- after five missed tutorial attempts, the participant sees a reminder to watch the
-  center cross and press Space when the cross changes colors
+In **Setup → Response**, enable accuracy tracking and choose the response
+key, time window, colors and thickness. Space and one second are the defaults.
+For paired bars, use **Respond to** to choose the target.
+
+| Choice | Press | Wait |
+| --- | --- | --- |
+| Both bars together | Both bars change on one frame | Just one changes |
+| Exactly one bar | Either bar changes alone | Both change together |
+| One or both bars | Any change | No change |
+
+For selective rules, **Target share** sets the proportion of all changes that
+require a response. With 10 changes and a 60% share, Studio schedules 6 targets
+and 4 distractors. For each condition it rounds to the nearest whole number,
+rounding halves up. Two or more changes always include both kinds. One change
+is always a target. Zero changes schedules none. Check the resulting counts
+and the **Press** and **Wait** examples. The preview enlarges thin edges for
+legibility. Check the selected colors against the real display background.
+
+Review the task and rule in **Review → Settings summary** before saving.
+A response to a distractor is a false alarm. Withholding the response is a
+correct rejection. Target accuracy is hits divided by targets. A participant
+can hit every target and still have false alarms, so inspect both figures.
+
+- The optional tutorial teaches the rule before the first condition.
+- A round requires three correct attempts. Bar practice includes both single
+  sides and a simultaneous change. A mistake repeats that example.
+- After five mistakes Studio repeats the response instructions.
 - after ten missed tutorial attempts, a researcher check screen can continue without
   tutorial completion or abort the launch; continuing records a session warning
 - runtime shows a participant-facing end-of-condition feedback screen with:
@@ -2622,9 +2673,20 @@ Next validates Conditions before the existing image-readiness and normalization
 handoff. Setup has no separate Design step or pending AB-editor draft. Saved native AB
 settings remain unchanged. See [Visual Experiment Designer](VISUAL_EXPERIMENT_DESIGNER.md)
 for the retained editors outside guided Setup.
-Fixation displays the effective smallest count limit, identifies the limiting condition,
-and explains count adjustments caused by changed durations; full per-condition limits
-remain accessible in the tooltip.
+Fixation shows the lowest recommended count limit and the condition that
+sets it. Inspect individual limits in the condition list or tooltip.
+Opening Setup, adjusting timing and saving from Review preserve the authored
+schedule settings. Review shows the configured count or randomized range.
+If a count exceeds the recommendation, **Use … per condition** applies the
+suggested reduction to the active schedule only. A range reduced to one
+number permits consecutive repeats. If the required changes cannot fit,
+lengthen the stream or lower the count before running.
+
+For a visible check, open the Navigation lab study at 60 Hz. Check that
+Fixation still shows two changes for each 10-second stream and recommends
+one. Leave the suggestion alone, save from Review and reopen. Confirm the
+two changes remain. On a disposable copy, accept the suggestion and check
+that Review and the reopened project show one change per condition.
 
 For visible acceptance on Windows, walk all nine steps at `1120x820` in both themes,
 then repeat at the normal expanded size and available 125/150% scaling. Include long

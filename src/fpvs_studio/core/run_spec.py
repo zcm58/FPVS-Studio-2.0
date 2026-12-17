@@ -27,9 +27,11 @@ from fpvs_studio.core.enums import (
     StimulusTransform,
 )
 from fpvs_studio.core.models import (
+    FixationCue,
     FPVSBaseModel,
     ImageGeometrySettings,
     ImageResolution,
+    PeripheralFixation,
     RandomizationAlgorithmVersion,
     RandomizationModes,
     RandomizationSeeds,
@@ -254,6 +256,7 @@ class StimulusEvent(FPVSBaseModel):
 class FixationStyleSpec(FPVSBaseModel):
     """Fixation rendering and response settings used during a run."""
 
+    peripheral: PeripheralFixation | None = None
     show_cross: bool = True
     accuracy_task_enabled: bool = False
     participant_tutorial_enabled: bool = False
@@ -271,6 +274,8 @@ class FixationStyleSpec(FPVSBaseModel):
     @model_serializer(mode="wrap")
     def serialize_style(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
+        if self.peripheral is None:
+            data.pop("peripheral", None)
         if self.tutorial is None:
             data.pop("tutorial", None)
         return data
@@ -300,11 +305,23 @@ class FixationStyleSpec(FPVSBaseModel):
 
 
 class FixationEvent(FPVSBaseModel):
-    """One scheduled fixation-color target event."""
+    """One scheduled color change. Cross events are always targets."""
 
     event_index: int = Field(ge=0)
     start_frame: int = Field(ge=0)
     duration_frames: int = Field(gt=0)
+    cue: FixationCue | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_event(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.cue is None:
+            data.pop("cue", None)
+        return data
+
+    @property
+    def is_target(self) -> bool:
+        return self.cue is None or self.cue.role == "target"
 
 
 class TriggerEvent(FPVSBaseModel):
@@ -449,8 +466,30 @@ class RunSpec(FPVSBaseModel):
             payload.pop("randomization", None)
         return payload
 
+    def validate_fixation_cues(self) -> None:
+        task = self.fixation.peripheral
+        if task is None:
+            if any(event.cue is not None for event in self.fixation_events):
+                raise ValueError("A cross cannot have peripheral fixation cues.")
+            return
+        if self.detection is not None or self.scene_stream is not None:
+            raise ValueError("This stream uses its own fixation.")
+        PeripheralFixation.model_validate(task.model_dump())
+        if self.fixation_events and (
+            self.fixation.default_color.casefold() == self.fixation.target_color.casefold()
+        ):
+            raise ValueError("Choose different normal and changed fixation colors.")
+        for event in self.fixation_events:
+            if event.cue is None or event.cue != task.cue_for(event.cue.region):
+                raise ValueError("Fixation cue does not match the selected response rule.")
+        targets = sum(event.is_target for event in self.fixation_events)
+        if (targets != self.fixation.realized_target_count
+                or targets != task.target_count(len(self.fixation_events))):
+            raise ValueError("The fixation target count does not match the scheduled cues.")
+
     @model_validator(mode="after")
     def validate_stream_schema(self) -> RunSpec:
+        self.validate_fixation_cues()
         if (self.detection is not None) != (self.schema_version == "1.8.0"):
             raise ValueError("Explicit detection requires RunSpec schema 1.8.0 and a trial design.")
         if self.detection is not None:

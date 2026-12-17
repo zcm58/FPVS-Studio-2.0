@@ -652,7 +652,7 @@ def test_cycle_tooltips_and_fixation_feasibility_render_and_update(
     QApplication.processEvents()
 
     guidance_before = page.fixation_feasibility_label.text()
-    assert "Effective maximum changes per condition:" in guidance_before
+    assert "Recommended maximum changes per condition:" in guidance_before
     assert "Refresh rate:" not in guidance_before
     assert "Per-condition estimated feasible max color changes:" not in guidance_before
     assert (
@@ -677,7 +677,7 @@ def test_cycle_tooltips_and_fixation_feasibility_render_and_update(
     QApplication.processEvents()
     guidance_after = page.fixation_feasibility_label.text()
     assert guidance_after != guidance_before
-    assert "Effective maximum changes per condition:" in guidance_after
+    assert "Recommended maximum changes per condition:" in guidance_after
 
 
 def test_condition_page_stimulus_repeat_guidance_updates_with_target(
@@ -729,9 +729,9 @@ def test_fixation_feasibility_shows_single_value_for_uniform_condition_lengths(
     QApplication.processEvents()
 
     guidance = page.fixation_feasibility_label.text()
-    assert "Effective maximum changes per condition:" in guidance
+    assert "Recommended maximum changes per condition:" in guidance
     assert "varies by condition" not in guidance
-    assert guidance.count("Effective maximum changes per condition:") == 1
+    assert guidance.count("Recommended maximum changes per condition:") == 1
     first = window.document.ordered_conditions()[0]
     assert f"Limited by {first.name} (+1 more)" in guidance
 
@@ -767,7 +767,13 @@ def test_save_preserves_different_condition_stream_durations(
     assert window.document.dirty is False
     assert messages == []
     saved = load_project_file(window.document.project_file_path)
-    assert [condition.stream_duration_seconds for condition in saved.conditions] == [60, 120]
+    from fpvs_studio.core.condition_timing import resolve_condition_stream_timing
+
+    assert all(c.stream_duration_seconds is None for c in saved.conditions)
+    assert [c.oddball_cycle_repeats_per_sequence for c in saved.conditions] == [72, 144]
+    assert [
+        resolve_condition_stream_timing(saved, c, 60).duration_seconds for c in saved.conditions
+    ] == [60, 120]
 
 
 def test_compile_accepts_different_condition_stream_durations(
@@ -851,7 +857,7 @@ def test_switching_existing_blank_project_to_continuous_compiles_without_blank_f
     assert all(event.off_frames == 0 for event in run_spec.stimulus_sequence)
 
 
-def test_short_condition_clamps_fixation_count_before_launch(
+def test_short_condition_offers_explicit_fixation_reduction_before_launch(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -866,18 +872,26 @@ def test_short_condition_clamps_fixation_count_before_launch(
         sequence_count=1,
     )
 
-    page = window.fixation_cross_settings_page
+    window.show_setup_wizard(step_key="fixation")
+    page = window.setup_wizard_page.fixation_schedule_editor
     page.target_count_mode_combo.setCurrentIndex(page.target_count_mode_combo.findData("fixed"))
     page.changes_per_sequence_spin.setValue(4)
     page.target_duration_spin.setValue(230)
     page.min_gap_spin.setValue(1000)
     QApplication.processEvents()
 
+    # This short stream has no room for a new count. A previously authored
+    # count must still be shown intact while the researcher decides what to do.
+    assert page.changes_per_sequence_spin.maximum() == 0
+    assert window.document.project.settings.fixation_task.changes_per_sequence == 0
+    window.document.update_fixation_settings(changes_per_sequence=4)
+    assert page.changes_per_sequence_spin.value() == 4
+    assert "do not fit" in page.fixation_adjustment_label.text()
+    assert page.apply_limit_button.text() == "Use 0 per condition"
+    page.apply_limit_button.click()
     assert page.changes_per_sequence_spin.maximum() == 0
     assert page.changes_per_sequence_spin.value() == 0
     assert window.document.project.settings.fixation_task.changes_per_sequence == 0
-
-
 
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
@@ -960,3 +974,52 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
                     assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
     finally:
         qapp.setPalette(previous_palette)
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+@pytest.mark.parametrize("restore", [False, True])
+def test_edit_setup_and_review_preserve_compiled_fixation_schedule(
+    qtbot, controller, tmp_path, theme, restore,
+):
+    from fpvs_studio.core.compiler import compile_session_plan
+
+    controller.set_theme_mode(theme)
+    doc, window = _open_created_project(controller, qtbot, tmp_path, "Schedule preservation")
+    _prepare_compile_ready_project(window, tmp_path / "images")
+    first = doc.ordered_conditions()[0].condition_id
+    doc.update_display_settings(preferred_refresh_hz=60)
+    doc.update_condition(
+        first, sequence_count=1, oddball_cycle_repeats_per_sequence=144 if restore else 12,
+    )
+    doc.update_fixation_settings(
+        enabled=True, accuracy_task_enabled=True, target_count_mode="fixed",
+        changes_per_sequence=2, target_count_min=8, target_count_max=13,
+        no_immediate_repeat_count=True, min_gap_ms=1000, target_duration_ms=250,
+    )
+    doc.save()
+
+    def schedules():
+        project = load_project_file(doc.project_file_path)
+        plan = compile_session_plan(
+            project, project_root=doc.project_root, refresh_hz=60,
+            session_id="check", random_seed=311,
+        )
+        return (project.settings.fixation_task, [
+            (e.run_spec.fixation_events, e.run_spec.stimulus_sequence, e.run_spec.trigger_events)
+            for e in plan.ordered_entries()
+        ])
+
+    original = schedules()
+    assert len(original[1][0][0]) == 2
+    window.resize(1120, 820)
+    window.show_setup_wizard(step_key="project")
+    assert not doc.dirty
+    if restore:
+        for cycles in (12, 144):
+            doc.update_condition(first, oddball_cycle_repeats_per_sequence=cycles)
+    window.show_setup_wizard(step_key="review")
+    wizard = window.setup_wizard_page
+    lines = next(rows for key, _, rows in wizard._review_checklist_sections() if key == "response")
+    assert "2 per condition" in lines[0]
+    doc.save(completed_setup=True)
+    assert schedules() == original

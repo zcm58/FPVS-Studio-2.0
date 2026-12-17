@@ -7,6 +7,17 @@
 and provides the public API. Setup and completed-session exports use the same
 format. The application release number identifies the producer.
 
+Studio checks the Toolbox event map before generating a handoff. Each
+condition and each automatic catch variant needs a distinct start code,
+separate from the configured oddball. Repeated presentations share the
+same assignment. Resolve conflicts in the study before recording.
+
+When only a historical plan remains, Studio compares its start and
+oddball markers with the current study before generating a new config.
+Use the recorded version if the map has changed. Editing today's project
+cannot repair conflicting markers in a recording. Existing captured
+configs and archived plans remain intact.
+
 ## Current envelope
 
 | Field | Meaning |

@@ -1384,3 +1384,84 @@ def test_pending_participant_check_prevents_close_handoff_and_second_launch(
     tasks[0].finished.emit()
     assert not window.is_launch_busy()
     assert page._active_participant_session_check is None
+
+
+def test_test_mode_rehearsal_validates_then_discards_every_answer(
+    controller, qtbot, tmp_path, monkeypatch,
+):
+    document, window = _open_created_project(controller, qtbot, tmp_path, "Rehearsal")
+    qtbot.waitUntil(lambda: not controller.welcome_window.isVisible())
+    condition_id = document.create_condition(name="Chosen")
+    document.update_demographics_questions([
+        DemographicsQuestion(id="site", prompt="Study site"),
+        document.project.demographics_questions[-1],
+    ])
+    document.set_experiment_test_mode_enabled(True)
+    window.setup_wizard_page.demographics_setup_step.test_demographics_checkbox.click()
+    original = document.project.model_copy(deep=True)
+    attempts = []
+
+    def confirm(dialog):
+        assert dialog.launch_button.text() == "Continue to questionnaire"
+        dialog.acknowledgement_checkbox.click()
+        dialog.condition_combo.setCurrentIndex(dialog.condition_combo.findData(condition_id))
+        dialog.launch_button.click()
+        return dialog.result()
+
+    def rehearse(dialog):
+        dialog.show()
+        QApplication.processEvents()
+        assert dialog.participant_number_edit.isHidden()
+        assert dialog.manual_removed_electrodes_edit.isHidden()
+        launch = dialog.button_box.button(QDialogButtonBox.StandardButton.Ok)
+        assert launch.text() == "Launch Test"
+        field = dialog.findChild(QLineEdit, "participant_site_edit")
+        colors = dialog.findChild(QComboBox, "participant_colorblind_combo")
+        assert field.text() == "" and colors.currentData() is None
+        launch.click()
+        assert "Study site" in dialog.demographics_error.text()
+        assert dialog.isVisible()
+        field.setText("SYNTHETIC-REHEARSAL-ONLY")
+        colors.setCurrentIndex(colors.findData(True))
+        with pytest.raises(RuntimeError, match="Test Mode"):
+            _ = dialog.participant_details
+        if not attempts:
+            qtbot.keyClick(dialog, Qt.Key.Key_Escape)
+        else:
+            launch.click()
+        attempts.append(dialog.result())
+        return dialog.result()
+
+    monkeypatch.setattr(TestModeLaunchConfirmationDialog, "exec", confirm)
+    monkeypatch.setattr(ParticipantNumberDialog, "exec", rehearse)
+    monkeypatch.setattr(
+        run_page, "collect_demographics",
+        lambda *_args, **_kwargs: pytest.fail("Test answers must never become metadata"),
+    )
+    assert window._collect_launch_participant_details() is None
+    for surface in (window, window.run_page):
+        assert surface._collect_launch_participant_details() == ParticipantLaunchDetails(
+            participant_number="0", selected_condition_ids=(condition_id,),
+        )
+    assert attempts == [0, 1, 1]
+    assert document.project == original
+    assert b"SYNTHETIC-REHEARSAL-ONLY" not in document.project_file_path.read_bytes()
+
+
+def test_test_mode_skips_questions_by_default_on_cancel_and_for_empty_forms(
+    controller, qtbot, tmp_path, monkeypatch,
+):
+    document, window = _open_created_project(controller, qtbot, tmp_path, "Test defaults")
+    document.set_experiment_test_mode_enabled(True)
+    monkeypatch.setattr(
+        ParticipantNumberDialog, "exec", lambda _: pytest.fail("Unexpected questionnaire"),
+    )
+    monkeypatch.setattr(TestModeLaunchConfirmationDialog, "exec", lambda _: 1)
+    expected = ParticipantLaunchDetails(participant_number="0")
+    assert window._collect_launch_participant_details() == expected
+    document.show_test_demographics = True
+    monkeypatch.setattr(TestModeLaunchConfirmationDialog, "exec", lambda _: 0)
+    assert window.run_page._collect_launch_participant_details() is None
+    document.update_demographics_questions([])
+    monkeypatch.setattr(TestModeLaunchConfirmationDialog, "exec", lambda _: 1)
+    assert window.run_page._collect_launch_participant_details() == expected

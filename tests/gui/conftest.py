@@ -39,6 +39,15 @@ def _close_studio_qt_session(qapp):
 
 
 @pytest.fixture(autouse=True)
+def _drain_closed_widgets(qapp):
+    """Finish deleting widgets closed by pytest-qt before another test starts."""
+    yield
+    # processEvents() alone leaves deleteLater() pending until a nested event
+    # loop, which may be a different test's first participant or worker check.
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture(autouse=True)
 def _disable_native_monitor_selection(monkeypatch) -> None:
     """Individual GUI tests opt in with fake connected Windows displays."""
     set_module_platform(monkeypatch, monitor_selection_dialog, "test")
@@ -116,6 +125,7 @@ def _clear_fpvs_root_setting() -> None:
     settings.remove(controller_module._BIOSEMI_RECORDING_CONFIRMATION_KEY)
     settings.remove(controller_module._SOPHIA_MODE_TICKER_KEY)
     settings.remove(controller_module._EXPERIMENT_TEST_MODE_KEY)
+    settings.remove(controller_module._TEST_DEMOGRAPHICS_KEY)
     settings.remove(controller_module._AB_PILOT_MODE_KEY)
     settings.remove(controller_module._LEGACY_LINUX_DEVELOPMENT_TEST_MODE_KEY)
     settings.remove(controller_module._RUN_EXPORT_MODE_KEY)
@@ -130,6 +140,7 @@ def _clear_fpvs_root_setting() -> None:
     settings.remove(controller_module._BIOSEMI_RECORDING_CONFIRMATION_KEY)
     settings.remove(controller_module._SOPHIA_MODE_TICKER_KEY)
     settings.remove(controller_module._EXPERIMENT_TEST_MODE_KEY)
+    settings.remove(controller_module._TEST_DEMOGRAPHICS_KEY)
     settings.remove(controller_module._AB_PILOT_MODE_KEY)
     settings.remove(controller_module._LEGACY_LINUX_DEVELOPMENT_TEST_MODE_KEY)
     settings.remove(controller_module._RUN_EXPORT_MODE_KEY)

@@ -54,7 +54,7 @@ from fpvs_studio.core.paths import stimuli_dir
 from fpvs_studio.core.project_separation import SeparatedProjects, separate_legacy_mixed_project
 from fpvs_studio.core.randomization import effective_randomization_modes
 from fpvs_studio.core.task_models import TaskPhase
-from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES
+from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES, start_code_conflicts
 from fpvs_studio.core.validation import (
     StimulusRepeatRoleGuidance,
     condition_stimulus_repeat_guidance,
@@ -841,6 +841,7 @@ class ConditionSetupStep(QWidget):
     def refresh(self) -> None:
         project = self._document.project
         conflicts = set(category_conflict_condition_ids(project))
+        self._trigger_conflicts = start_code_conflicts(project)
         stimulus_sets = {stimulus.set_id: stimulus for stimulus in project.stimulus_sets}
         selected_condition_id = self.selected_condition_id()
         with QSignalBlocker(self.condition_list):
@@ -967,7 +968,7 @@ class ConditionSetupStep(QWidget):
 
         self.flush_pending_edits()
         for condition in self._document.ordered_conditions():
-            if not is_guided_trigger_code(condition.trigger_code):
+            if not self._trigger_ready(condition.trigger_code):
                 self._select_condition(condition.condition_id)
                 self.trigger_code_spin.setFocus()
                 return
@@ -1039,6 +1040,9 @@ class ConditionSetupStep(QWidget):
         self.condition_search_status.setText(result_text)
         self.condition_search_status.show()
 
+    def _trigger_ready(self, code: int) -> bool:
+        return is_guided_trigger_code(code) and code not in self._trigger_conflicts
+
     def _condition_status_text(
         self,
         condition: Condition,
@@ -1049,7 +1053,7 @@ class ConditionSetupStep(QWidget):
     ) -> str:
         if has_conflict:
             return "Needs separation"
-        if not is_guided_trigger_code(condition.trigger_code):
+        if not self._trigger_ready(condition.trigger_code):
             return "Needs trigger"
         if masking is not None:
             return ("Masking configured" if _masking_sources_ready(masking)
@@ -1222,6 +1226,7 @@ class ConditionSetupStep(QWidget):
             self.condition_name_edit.setText(condition.name)
             self.condition_name_edit.setToolTip(condition.name)
         with QSignalBlocker(self.trigger_code_spin):
+            self.trigger_code_spin.unavailable_codes = self._document.unavailable_start_codes()
             self.trigger_code_spin.setValue(condition.trigger_code)
         base_set = self._document.get_stimulus_set(condition.base_stimulus_set_id)
         oddball_set = self._document.get_stimulus_set(condition.oddball_stimulus_set_id)
@@ -1259,7 +1264,7 @@ class ConditionSetupStep(QWidget):
             self.modality_combo.setEnabled(False)
             return
         modality = base_set.modality
-        trigger_ready = is_guided_trigger_code(condition.trigger_code)
+        trigger_ready = self._trigger_ready(condition.trigger_code)
         base_ready = self._stimulus_ready(base_set)
         oddball_ready = self._stimulus_ready(oddball_set)
         modulated = condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
@@ -1357,6 +1362,11 @@ class ConditionSetupStep(QWidget):
         condition = self._current_condition()
         if condition is not None and condition.trigger_code in RESERVED_TRIGGER_CODES:
             trigger_status = "Reserved by Studio"
+        elif condition is not None and condition.trigger_code in self._trigger_conflicts:
+            trigger_status = "Already in use"
+        self.trigger_check_status.setToolTip(
+            self._trigger_conflicts.get(condition.trigger_code, "") if condition else ""
+        )
         modality = None
         if condition is not None:
             modality = self._document.get_condition_stimulus_set(

@@ -30,6 +30,7 @@ def duration_project(sample_project):
     project.settings.fixation_task.enabled = False
     project.conditions.append(project.conditions[0].model_copy(update={
         "condition_id": "houses", "name": "Houses", "order_index": 1,
+        "trigger_code": 2,
     }))
     return project
 

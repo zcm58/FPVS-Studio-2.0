@@ -765,13 +765,19 @@ def _fixation_response_rows(records: list[tuple[dict[str, Any], str]]) -> list[l
             run_id = str(run.get("run_id", ""))
             metadata = run.get("runtime_metadata") or {}
             scoring = run.get("rt_scoring_source") or metadata.get("fixation_rt_scoring_source")
-            targets = [("Target", item) for item in run.get("fixation_responses", [])]
+            changes = [
+                ((item.get("cue") or {}).get("role", "target").capitalize(), item)
+                for item in run.get("fixation_responses", [])
+            ]
             unmatched = [("Unmatched response", item) for item in run.get("response_log", [])
                          if item.get("matched_event_index") is None]
-            for kind, item in [*targets, *unmatched]:
-                index = item.get("event_index") if kind == "Target" else item.get("response_index")
+            for kind, item in [*changes, *unmatched]:
+                is_change = kind != "Unmatched response"
+                region = (item.get("cue") or {}).get("region")
+                index = item.get("event_index") if is_change else item.get("response_index")
                 key = (*_visit_key(record, source), run_id, kind, index)
                 signature = (
+                    region,
                     *(item.get(field) or "" for field in ("outcome", "first_response_key", "key")),
                     *(_number(item.get(field)) for field in (
                         "rt_s", "rt_frames", "response_frame", "frame_index", "time_s",
@@ -786,13 +792,14 @@ def _fixation_response_rows(records: list[tuple[dict[str, Any], str]]) -> list[l
                     continue
                 seen[key] = signature
                 rows.append([
-                    *_identity(record), run.get("condition_name") or _UNAVAILABLE, kind,
+                    *_identity(record), run.get("condition_name") or _UNAVAILABLE,
+                    f"{kind} ({region})" if region else kind,
                     item.get("outcome") or "Unavailable", _number(item.get("rt_s")),
                     _number(item.get("rt_frames")),
-                    item.get("first_response_key") if kind == "Target" else item.get("key"),
-                    item.get("event_index") if kind == "Target" else None,
-                    item.get("response_index") if kind != "Target" else None,
-                    item.get("response_frame") if kind == "Target" else item.get("frame_index"),
+                    item.get("first_response_key") if is_change else item.get("key"),
+                    item.get("event_index") if is_change else None,
+                    item.get("response_index") if not is_change else None,
+                    item.get("response_frame") if is_change else item.get("frame_index"),
                     scoring or "Unavailable", _yes_no(run.get("aborted")),
                     _session_status(record), run.get("condition_id", ""), run_id,
                     record.get("project_id", ""), source,
@@ -977,8 +984,14 @@ def add_participant_results_sheets(
            _demographic_answer_rows(records))
     _sheet(workbook, "Fixation by Condition", _FIXATION_HEADERS,
            _fixation_rows(history_rows, records))
-    _sheet(workbook, "Fixation Responses", _FIXATION_RESPONSE_HEADERS,
-           _fixation_response_rows(records))
+    response_rows = _fixation_response_rows(records)
+    response_headers = _FIXATION_RESPONSE_HEADERS
+    if any(item.get("cue") for record, _ in records for run in record.get("runs", [])
+           for item in run.get("fixation_responses", [])):
+        response_headers = [
+            "Event Index" if header == "Target Index" else header for header in response_headers
+        ]
+    _sheet(workbook, "Fixation Responses", response_headers, response_rows)
     _sheet(workbook, "Task Answers", _ANSWER_HEADERS, _answer_rows(records))
     _sheet(workbook, "Results Notes", ["Topic", "Meaning"], [
         ["Fixation accuracy", "100 × hits / targets. False alarms are reported separately."],
@@ -988,8 +1001,9 @@ def add_participant_results_sheets(
         ["Demographic answers", "One row per question and visit, in the recorded order. "
          "Checkbox selections are listed one per line. A blank answer marks a skipped question. "
          "Earlier visits without question snapshots show available fields in Demographics."],
-        ["Individual fixation responses", "One row per target plus unmatched keypresses; matched "
-         "hit keypresses are not duplicated. Historical compact output retains averages only, "
+        ["Individual fixation responses", "One row per change plus unmatched keypresses. "
+         "A distractor press is a false alarm. Withholding is a correct rejection. "
+         "Historical compact output retains averages only, "
          "so unavailable individual responses cannot be reconstructed."],
         ["Inclusion", "Fixation summaries exclude test IDs 0/00 and whole aborted visits. "
          "Research sheets retain these records and label their status."],

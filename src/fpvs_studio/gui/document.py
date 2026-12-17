@@ -184,6 +184,8 @@ class ProjectDocument(
         self._require_biosemi_recording_confirmation = True
         self._show_sophia_mode_ticker = False
         self._experiment_test_mode_enabled = False
+        self.show_test_demographics = False
+        self.save_test_demographics_preference: Callable[[bool], None] | None = None
         self._attentional_blink_pilot_mode_enabled = False
         self._last_session_plan: SessionPlan | None = None
         self._pending_randomization: (

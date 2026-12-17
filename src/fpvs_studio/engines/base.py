@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from fpvs_studio.core.execution import RunExecutionSummary
-from fpvs_studio.core.models import DisplayValidationReport
+from fpvs_studio.core.models import DisplayValidationReport, FixationCue
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.validation import validate_display_refresh
 from fpvs_studio.triggers.base import TriggerBackend
@@ -246,8 +246,9 @@ class PresentationEngine(ABC):
         run_spec: RunSpec,
         *,
         target_delay_seconds: float,
+        practice_cue: FixationCue | None = None,
     ) -> FixationTutorialAttemptResult:
-        """Run one fixation tutorial practice attempt and return hit/miss/abort state."""
+        """Return whether the practice key was pressed. Runtime applies the cue rule."""
 
     def render_task_step(
         self,

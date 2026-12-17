@@ -377,6 +377,7 @@ def test_soa_summaries_export_sorted_unique_recorded_trigger_codes(tmp_path):
     for entry in plan.ordered_entries():
         soa = entry.run_spec.attentional_blink.requested_soa_ms
         code = next(codes[soa])
+        entry.run_spec.condition.trigger_code = code
         entry.run_spec.trigger_events = [
             trigger.model_copy(update={"code": code})
             if trigger.label == "condition_start" else trigger

@@ -77,7 +77,7 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     assert fixation_editor.fixation_enabled_checkbox is not None
     assert not fixation_editor.fixation_enabled_checkbox.isVisible()
     assert fixation_editor.target_count_mode_combo is not None
-    assert "Effective maximum changes per condition:" in (
+    assert "Recommended maximum changes per condition:" in (
         fixation_editor.fixation_feasibility_label.text()
     )
 

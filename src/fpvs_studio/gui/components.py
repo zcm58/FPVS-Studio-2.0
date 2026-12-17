@@ -218,12 +218,17 @@ class StimulusCodeSpinBox(QSpinBox):
         self.setRange(1, 255)
         self.setKeyboardTracking(False)
         self.setToolTip(RESERVED_CODE_MESSAGE)
+        self.unavailable_codes: set[int] = set()
 
     def stepBy(self, steps: int) -> None:  # noqa: N802
-        if steps:
-            while self.value() + steps in RESERVED_TRIGGER_CODES:
-                steps += 1 if steps > 0 else -1
-        super().stepBy(steps)
+        if not steps:
+            return
+        direction = 1 if steps > 0 else -1
+        target = max(self.minimum(), min(self.maximum(), self.value() + steps))
+        while target in RESERVED_TRIGGER_CODES or target in self.unavailable_codes:
+            target += direction
+        if self.minimum() <= target <= self.maximum():
+            super().stepBy(target - self.value())
 
 
 class DialogHeader(QWidget):

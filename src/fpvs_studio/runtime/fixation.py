@@ -26,6 +26,7 @@ def score_fixation_responses(
     fixation_target_onsets: Sequence[FixationTargetOnsetRecord] = (),
     refresh_hz: float | None = None,
     completed_frames: int | None = None,
+    scoring_enabled: bool = True,
 ) -> tuple[list[FixationResponseRecord], list[ResponseRecord]]:
     """Score responses against actual target times, with a frame-only fallback.
 
@@ -40,6 +41,15 @@ def score_fixation_responses(
         for event in fixation_events
         if completed_frames is None or event.start_frame < completed_frames
     ]
+    if not scoring_enabled:
+        return [
+            FixationResponseRecord(
+                event_index=event.event_index, start_frame=event.start_frame,
+                duration_frames=event.duration_frames, responded=False,
+                cue=event.cue, outcome="unscored",
+            )
+            for event in attempted_events if event.cue is not None
+        ], list(response_log)
     ordered_events = sorted(
         attempted_events,
         key=lambda item: (item.start_frame, item.event_index),
@@ -75,13 +85,15 @@ def score_fixation_responses(
     matched_response_indices: dict[int, int] = {}
     matched_event_indices: set[int] = set()
 
+    # Adjacent timestamp windows can overlap slightly due to flip jitter. A new
+    # bar onset owns subsequent presses, even if the previous target was missed.
+    peripheral = bool(ordered_events and ordered_events[0].cue is not None)
+    matching_order = ordered_events[::-1] if peripheral else ordered_events
     for response_index in response_indices:
         response = ordered_responses[response_index]
         if response.key != response_key:
             continue
-        for event in ordered_events:
-            if event.event_index in matched_event_indices:
-                continue
+        for event in matching_order:
             if onset_lookup is not None:
                 assert response.time_s is not None
                 assert response_window_s is not None
@@ -91,6 +103,10 @@ def score_fixation_responses(
                 window_end_frame = event.start_frame + response_window_frames
                 matches = event.start_frame <= response.frame_index < window_end_frame
             if matches:
+                if event.event_index in matched_event_indices:
+                    if peripheral:
+                        break
+                    continue
                 matched_response_indices[response_index] = event.event_index
                 matched_event_indices.add(event.event_index)
                 break
@@ -106,6 +122,10 @@ def score_fixation_responses(
             onset_lookup[event.event_index].time_s if onset_lookup is not None else None
         )
         if matched_index is None:
+            incomplete = (
+                event.cue is not None and completed_frames is not None
+                and event.start_frame + response_window_frames > completed_frames
+            )
             fixation_results.append(
                 FixationResponseRecord(
                     event_index=event.event_index,
@@ -113,7 +133,10 @@ def score_fixation_responses(
                     duration_frames=event.duration_frames,
                     responded=False,
                     target_onset_time_s=target_onset_time_s,
-                    outcome="miss",
+                    cue=event.cue,
+                    outcome="unscored" if incomplete else (
+                        "miss" if event.is_target else "correct_rejection"
+                    ),
                 )
             )
             continue
@@ -141,7 +164,8 @@ def score_fixation_responses(
                 target_onset_time_s=target_onset_time_s,
                 rt_frames=rt_frames,
                 rt_s=rt_s,
-                outcome="hit",
+                cue=event.cue,
+                outcome="hit" if event.is_target else "false_alarm",
             )
         )
 
@@ -164,7 +188,8 @@ def score_fixation_responses(
         else:
             rt_frames = None
             rt_s = None
-        is_false_alarm = matched_event_index is None and response.key == response_key
+        hit = matched_event is not None and matched_event.is_target
+        is_false_alarm = not hit and response.key == response_key
         scored_responses.append(
             response.model_copy(
                 update={
@@ -172,11 +197,10 @@ def score_fixation_responses(
                     "matched_event_index": matched_event_index,
                     "rt_frames": rt_frames,
                     "rt_s": rt_s,
-                    "correct": (matched_event_index is not None)
-                    if response.key == response_key
-                    else None,
+                    "cue": matched_event.cue if matched_event else None,
+                    "correct": hit if response.key == response_key else None,
                     "outcome": "hit"
-                    if matched_event_index is not None
+                    if hit
                     else ("false_alarm" if is_false_alarm else None),
                 }
             )
@@ -230,9 +254,9 @@ def build_fixation_task_summary(
 ) -> FixationTaskSummary:
     """Aggregate condition-level fixation-task metrics for feedback and export."""
 
-    total_targets = len(fixation_results)
     hit_count = sum(1 for event in fixation_results if event.outcome == "hit")
-    miss_count = total_targets - hit_count
+    miss_count = sum(1 for event in fixation_results if event.outcome == "miss")
+    total_targets = hit_count + miss_count
     false_alarm_count = sum(1 for response in scored_responses if response.outcome == "false_alarm")
     accuracy_percent = (hit_count / total_targets * 100.0) if total_targets > 0 else 0.0
     hit_rt_ms: list[float] = []

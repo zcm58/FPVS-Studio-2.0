@@ -478,7 +478,8 @@ class AppSettingsDialog(QDialog):
                 "For this app session only. Starts off each time FPVS Studio opens. "
                 "Uses logged null-trigger output, skips the recording reminder, "
                 f"{refresh_policy}, and replaces participant "
-                "collection with an explicit test-launch acknowledgement. Fullscreen "
+                "collection with an explicit test-launch acknowledgement. To try the "
+                "questionnaire, open Setup > Demographics. Fullscreen "
                 "presentation remains enabled, along with compiled timing validation and "
                 "runtime timing QC."
             )

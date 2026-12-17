@@ -114,7 +114,8 @@ def test_markers_cannot_collide_with_condition_or_automatic_catch_codes(tmp_path
         project.conditions[0].trigger_code = 60
     else:
         project.conditions[0].trigger_code = {"mask": 56, "catch_slot": 57}[collision]
-    with pytest.raises(CompileError, match="condition-start and automatic catch"):
+    message = "Trigger code 60" if collision == "target" else "condition-start and automatic catch"
+    with pytest.raises(CompileError, match=message):
         compile_run_spec(project, project_root=tmp_path, refresh_hz=60, condition_id="color-1")
     assert any("condition-start and automatic catch" in issue.message
                for issue in validate_project(project, refresh_hz=60).issues)

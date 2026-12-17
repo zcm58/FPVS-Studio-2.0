@@ -47,6 +47,7 @@ from fpvs_studio.gui.components import (
     widget_animation_duration,
 )
 from fpvs_studio.gui.document import DocumentError, ProjectDocument
+from fpvs_studio.gui.fixation_settings_page import fixation_name
 from fpvs_studio.gui.window_helpers import (
     LauncherReadinessReport,
     _launcher_readiness_report,
@@ -377,7 +378,9 @@ class HomePage(QWidget):
         self.block_count_label = self._add_metric(
             metrics_layout, 1, "Blocks", self.block_count_value
         )
-        self._add_metric(metrics_layout, 2, "Fixation Cross", self.fixation_task_value)
+        self.fixation_heading = self._add_metric(
+            metrics_layout, 2, "Fixation Cross", self.fixation_task_value,
+        )
         self._add_metric(metrics_layout, 3, "Accuracy Tracking", self.accuracy_task_value)
         for column in range(4):
             metrics_layout.setColumnStretch(column, 1)
@@ -613,6 +616,9 @@ class HomePage(QWidget):
         self.block_count_value.setToolTip(
             f"{session_settings.block_count} bursts per SOA, in randomized order."
             if burst_mode else "Total separate condition presentations." if ordinary else ""
+        )
+        self.fixation_heading.setText(
+            fixation_name(fixation_settings) if fixation_settings.peripheral else "Fixation Cross"
         )
         self.fixation_task_value.setText("Enabled" if fixation_settings.enabled else "Disabled")
         recall_enabled = any(

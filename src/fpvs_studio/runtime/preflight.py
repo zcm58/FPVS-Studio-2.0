@@ -451,6 +451,10 @@ def _validate_stimulus_payloads(run_spec: RunSpec) -> None:
 
 
 def _validate_fixation_timing(run_spec: RunSpec) -> None:
+    try:
+        run_spec.validate_fixation_cues()
+    except ValueError as exc:
+        raise PreflightError(f"Invalid fixation schedule. {exc}") from exc
     previous_end_frame = -1
     ordered_events = sorted(run_spec.fixation_events, key=lambda item: item.event_index)
     for expected_index, event in enumerate(ordered_events):
@@ -476,6 +480,12 @@ def _validate_fixation_timing(run_spec: RunSpec) -> None:
             raise PreflightError(
                 "Run preflight failed because fixation events overlap or are out of order."
             )
+        if run_spec.fixation.peripheral and run_spec.fixation.accuracy_task_enabled:
+            event_end_frame = max(
+                event_end_frame, event.start_frame + run_spec.fixation.response_window_frames,
+            )
+            if event_end_frame > run_spec.display.total_frames:
+                raise PreflightError("Fixation response window extends past the end of the run.")
         previous_end_frame = event_end_frame
 
 
@@ -746,6 +756,7 @@ def _preflight_run_spec(
     engine: PresentationEngine,
     runtime_options: Mapping[str, object] | None,
     decode_image_assets: bool,
+    session_codes: dict[int, str] | None = None,
 ) -> None:
     if isinstance(run_spec.attentional_blink, AttentionalBlinkRunSpec):
         raise PreflightError(RETIRED_IMAGE_PAIR_MESSAGE)
@@ -779,7 +790,7 @@ def _preflight_run_spec(
     _validate_fixation_timing(run_spec)
     _validate_trigger_timing(run_spec)
     try:
-        validate_recording_trigger_schedule(run_spec, runtime_options)
+        validate_recording_trigger_schedule(run_spec, runtime_options, session_codes=session_codes)
     except RecordingConfigurationError as exc:
         raise PreflightError(str(exc)) from exc
     display_report = engine.validate_run_spec(run_spec)
@@ -828,10 +839,12 @@ def preflight_session_plan(
             raise PreflightError(f"Session randomization provenance is invalid: {exc}") from exc
     _validate_session_presentation_identity(session_plan)
     project_paths = ProjectPathResolver(project_root)
+    session_codes: dict[int, str] = {}
     for entry in ordered_entries:
         _preflight_run_spec(
             project_paths,
             entry.run_spec,
+            session_codes=session_codes,
             engine=engine,
             runtime_options=runtime_options,
             decode_image_assets=decode_image_assets,

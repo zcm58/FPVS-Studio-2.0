@@ -149,8 +149,8 @@ def test_review_color_changes_follow_the_active_count_mode_without_accuracy(qtbo
     qtbot.addWidget(wizard)
     for enabled, mode, fixed, maximum, expected in (
         (True, "fixed", 0, 2, "Off"),
-        (True, "fixed", 1, 2, "On"),
-        (True, "randomized", 0, 2, "On"),
+        (True, "fixed", 1, 2, "1 per condition"),
+        (True, "randomized", 0, 2, "0–2 per condition"),
         (True, "randomized", 1, 0, "Off"),
         (False, "fixed", 1, 2, "Off"),
     ):

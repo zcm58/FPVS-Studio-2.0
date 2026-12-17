@@ -156,6 +156,7 @@ def test_session_plan_reshuffles_images_each_time_condition_is_shown(
     sample_project.settings.session.block_count = 2
     sample_project.conditions.append(sample_project.conditions[0].model_copy(update={
         "condition_id": "separator", "name": "Separator", "order_index": 1,
+        "trigger_code": 2,
     }))
 
     session_plan = compile_session_plan(

@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLayout,
     QLineEdit,
     QListWidgetItem,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -516,8 +517,11 @@ class DemographicsSetupStep(QWidget):
         workspace.setRowStretch(1, 1)
         tools = QFrame(self)
         tools.setObjectName("demographics_toolbar")
-        toolbar = QHBoxLayout(tools)
-        toolbar.setContentsMargins(14, 10, 14, 10)
+        header = QVBoxLayout(tools)
+        header.setContentsMargins(14, 10, 14, 10)
+        header.setSpacing(8)
+        toolbar = QHBoxLayout()
+        header.addLayout(toolbar)
         toolbar.setSpacing(8)
         self.add_button = QPushButton("Add question", self)
         mark_primary_action(self.add_button)
@@ -538,6 +542,24 @@ class DemographicsSetupStep(QWidget):
         self.discard_button.clicked.connect(self._discard_draft)
         self.restore_defaults_button.clicked.connect(self._restore_defaults)
         self.preview_button.clicked.connect(self._preview)
+        test_row = QHBoxLayout()
+        test_row.setSpacing(16)
+        note = QLabel("Test Mode skips demographics by default.", tools)
+        mark_text_role(note, "supporting")
+        test_row.addWidget(note)
+        self.test_demographics_checkbox = QCheckBox("Show on every test launch", tools)
+        self.test_demographics_checkbox.setObjectName("show_test_demographics")
+        self.test_demographics_checkbox.setAccessibleName(
+            "Show demographics on every Test Mode launch"
+        )
+        self.test_demographics_checkbox.setToolTip(
+            "Applies to all projects on this computer. Enable Test Mode separately in Settings."
+        )
+        self.test_demographics_checkbox.setChecked(document.show_test_demographics)
+        self.test_demographics_checkbox.toggled.connect(self._set_test_demographics)
+        test_row.addWidget(self.test_demographics_checkbox)
+        test_row.addStretch()
+        header.addLayout(test_row)
         workspace.addWidget(tools, 0, 0, 1, 3)
 
         outline = QFrame(self)
@@ -762,6 +784,18 @@ class DemographicsSetupStep(QWidget):
                 self.preview.refresh()
                 return None
         return questions
+
+    def _set_test_demographics(self, enabled: bool) -> None:
+        save = self._document.save_test_demographics_preference
+        if save is not None:
+            try:
+                save(enabled)
+            except OSError as error:
+                with QSignalBlocker(self.test_demographics_checkbox):
+                    self.test_demographics_checkbox.setChecked(self._document.show_test_demographics)
+                QMessageBox.warning(self, "Test Mode", str(error))
+                return
+        self._document.show_test_demographics = enabled
 
     def _preview(self) -> None:
         questions = self._validated_questions()

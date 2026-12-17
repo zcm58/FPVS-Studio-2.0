@@ -42,7 +42,11 @@ from fpvs_studio.core.session_ordering import (
     condition_presentation_counts,
     session_presentation_count,
 )
-from fpvs_studio.core.trigger_codes import reserved_assignments, reserved_code_message
+from fpvs_studio.core.trigger_codes import (
+    reserved_assignments,
+    reserved_code_message,
+    start_code_conflicts,
+)
 from fpvs_studio.core.validation import condition_fixation_guidance
 from fpvs_studio.gui.assets_pages import AssetsPage
 from fpvs_studio.gui.attentional_blink_character_size import AttentionalBlinkCharacterSizeEditor
@@ -69,6 +73,7 @@ from fpvs_studio.gui.demographics_setup_step import DemographicsSetupStep
 from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_stimuli import condition_image_set_requires_normalization
+from fpvs_studio.gui.fixation_settings_page import fixation_review
 from fpvs_studio.gui.image_normalization_dialog import ImageNormalizationDialog
 from fpvs_studio.gui.presentation_settings_dialog import presentation_defaults_summary
 from fpvs_studio.gui.project_overview_page import ProjectOverviewEditor
@@ -1395,7 +1400,12 @@ class SetupWizardPage(QWidget):
             fixation.target_count_max if fixation.target_count_mode == "randomized"
             else fixation.color_changes_per_condition
         )
-        color_changes = fixation.enabled and max_changes > 0
+        count = str(max_changes)
+        if fixation.target_count_mode == "randomized" and fixation.target_count_min != max_changes:
+            count = f"{fixation.target_count_min}–{max_changes}"
+        color_changes = (
+            f"{count} per condition" if fixation.enabled and max_changes > 0 else "Off"
+        )
         default_lead_in = project.settings.presentation.pre_stream_fixation_seconds
         modes = sorted({_timing_template_label(item.duty_cycle_mode) for item in conditions})
         mode_summary = modes[0] if len(modes) == 1 else f"Mixed presentation ({len(modes)} modes)"
@@ -1435,7 +1445,7 @@ class SetupWizardPage(QWidget):
             else "Off"
         )
         if tutorial == "On" and fixation.tutorial:
-            tutorial = fixation.tutorial.summary()
+            tutorial = fixation.tutorial.summary(include_cross=fixation.peripheral is None)
         if conditions and all(condition.special_condition for condition in conditions):
             tutorial = "Off (detection only)"
         if masking_project:
@@ -1475,11 +1485,15 @@ class SetupWizardPage(QWidget):
                 "new": "new for each participant",
                 "sequential": "sequential (filename or list order)",
             }
+            fixation_order = (
+                "Fixation timing and patterns" if fixation.peripheral
+                else "Fixation cross color change timing"
+            )
             seed_summary = tuple(
                 f"{label}: {order_descriptions[getattr(reuse_modes, domain)]}"
                 for domain, label in (("stimulus", "Image / word order"),
                                       ("condition_order", "Condition order"),
-                                      ("fixation", "Fixation cross color change timing"))
+                                      ("fixation", fixation_order))
             )
             if session.saved_condition_order is not None:
                 if reuse_modes.condition_order == "fixed":
@@ -1547,11 +1561,15 @@ class SetupWizardPage(QWidget):
                 "Fixation and Response",
                 (
                     (
-                        f"Color changes: {'On' if color_changes else 'Off'} · "
+                        f"Color changes: {color_changes} · "
                         f"default lead-in {default_lead_in:g} s"
                         if fixation.show_cross else
                         f"Fixation cross: Off · blank lead-in {default_lead_in:g} s"
                     ),
+                    *((fixation_review(fixation),)
+                      if fixation.peripheral and fixation.show_cross and not masking_project
+                      and (not conditions or any(not c.special_condition for c in conditions))
+                      else ()),
                     response,
                 ),
             ),
@@ -1675,6 +1693,8 @@ class SetupWizardPage(QWidget):
         if conflicts := reserved_assignments(self._document.project):
             field, code = next(iter(conflicts.items()))
             return reserved_code_message(code, field)
+        if shared := start_code_conflicts(self._document.project):
+            return next(iter(shared.values()))
         missing = _first_missing_sources(self._document, conditions)
         for condition in conditions:
             masking = condition_masking(self._document.project, condition)

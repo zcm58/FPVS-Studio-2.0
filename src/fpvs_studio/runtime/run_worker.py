@@ -24,6 +24,7 @@ from fpvs_studio.core.execution import (
     SessionExecutionSummary,
     TriggerRecord,
 )
+from fpvs_studio.core.models import FixationCue, FixationRegion, PeripheralFixation
 from fpvs_studio.core.run_spec import AttentionalBlinkStreamRunSpec, RunSpec
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskResponseRecord
@@ -389,8 +390,11 @@ class RuntimeWorker:
             execution_id=recovery.execution_id,
         )
         try:
+            session_codes: dict[int, str] = {}
             for entry in session_plan.ordered_entries():
-                validate_recording_trigger_schedule(entry.run_spec, runtime_options)
+                validate_recording_trigger_schedule(
+                    entry.run_spec, runtime_options, session_codes=session_codes,
+                )
             trigger_backend, trigger_warnings = _build_and_connect_trigger_backend(runtime_options)
         except Exception as exc:
             _finish_acquisition_after_error(acquisition, exc)
@@ -568,7 +572,8 @@ class RuntimeWorker:
             if ordered_entries:
                 _validate_configured_display_resolution(self._engine, ordered_entries[0].run_spec)
                 tutorial_spec = next(
-                    (e.run_spec for e in ordered_entries if e.run_spec.detection is None),
+                    (e.run_spec for e in ordered_entries
+                     if e.run_spec.fixation.participant_tutorial_enabled),
                     ordered_entries[0].run_spec,
                 )
                 link = session_plan.continuation
@@ -1138,6 +1143,9 @@ class RuntimeWorker:
                 fixation_target_onsets=run_summary.fixation_target_onsets,
                 refresh_hz=run_spec.display.refresh_hz,
                 completed_frames=run_summary.completed_frames,
+                scoring_enabled=(
+                    run_spec.fixation.peripheral is None or run_spec.fixation.accuracy_task_enabled
+                ),
             )
         if run_spec.fixation.accuracy_task_enabled and fixation_task_summary is None:
             fixation_task_summary = build_fixation_task_summary(
@@ -1247,7 +1255,7 @@ class RuntimeWorker:
             return _TutorialOutcome()
 
         settings = fixation.tutorial
-        if settings and settings.cross:
+        if settings and settings.cross and fixation.peripheral is None:
             fixation = fixation.model_copy(update=settings.cross.model_dump())
             run_spec = run_spec.model_copy(update={"fixation": fixation})
         rounds = settings.rounds if settings else 1
@@ -1267,9 +1275,14 @@ class RuntimeWorker:
         fixation = run_spec.fixation
         settings = fixation.tutorial
         response_key_label = _format_key_label(fixation.response_key)
+        task = fixation.peripheral
+        instructions = _peripheral_instructions(task, response_key_label) if task else ""
+        practice = _practice_cues(task) if task else ()
         aborted = self._engine.show_transition_screen(
             heading="Participant tutorial",
             body=(
+                ((settings.instructions + "\n\n" if settings and settings.instructions else "")
+                 + instructions) if task else
                 f"{settings.instructions}\n\n"
                 f"Press {response_key_label} when the cross changes colors."
                 if settings and settings.instructions else
@@ -1289,16 +1302,22 @@ class RuntimeWorker:
         miss_count = 0
         hit_rts: list[float] = []
         while total_hit_count < _TUTORIAL_REQUIRED_SUCCESSES:
-            result = self._engine.run_fixation_tutorial_attempt(
-                run_spec,
-                target_delay_seconds=_TUTORIAL_TARGET_DELAY_SECONDS,
-            )
+            cue = practice[total_hit_count] if practice else None
+            if cue is None:
+                result = self._engine.run_fixation_tutorial_attempt(
+                    run_spec, target_delay_seconds=_TUTORIAL_TARGET_DELAY_SECONDS,
+                )
+            else:
+                result = self._engine.run_fixation_tutorial_attempt(
+                    run_spec, target_delay_seconds=_TUTORIAL_TARGET_DELAY_SECONDS, practice_cue=cue,
+                )
             attempt_count += 1
             if result.aborted:
                 return _TutorialOutcome(aborted=True)
-            if result.hit:
+            should_press = cue is None or cue.role == "target"
+            if result.hit == should_press:
                 total_hit_count += 1
-                if result.reaction_time_s is not None:
+                if result.hit and result.reaction_time_s is not None:
                     hit_rts.append(result.reaction_time_s)
                 if total_hit_count < _TUTORIAL_REQUIRED_SUCCESSES:
                     prompt = (
@@ -1307,6 +1326,9 @@ class RuntimeWorker:
                         else "Great! Let's practice one more time." if more
                         else "Great! Let's practice one more time, then we'll start the experiment."
                     )
+                    if cue is not None:
+                        prompt = ("Correct. You responded to a target." if should_press else
+                                  "Correct. You waited through a distractor.")
                     if self._engine.show_transition_screen(
                         heading=prompt,
                         body=None,
@@ -1319,14 +1341,14 @@ class RuntimeWorker:
 
             miss_count += 1
             if miss_count == _TUTORIAL_REMINDER_MISS_THRESHOLD:
-                if self._show_tutorial_reminder(response_key_label):
+                if self._show_tutorial_reminder(response_key_label, instructions):
                     return _TutorialOutcome(aborted=True)
                 continue
             if miss_count == _TUTORIAL_RESEARCHER_CHECK_MISS_THRESHOLD:
                 if self._show_tutorial_researcher_check():
                     return _TutorialOutcome(aborted=True)
                 return _TutorialOutcome(warnings=(_TUTORIAL_INCOMPLETE_WARNING,))
-            if self._show_tutorial_miss_cooldown():
+            if self._show_tutorial_miss_cooldown(instructions, should_press):
                 return _TutorialOutcome(aborted=True)
 
         accuracy_percent = (total_hit_count / attempt_count) * 100.0
@@ -1360,17 +1382,20 @@ class RuntimeWorker:
             return _TutorialOutcome(aborted=True)
         return _TutorialOutcome()
 
-    def _show_tutorial_miss_cooldown(self) -> bool:
+    def _show_tutorial_miss_cooldown(self, instructions: str, should_press: bool) -> bool:
+        heading = "Please press the response key when you see the cross change colors."
+        if instructions:
+            heading = "That was a target." if should_press else "That was a distractor."
         return self._engine.show_transition_screen(
-            heading="Please press the response key when you see the cross change colors.",
-            body=None,
+            heading=heading,
+            body=instructions or None,
             countdown_seconds=_TUTORIAL_MISS_COOLDOWN_SECONDS,
             continue_key=None,
             continue_prompt=None,
         )
 
-    def _show_tutorial_reminder(self, response_key_label: str) -> bool:
-        body = (
+    def _show_tutorial_reminder(self, response_key_label: str, instructions: str) -> bool:
+        body = instructions or (
             "Please keep your eyes on the cross in the center of the screen.\n\n"
             f"When the cross changes colors, press {response_key_label} as quickly as you can.\n\n"
             "Only press when the center cross changes colors.\n\n"
@@ -1433,7 +1458,11 @@ class RuntimeWorker:
             return False
         return self._engine.show_condition_feedback_screen(
             heading="Condition complete.",
-            body=_format_condition_feedback(summary, previous_summary=previous_summary),
+            body=_format_condition_feedback(
+                summary, previous_summary=previous_summary,
+                selective=bool(run_spec.fixation.peripheral
+                               and run_spec.fixation.peripheral.rule != "any"),
+            ),
             continue_key="space",
         )
 
@@ -1866,6 +1895,30 @@ def _last_task_id(responses: tuple[TaskResponseRecord, ...]) -> str | None:
     return responses[-1].task_id if responses else None
 
 
+def _practice_cues(task: PeripheralFixation) -> tuple[FixationCue, ...]:
+    if not task.sides:
+        return (task.cue_for("border"),) * _TUTORIAL_REQUIRED_SUCCESSES
+    first, second = task.sides
+    patterns: tuple[FixationRegion, ...] = (
+        ("both", first, second) if task.rule == "both" else (first, "both", second)
+    )
+    return tuple(task.cue_for(region) for region in patterns)
+
+
+def _peripheral_instructions(task: PeripheralFixation, key: str) -> str:
+    if task.layout == "border":
+        return f"Watch the border around the screen. Press {key} when it changes color."
+    location = "left and right" if task.layout == "vertical_bars" else "top and bottom"
+    watch = f"Watch the bars at the {location} of the screen.\n\n"
+    if task.rule == "both":
+        return watch + (f"Press {key} only when both bars change color together. "
+                        "If just one changes, wait.")
+    if task.rule == "single":
+        return watch + (f"Press {key} when exactly one bar changes color. "
+                        "If both change together, wait.")
+    return watch + f"Press {key} whenever one or both bars change color."
+
+
 def _format_key_label(key: str) -> str:
     normalized = key.strip().lower()
     if normalized == "space":
@@ -1883,8 +1936,11 @@ def _format_condition_feedback(
     summary: FixationTaskSummary,
     *,
     previous_summary: FixationTaskSummary | None = None,
+    selective: bool = False,
 ) -> str:
     target_label = "color change" if summary.total_targets == 1 else "color changes"
+    if selective:
+        target_label = "target" if summary.total_targets == 1 else "targets"
     detected_line = (
         f"You successfully detected {summary.hit_count}/{summary.total_targets} {target_label}."
         if summary.total_targets > 0
@@ -1904,6 +1960,9 @@ def _format_condition_feedback(
             else f"You made {summary.false_alarm_count} extra responses outside a color change."
         )
     )
+    if selective:
+        count = summary.false_alarm_count
+        false_alarm_line = f"You made {count} false alarm{'s' if count != 1 else ''}."
     lines = [detected_line, mean_rt_line, false_alarm_line]
     comparison_line = _format_condition_feedback_comparison(summary, previous_summary)
     if comparison_line is not None:

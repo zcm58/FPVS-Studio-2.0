@@ -69,6 +69,58 @@ def reserved_assignments(project: ProjectFile) -> dict[str, int]:
     return conflicts
 
 
+def _start_code_owners(project: ProjectFile) -> dict[int, dict[str, str]]:
+    from fpvs_studio.core.masking import condition_masking
+
+    owners: dict[int, dict[str, str]] = {}
+    for condition in project.conditions:
+        starts = owners.setdefault(condition.trigger_code, {})
+        starts[f"condition:{condition.condition_id}"] = condition.name
+        # Each masking variant exports one automatic catch start, even when
+        # several conditions supply its SOAs and optional events are off.
+        if project.condition_modifiers:
+            masking = condition_masking(project, condition)
+            if masking is not None and masking.catch_trial is not None:
+                catches = owners.setdefault(masking.catch_trial.trigger_code, {})
+                catches[f"catch:{masking.variant}"] = f"{masking.variant.capitalize()} catch"
+    return owners
+
+
+def start_code_conflicts(
+    project: ProjectFile, previous: ProjectFile | None = None,
+) -> dict[int, str]:
+    """Find ambiguous starts without requiring an old study to be repaired in one edit."""
+    oddball = project.settings.triggers.oddball_trigger_code
+    # Malformed codes (notably True, which compares equal to 1) have their own
+    # type error. Do not misreport one as a shared number.
+    conflicts: dict[int, str] = {}
+    old = None
+    for code, owners in _start_code_owners(project).items():
+        shares_oddball = type(oddball) is int and code == oddball
+        if len(owners) == 1 and not shares_oddball:
+            continue
+        if previous is not None:
+            if old is None:
+                old = _start_code_owners(previous)
+            if owners.keys() <= old.get(code, {}).keys() and (
+                not shares_oddball or previous.settings.triggers.oddball_trigger_code == code
+            ):
+                continue
+        labels = [f"“{name}”" for name in owners.values()]
+        if shares_oddball:
+            labels.append("oddball onset")
+        names = ", ".join(labels[:-1]) + " and " + labels[-1]
+        if any(key.startswith("catch:") for key in owners):
+            advice = (
+                "Use a distinct catch trigger code for each variant, separate from "
+                "ordinary condition markers and oddball onset."
+            )
+        else:
+            advice = "Choose a start code distinct from other conditions and oddball onset."
+        conflicts[code] = f"Trigger code {code} is shared by {names}. {advice}"
+    return conflicts
+
+
 def require_available_codes(project: ProjectFile, previous: ProjectFile | None = None) -> None:
     conflicts = reserved_assignments(project)
     if conflicts and previous is not None:
@@ -80,6 +132,8 @@ def require_available_codes(project: ProjectFile, previous: ProjectFile | None =
     if conflicts:
         fields = ", ".join(f"{name} ({code})" for name, code in conflicts.items())
         raise ValueError(f"{RESERVED_CODE_MESSAGE} Change these assignments: {fields}.")
+    if shared := start_code_conflicts(project, previous):
+        raise ValueError(next(iter(shared.values())))
 
 
 def validate_event_trigger_code(code: object, *, label: str = "trigger") -> int:

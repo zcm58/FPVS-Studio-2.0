@@ -43,7 +43,8 @@ Use ID 0, Pilot off, EEG output disabled. Do not use these runs as EEG evidence.
   an untimed prompt and use the displayed keyboard shortcut for the rest
   of that visit. Check the warning after playback. Relaunch unplugged to
   check **Use keyboard** and Cancel. Reconnect and test again.
-- [ ] Complete practice with **F** for the red targets. Confirm the large
+- [ ] In the supplied **Navigation** study, press **Space** for the red
+  targets. If you changed the response key, follow the key prompt. Confirm the large
   white practice cross and press **R** after three hits. Complete practice
   again, then continue. Confirm the experiment returns to its own cross.
   Continue should neither score a hit nor shorten a stream.

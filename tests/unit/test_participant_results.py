@@ -893,3 +893,30 @@ def test_longer_appended_answers_refit_columns_and_wrapped_rows(tmp_path, result
         assert len(after.sheetnames) == 7
     finally:
         after.close()
+
+
+def test_bar_distractor_is_linked_once_in_rebuilt_workbook(tmp_path, results):
+    from fpvs_studio.core.models import PeripheralFixation
+
+    plan, summary = results
+    run = summary.run_results[0]
+    task = PeripheralFixation(layout="vertical_bars", rule="both")
+    first = task.cue_for("left")
+    run.fixation_responses[0] = run.fixation_responses[0].model_copy(update={
+        "cue": first, "outcome": "false_alarm",
+    })
+    run.response_log[0] = run.response_log[0].model_copy(update={
+        "cue": first, "outcome": "false_alarm", "correct": False,
+    })
+    run.fixation_responses[1] = run.fixation_responses[1].model_copy(update={
+        "cue": task.cue_for("both"),
+    })
+    capture_participant_results(tmp_path, plan, summary)
+    workbook = _workbook(tmp_path, [_history(plan, summary)])
+    rows = _rows(workbook, "Fixation Responses")
+    assert [(row["Row Type"], row["Outcome"]) for row in rows] == [
+        ("Distractor (left)", "false_alarm"), ("Target (both)", "miss"),
+        ("Unmatched response", "false_alarm"),
+    ]
+    assert rows[0]["Event Index"] == 0 and rows[0]["Key"] == "space"
+    assert rows[0]["Reaction Time (s)"] == 0.167

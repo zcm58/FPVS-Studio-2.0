@@ -4405,3 +4405,62 @@ def test_detection_in_session(
             rows = list(csv.DictReader(f))
         assert len(rows) == 3 and rows[0]["visit"] == "1"
         assert rows[0]["session"] == plan.session_id
+
+
+@pytest.mark.parametrize(("layout", "region", "changed"), [
+    ("vertical_bars", "left", (True, False)),
+    ("vertical_bars", "right", (False, True)),
+    ("horizontal_bars", "top", (True, False)),
+    ("horizontal_bars", "bottom", (False, True)),
+    ("vertical_bars", "both", (True, True)),
+    ("horizontal_bars", "both", (True, True)),
+    ("border", "border", (True, True, True, True)),
+])
+def test_peripheral_colors_share_the_existing_flip_and_marker(
+    monkeypatch, sample_project, sample_project_root, layout, region, changed,
+):
+    from fpvs_studio.core.models import PeripheralFixation
+
+    spec = _two_event_run_spec(sample_project, sample_project_root, duplicate_image=True)
+    task = PeripheralFixation(layout=layout, thickness_px=18)
+    spec.fixation.peripheral = task
+    spec.fixation_events = [
+        FixationEvent(event_index=0, start_frame=1, duration_frames=1, cue=task.cue_for(region)),
+    ]
+    spec.fixation.realized_target_count = 1
+    spec.trigger_events = [TriggerEvent(frame_index=1, code=55, label="oddball_onset")]
+    captures = {}
+    fake = _build_fake_psychopy(captures, flip_times=[0.1, 0.2, 0.3])
+    frames = {}
+    created = []
+
+    class Rect:
+        def __init__(self, window, **kwargs):
+            assert window._flip_index == 0
+            created.append(kwargs)
+            self.window = window
+            self.kwargs = kwargs
+
+        def draw(self):
+            frames.setdefault(self.window._flip_index, []).append(self.kwargs["fillColor"])
+
+    fake.visual.Rect = Rect
+    engine = PsychoPyEngine()
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+    backend = _RecordingTriggerBackend()
+    try:
+        result = engine.run_condition(
+            spec, sample_project_root, trigger_backend=backend,
+            runtime_options={"experiment_test_mode": True, "timing_warmup_frames": 0},
+        )
+    finally:
+        engine.close_session()
+    assert len(created) == 2 * len(changed)
+    assert all(item["units"] == "pix" and item["lineColor"] is None for item in created)
+    assert frames[0][-len(changed):] == [spec.fixation.default_color] * len(changed)
+    assert frames[1] == [
+        spec.fixation.target_color if active else spec.fixation.default_color for active in changed
+    ]
+    assert result.fixation_target_onsets[0].time_s == pytest.approx(0.2)
+    assert backend.records[0]["time_s"] == pytest.approx(0.2)
+    assert result.completed_frames == 2

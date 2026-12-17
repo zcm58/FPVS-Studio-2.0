@@ -305,7 +305,7 @@ The PsychoPy implementation:
   mirrors/rotation, word height/color/position, and native rectangular image geometry
 - performs `cover` cropping centrally in memory during preparation without creating
   derived files
-- renders the compiled default-color fixation cross for the exact pre-stream lead-in
+- renders the selected fixation layout in its default color for the exact pre-stream lead-in
   frame count, emits no trigger or task response during that phase, then resets the run
   clock before stream frame zero
 - compiles stimulus/fixation draw calls and trigger/onset lookup before frame zero, then
@@ -313,8 +313,8 @@ The PsychoPy implementation:
 - derives the core-defined sinusoidal contrast samples once from the compiled frame
   count, then applies them through preselected image operations; 4, 5, 6, and other
   base rates use their resolved cycle lengths without a nominal-frequency lookup
-- draws one of two pre-created fixation stimuli continuously on compiled `FixationEvent`
-  windows; the secondary task never changes the FPVS or trigger schedule
+- selects a prepared cross or set of edge rectangles for each compiled `FixationEvent`
+  window. Every part of a simultaneous change shares a flip and the existing marker schedule
 - when compiled `fixation.show_cross` is false, creates and draws no fixation stimuli,
   including cache priming, lead-in and terminal offset; any lead-in duration remains
   a blank interval, and stimulus/target/trigger timing is unchanged
@@ -370,6 +370,11 @@ uses saved recording settings. Digit `0` is a manual idle write.
 - the `oddball_onset` marker code is locked to `55`; a nonstandard oddball marker code
   is only valid when the project or `.fpvsconfig` explicitly records
   `allow_nonstandard_oddball_trigger_code=true` in response to user direction
+- Session preflight and the runtime worker check the frozen marker assignments
+  across runs before opening the trigger backend. Repeats of the same condition
+  and automatic catches sampled from different sources are allowed. Conflicting
+  starts, a start that disagrees with the compiled code, or a code used for
+  different event roles stop launch. Validation adds no work to frame callbacks.
 - normal GUI launches resolve an explicit project recording selection before the
   injected computer default. With BioSemi selected, serial output remains enabled regardless of legacy
   project `triggers.enabled` or `triggers.backend` values; the project port and baudrate
@@ -1152,7 +1157,7 @@ condition by frame instead; it never mixes timestamp and frame scoring within a 
 
 Runtime then scores them against compiled `FixationEvent` windows and exports:
 
-- one fixation-event log with hit/miss outcomes
+- one fixation-event log with target and, where scheduled, distractor outcomes
 - one raw/scored response log with hit/false-alarm classification
 - one condition-level fixation summary (targets, hits, misses, false alarms,
   accuracy %, mean RT)
@@ -1164,7 +1169,7 @@ That keeps the scoring logic testable without requiring PsychoPy.
 
 Scoring semantics for the fixation accuracy task:
 
-- response key: `space`
+- the response key defaults to `space`
 - `escape` is reserved for participant/operator abort and is rejected as a response key
 - The default response window starts at target onset and requests one second.
   Studio rounds up to whole frames at the configured refresh rate. At 60.02 Hz
@@ -1176,17 +1181,28 @@ Scoring semantics for the fixation accuracy task:
   falls back to legacy frame scoring rather than mixing time bases
 - `fixation_rt_scoring_source` is `hardware_timestamp`, `frame_fallback`, or
   `not_applicable` for a condition; session-level metadata may be `mixed`
-- first valid response in-window counts as the target hit
-- responses outside open windows are false alarms
+- a target gets a `hit` or `miss`. A distractor gets a `false_alarm` for a
+  response or a `correct_rejection` when the participant withholds. Neither
+  distractor outcome contributes to the hit-rate denominator. A peripheral
+  event is `unscored` if accuracy tracking is disabled or the participant
+  leaves before the end of an unanswered response window. A press already
+  observed retains its outcome.
+- the first task-key press within the window links to the event, including
+  `correct=false` on a distractor. Extra presses and presses outside a window
+  are false alarms. Count false alarms once from the response log.
+- peripheral runs and sessions add `changed_region` and `cue_role` to
+  `fixation_events.csv` and `responses.csv`. JSON stores the cue on both
+  linked records. The Fixation Responses sheet shows the role and region
+  together. Cross-only data retains the original columns.
 - mean RT is computed from hits only
 - the optional tutorial runs before the first condition. Older projects retain
   one round. Configured rounds and optional R repeats reset hits, misses and
   reaction times per round. A researcher override exits the whole tutorial.
   The configured response key, window and accessibility override still apply
-- each tutorial round requires three successful detections. Missed attempts do not
-  reset prior hits
-- after five missed tutorial attempts, runtime shows a participant reminder to watch
-  the center cross and press Space when the cross changes colors
+- each tutorial round requires three correct attempts. Bar practice checks one
+  simultaneous and two single changes. Correctly withholding counts toward
+  practice completion. Only target presses contribute to practice reaction time.
+- after five missed attempts the reminder restates the task and configured key
 - after ten missed tutorial attempts, runtime shows a researcher check screen; the
   researcher can press Space to continue without tutorial completion or Escape to abort,
   and continuing records a session warning
