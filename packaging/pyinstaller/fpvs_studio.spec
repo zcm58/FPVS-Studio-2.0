@@ -152,7 +152,9 @@ a = Analysis(
     # PsychoPy's monitor tools use WXAgg. Automatic discovery also picks up
     # the TkAgg backend used by ImageIO's standalone TIFF viewer.
     hooksconfig={"matplotlib": {"backends": "WXAgg"}},
-    runtime_hooks=[],
+    runtime_hooks=(
+        [str(Path(SPECPATH) / "studio_preview.py")] if "--studio-preview" in sys.argv[1:] else []
+    ),
     excludes=excludedimports,
     noarchive=False,
 )

@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from fpvs_studio import __version__
+from fpvs_studio import APP_NAME, IS_PREVIEW, __version__
 from fpvs_studio.core.condition_template_profiles import desktop_starter_condition_profile
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.library_origin import LibraryProjectOrigin
@@ -98,8 +98,8 @@ if TYPE_CHECKING:
     from fpvs_studio.gui.library_submission_controller import LibrarySubmissionController
     from fpvs_studio.gui.project_update_controller import ProjectUpdateController
 
-_SETTINGS_ORGANIZATION = "FPVS Studio"
-_SETTINGS_APPLICATION = "FPVS Studio"
+_SETTINGS_ORGANIZATION = APP_NAME
+_SETTINGS_APPLICATION = APP_NAME
 _FPVS_ROOT_DIR_KEY = "paths/fpvs_root_dir"
 _DEFAULT_RECORDING_CONFIGURATION_KEY = "recording/default_configuration"
 _RECENT_PROJECT_ROOTS_KEY = "projects/recent_project_roots"
@@ -217,7 +217,7 @@ class StudioController(QObject):
         self._developer_mode = DeveloperMode(self._settings)
         self._fpvs_root_dir: Path | None = None
         self._projects_parent_dir = Path.cwd()
-        self.startup_update_checks_enabled = True
+        self.startup_update_checks_enabled = not IS_PREVIEW
         self._update_lifecycle = update_lifecycle(app)
         self._startup_cache_cleanup_started = False
         self._startup_cache_job: UpdateJob | None = None
@@ -308,7 +308,7 @@ class StudioController(QObject):
     def start_update_cache_housekeeping(self) -> None:
         """Schedule offline, app-cache-only startup work before root-folder onboarding."""
 
-        if not installer_updates_supported():
+        if IS_PREVIEW or not installer_updates_supported():
             return
         if self._startup_cache_cleanup_started or self._update_lifecycle.is_shutting_down:
             return

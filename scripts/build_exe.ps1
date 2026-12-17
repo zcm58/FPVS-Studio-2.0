@@ -1,5 +1,6 @@
 param(
     [switch]$SkipInstall,
+    [switch]$PreRelease,
     [string]$BuildLabel
 )
 
@@ -9,13 +10,21 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "script_helpers.ps1")
 . (Join-Path $PSScriptRoot "build_paths.ps1")
 . (Join-Path $PSScriptRoot "build_environment.ps1")
+$sourceCommit = $null
+$specOptions = @()
+if ($PreRelease) {
+    if ($BuildLabel) { throw 'Preview output is labeled automatically by commit.' }
+    $sourceCommit = & (Join-Path $PSScriptRoot 'assert_installer_preview.ps1')
+    $BuildLabel = "preview-" + $sourceCommit.Substring(0, 12)
+    $specOptions = @('--', '--studio-preview')
+}
 $BuildPaths = Get-PackagingBuildPaths -RepoRoot $RepoRoot -BuildLabel $BuildLabel
-$bundleReceipt = Join-Path $BuildPaths.WorkRoot 'studio-bundle-source.json'
-Clear-PackagingSourceReceipt -RepoRoot $RepoRoot -Directory $BuildPaths.WorkRoot -Name 'studio-bundle-source.json'
+$bundleReceiptName = if ($PreRelease) { 'preview-bundle-source.json' } else { 'studio-bundle-source.json' }
+$bundleReceipt = Join-Path $BuildPaths.WorkRoot $bundleReceiptName
+Clear-PackagingSourceReceipt -RepoRoot $RepoRoot -Directory $BuildPaths.WorkRoot -Name $bundleReceiptName
 $Python = Resolve-RepoPython -RepoRoot $RepoRoot
 # Development builds do not need a release inventory or a remote connection.
-$sourceCommit = $null
-if (Get-Command git -ErrorAction SilentlyContinue) {
+if (-not $PreRelease -and (Get-Command git -ErrorAction SilentlyContinue)) {
     $branch = & git -C $RepoRoot symbolic-ref --quiet HEAD
     if ($LASTEXITCODE -eq 0 -and $branch -ceq 'refs/heads/main') {
         $sourceCommit = Get-CleanPackagingCommit -RepoRoot $RepoRoot
@@ -103,7 +112,7 @@ try {
     Remove-PackagingOutput -RepoRoot $RepoRoot -TargetPath $BuildPaths.WorkRoot
     Remove-PackagingOutput -RepoRoot $RepoRoot -TargetPath $BuildPaths.BundleRoot
 
-    Invoke-PackagingPyInstaller -Python $Python -Arguments @(
+    Invoke-PackagingPyInstaller -Python $Python -Arguments (@(
         "--noconfirm",
         "--clean",
         "--workpath",
@@ -111,7 +120,7 @@ try {
         "--distpath",
         $BuildPaths.DistRoot,
         "packaging\pyinstaller\fpvs_studio.spec"
-    )
+    ) + $specOptions)
 
     $exePath = Join-Path $BuildPaths.BundleRoot "FPVS Studio.exe"
     if (-not (Test-Path -LiteralPath $exePath)) {
@@ -124,6 +133,9 @@ try {
         )
     }
     Assert-BundledPackageMetadataVersion -ExpectedVersion $appVersion
+    if ($PreRelease) {
+        $null = & (Join-Path $PSScriptRoot 'assert_installer_preview.ps1') -ExpectedSourceCommit $sourceCommit
+    }
     if ($sourceCommit -and $sourceCommit -ceq (Get-CleanPackagingCommit -RepoRoot $RepoRoot)) {
         Invoke-NativeChecked -File $Python -Arguments @(
             (Join-Path $PSScriptRoot 'installer_build_source.py'), 'record-bundle',

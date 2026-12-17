@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from fpvs_studio import __version__
+from fpvs_studio import APP_NAME, __version__
 from fpvs_studio.core.project_bundle import PROJECT_BUNDLE_SUFFIX
 from fpvs_studio.gui.components import (
     LaunchSurfaceFrame,
@@ -43,7 +43,7 @@ class WelcomeWindow(QWidget):
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("FPVS Studio")
+        self.setWindowTitle(APP_NAME)
         self.setMinimumSize(760, 520)
         self.resize(1120, 720)
         self.setAcceptDrops(True)
@@ -62,7 +62,7 @@ class WelcomeWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.launch_surface)
 
-        self.headline_label = QLabel(f"FPVS Studio Version {__version__}", self.hero_container)
+        self.headline_label = QLabel(f"{APP_NAME} Version {__version__}", self.hero_container)
         self.headline_label.setObjectName("welcome_headline_label")
         self.headline_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mark_text_role(self.headline_label, "pageTitle")

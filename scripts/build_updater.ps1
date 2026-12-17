@@ -1,6 +1,7 @@
 param(
     [string]$BuildLabel,
-    [switch]$AllowVisibleGui
+    [switch]$AllowVisibleGui,
+    [switch]$AuditOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,7 +13,12 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildPaths = Get-PackagingBuildPaths -RepoRoot $RepoRoot -BuildLabel $BuildLabel
 $Python = Resolve-RepoPython -RepoRoot $RepoRoot
 $UpdaterWorkRoot = $BuildPaths.UpdaterWorkRoot
-$UpdaterRoot = Join-Path $BuildPaths.BundleRoot "Updater"
+$UpdaterRoot = if ($AuditOnly) {
+    # Exercise the second native audit without shipping a production repair tool in Preview.
+    Join-Path $UpdaterWorkRoot "diagnostic"
+} else {
+    Join-Path $BuildPaths.BundleRoot "Updater"
+}
 $null = Assert-PackagingOutputPath -RepoRoot $RepoRoot -TargetPath $UpdaterWorkRoot
 $null = Assert-PackagingOutputPath -RepoRoot $RepoRoot -TargetPath $UpdaterRoot
 

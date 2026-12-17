@@ -313,6 +313,43 @@ Compress-Archive -Path "dist\FPVS Studio\*" -DestinationPath "dist\FPVS-Studio.z
 
 ## Build The Installer
 
+### Windows preview for integration testing
+
+On a clean local `codex/studio-4-integration` checkout, prepare the 3.11
+environment above and run the focused packaging checks. Use a visible desktop.
+
+```powershell
+.\scripts\build_exe.ps1 -PreRelease -SkipInstall
+.\scripts\build_installer.ps1 -PreRelease -AllowVisibleGui
+```
+
+Both stages use `preview-<12-character commit>` under build and dist. The
+installer and its SHA-256 file are in the corresponding dist installer folder.
+The preview receipt in build's installer-inventory directory records the full
+commit, version, setup hash, target inventory hash and both native table hashes.
+Changing source requires rebuilding both stages. The normal release wrapper,
+canonical main guard and production receipts remain independent.
+
+**FPVS Studio Preview** installs per user under
+`%LOCALAPPDATA%\Programs\FPVS Studio Preview` with a separate uninstall
+entry, shortcuts, Studio settings and support folder. Use a separate Studio
+root and synthetic project copies. Opening real projects still edits those
+files. Install another preview to replace this preview. Use Windows Installed
+apps to remove **FPVS Studio Preview**. The installer rejects directory
+overrides to other locations. Production updates, updater shortcuts, patch
+creation and public update manifests are excluded. Both native dependency
+tables are still checked and the independent updater runs diagnostics outside
+the payload. Never publish these files as release assets.
+
+Check the installed executable with `scripts/smoke_packaged_app.ps1` using
+`-ExePath` and `-AllowVisibleGui`. Check the report for `preview: true`,
+the intended version and successful dependency checks. Compare installed
+files to the current ownership manifest. Test reinstall and uninstall in an
+isolated profile. This rehearsal leaves production upgrade, rollback and
+physical acquisition qualification open.
+
+### Production installer
+
 Build Studio installers from a clean checkout of the `main` branch of
 `github.com/zcm58/FPVS-Studio-2.0`. Commit and push the version and intended
 changes first. The build checks the live `origin/main` SHA over the network.

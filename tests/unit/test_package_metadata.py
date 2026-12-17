@@ -261,9 +261,11 @@ def test_pyinstaller_rejects_path_resolved_host_icu_dlls() -> None:
     assert "a.binaries = [" in PYINSTALLER_SPEC_TEXT
 
 
-@pytest.mark.parametrize("platform", ["win32", "linux", "darwin"])
+@pytest.mark.parametrize(
+    "platform,preview", [("win32", False), ("win32", True), ("linux", False), ("darwin", False)],
+)
 def test_studio_spec_keeps_platform_dependency_boundaries(
-    monkeypatch: pytest.MonkeyPatch, platform: str,
+    monkeypatch: pytest.MonkeyPatch, platform: str, preview: bool,
 ) -> None:
     hooks = ModuleType("PyInstaller.utils.hooks")
     builder_demos = [
@@ -299,7 +301,11 @@ def test_studio_spec_keeps_platform_dependency_boundaries(
         monkeypatch.setitem(sys.modules, name, module)
     monkeypatch.setattr(sys, "platform", platform)
 
+    monkeypatch.setattr(sys, "argv", ["spec", "--studio-preview"] if preview else ["spec"])
+
     def analysis(_entries: list[str], **kwargs: object) -> SimpleNamespace:
+        expected = [str(REPO_ROOT / "packaging" / "pyinstaller" / "studio_preview.py")]
+        assert kwargs["runtime_hooks"] == (expected if preview else [])
         if "hiddenimports" in kwargs:
             assert ("threadpoolctl" in kwargs["excludes"]) == (platform == "win32")
             assert "tkinter" in kwargs["excludes"]

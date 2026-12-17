@@ -1,6 +1,7 @@
 param(
     [string]$InnoCompiler,
     [switch]$SkipSmoke,
+    [switch]$PreRelease,
     [switch]$AllowVisibleGui,
     [string]$BuildLabel,
     [string[]]$BaselineInventory = @(),
@@ -10,11 +11,22 @@ param(
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$sourceCommit = & (Join-Path $PSScriptRoot 'assert_installer_main.ps1')
+if ($PreRelease) {
+    if ($BuildLabel -or $SkipSmoke -or -not $AllowVisibleGui -or
+        $BaselineInventory.Count -or $BaselineInventorySha256.Count) {
+        throw 'Use -PreRelease -AllowVisibleGui without a custom label, patches or SkipSmoke.'
+    }
+    $previewGuard = Join-Path $PSScriptRoot 'assert_installer_preview.ps1'
+    $sourceCommit = & $previewGuard
+    $BuildLabel = "preview-" + $sourceCommit.Substring(0, 12)
+} else {
+    $sourceCommit = & (Join-Path $PSScriptRoot 'assert_installer_main.ps1')
+}
 . (Join-Path $PSScriptRoot "script_helpers.ps1")
 . (Join-Path $PSScriptRoot "build_paths.ps1")
 $BuildPaths = Get-PackagingBuildPaths -RepoRoot $RepoRoot -BuildLabel $BuildLabel
-$bundleReceipt = Join-Path $BuildPaths.WorkRoot 'studio-bundle-source.json'
+$bundleReceiptName = if ($PreRelease) { 'preview-bundle-source.json' } else { 'studio-bundle-source.json' }
+$bundleReceipt = Join-Path $BuildPaths.WorkRoot $bundleReceiptName
 $Python = Resolve-RepoPython -RepoRoot $RepoRoot
 $SpecPath = Join-Path $RepoRoot "packaging\inno\fpvs_studio.iss"
 $BundleRoot = $BuildPaths.BundleRoot
@@ -155,14 +167,19 @@ try {
         Remove-Item -LiteralPath $BuildPaths.DllAuditReceipt -Force
     }
     Assert-BundleInput
-    $sourceReceipt = Join-Path $InventoryOutputDir 'installer-source.json'
-    Clear-PackagingSourceReceipt -RepoRoot $RepoRoot -Directory $InventoryOutputDir -Name 'installer-source.json'
+    $receiptName = if ($PreRelease) { 'preview-source.json' } else { 'installer-source.json' }
+    $sourceReceipt = Join-Path $InventoryOutputDir $receiptName
+    Clear-PackagingSourceReceipt -RepoRoot $RepoRoot -Directory $InventoryOutputDir -Name $receiptName
     if (-not (Test-Path -LiteralPath $bundleReceipt -PathType Leaf) -or
         (Get-Content -Raw -LiteralPath $bundleReceipt | ConvertFrom-Json).source_commit -cne $sourceCommit) {
+        if ($PreRelease) { throw 'Rebuild with build_exe.ps1 -PreRelease at this commit.' }
         throw 'Rebuild the Studio executable on clean main with build_exe.ps1 and the same BuildLabel.'
     }
     Write-Output "Building the independent FPVS Studio updater before final bundle inventory..."
-    & $BuildUpdaterScript -BuildLabel $BuildLabel -AllowVisibleGui:$AllowVisibleGui
+    if ($PreRelease -and (Test-Path -LiteralPath (Join-Path $BundleRoot 'Updater'))) {
+        throw 'Unexpected production updater in preview bundle. Rebuild the preview executable.'
+    }
+    & $BuildUpdaterScript -BuildLabel $BuildLabel -AllowVisibleGui:$AllowVisibleGui -AuditOnly:$PreRelease
     if ($LASTEXITCODE -ne 0) {
         throw "Command failed with exit code ${LASTEXITCODE}: $BuildUpdaterScript"
     }
@@ -172,6 +189,12 @@ try {
     if (-not $SkipSmoke) {
         Write-Output "Running packaged app smoke check before installer build..."
         Invoke-PackagedSmoke
+        if ($PreRelease) {
+            $report = Get-Content -Raw -LiteralPath (Join-Path $RepoRoot '.tmp\packaged-smoke-report.json') | ConvertFrom-Json
+            if ($report.preview -ne $true -or $report.ok -ne $true -or $report.app_version -cne (Get-AppVersion)) {
+                throw 'Expected a verified Preview executable for this version.'
+            }
+        }
     }
 
     $appVersion = Get-AppVersion
@@ -190,6 +213,37 @@ try {
     $isccPath = Resolve-InnoCompiler -ConfiguredPath $InnoCompiler
     Remove-PackagingOutput -RepoRoot $RepoRoot -TargetPath $InstallerOutputDir
     New-Item -ItemType Directory -Force -Path $InstallerOutputDir | Out-Null
+
+    if ($PreRelease) {
+        $previewName = "FPVS-Studio-Preview-$appVersion-" + $sourceCommit.Substring(0, 12)
+        $previewExe = Join-Path $InstallerOutputDir "$previewName.exe"
+        Invoke-Native -File $isccPath -Arguments @(
+            "/DStudioPreview=1", "/DInstallerSourceCommit=$sourceCommit",
+            "/DAppVersion=$appVersion", "/DBundleRoot=$BundleRoot",
+            "/DOwnedInventoryRoot=$InventoryOutputDir",
+            "/O$InstallerOutputDir", "/F$previewName", $SpecPath
+        )
+        $finalTocHashes = @(Get-FileHash -LiteralPath $dllTocPaths -Algorithm SHA256)
+        if (Compare-Object $auditedTocHashes $finalTocHashes -Property Path,Hash) {
+            throw 'Native audit inputs changed during preview compilation.'
+        }
+        Invoke-Native -File $Python -Arguments $DllAuditArguments
+        $null = & $previewGuard -ExpectedSourceCommit $sourceCommit
+        # No release manifest, patch, production build receipt or publishable setup name.
+        $digest = (Get-FileHash -LiteralPath $previewExe -Algorithm SHA256).Hash.ToLowerInvariant()
+        "$digest  $previewName.exe" | Set-Content -LiteralPath "$previewExe.sha256" -Encoding ASCII
+        [ordered]@{
+            channel = 'preview'
+            version = $appVersion
+            source_commit = $sourceCommit
+            setup_sha256 = $digest
+            target_inventory_sha256 = (Get-FileHash -LiteralPath $targetManifest -Algorithm SHA256).Hash
+            studio_toc_sha256 = $auditedTocHashes[0].Hash
+            updater_toc_sha256 = $auditedTocHashes[1].Hash
+        } | ConvertTo-Json | Set-Content -LiteralPath $sourceReceipt -Encoding ASCII
+        Write-Output "FPVS Studio Preview installer built successfully: $previewExe"
+        return
+    }
 
     Invoke-Native -File $isccPath -Arguments @(
         "/DInstallerSourceCommit=$sourceCommit",

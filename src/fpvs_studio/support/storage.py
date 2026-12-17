@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import RLock
 from uuid import uuid4
 
+from fpvs_studio import APP_NAME
 from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.support.models import Draft, ReportKind, utc_now
 
@@ -24,7 +25,7 @@ def support_directory() -> Path:
         value = os.environ.get("LOCALAPPDATA")
         if not value or not Path(value).is_absolute():
             raise OSError("Windows local application-data storage is unavailable.")
-        return Path(value) / "FPVS Studio" / "support"
+        return Path(value) / APP_NAME / "support"
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "FPVS Studio" / "support"
     value = os.environ.get("XDG_STATE_HOME")

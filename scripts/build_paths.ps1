@@ -142,7 +142,7 @@ function Clear-PackagingSourceReceipt {
         [Parameter(Mandatory = $true)][string]$RepoRoot,
         [Parameter(Mandatory = $true)][string]$Directory,
         [Parameter(Mandatory = $true)]
-        [ValidateSet('studio-bundle-source.json', 'installer-source.json')][string]$Name
+        [ValidateSet('studio-bundle-source.json', 'installer-source.json', 'preview-bundle-source.json', 'preview-source.json')][string]$Name
     )
     $parent = Assert-PackagingOutputPath -RepoRoot $RepoRoot -TargetPath $Directory
     $path = Join-Path $parent $Name

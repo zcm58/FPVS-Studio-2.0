@@ -63,7 +63,7 @@ def collect_packaged_smoke_report() -> dict[str, Any]:
 
     from PySide6.QtWidgets import QApplication
 
-    from fpvs_studio import __version__, _installed_version
+    from fpvs_studio import IS_PREVIEW, __version__, _installed_version
     from fpvs_studio.gui.controller import experiment_test_mode_available
     from fpvs_studio.gui.settings_dialog import AppSettingsDialog
     from fpvs_studio.gui.update_dialog import UpdateDialog
@@ -207,6 +207,7 @@ def collect_packaged_smoke_report() -> dict[str, Any]:
             and settings_layout["ok"]
             and online_workflows["ok"]
         ),
+        "preview": IS_PREVIEW,
         "app_version": __version__,
         "metadata_version": metadata_version,
         "version_match": version_match,

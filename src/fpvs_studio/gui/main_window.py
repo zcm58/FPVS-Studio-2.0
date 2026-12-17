@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import delete as delete_qobject
 from shiboken6 import isValid
 
+from fpvs_studio import APP_NAME, IS_PREVIEW
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.models import DisplaySettings, ProjectFile
 from fpvs_studio.core.paths import logs_dir
@@ -959,6 +960,7 @@ class StudioMainWindow(QMainWindow):
         self.help_menu.addAction(self.report_bug_action)
         self.help_menu.addAction(self.request_feature_action)
         self.help_menu.addSeparator()
+        self.check_updates_action.setEnabled(not IS_PREVIEW)
         self.help_menu.addAction(self.check_updates_action)
         self.help_menu.addAction(self.credits_action)
         self.help_menu.addAction(self.about_action)
@@ -1178,6 +1180,8 @@ class StudioMainWindow(QMainWindow):
         return False
 
     def show_update_dialog(self) -> None:
+        if IS_PREVIEW:
+            return
         dialog = UpdateDialog(parent=self, on_before_install=self.maybe_save_changes)
         dialog.exec()
 
@@ -2402,9 +2406,8 @@ class StudioMainWindow(QMainWindow):
 
     def _update_window_title(self, *_args: object) -> None:
         dirty_prefix = "*" if self.document.dirty else ""
-        self.setWindowTitle(
-            f"{dirty_prefix}{self.document.project.meta.name} - FPVS Studio Beta"
-        )
+        title = APP_NAME if IS_PREVIEW else "FPVS Studio Beta"
+        self.setWindowTitle(f"{dirty_prefix}{self.document.project.meta.name} - {title}")
         self._update_save_state()
 
     def _update_save_state(self) -> None:

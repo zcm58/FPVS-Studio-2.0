@@ -1057,6 +1057,16 @@ All 143 selected visible Qt tests and 214 GUI-focused checks passed. One
 12-test Home batch stalled after an assertion had passed. All 12 passed
 individually and then together in a fresh process.
 
+#### Windows preview installer
+
+- Build a dedicated per-user Windows preview from a clean integration commit.
+  Retain the production main guard, isolate settings and installation identity,
+  and exclude production updates, patch builds and publication.
+- Verify source and bundle hashes, both native dependency tables, Windows
+  setup, installed-file parity, packaged GUI and synthetic playback. Check
+  reinstall and removal without replacing an existing Studio installation.
+- Record the candidate, checks and remaining release gates here.
+
 ### 7B. Release decision
 
 - [ ] Review support, migration, installer, update and hardware readiness.

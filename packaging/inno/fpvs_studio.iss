@@ -1,10 +1,29 @@
-#define AppName "FPVS Studio"
+#ifdef StudioPreview
+  #ifdef AppIdGuid
+    #error Preview has a fixed identity and cannot be a fixture.
+  #endif
+  #ifdef PatchFromVersion
+    #error Preview does not support patches.
+  #endif
+  #ifndef InstallerSourceCommit
+    #error Use scripts/build_installer.ps1 -PreRelease for a preview build.
+  #endif
+  #define PreviewGuard AddBackslash(SourcePath) + "..\..\scripts\assert_installer_preview.ps1"
+  #if Exec("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File """ + PreviewGuard + """ -ExpectedSourceCommit """ + InstallerSourceCommit + """") != 0
+    #error Preview installer compilation requires clean integration source.
+  #endif
+  #define AppName "FPVS Studio Preview"
+  #define AppIdGuid "D2AC0288-0D26-4CF1-A70A-EC02B245893F"
+#else
+  #define AppName "FPVS Studio"
+#endif
 #ifndef AppVersion
 #define AppVersion "0.0.0-dev"
 #endif
 #define AppPublisher "FPVS Studio"
 #define AppExeName "FPVS Studio.exe"
 #define UpdaterExeName "Updater\FPVS Studio Updater.exe"
+#ifndef StudioPreview
 #ifndef AppIdGuid
   #define AppIdGuid "C0EAFB18-1DC5-4C77-8FDB-F6C1E7874694"
   #ifndef InstallerSourceCommit
@@ -20,6 +39,7 @@
     #error A fixture must use a distinct application ID.
   #endif
   #define IsLifecycleFixture
+#endif
 #endif
 #if VER < 0x06050000
   #error Inno Setup 6.5 or later is required for handle-bound SHA-256 cleanup.
@@ -50,13 +70,22 @@ AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\{#AppName}
+#ifdef StudioPreview
+UsePreviousAppDir=no
+DisableDirPage=yes
+#else
 #ifdef PatchFromVersion
 DisableDirPage=yes
+#endif
 #endif
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist\installer
+#ifdef StudioPreview
+OutputBaseFilename=FPVS-Studio-Preview-{#AppVersion}
+#else
 OutputBaseFilename=FPVS-Studio-Setup-{#AppVersion}
+#endif
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -65,7 +94,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\{#AppExeName}
 SetupIconFile=..\..\src\fpvs_studio\assets\fpvs-studio.ico
-#ifdef IsLifecycleFixture
+#if defined(IsLifecycleFixture) || defined(StudioPreview)
 CloseApplications=no
 #else
 CloseApplications=yes
@@ -93,7 +122,9 @@ Source: "{#OwnedInventoryRoot}\legacy-owned-files.txt"; Flags: dontcopy
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Check: ShortcutsRequested
+#ifndef StudioPreview
 Name: "{group}\FPVS Studio Update & Repair"; Filename: "{app}\{#UpdaterExeName}"; WorkingDir: "{app}"; Check: UpdaterShortcutRequested
+#endif
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon; Check: ShortcutsRequested
 
 [Run]
@@ -124,7 +155,7 @@ begin
     Exit;
   InstallProgressStarted := True;
   LastInstallPercent := Percent;
-  WizardForm.StatusLabel.Caption := 'Installing FPVS Studio... ' + IntToStr(Percent) + '%';
+  WizardForm.StatusLabel.Caption := 'Installing {#AppName}... ' + IntToStr(Percent) + '%';
   ProgressWindow := StrToInt64Def(ExpandConstant('{param:PROGRESSWND|0}'), 0);
   if ProgressWindow <> 0 then
     // WM_APP + 1; queued notification never waits for the updater UI.
@@ -132,8 +163,24 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+#ifdef StudioPreview
+var
+  PreviewRoot, RegisteredRoot: String;
+#endif
 begin
   try
+#ifdef StudioPreview
+    // Disallow command-line redirection onto a production or unrelated installation.
+    PreviewRoot := ExpandConstant('{localappdata}\Programs\FPVS Studio Preview');
+    if (CompareText(RemoveBackslashUnlessRoot(ExpandConstant('{app}')), PreviewRoot) <> 0) or
+       (RegQueryStringValue(HKCU,
+          'Software\Microsoft\Windows\CurrentVersion\Uninstall\{C0EAFB18-1DC5-4C77-8FDB-F6C1E7874694}_is1',
+          'InstallLocation', RegisteredRoot) and
+          (CompareText(RemoveBackslashUnlessRoot(RegisteredRoot), PreviewRoot) = 0)) then begin
+      Result := 'Studio Preview requires its own installation folder.';
+      Exit;
+    end;
+#endif
 #ifdef PatchFromVersion
     Result := PatchPrepare;
     if Result <> '' then
@@ -186,7 +233,7 @@ begin
       Log('Nonfatal ownership-journal uninstall cleanup error: ' + GetExceptionMessage);
     end;
     try
-#ifndef IsLifecycleFixture
+#if !defined(IsLifecycleFixture) && !defined(StudioPreview)
       UpdateCleanupCacheOnUninstall;
 #endif
     except

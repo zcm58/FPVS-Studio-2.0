@@ -12,6 +12,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QStyle
 
+from fpvs_studio import APP_NAME
 from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.crash_report_controller import crash_report_controller
 from fpvs_studio.gui.error_dialogs import install_error_reporting
@@ -43,8 +44,8 @@ def create_application(argv: list[str] | None = None) -> QApplication:
         app = instance
     else:
         app = QApplication(argv or sys.argv)
-    app.setApplicationName("FPVS Studio")
-    app.setOrganizationName("FPVS Studio")
+    app.setApplicationName(APP_NAME)
+    app.setOrganizationName(APP_NAME)
     _ensure_application_icon(app)
     install_error_reporting(app)
     return app

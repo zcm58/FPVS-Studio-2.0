@@ -37,7 +37,7 @@ def main_checkout(tmp_path):
     git("init", "-b", "main")
     directory = tmp_path / "scripts"
     directory.mkdir()
-    for name in ("build_paths.ps1", "assert_installer_main.ps1"):
+    for name in ("build_paths.ps1", "assert_installer_main.ps1", "assert_installer_preview.ps1"):
         shutil.copy2(SCRIPTS / name, directory / name)
     git("add", "scripts")
     git(
@@ -170,3 +170,52 @@ def test_bundle_and_release_artifact_provenance(tmp_path):
         "update_sha256": "d" * 64,
         "target_inventory_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
     }
+
+
+@pytest.mark.parametrize(
+    "case", ["preview", "main", "feature", "detached", "dirty", "moved", "workflow"],
+)
+def test_preview_requires_clean_local_integration(tmp_path, main_checkout, case):
+    shell = shutil.which("powershell.exe") or shutil.which("pwsh")
+    if not shell:
+        pytest.skip("The installer guard requires PowerShell")
+    git = main_checkout
+    head = git("rev-parse", "HEAD")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GITHUB_")}
+    if case != "main":
+        git("checkout", "-b", "feature" if case == "feature" else "codex/studio-4-integration")
+    if case == "dirty":
+        (tmp_path / "extra.py").write_text("pass\n")
+    elif case == "moved":
+        head = "f" * 40
+    elif case == "detached":
+        git("checkout", "--detach", head)
+    elif case == "workflow":
+        env["GITHUB_ACTIONS"] = "true"
+    result = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-File", "scripts/assert_installer_preview.ps1",
+         "-ExpectedSourceCommit", head],
+        cwd=tmp_path, env=env, capture_output=True, text=True, timeout=25,
+    )
+    if case == "preview":
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == head
+    else:
+        assert result.returncode != 0
+        assert head not in result.stdout
+
+
+def test_preview_stage_rejects_release_options_before_writing():
+    shell = shutil.which("powershell.exe") or shutil.which("pwsh")
+    if not shell:
+        pytest.skip("The installer guard requires PowerShell")
+    for extra in (
+        ["-SkipSmoke"], ["-BuildLabel", "release"], ["-BaselineInventory", "previous.json"],
+    ):
+        result = subprocess.run(
+            [shell, "-NoProfile", "-NonInteractive", "-File", str(SCRIPTS / "build_installer.ps1"),
+             "-PreRelease", "-AllowVisibleGui", *extra],
+            capture_output=True, text=True, timeout=20,
+        )
+        assert result.returncode != 0
+        assert "without a custom label" in result.stderr

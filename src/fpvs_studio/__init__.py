@@ -11,6 +11,10 @@ from packaging.version import Version
 
 __all__ = ["__version__"]
 
+# Only the preview spec includes the marker. No runtime flag or environment override.
+IS_PREVIEW = bool(getattr(sys, "_fpvs_studio_preview", False))
+APP_NAME = "FPVS Studio Preview" if IS_PREVIEW else "FPVS Studio"
+
 
 def _source_tree_version() -> str | None:
     pyproject_path = Path(__file__).resolve().parents[2] / "pyproject.toml"
