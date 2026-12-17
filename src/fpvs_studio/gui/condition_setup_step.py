@@ -1170,6 +1170,7 @@ class ConditionSetupStep(QWidget):
         if condition is None:
             self.condition_scope_label.setText("Add your first condition")
             self.condition_scope_label.setToolTip("")
+            self.condition_scope_label.setAccessibleDescription("")
             self.presentation_mode_help.setText("")
             self.presentation_mode_help.hide()
             with QSignalBlocker(self.condition_name_edit):

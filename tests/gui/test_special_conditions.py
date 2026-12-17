@@ -290,6 +290,40 @@ def test_add_edit_cancel_and_reopen(qtbot, tmp_path, monkeypatch, mixed):
     assert reopened.get_condition(clone).special_condition == edited
 
 
+def test_timing_rate_edit_preserves_detection_trials_beside_editable_cycles(qtbot, tmp_path):
+    from fpvs_studio.core.condition_timing import resolve_condition_stream_timing
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Mixed timing")
+    document.update_display_settings(preferred_refresh_hz=60)
+    recipe = ExplicitDetection(trial_seed=311)
+    detection = document.create_condition(special=recipe)
+    ordinary = document.create_condition(name="Ordinary")
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    wizard.resize(1120, 820)
+    wizard.show()
+    wizard.open_wizard(step_key="timing", allow_step_jumps=True)
+    QApplication.processEvents()
+    table = wizard.condition_timing_table
+    assert table.duration_labels[detection].text() == "60 s"
+    assert table.cycle_spins[detection].text() == "40 trials"
+    assert not table.cycle_spins[detection].isEnabled()
+    assert table.cycle_spins[ordinary].isEnabled()
+    table.shared_frequency_spin.setValue(5)
+    table.cycle_spins[ordinary].setValue(30)
+    assert table.duration_labels[detection].text() == "72 s"
+    assert table.duration_labels[ordinary].text() == "30 s"
+    assert table.apply_pending_edits(), table.error_label.text()
+    document.save()
+    reopened = ProjectDocument.open_existing(document.project_root)
+    target = reopened.get_condition(detection)
+    assert target.special_condition == recipe
+    timing = resolve_condition_stream_timing(reopened.project, target, 60)
+    assert (timing.total_stimuli, timing.total_frames) == (360, 4320)
+    other = resolve_condition_stream_timing(reopened.project, reopened.get_condition(ordinary), 60)
+    assert other.total_oddball_cycles == 30
+
+
 def test_gamepad_setup_verifies_both_buttons_before_saving(qtbot, monkeypatch):
     from fpvs_studio.gui import gamepad_dialog as gui
 

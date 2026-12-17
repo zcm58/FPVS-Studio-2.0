@@ -481,8 +481,9 @@ def test_setup_wizard_ready_project_returns_home_without_confirmation(
     def _unexpected_prompt(*_args, **_kwargs):
         raise AssertionError("Ready setup should not ask before returning Home.")
 
-    with monkeypatch.context() as guard:
-        guard.setattr(
+    # The assertion covers returning Home. Closing Studio has its own save prompt.
+    with monkeypatch.context() as prompt_check:
+        prompt_check.setattr(
             "fpvs_studio.gui.setup_wizard_page.QMessageBox.question",
             _unexpected_prompt,
         )

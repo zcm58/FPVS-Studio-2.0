@@ -1288,11 +1288,14 @@ The authoring window is organized around two user-facing modes:
   - image import, normalization and display verification still disable `Next` while
     busy and show separate concise status; existing validation and image-readiness
     gates remain active
-  - Setup permits direct jumps after flushing pending edits on first use and
-    when editing an existing project. The participant shortcut becomes available in
-    Conditions and shares the selected condition, busy guards and draft handling
-    of its local button. With no selection, choose or add a condition first.
-  - the sidebar, title and footer stay in place while the form changes. Setup
+  - Sidebar steps are clickable on first use, when resuming and in **Edit Setup**.
+    Jumping flushes pending edits and pauses during background work. Skipped steps
+    keep their numbers. **Next** validates the current step, and visiting Review
+    does not make an incomplete project ready to launch.
+  - The participant screen shortcut in Conditions uses the selected condition
+    and the same draft and busy checks as its local button. Select or add a
+    condition first.
+  - The sidebar, title and footer stay in place while the form changes. Setup
     normally opens at `1120x820` with extra height recovered on short desktops.
   - all nine setup steps must fit inside the compact `1120x820` setup window
     without bottom clipping, visible child widgets outside their parent bounds,
@@ -2438,8 +2441,9 @@ Run display calibration smoke checks in an approved visible session.
 4. From Home and Run, check that the chosen display remains selected.
    Cancel a change, disconnect the previous display between attempts and
    confirm that Continue requires a replacement. With a test project verify
-   Qt and PsychoPy placement on the same output. Separately verify a normal
-   launch with a matching target, then repeat with an incompatible project.
+   the preview, Qt participant pages and PsychoPy playback on the same output.
+   Separately verify a normal launch with a matching target, then repeat with
+   an incompatible project.
    The latter must stop before the first stimulus.
 
 Updater visible/manual smoke (run only in an approved visible Windows session):

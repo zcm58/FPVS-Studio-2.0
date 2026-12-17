@@ -8,12 +8,13 @@ January 2027**. Reserve a pilot before that week. Revisit priorities if the
 display lab or the production release is delayed. Work on the detection study
 can proceed independently once its timing dependencies are defined.
 
-**Current checkpoint, December 16.** Phase 1 is complete at `65dcdbc`.
+**Current checkpoint, December 17.** Phase 1 is complete at `65dcdbc`.
 The researcher deferred the Phase 2 dual-monitor and image-fidelity checks.
 Phase 3 is complete in both source checkouts. Phase 4 authoring, playback and scoring
 passed a windowed synthetic pilot on experimental. Phases 5A through 5D are
 implemented and tested on experimental. Phase 6 source comparisons are
-complete. Workstation qualification and the approved beta remain open.
+complete. Phase 7 has a separate 4.0.0 integration candidate.
+Workstation qualification and the approved beta remain open.
 Test the physical Logitech
 controller, fullscreen display and hardware markers before lab collection.
 Keep the six-phase participant designer plan separate from this seven-phase roadmap.
@@ -863,6 +864,64 @@ label fit and the three-button test at 125% Qt scaling. No physical device
 was connected. See the [lab checks](../../agent/phase-6-lab-checks.md).
 
 ## 7. Promotion decision
+
+### 7A. Isolated source integration
+
+December 17. The version-only change on `experimental/python-3.11` is
+`a1d350e` (Studio 4.0.0). The separate `codex/studio-4-integration` branch
+combines it with `253d936`. Production, the installer and Companion remain
+outside this step.
+
+- [x] Reconcile 40 sections in 25 files and review ten automatic changes.
+  Keep one refresh check per visit, the selected display and the per-launch
+  participant presenter. Preserve fixed detection trials alongside editable
+  ordinary cycles, keyboard fallback, linked recovery and image order warnings.
+  Use the existing reporting CSV safeguard for masking as well as task output.
+- [x] Recheck older studies, Windows Setup and launch, timing, recovery,
+  exports and the local Toolbox handoff using private synthetic data.
+
+**Verification.** All eight focused scopes passed. Windows type checking
+covered 376 files and the Darwin adapter check covered nine. The precommit
+suite passed 7,382 tests and 24 subtests, with 43 platform or permission
+skips. A separate 87-case visible Qt selection
+covered light and dark Setup at 1120 × 820, long labels, first-use jumps,
+legacy durations, display cancellation, recovery and results. To repeat,
+open a mixed study, set the shared rate to 5 Hz at 60 Hz refresh and set
+the ordinary row to 30 cycles. Apply, save and reopen. Detection must still
+show 40 trials and 72 seconds. Use Test Mode ID 0 from Home and Run and
+check that Diagnostics opens one image order workbook.
+
+**Parity.** Five synthetic studies at 60, 100, 120 and 240 Hz matched the
+experimental parent for 105 compiled outputs and three expected rejections
+of a 16.67 ms masking target at 100 Hz. The 3.2.1 detection bundle retained
+its 360 images, trial key and scores. Six simulated streams matched the
+earlier baseline across 1,296,000 frames, 25,926 marker attempts and 18
+deliberate timing faults.
+
+Repeated compilation of 96 navigation and four mixed entries preserved
+plan bytes and file-read counts. Both checkouts changed speed after about
+a dozen calls. With two warm-ups per process, 96 calls per checkout gave
+medians of 235 ms on experimental and 269 ms on integration. Repeating
+after 20 warm-ups gave 312 and 281 ms respectively. The difference changed
+direction. These source runs establish output parity only.
+
+**Recovery.** For each of compact and full output, 22 intentional stops
+preserved all 24 scheduled entries through completion. A separate eight
+abrupt process exits per mode preserved the interrupted evidence. XInput and
+Windows joystick simulations agreed. After two stops halfway through
+condition 3, experimental Toolbox `2503d2fa` retained `58`, `59, 58` and
+`59` on three successive visits after review, save and reopen. It rejected
+a mislabeled or duplicated restart. The hardware routes used test doubles.
+
+**Windowed Windows diagnostic.** The resolution guard rejected a 1920 × 1080
+project in a 960 × 600 window. Matching the private copy to that window
+allowed two Continue screens and four detection trials with simulated input.
+Test Mode ID 0 recorded two hits and two correct rejections. All 360 intervals
+were present, maximum 17.19 ms, none over 25 ms. Strict timing was off.
+Null output logged 1 at frame 0 and 55 at frames 40 and 310. See the
+[lab checks](../../agent/phase-6-lab-checks.md) for physical verification.
+
+### 7B. Release decision
 
 - [ ] Review support, migration, installer, update and hardware readiness.
   Decide whether to promote experimental as Studio 4.0 and separately

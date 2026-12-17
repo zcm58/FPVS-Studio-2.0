@@ -879,6 +879,7 @@ def test_run_page_test_mode_skips_participant_collection_and_uses_reserved_id(
     monkeypatch,
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Test Mode Launch")
+    # Allow the queued project handoff to register the window with the launch gate.
     qtbot.waitUntil(lambda: not controller.welcome_window.isVisible())
     _prepare_compile_ready_project(window, tmp_path / "test-mode-launch-first")
     _prepare_compile_ready_project(window, tmp_path / "test-mode-launch-second")
@@ -936,10 +937,7 @@ def test_run_page_test_mode_skips_participant_collection_and_uses_reserved_id(
     assert captures["participant_metadata"] is None
     session_plan = captures["session_plan"]
     assert isinstance(session_plan, SessionPlan)
-    expected_runs = (
-        selected.presentation_count or window.document.project.settings.session.block_count
-    )
-    assert session_plan.total_runs == expected_runs
+    assert session_plan.total_runs == selected.presentation_count == 1
     assert {
         entry.condition_id for entry in session_plan.ordered_entries()
     } == {selected_condition_id}

@@ -13,6 +13,7 @@ from fpvs_studio.core.paths import logs_dir
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.serialization import atomic_text_write
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
+from fpvs_studio.runtime.reporting_csv import spreadsheet_safe_value
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 
 MASKING_SCENE_EVENTS_FILENAME = "masking_scene_events_v1.csv"
@@ -79,12 +80,6 @@ def write_masking_plan_checkpoint(
     return path
 
 
-def _safe_csv_text(value: object) -> object:
-    if not isinstance(value, str):
-        return value
-    return f"'{value}" if value.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")) else value
-
-
 def masking_trial_row(entry: SessionEntry, summary: RunExecutionSummary) -> tuple[object, ...]:
     """Join completed-frame evidence and the actual answer without treating a plan as playback."""
     run = entry.run_spec
@@ -103,7 +98,7 @@ def masking_trial_row(entry: SessionEntry, summary: RunExecutionSummary) -> tupl
         event.start_frame + event.duration_frames <= summary.completed_frames
         for event in scene.events if event.role == "target"
     )
-    return tuple(_safe_csv_text(value) for value in (
+    return tuple(spreadsheet_safe_value(value) for value in (
         "1.0.0", run.project_id, summary.session_id or "", run.run_id,
         run.condition.condition_id, run.condition.name, summary.participant_number or "",
         summary.participant_session_number, entry.block_index, entry.global_order_index,
@@ -140,7 +135,7 @@ def masking_trial_v2_row(entry: SessionEntry, summary: RunExecutionSummary) -> t
         elif any(event.role == "target" and event.start_frame + event.duration_frames
                  <= summary.completed_frames for event in scene.events):
             detection = "miss" if rating == 1 else "hit"
-    return tuple(_safe_csv_text(value) for value in (
+    return tuple(spreadsheet_safe_value(value) for value in (
             "2.0.0", *row[1:], bool(scene.is_catch_trial), rating,
             ";".join(answer.selected_option_ids) if answer else None,
             answer.valid if answer else None, answer.aborted if answer else None,
@@ -164,7 +159,7 @@ def masking_scene_event_rows(
     refresh_hz = run_spec.display.refresh_hz
     for event_index, event in enumerate(scene.events):
         visual = visuals[event.visual_id]
-        yield tuple(_safe_csv_text(value) for value in (
+        yield tuple(spreadsheet_safe_value(value) for value in (
             "1.0.0", run_spec.project_id, run_spec.project_name, summary.session_id or "",
             run_spec.run_id, run_spec.condition.condition_id, run_spec.condition.name,
             summary.participant_number or "", summary.participant_session_number,

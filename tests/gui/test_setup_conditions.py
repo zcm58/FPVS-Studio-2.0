@@ -1685,7 +1685,9 @@ def test_conditions_manual_actions_work_without_control_workflow(
     assert window.document.get_condition(duplicate_id) is None
     assert len(window.document.project.conditions) == 1
     assert step.selected_condition_id() == source_id
+    assert step.condition_scope_label.accessibleDescription() == f"Editing {name}"
     qtbot.mouseClick(step.remove_condition_button, Qt.MouseButton.LeftButton)
+    assert not step.condition_scope_label.accessibleDescription()
     assert not window.document.project.conditions
     assert step.selected_condition_id() is None
     assert not step.duplicate_condition_button.isEnabled()

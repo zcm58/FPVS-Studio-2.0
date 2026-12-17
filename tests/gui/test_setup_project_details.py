@@ -207,7 +207,10 @@ def test_project_details_controls_fit_at_setup_minimum_and_default_size(
         if not label.isVisible() or label is editor.project_root_value:
             continue
         assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+    # Native activation may still be pending after a theme or window change.
+    window.activateWindow()
     editor.project_name_edit.setFocus()
+    qtbot.waitUntil(editor.project_name_edit.hasFocus)
     qtbot.keyClick(editor.project_name_edit, Qt.Key.Key_Tab)
     assert editor.project_description_edit.hasFocus()
     tutorial = editor.participant_tutorial_checkbox

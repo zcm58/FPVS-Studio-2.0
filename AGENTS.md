@@ -40,6 +40,8 @@ completed studies to Toolbox. Windows supports acquisition. macOS has experiment
 - Check for clipping at minimum/default size with realistic content and document
   a visible smoke path. Brief visible Qt checks with synthetic data and isolated settings are preapproved.
   No separate user confirmation is needed. Keep broader Qt suites in CI unless approved. Never use offscreen Qt locally.
+- For interactive checks of an authored experiment, follow the
+  [Windows playback test procedure](docs/agent/windows-playback-test.md).
 
 ## Figure Generation
 

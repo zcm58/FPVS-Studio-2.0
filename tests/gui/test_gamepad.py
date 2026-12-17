@@ -32,6 +32,17 @@ from fpvs_studio.runtime import gamepad
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows controller settings")
 
 
+def test_launch_notice_keeps_image_order_and_keyboard_recovery_together():
+    from fpvs_studio.runtime.image_order_exports import IMAGE_ORDER_PENDING
+
+    fallback = gamepad.CONTINUE_WARNING
+    assert launch_notice([]) == ""
+    assert launch_notice([IMAGE_ORDER_PENDING]) == f"\n\n{IMAGE_ORDER_PENDING}"
+    assert launch_notice([fallback]) == f"\n\n{fallback}"
+    for warnings in ([fallback, IMAGE_ORDER_PENDING], [IMAGE_ORDER_PENDING, fallback, fallback]):
+        assert launch_notice(warnings) == f"\n\n{IMAGE_ORDER_PENDING}\n\n{fallback}"
+
+
 @pytest.fixture
 def pad(monkeypatch, tmp_path):
     monkeypatch.setattr(gamepad_map, "_layouts", {})

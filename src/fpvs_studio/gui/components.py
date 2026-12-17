@@ -815,12 +815,14 @@ class SetupProgressStepper(QWidget):
         for widget in (*self.step_items, *self.step_circles, *self.step_labels):
             widget.setCursor(cursor)
 
-    def set_active_index(self, active_index: int) -> None:
+    def set_active_index(
+        self, active_index: int, *, completed_steps: set[int] | None = None,
+    ) -> None:
         active_index = max(0, min(active_index, len(self._steps) - 1))
         for index, (item, circle, label) in enumerate(
             zip(self.step_items, self.step_circles, self.step_labels, strict=True)
         ):
-            if index < active_index:
+            if index < active_index and (completed_steps is None or index in completed_steps):
                 state = "complete"
                 circle_text = "\u2713"
             elif index == active_index:

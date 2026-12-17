@@ -151,9 +151,8 @@ def explain_error(
             else "system Displays settings"
         )
         return ErrorExplanation(
-            "The display refresh check took too long and was stopped.",
-            "The display may not be ready or the check may have stalled. Check the selected "
-            f"screen and its fixed refresh rate in {settings}, then try again.",
+            "The display refresh check timed out.",
+            f"Choose a fixed rate for this screen in {settings}, then retry.",
         )
     recorder_cause = next(
         (cause for cause in causes if type(cause).__name__ == "RecorderReadinessError"), None,

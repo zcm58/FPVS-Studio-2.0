@@ -303,6 +303,12 @@ def test_setup_progress_stepper_marks_step_states(qtbot) -> None:
     assert stepper.step_circles[0].text() == "\u2713"
     assert stepper.step_circles[1].text() == "2"
 
+    stepper.set_active_index(2, completed_steps={0})
+    assert stepper.step_items[0].property("setupProgressState") == "complete"
+    assert stepper.step_items[1].property("setupProgressState") == "upcoming"
+    assert stepper.step_circles[1].text() == "2"
+    assert stepper.step_items[2].property("setupProgressState") == "current"
+
 
 def test_setup_progress_stepper_emits_clicks_only_when_navigation_enabled(qtbot) -> None:
     stepper = SetupProgressStepper(["Project", "Conditions", "Review"])

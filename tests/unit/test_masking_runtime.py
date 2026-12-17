@@ -26,6 +26,7 @@ from fpvs_studio.runtime.masking_report import (
     MASKING_TRIALS_V2_FILENAME,
     MASKING_TRIALS_V2_HEADER,
     masking_scene_event_rows,
+    masking_trial_row,
     masking_trial_v2_row,
     write_masking_plan_checkpoint,
 )
@@ -405,6 +406,29 @@ def test_numbered_plan_checkpoint_is_idempotent_and_rejects_conflicting_plan(
     with pytest.raises(ValueError, match="different masking plan"):
         write_masking_plan_checkpoint(sample_project_root, changed, **arguments)
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("prefix", ["=", " +", "\t-", " \t@"])
+def test_masking_trial_and_scene_exports_escape_names_once_and_keep_numeric_fields(
+    sample_project, sample_project_root, prefix,
+):
+    entry = _plan(sample_project, sample_project_root).ordered_entries()[0]
+    name = f"{prefix}1+2"
+    condition = entry.run_spec.condition.model_copy(update={"name": name})
+    run = entry.run_spec.model_copy(update={"condition": condition})
+    entry = entry.model_copy(update={"run_spec": run})
+    summary = StubEngine({}).run_condition(run, sample_project_root)
+    rows = [
+        dict(zip(MASKING_TRIALS_HEADER, masking_trial_row(entry, summary), strict=True)),
+        dict(zip(MASKING_TRIALS_V2_HEADER, masking_trial_v2_row(entry, summary), strict=True)),
+    ]
+    scene_rows = list(masking_scene_event_rows(run, summary, entry=entry))
+    assert scene_rows
+    rows.extend(dict(zip(MASKING_SCENE_EVENTS_HEADER, row, strict=True)) for row in scene_rows)
+    for row in rows:
+        assert row["condition_name"] == f"'{name}"
+        assert row["soa_frames"] == run.scene_stream.soa_frames
+        assert isinstance(row["soa_frames"], int)
 
 
 def test_export_preserves_source_rgb_and_distinguishes_partial_playback(

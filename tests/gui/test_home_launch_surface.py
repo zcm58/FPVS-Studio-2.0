@@ -577,7 +577,8 @@ def test_home_test_mode_launch_compiles_only_the_selected_condition(
     session_plan = captures["session_plan"]
     assert isinstance(session_plan, SessionPlan)
     assert captures["participant_number"] == TEST_MODE_PARTICIPANT_NUMBER
-    assert session_plan.total_runs == 1  # The selected condition has one authored presentation.
+    selected = window.document.ordered_conditions()[1]
+    assert session_plan.total_runs == selected.presentation_count == 1
     assert {
         entry.condition_id for entry in session_plan.ordered_entries()
     } == {selected_condition_id}

@@ -732,7 +732,8 @@ def test_fixation_feasibility_shows_single_value_for_uniform_condition_lengths(
     assert "Effective maximum changes per condition:" in guidance
     assert "varies by condition" not in guidance
     assert guidance.count("Effective maximum changes per condition:") == 1
-    assert "(+1 more)" in guidance
+    first = window.document.ordered_conditions()[0]
+    assert f"Limited by {first.name} (+1 more)" in guidance
 
 
 def test_save_preserves_different_condition_stream_durations(

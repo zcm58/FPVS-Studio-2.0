@@ -117,6 +117,7 @@ def test_shared_engine_keeps_windows_contract_and_mac_backing_pixel_guard(
             tuple(value // 2 for value in expected) if backing == "logical_only" else None
         )
         assert captures["window_kwargs"].get("useRetina", False) is (platform == "darwin")
+        # Both platforms use the visit's explicit fullscreen measurement.
         assert captures["window_kwargs"]["checkTiming"] is False
         if platform == "darwin":
             assert captures["window_kwargs"]["fullscr"] is False

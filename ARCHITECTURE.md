@@ -71,12 +71,12 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | Guarded current-project Library replacement | `core/project_bundle_update.py`; ordinary imports never replace projects |
 | Recording and launch | `gui/participant_launch.py`, `gui/recording_dialog.py`, `gui/settings_dialog.py`, `gui/document_runtime.py`, `runtime/recording.py`, `runtime/acquisition_evidence.py` |
 | [Companion](companion/README.md) | `gui/recording_companion_dialog.py`, `companion_installer.py`, `recording_companion.py`, `companion/` |
-| Windows participant pages | `gui/participant_appearance.py`, `gui/participant_playback.py`, `engines/participant_engine.py` and the [handoff contract](docs/ENGINE_INTERFACE.md#windows-studio-participant-pages) |
+| Windows participant pages | `gui/participant_appearance.py`, `gui/participant_playback.py`, `engines/participant_engine.py` and [handoff](docs/ENGINE_INTERFACE.md#windows-studio-participant-pages) |
 | Windows/Mac presentation monitor | `gui/monitor_selection_dialog.py`, `runtime/windows_display.py`, `runtime/macos_display.py`, `runtime/display_refresh.py`, `runtime/macos_session_process.py`, `engines/psychopy_window.py`; [launch contract](docs/GUI_WORKFLOW.md#launch) |
 | [Special conditions](docs/GUI_WORKFLOW.md#special-conditions) | `core/special_conditions.py`, `engines/psychopy_detection.py`, `runtime/explicit_detection.py`, `gui/special_condition_dialog.py` |
 | Trigger Tester | `gui/trigger_tester.py`, `triggers/manual.py`, `triggers/unicorn_udp_backend.py`, port discovery |
 | Interrupted occurrence recovery | `runtime/condition_recovery.py` |
-| Participant results | `runtime/image_order_exports.py`, `runtime/session_export.py`, `runtime/participant_results.py`, [workbooks](src/fpvs_studio/runtime/participant_workbooks.py), [I/O](src/fpvs_studio/runtime/research_io.py); [contract](docs/RUNTIME_EXECUTION.md#exports) |
+| [Participant results](docs/RUNTIME_EXECUTION.md#exports) | `gui/main_window.py`, `runtime/image_order_exports.py`, `runtime/session_export.py`, `runtime/participant_results.py`, [workbooks](src/fpvs_studio/runtime/participant_workbooks.py), [I/O](src/fpvs_studio/runtime/research_io.py) |
 | Settings preferences and account entry | `gui/settings_dialog.py`, `gui/controller.py`; [Settings workflow](docs/GUI_WORKFLOW.md#settings-appearance-and-layout) |
 | GUI task lifetime through native cleanup | `gui/update_lifecycle.py`, `gui/thread_completion.py` |
 | Mac repair/reporting/display/input adapters | `scripts/macos-source.sh`, `Repair Mac 2.py`, `Repair Mac 2.command`, `scripts/macos_pycharm.py`, `runtime/macos_display.py`, `runtime/macos_session_process.py`, `engines/psychopy_macos_display.py`, `gui/local_test_display_dialog.py`, `gui/native_files.py`; [support](docs/MACOS_SUPPORT.md) |

@@ -37,6 +37,7 @@ watchdog and matched every retained report payload, receipt and capture.
 | [Researcher roadmap](exec-plans/active/studio-researcher-roadmap.md) | Seven phases from the experimental baseline and display verification through the January detection pilot and release decision. |
 | [Participant Screen Designer](exec-plans/active/participant-screen-designer.md) | Phase 6 Windows source checks passed. Physical display, timing and second-workstation transfer remain open. |
 | [EEG Recording Companion](exec-plans/active/recording-companion.md) | Standalone installer and Studio launch verification. Qualify ActiView, BrainVision Recorder and Ethernet on the recording workstation. |
+| [Windows presentation and researcher setup](exec-plans/active/studio-main-display-and-setup.md) | One image order report verified with Test Mode and synthetic visits. Physical monitor and original image checks deferred. |
 | [ANT eego mylab TTL](exec-plans/active/ant-mylab-ttl.md) | Eight-bit wired marker output and native CNT verification. The lab has no physical setup for receipt or optical timing checks. |
 | [Net Amps 400 DIN markers](exec-plans/active/egi-din-markers.md) | Sender and MFF verification tested in software. Physical receipt and optical timing are unqualified because the lab has no hardware access. |
 | [Slate & Signal Teal](exec-plans/active/slate-and-signal-teal-appearance.md) | Theme switching, contrast, experiment isolation and full-window 125% checks passed. Repeat the full-window matrix at 150% on a taller display. |
