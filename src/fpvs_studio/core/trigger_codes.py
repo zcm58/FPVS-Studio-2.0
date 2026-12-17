@@ -7,32 +7,56 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     from fpvs_studio.core.models import ProjectFile
 
+RESET_TRIGGER_CODE = 0
 LOCKED_ODDBALL_TRIGGER_CODE = 55
 EARLY_STOP_CODE = 58
 LINKED_RESTART_CODE = 59
 SESSION_MARKERS: dict[int, Literal["early_stop", "linked_restart"]] = {
     EARLY_STOP_CODE: "early_stop", LINKED_RESTART_CODE: "linked_restart",
 }
+# The two session markers are sent outside playback. Idle and oddball have
+# their own paths and must never be treated as session boundary events.
+RESERVED_TRIGGER_CODES = {
+    RESET_TRIGGER_CODE: "Idle or reset",
+    LOCKED_ODDBALL_TRIGGER_CODE: "Oddball onset",
+    EARLY_STOP_CODE: "Early stop",
+    LINKED_RESTART_CODE: "Linked session restart",
+}
 RESERVED_CODE_MESSAGE = (
-    "FPVS Studio reserves 58 for early stops and 59 for linked restarts. "
-    "Choose a different trigger code."
+    f"FPVS Studio reserves {RESET_TRIGGER_CODE} for reset, {LOCKED_ODDBALL_TRIGGER_CODE} "
+    f"for oddballs, {EARLY_STOP_CODE} for early stops and {LINKED_RESTART_CODE} for linked "
+    "restarts."
 )
+
+
+def reserved_code_message(code: int, field: str = "") -> str:
+    """Explain the conflicting assignment without listing unrelated codes."""
+    target = f" for {field}" if field else ""
+    return (
+        f"FPVS Studio reserves {code} for {RESERVED_TRIGGER_CODES[code].lower()}. "
+        f"Choose a different trigger code{target}."
+    )
+
+
+def is_reserved_assignment(code: int, *, oddball: bool = False) -> bool:
+    """Only Studio's oddball event may use its own reserved code."""
+    return code in RESERVED_TRIGGER_CODES and not (oddball and code == LOCKED_ODDBALL_TRIGGER_CODE)
 
 
 def reserved_assignments(project: ProjectFile) -> dict[str, int]:
     """Keep historical files readable while preventing new or replayed conflicts."""
     conflicts: dict[str, int] = {}
 
-    def check(field: str, code: int | None) -> None:
-        if code is not None and code in SESSION_MARKERS:
+    def check(field: str, code: int | None, *, oddball: bool = False) -> None:
+        if code is not None and is_reserved_assignment(code, oddball=oddball):
             conflicts[field] = code
 
-    check("Oddball", project.settings.triggers.oddball_trigger_code)
+    check("Oddball", project.settings.triggers.oddball_trigger_code, oddball=True)
     for condition in project.conditions:
         key = condition.condition_id
         check(f"{key} condition start", condition.trigger_code)
         if blink := condition.attentional_blink:
-            check(f"{key} T2", blink.t2_trigger_code)
+            check(f"{key} additional target", blink.t2_trigger_code)
             check(f"{key} distractor", getattr(blink, "distractor_trigger_code", None))
     for modifier in project.condition_modifiers:
         if masking := modifier.masking:
@@ -50,9 +74,12 @@ def require_available_codes(project: ProjectFile, previous: ProjectFile | None =
     if conflicts and previous is not None:
         old = reserved_assignments(previous)
         conflicts = {key: code for key, code in conflicts.items() if old.get(key) != code}
+    if len(conflicts) == 1:
+        field, code = next(iter(conflicts.items()))
+        raise ValueError(reserved_code_message(code, field))
     if conflicts:
         fields = ", ".join(f"{name} ({code})" for name, code in conflicts.items())
-        raise ValueError(f"{fields}. {RESERVED_CODE_MESSAGE}")
+        raise ValueError(f"{RESERVED_CODE_MESSAGE} Change these assignments: {fields}.")
 
 
 def validate_event_trigger_code(code: object, *, label: str = "trigger") -> int:
@@ -86,6 +113,6 @@ def validate_reset_trigger_code(code: object, *, label: str = "reset") -> int:
 
     if not isinstance(code, int) or isinstance(code, bool):
         raise TypeError(f"{label} trigger code must be the integer 0.")
-    if code != 0:
+    if code != RESET_TRIGGER_CODE:
         raise ValueError(f"{label} trigger code must be 0.")
     return code

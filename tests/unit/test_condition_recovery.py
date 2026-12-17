@@ -1641,7 +1641,7 @@ def test_linked_frozen_special_conditions(
         assert engine.events[engine.events.index("stream") - 1] == "masking-start-fixation"
 
 
-@pytest.mark.parametrize("code", [58, 59])
+@pytest.mark.parametrize("code", [55, 58, 59])
 def test_studio_reserved_markers_cannot_be_assigned_or_replayed(
     code, sample_project, sample_project_root,
 ):
@@ -1652,21 +1652,71 @@ def test_studio_reserved_markers_cannot_be_assigned_or_replayed(
 
     project, root = sample_project, sample_project_root
     frozen = compile_run_spec(project, project_root=root, refresh_hz=60)
-    frozen.trigger_events[-1].code = code
+    start = next(event for event in frozen.trigger_events if event.label == "condition_start")
+    start.code = code
     with pytest.raises(ValueError, match="reserves"):
         validate_recording_trigger_schedule(frozen, {})
-    original = project.conditions[0].trigger_code
+    start.code = frozen.condition.trigger_code
+    frozen.condition.trigger_code = code
+    with pytest.raises(ValueError, match="reserves"):
+        validate_recording_trigger_schedule(frozen, {})
+    # Overriding the oddball in an older study does not free a Studio code.
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    project.settings.triggers.oddball_trigger_code = 201
     project.conditions[0].trigger_code = code
     assert "reserves" in str(validate_project(project))
     with pytest.raises(CompileError, match="reserves"):
         compile_session_plan(project, project_root=root, refresh_hz=60)
     with pytest.raises(ProjectConfigError, match="reserves"):
         export_project_config(project, root)
-    project.conditions[0].trigger_code = original
-    project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
-    project.settings.triggers.oddball_trigger_code = code
+
+
+@pytest.mark.parametrize("code", [58, 59])
+def test_session_markers_cannot_override_oddballs(code, sample_project, sample_project_root):
+    from fpvs_studio.core.compiler import CompileError, compile_run_spec
+    from fpvs_studio.runtime.recording import validate_recording_trigger_schedule
+
+    frozen = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    frozen.trigger_events[-1].code = code
+    with pytest.raises(ValueError, match="reserves"):
+        validate_recording_trigger_schedule(frozen, {})
+    sample_project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    sample_project.settings.triggers.oddball_trigger_code = code
     with pytest.raises(CompileError, match="reserves"):
-        compile_run_spec(project, project_root=root, refresh_hz=60)
+        compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+
+
+@pytest.mark.parametrize("code", [56, 57])
+def test_project_specific_marker_numbers_are_available_for_ordinary_starts(
+    code, sample_project, sample_project_root,
+):
+    from fpvs_studio.core.compiler import compile_run_spec
+    from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES, SESSION_MARKERS
+    from fpvs_studio.runtime.recording import validate_recording_trigger_schedule
+
+    assert set(RESERVED_TRIGGER_CODES) == {0, 55, 58, 59}
+    assert set(SESSION_MARKERS) == {58, 59}
+    sample_project.conditions[0].trigger_code = code
+    spec = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    assert {(event.label, event.code) for event in spec.trigger_events} == {
+        ("condition_start", code), ("oddball_onset", 55),
+    }
+    validate_recording_trigger_schedule(spec, {"experiment_test_mode": True})
+
+
+def test_only_oddball_markers_can_use_55_in_a_frozen_schedule(execution):
+    from fpvs_studio.runtime.recording import validate_recording_trigger_schedule
+
+    _, plan = execution
+    spec = plan.ordered_entries()[0].run_spec
+    marker = next(event for event in spec.trigger_events if event.label == "oddball_onset")
+    assert marker.code == 55
+    marker.label = "t1_onset"
+    validate_recording_trigger_schedule(spec, {"experiment_test_mode": True})
+    for label in ("mask_onset", "catch_slot_onset", "distractor_onset", "t2_onset"):
+        marker.label = label
+        with pytest.raises(ValueError, match="reserves"):
+            validate_recording_trigger_schedule(spec, {})
 
 
 def test_stop_marker_failure_keeps_partial_recording(execution, monkeypatch):
@@ -1701,8 +1751,8 @@ def test_stop_marker_failure_keeps_partial_recording(execution, monkeypatch):
     assert query_condition_recovery(root).records[0].resume_index == 0
 
 
-@pytest.mark.parametrize("code", [58, 59])
-def test_session_marker_reservations_include_optional_stimuli(
+@pytest.mark.parametrize("code", [55, 58, 59])
+def test_reserved_codes_include_optional_stimuli(
     code, sample_project, sample_project_root,
 ):
     from tests.unit.test_compiler_mixed_session import mixed_project

@@ -16,20 +16,20 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.gui.components import (
-    DialogHeader,
     apply_dialog_theme,
     mark_primary_action,
     mark_secondary_action,
     mark_text_role,
 )
 from fpvs_studio.gui.gamepad_dialog import GamepadDialog
-from fpvs_studio.gui.gamepad_map import ControllerMap
+from fpvs_studio.gui.gamepad_map import ButtonProgress, ControllerMap
 from fpvs_studio.runtime.gamepad import (
     ButtonPress,
     ControllerError,
     Gamepad,
     GamepadMapping,
     GamepadVisit,
+    button_name,
     matching_device,
     navigation_binding,
     open_gamepad,
@@ -53,23 +53,22 @@ class GamepadCheckDialog(QDialog):
         self.binding: GamepadMapping | None = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(14)
-        layout.addWidget(DialogHeader(
-            "Check gamepad", "Explicit detection requires both buttons for this visit.",
-            parent=self,
-        ))
-        self.diagram = ControllerMap(self)
-        layout.addWidget(self.diagram)
-        self.buttons = QLabel(self)
-        self.buttons.setWordWrap(True)
-        mark_text_role(self.buttons, "sectionTitle")
-        layout.addWidget(self.buttons)
+        layout.setSpacing(10)
+        self.stage = ButtonProgress(self)
+        layout.addWidget(self.stage)
         self.prompt = QLabel(self)
-        self.prompt.setMinimumHeight(68)
+        self.prompt.setMinimumHeight(42)
         self.prompt.setTextFormat(Qt.TextFormat.PlainText)
         self.prompt.setWordWrap(True)
         mark_text_role(self.prompt, "body")
         layout.addWidget(self.prompt)
+        self.diagram = ControllerMap(self)
+        layout.addWidget(self.diagram)
+        self.buttons = QLabel(self)
+        self.buttons.setWordWrap(True)
+        mark_text_role(self.buttons, "subsectionTitle")
+        layout.addWidget(self.buttons)
+        layout.addSpacing(6)
         actions = QHBoxLayout()
         self.setup = QPushButton("Assign buttons…", self)
         self.setup.clicked.connect(self._setup)
@@ -106,7 +105,8 @@ class GamepadCheckDialog(QDialog):
         self.proceed.setEnabled(False)
         self.device = self.binding = None
         self.diagram.attach(None)
-        self.buttons.setText("Gamepad check required")
+        self.stage.set_step("Gamepad required for detection", 0, 0)
+        self.buttons.hide()
         if isinstance(error, ControllerError):
             self.prompt.setText(str(error))
         else:
@@ -126,21 +126,28 @@ class GamepadCheckDialog(QDialog):
             {**self.diagram.assignments, "Yes": self.binding.yes, "No": self.binding.no},
             self.binding.yes,
         )
-        self.buttons.setText(f"Device {self.device.slot + 1}    {self.diagram.legend()}")
-        self.prompt.setText("Release all buttons, then press Yes.")
+        self.buttons.setText(self.diagram.device_legend())
+        self.buttons.show()
+        self._first_button()
         self.timer.start()
+
+    def _first_button(self) -> None:
+        assert self.device and self.binding
+        self.stage.set_step("Verify Yes and No for this visit", 0, 2)
+        name = button_name(self.device.identity, self.binding.yes)
+        self.prompt.setText(f"Release all buttons, then press Yes ({name}).")
 
     def _poll(self) -> None:
         if not self.device or not self.binding:
             return
         if not self.isActiveWindow():
-            if self.step or self.diagram.face.pressed_mask:
+            if self.step or self.diagram.face.pressed_mask or self.diagram.last:
                 self.diagram.clear_press()
                 self.diagram.bind(self.diagram.assignments, self.binding.yes)
+                self._first_button()
             self.edge = ButtonPress()
             self.step = 0
             self.proceed.setEnabled(False)
-            self.prompt.setText("Release all buttons, then press Yes.")
             return
         try:
             mask = self.device.read()
@@ -150,25 +157,33 @@ class GamepadCheckDialog(QDialog):
         self.diagram.sample(mask)
         button = self.edge.poll(mask)
         if self.step == 2:
-            self.proceed.setEnabled(not mask)
-            self.prompt.setText(
-                "Release all buttons." if mask else "Yes and No verified for this visit."
-            )
+            released = not mask
+            if self.proceed.isEnabled() != released:
+                self.proceed.setEnabled(released)
+                if mask:
+                    self.prompt.setText("Release all buttons.")
+                else:
+                    self.stage.set_step("Yes and No verified", 2, 2)
+                    self.prompt.setText("Keep the controller connected for this visit.")
             return
         expected = ("Yes", "No")[self.step]
         if mask.bit_count() > 1:
             self.prompt.setText(f"Release all buttons, then press only {expected}.")
         elif button is not None:
             if button != (self.binding.yes, self.binding.no)[self.step]:
-                self.prompt.setText(
-                    f"That button does not match. Release all buttons and try {expected} again."
-                )
+                name = button_name(self.device.identity, button)
+                self.prompt.setText(f"Detected {name}. Release and try {expected} again.")
                 return
             self.step += 1
             self.diagram.bind(
                 self.diagram.assignments, self.binding.no if self.step == 1 else None,
             )
-            self.prompt.setText("Release, then press No." if self.step == 1 else "Release No.")
+            if self.step == 1:
+                self.stage.set_step("Yes verified", 1, 2)
+                name = button_name(self.device.identity, self.binding.no)
+                self.prompt.setText(f"Release, then press No ({name}).")
+            else:
+                self.prompt.setText("Release all buttons.")
 
     def accept(self) -> None:
         if not self.proceed.isEnabled() or not self.binding:

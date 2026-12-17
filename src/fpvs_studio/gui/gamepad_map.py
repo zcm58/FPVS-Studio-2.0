@@ -454,6 +454,42 @@ class _ControllerFace(QWidget):
         p.restore()
 
 
+class ButtonProgress(QLabel):
+    """One segment per step. The label and the input gates never wait for paint."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.progress = PreviewValue(self, duration_ms=150)
+        self.steps = 0
+        self.setContentsMargins(0, 0, 0, 10)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        mark_text_role(self, "dialogTitle")
+
+    def set_step(self, text: str, completed: int, total: int) -> None:
+        self.setText(text)
+        self.steps = total
+        target = completed / total if total else 0.0
+        self.progress.move_to(target, animate=target > 0)
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if not self.steps:
+            return
+        theme = resolve_studio_theme(self.window().palette())
+        painter = QPainter(self)
+        gap = 5
+        width = (self.width() + gap) / self.steps
+        for index in range(self.steps):
+            track = QRectF(index * width, self.height() - 3, width - gap, 3)
+            painter.fillRect(track, QColor(theme.border))
+            fraction = self.progress.value * self.steps - index
+            if fraction > 0:
+                track.setWidth(track.width() * min(1, fraction))
+                painter.fillRect(track, QColor(theme.primary))
+        painter.end()
+
+
 class ControllerMap(QWidget):
     """An illustrative layout and an equivalent text readout for the operator."""
 
@@ -468,6 +504,7 @@ class ControllerMap(QWidget):
         self.face = _ControllerFace(self)
         layout.addWidget(self.face)
         row = QHBoxLayout()
+        row.setSpacing(12)
         self.layout_choice = QComboBox(self)
         self.layout_choice.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.layout_choice.setAccessibleName("Illustrated controller layout")
@@ -502,10 +539,10 @@ class ControllerMap(QWidget):
         self.face.update()
         if not self.last and not self.face.pressed_mask:
             self.readout.setText(
-                "Generic gamepad · Press a button to see its number."
+                "Generic gamepad · Windows button numbers"
                 if self.layout_choice.count() == 1 else
-                "Press a digital button to see its action." if self.face.xinput else
-                "Check the button numbers. Layouts vary by driver."
+                "" if self.face.xinput else
+                "Button numbers vary by driver."
             )
 
     def attach(self, device: Gamepad | None) -> None:
@@ -548,6 +585,12 @@ class ControllerMap(QWidget):
             pairs.append(pair.replace(" ", "\u00a0") if " " in name else pair)
         return "    ".join(pairs)
 
+    def device_legend(self) -> str:
+        assert self.device is not None
+        source = "XInput" if self.face.xinput else "Joystick"
+        actions = self.legend() or "No buttons assigned"
+        return f"{source} {self.device.slot + 1}    {actions}"
+
     def clear_press(self) -> None:
         self.face.sample(0, settle=True)
         self.last = ""
@@ -561,7 +604,7 @@ class ControllerMap(QWidget):
             self.readout.setText(f"Last press   {self.last}" if self.last else "Released")
         elif mask.bit_count() > 1:
             self.last = ""
-            self.readout.setText(f"{mask.bit_count()} buttons held. Release and press one.")
+            self.readout.setText(f"{mask.bit_count()} buttons held · Use one at a time")
         else:
             number = mask.bit_length()
             name = button_name(self.device.identity, number)

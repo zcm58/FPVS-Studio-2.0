@@ -478,6 +478,52 @@ def test_setup_wizard_confirms_populated_modality_switch(
     _assert_visible_children_within_parent(step)
 
 
+def test_setup_corrects_a_saved_reserved_code_only_after_explicit_edit(
+    qtbot, controller: StudioController, tmp_path: Path, monkeypatch,
+) -> None:
+    document, window = _open_created_project(controller, qtbot, tmp_path, "Old markers")
+    condition_id = document.create_condition(name="Faces")
+    # Simulate an older study in which the condition start reused the oddball code.
+    document.get_condition(condition_id).trigger_code = 55
+    document.save()
+    saved = document.project_file_path.read_bytes()
+    reopened = ProjectDocument.open_existing(document.project_root)
+    assert reopened.get_condition(condition_id).trigger_code == 55
+
+    guide = window.setup_wizard_page
+    window.show_setup_wizard(step_key="conditions")
+    step = guide.condition_setup_step
+    spin = step.trigger_code_spin
+    assert spin.value() == 55 and step.trigger_check_status.text() == "Reserved by Studio"
+    blocker = guide._condition_setup_blocker()
+    assert "55 for oddball onset" in blocker and "Faces" in blocker
+    errors = []
+    monkeypatch.setattr(
+        "fpvs_studio.gui.condition_setup_step._show_error_dialog",
+        lambda _parent, _title, error: errors.append(str(error)),
+    )
+
+    def enter(code: int) -> None:
+        spin.setFocus()
+        spin.selectAll()
+        qtbot.keyClicks(spin, str(code))
+        qtbot.keyClick(spin, Qt.Key.Key_Return)
+        QApplication.processEvents()
+
+    enter(56)
+    assert document.get_condition(condition_id).trigger_code == 56
+    for reserved in (55, 58, 59):
+        enter(reserved)
+        assert len(errors) == 1 and f"reserves {reserved} for" in errors.pop()
+        assert spin.value() == document.get_condition(condition_id).trigger_code == 56
+    enter(57)
+    assert step.trigger_check_status.text() == "Complete"
+    assert document.project_file_path.read_bytes() == saved
+    document.save()
+    corrected = ProjectDocument.open_existing(document.project_root)
+    assert corrected.get_condition(condition_id).trigger_code == 57
+
+
 def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_positive_trigger(
     qtbot,
     controller: StudioController,
@@ -519,16 +565,21 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     from fpvs_studio.gui.document_support import DocumentError
 
     assert step.trigger_code_spin.minimum() == 1
+    step.trigger_code_spin.setValue(54)
+    step.trigger_code_spin.stepUp()
+    assert guide._document.get_condition(condition_id).trigger_code == 56
+    step.trigger_code_spin.stepDown()
+    assert step.trigger_code_spin.value() == 54
     step.trigger_code_spin.setValue(57)
     step.trigger_code_spin.stepUp()
     assert guide._document.get_condition(condition_id).trigger_code == 60
     step.trigger_code_spin.stepDown()
     assert step.trigger_code_spin.value() == 57
-    for reserved in (58, 59):
+    for reserved in (55, 58, 59):
         with pytest.raises(DocumentError, match="reserves"):
             guide._document.update_condition(condition_id, trigger_code=reserved)
         assert guide._document.get_condition(condition_id).trigger_code == 57
-        assert guide._document._next_condition_trigger(preferred=reserved) not in (58, 59)
+        assert guide._document._next_condition_trigger(preferred=reserved) not in (0, 55, 58, 59)
     step.trigger_code_spin.setValue(0)
     QApplication.processEvents()
     assert step.trigger_code_spin.value() == 1

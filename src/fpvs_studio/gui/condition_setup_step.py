@@ -54,7 +54,7 @@ from fpvs_studio.core.paths import stimuli_dir
 from fpvs_studio.core.project_separation import SeparatedProjects, separate_legacy_mixed_project
 from fpvs_studio.core.randomization import effective_randomization_modes
 from fpvs_studio.core.task_models import TaskPhase
-from fpvs_studio.core.trigger_codes import SESSION_MARKERS
+from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES
 from fpvs_studio.core.validation import (
     StimulusRepeatRoleGuidance,
     condition_stimulus_repeat_guidance,
@@ -120,7 +120,7 @@ _CONDITION_STEP_MIN_WIDTH = 840
 def is_guided_trigger_code(value: int) -> bool:
     """Return whether a trigger code is acceptable in guided setup."""
 
-    return 1 <= value <= 255 and value not in SESSION_MARKERS
+    return 1 <= value <= 255 and value not in RESERVED_TRIGGER_CODES
 
 
 def _repeat_range_text(row: StimulusRepeatRoleGuidance) -> str:
@@ -1355,7 +1355,7 @@ class ConditionSetupStep(QWidget):
         name_status = "Complete" if named else ""
         trigger_status = "Complete" if trigger_ready else "Use a trigger code of 1 or higher"
         condition = self._current_condition()
-        if condition is not None and condition.trigger_code in SESSION_MARKERS:
+        if condition is not None and condition.trigger_code in RESERVED_TRIGGER_CODES:
             trigger_status = "Reserved by Studio"
         modality = None
         if condition is not None:

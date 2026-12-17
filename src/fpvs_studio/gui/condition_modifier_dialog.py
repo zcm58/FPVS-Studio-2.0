@@ -2727,7 +2727,8 @@ class ConditionModifierDialog(WorkspaceDialog):
     def _show_error(self, error: object) -> None:
         message = describe_error("Condition modifiers", error)
         self._set_status(message)
-        self.status.setToolTip(f"{message}\n\nDetails: {error}")
+        if str(error) not in message:
+            self.status.setToolTip(f"{message}\n\nDetails: {error}")
         mark_error_text(self.status)
 
     def reject(self) -> None:

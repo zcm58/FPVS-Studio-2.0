@@ -346,6 +346,7 @@ def test_gamepad_diagnostics_follow_assignments_and_confirm_return(
     dialog._poll()
     dialog._poll()
     assert dialog.phase == "reconnect"
+    assert dialog.stage.progress.target == pytest.approx(1 / 3)
     pad.connected = True
     pad.slot = 1
     dialog._poll()
@@ -356,15 +357,18 @@ def test_gamepad_diagnostics_follow_assignments_and_confirm_return(
     pad.subtype = 1
     dialog._poll()
     assert dialog.phase == "confirm" and dialog.timer.interval() == 12
+    assert dialog.stage.progress.target == pytest.approx(2 / 3)
     dialog.timer.stop()
     _press(dialog, pad, 0x4000, 0, 0x1000, 0, 0x4000)
     assert dialog.phase == "confirm"
     _press(dialog, pad, 0)
     assert dialog.phase == "complete" and not dialog.reconnect.isEnabled()
+    assert dialog.stage.progress.target == 1
     assert original == [f.read_bytes() for f in (pad.path, pad.path.with_name("continue.json"))]
     assert gamepad.current_visit() is None
     dialog.restart.click()
     assert dialog.phase == "buttons" and not dialog.checked and dialog.timer.isActive()
+    assert dialog.stage.progress.value == dialog.stage.progress.target == 0
     pad.connected = False
     dialog._poll()
     assert dialog.phase == "lost" and not dialog.timer.isActive()
@@ -479,6 +483,8 @@ def test_gamepad_illustration_tracks_one_sample_and_retargets(qtbot, monkeypatch
         initial = face.grab().toImage()
         _press(dialog, pad, 0x1000)
         assert "A · Yes" in diagram.readout.text() and face.expected == 2
+        assert dialog.stage.progress.target == 0.5
+        assert "No (B)" in dialog.prompt.text()
         assert face.grab().toImage() != initial and pad.polls == before + 1
         assert face.pressed_mask == 1 and face.assigned == {1, 2, 3}
         cap = face.travel[1]
@@ -503,6 +509,8 @@ def test_gamepad_illustration_tracks_one_sample_and_retargets(qtbot, monkeypatch
         monkeypatch.setattr(dialog, "isActiveWindow", lambda: False)
         dialog._poll()
         assert not face.pressed_mask and not diagram.readout.text()
+        assert dialog.stage.progress.value == dialog.stage.progress.target == 0
+        assert "Yes (A)" in dialog.prompt.text()
     finally:
         app.setProperty("studioReduceMotion", previous)
 
@@ -622,3 +630,46 @@ def test_gamepad_generic_xinput_reuses_sample_and_respects_disconnection(qtbot, 
     assert not dialog.proceed.isEnabled() and dialog.step == 0
     assert before == (pad.path.read_bytes(), pad.path.with_name("continue.json").read_bytes())
     dialog.reject()
+
+
+@pytest.mark.parametrize("reduced", [False, True])
+def test_visit_progress_tracks_input_without_delaying_release(qtbot, pad, monkeypatch, reduced):
+    app = QApplication.instance()
+    previous = app.property("studioReduceMotion")
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    pad.assign()
+    dialog = GamepadCheckDialog(parent)
+    monkeypatch.setattr(dialog, "isActiveWindow", lambda: True)
+    monkeypatch.setattr(components, "_system_motion_enabled", lambda: True)
+    dialog.timer.stop()
+    dialog.show()
+    QApplication.processEvents()
+    progress = dialog.stage.progress
+    try:
+        components.apply_studio_reduce_motion(app, reduced)
+        _press(dialog, pad, 0, 0x1000, 0, 0x2000)
+        assert not dialog.proceed.isEnabled() and progress.target == 0.5
+        if components.widget_animation_duration(dialog, 150):
+            progress.setCurrentTime(progress.duration() // 3)
+            assert 0 < progress.value < 0.5
+        else:
+            assert progress.value == 0.5
+        before = progress.value
+        polls = pad.polls
+        _press(dialog, pad, 0)
+        assert dialog.proceed.isEnabled() and progress.target == 1
+        assert progress.value == (before if before < 0.5 else 1)
+        assert pad.polls == polls + 1
+        assert "verified" in dialog.stage.text()
+        components.apply_studio_reduce_motion(app, True)
+        assert progress.value == 1
+        _press(dialog, pad, 0x2000)
+        assert not dialog.proceed.isEnabled()
+        pad.connected = False
+        dialog._poll()
+        assert not dialog.timer.isActive()
+        assert progress.value == progress.target == 0 and dialog.buttons.isHidden()
+        assert dialog.stage.steps == 0
+    finally:
+        app.setProperty("studioReduceMotion", previous)

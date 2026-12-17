@@ -1,5 +1,6 @@
 """Stage practice settings without changing the experiment fixation task."""
 
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -17,7 +18,13 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.models import TutorialCross, TutorialSettings
-from fpvs_studio.gui.components import apply_dialog_theme, mark_error_text
+from fpvs_studio.gui.components import (
+    apply_dialog_theme,
+    mark_error_text,
+    mark_primary_action,
+    mark_text_role,
+)
+from fpvs_studio.gui.design_system import set_truncated_label_text
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.fixation_settings_page import (
     _BASE_COLOR_OPTIONS,
@@ -39,29 +46,57 @@ class TutorialDialog(QDialog):
         draft = fixation.tutorial or TutorialSettings()
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(12)
+        root.setSpacing(10)
         self.instructions = QPlainTextEdit(draft.instructions, self)
+        self.instructions.setObjectName("tutorial_introduction")
         self.instructions.setPlaceholderText("Leave blank for the standard introduction.")
         self.instructions.setAccessibleName("Tutorial introduction")
         self.instructions.setMaximumHeight(100)
-        root.addWidget(QLabel(f"Introduction before the {fixation.response_key.title()} "
-                              "response instructions", self))
+        intro = QHBoxLayout()
+        title = QLabel("Tutorial introduction", self)
+        title.setBuddy(self.instructions)
+        mark_text_role(title, "sectionTitle")
+        intro.addWidget(title)
+        key = QLabel(self)
+        key.setTextFormat(Qt.TextFormat.PlainText)
+        prompt = f"Followed by the {fixation.response_key.title()} key prompt"
+        set_truncated_label_text(key, prompt, max_length=38)
+        key.setAccessibleName(prompt)
+        mark_text_role(key, "supporting")
+        intro.addWidget(key)
+        intro.addStretch()
+        self.count = QLabel(self)
+        mark_text_role(self.count, "supporting")
+        intro.addWidget(self.count)
+        root.addLayout(intro)
         root.addWidget(self.instructions)
         self.rounds = QSpinBox(self)
         self.rounds.setRange(1, 10)
         self.rounds.setValue(draft.rounds)
         self.rounds.setAccessibleName("Practice rounds")
-        self.repeat = QCheckBox("Allow R to repeat after practice", self)
+        self.repeat = QCheckBox("Allow R to repeat practice", self)
         self.repeat.setChecked(draft.allow_repeat)
         practice = QHBoxLayout()
-        practice.addWidget(QLabel("Rounds of 3 hits", self))
+        rounds = QLabel("Practice rounds", self)
+        mark_text_role(rounds, "body")
+        rounds.setBuddy(self.rounds)
+        practice.addWidget(rounds)
         practice.addWidget(self.rounds)
+        hits = QLabel("3 hits per round", self)
+        mark_text_role(hits, "supporting")
+        practice.addWidget(hits)
         practice.addStretch()
         practice.addWidget(self.repeat)
         root.addLayout(practice)
-        self.inherit = QCheckBox("Use the experiment fixation cross", self)
+        cross = QHBoxLayout()
+        heading = QLabel("Fixation cross", self)
+        mark_text_role(heading, "sectionTitle")
+        cross.addWidget(heading)
+        cross.addStretch()
+        self.inherit = QCheckBox("Use experiment settings", self)
         self.inherit.setChecked(draft.cross is None)
-        root.addWidget(self.inherit)
+        cross.addWidget(self.inherit)
+        root.addLayout(cross)
         self.fields = QWidget(self)
         form = QFormLayout(self.fields)
         form.setContentsMargins(0, 0, 0, 0)
@@ -86,10 +121,14 @@ class TutorialDialog(QDialog):
         for combo, color in self.colors.items():
             _select_color_combo_value(combo, color)
             combo.activated.connect(self._change_color)
-        form.addRow("Default color", self.base)
-        form.addRow("Change color", self.target)
-        form.addRow("Cross size", self.size_px)
-        form.addRow("Line width", self.width_px)
+        for caption, control in (
+            ("Default color", self.base), ("Change color", self.target),
+            ("Cross size", self.size_px), ("Line width", self.width_px),
+        ):
+            label = QLabel(caption, self.fields)
+            mark_text_role(label, "body")
+            label.setBuddy(control)
+            form.addRow(label, control)
         row = QHBoxLayout()
         row.addWidget(self.fields, 1)
         self.preview = FixationCrossPreview(self)
@@ -104,11 +143,45 @@ class TutorialDialog(QDialog):
             QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Cancel, self,
         )
         self.buttons.rejected.connect(self.reject)
-        self.buttons.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(self._apply)
+        apply = self.buttons.button(QDialogButtonBox.StandardButton.Apply)
+        mark_primary_action(apply)
+        apply.clicked.connect(self._apply)
         root.addWidget(self.buttons)
-        self.inherit.toggled.connect(self._preview)
-        self._preview()
+        self.instructions.textChanged.connect(self._count_text)
+        self._count_text()
+        self._custom_size = self.size_px.value(), self.width_px.value()
+        self.inherit.toggled.connect(self._switch_cross)
+        self._switch_cross(self.inherit.isChecked())
         apply_dialog_theme(self)
+
+    def _count_text(self) -> None:
+        length = len(self.instructions.toPlainText().strip())
+        self.count.setText(f"{length} / 600")
+        self.count.setAccessibleName(f"{length} of 600 characters")
+        if length > 600:
+            self.error.setText("Shorten the introduction to 600 characters or fewer.")
+            self.error.show()
+        else:
+            self.error.hide()
+
+    def _switch_cross(self, inherit: bool) -> None:
+        """Display the effective values and retain the practice draft across toggles."""
+        fixation = self.document.project.settings.fixation_task
+        if inherit:
+            self._custom_size = self.size_px.value(), self.width_px.value()
+            size, width = fixation.cross_size_px, fixation.line_width_px
+            base, target = _color_text(fixation.base_color), _color_text(fixation.target_color)
+        else:
+            size, width = self._custom_size
+            base, target = self.colors[self.base], self.colors[self.target]
+        with QSignalBlocker(self.size_px), QSignalBlocker(self.width_px):
+            for spin, value in ((self.size_px, size), (self.width_px, width)):
+                spin.setMaximum(max(spin.maximum(), value))
+                spin.setValue(value)
+        _select_color_combo_value(self.base, base)
+        _select_color_combo_value(self.target, target)
+        self.fields.setEnabled(not inherit)
+        self._preview()
 
     def _change_color(self) -> None:
         combo = self.sender()
@@ -131,23 +204,21 @@ class TutorialDialog(QDialog):
 
     def _preview(self) -> None:
         settings = self.document.project.settings
-        fixation = settings.fixation_task
-        inherit = self.inherit.isChecked()
-        self.fields.setEnabled(not inherit)
         self.preview.set_preview_settings(
             background_color=_color_text(settings.display.background_color),
-            base_color=_color_text(fixation.base_color) if inherit else self.colors[self.base],
-            target_color=(_color_text(fixation.target_color) if inherit
-                          else self.colors[self.target]),
-            cross_size_px=fixation.cross_size_px if inherit else self.size_px.value(),
-            line_width_px=fixation.line_width_px if inherit else self.width_px.value(),
+            base_color=self.base.currentData(), target_color=self.target.currentData(),
+            cross_size_px=self.size_px.value(), line_width_px=self.width_px.value(),
         )
+        if len(self.instructions.toPlainText().strip()) <= 600:
+            self.error.hide()
 
     def _apply(self) -> None:
         try:
             text = self.instructions.toPlainText().strip()
             if len(text) > 600:
-                raise ValueError("Shorten the introduction to 600 characters or fewer.")
+                self._count_text()
+                self.instructions.setFocus()
+                return
             cross = None
             if not self.inherit.isChecked():
                 if QColor(self.colors[self.base]) == QColor(self.colors[self.target]):

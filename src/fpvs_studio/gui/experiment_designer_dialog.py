@@ -41,7 +41,7 @@ from fpvs_studio.core.experiment_categories import (
 from fpvs_studio.core.experiment_design import describe_cycle, preview_cycle
 from fpvs_studio.core.models import AttentionalBlinkSettings, StimulusSet
 from fpvs_studio.core.run_spec import StimulusRole
-from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, SESSION_MARKERS
+from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES, reserved_code_message
 from fpvs_studio.core.validation import APPROVED_MONITOR_REFRESH_RATES_HZ
 from fpvs_studio.gui.components import (
     PathValueLabel,
@@ -796,8 +796,8 @@ class ExperimentDesignerWidget(QWidget):
                     )
                 reserved = {item.trigger_code for item in self._document.project.conditions}
                 reserved.add(self._document.project.settings.triggers.oddball_trigger_code)
-                if self.t2_marker_spin.value() in SESSION_MARKERS:
-                    raise ValueError(RESERVED_CODE_MESSAGE)
+                if self.t2_marker_spin.value() in RESERVED_TRIGGER_CODES:
+                    raise ValueError(reserved_code_message(self.t2_marker_spin.value()))
                 if self.t2_marker_spin.value() in reserved:
                     raise ValueError(
                         "Choose a distinct T2 onset marker in Timing & display details."

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, QSignalBlocker, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QPaintEvent
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -22,9 +21,7 @@ from fpvs_studio.gui.components import (
     mark_secondary_action,
     mark_text_role,
 )
-from fpvs_studio.gui.design_system import resolve_studio_theme
-from fpvs_studio.gui.detection_motion import PreviewValue
-from fpvs_studio.gui.gamepad_map import ControllerMap
+from fpvs_studio.gui.gamepad_map import ButtonProgress, ControllerMap
 from fpvs_studio.runtime.gamepad import (
     ButtonPress,
     ContinueMapping,
@@ -43,8 +40,8 @@ from fpvs_studio.runtime.gamepad import (
 
 _EMPTY = "Connect a controller and select Refresh, or try the other input source."
 _MODE_HELP = (
-    "Logitech F310/F710 — use X for XInput or D for Windows joystick. "
-    "After switching, reconnect and reassign the buttons."
+    "Logitech F310/F710 uses X for XInput or D for Windows joystick. "
+    "Reconnect and reassign buttons after switching."
 )
 
 
@@ -67,6 +64,7 @@ class ControllerPicker(QWidget):
         self.source = QComboBox(self)
         self.source.addItems(["XInput", "Windows joystick"])
         self.source.setAccessibleName("Controller input source")
+        self.source.setToolTip(_MODE_HELP)
         self.source.currentIndexChanged.connect(lambda: self.refresh())
         layout.addWidget(self.source)
         self.combo = QComboBox(self)
@@ -116,7 +114,10 @@ class ControllerPicker(QWidget):
                 self.error = "Windows could not check controllers. Select Refresh or change source."
             selected = 0
             for index, device in enumerate(self.devices):
-                self.combo.addItem(f"Device {device.slot + 1} · {device.name}")
+                label = f"Device {device.slot + 1}"
+                if device.name and device.name != self.source.currentText():
+                    label += f" · {device.name}"
+                self.combo.addItem(label)
                 if (device.slot, device.identity) == (slot, identity):
                     selected = index
             self.combo.setEnabled(bool(self.devices))
@@ -124,34 +125,22 @@ class ControllerPicker(QWidget):
         self._selected()
 
 
-class _BindingLabel(QLabel):
+class _BindingLabel(ButtonProgress):
     """Half a track for assignment, a full track for verification."""
 
     def __init__(self, answer: str, parent: QWidget) -> None:
         super().__init__(parent)
         self.answer = answer
-        self.progress = PreviewValue(self)
         mark_text_role(self, "sectionTitle")
-        self.setContentsMargins(0, 0, 0, 10)
 
     def show_button(
         self, button: int | None = None, *, verified: bool = False, identity: str = "",
     ) -> None:
         value = button_name(identity, button) if button else "—"
-        self.setText(f"{self.answer}   {value}")
+        completed = 2 if verified else 1 if button else 0
+        self.set_step(f"{self.answer}   {value}", completed, 2)
         status = "verified" if verified else ("assigned" if button else "unassigned")
         self.setAccessibleName(f"{self.answer}, {value}, {status}")
-        self.progress.move_to(1.0 if verified else 0.5 if button else 0, animate=bool(button))
-
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
-        super().paintEvent(event)
-        theme = resolve_studio_theme(self.window().palette())
-        painter = QPainter(self)
-        track = QRectF(0, self.height() - 3, self.width(), 3)
-        painter.fillRect(track, QColor(theme.border))
-        track.setWidth(self.width() * self.progress.value)
-        painter.fillRect(track, QColor(theme.primary))
-        painter.end()
 
 
 class GamepadDialog(QDialog):
@@ -174,7 +163,7 @@ class GamepadDialog(QDialog):
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(10)
         layout.addWidget(DialogHeader(
-            self.windowTitle(), "Button assignments are saved on this computer.", parent=self,
+            "Assign Continue" if navigation else "Assign Yes and No", parent=self,
         ))
         self.selector = ControllerPicker(self)
         self.picker = self.selector.combo
@@ -237,10 +226,7 @@ class GamepadDialog(QDialog):
             self.prompt.setText(f"{self.selector.error or _EMPTY} {_MODE_HELP}")
             self.timer.stop()
             return
-        self.prompt.setText(
-            "Release all buttons, then press the button for Continue." if self.navigation
-            else "Release all buttons, then press the button for Yes."
-        )
+        self.prompt.setText(f"Release all buttons, then choose one for {self.yes.answer}.")
         self.timer.start()
 
     def _poll(self) -> None:
@@ -307,9 +293,9 @@ class GamepadDialog(QDialog):
         label = self.yes if index % 2 == 0 else self.no
         label.show_button(button, verified=index >= 2, identity=device.identity)
         self.prompt.setText((
-            "Release, then press the button for No.",
-            "Check the mapping. Press Yes again.",
-            "Now press No again.",
+            "Release, then choose a different button for No.",
+            "Press Yes again to verify.",
+            "Press No again to verify.",
             "Both buttons verified.",
         )[index])
         self.save.setEnabled(index == 3)

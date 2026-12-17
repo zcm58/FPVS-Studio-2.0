@@ -42,7 +42,7 @@ from fpvs_studio.core.session_ordering import (
     condition_presentation_counts,
     session_presentation_count,
 )
-from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, reserved_assignments
+from fpvs_studio.core.trigger_codes import reserved_assignments, reserved_code_message
 from fpvs_studio.core.validation import condition_fixation_guidance
 from fpvs_studio.gui.assets_pages import AssetsPage
 from fpvs_studio.gui.attentional_blink_character_size import AttentionalBlinkCharacterSizeEditor
@@ -1665,12 +1665,18 @@ class SetupWizardPage(QWidget):
         if not conditions:
             return "Add at least one condition"
         sets = {item.set_id: item for item in self._document.project.stimulus_sets}
-        if conflicts := reserved_assignments(self._document.project):
-            return f"{next(iter(conflicts))}. {RESERVED_CODE_MESSAGE}"
-        missing = _first_missing_sources(self._document, conditions)
         for condition in conditions:
             if not is_guided_trigger_code(condition.trigger_code):
-                return f"Set a trigger code above 0 for {condition.name}"
+                if condition.trigger_code < 1:
+                    return f"Set a trigger code above 0 for {condition.name}"
+                if condition.trigger_code > 255:
+                    return f"Set a trigger code up to 255 for {condition.name}"
+                return reserved_code_message(condition.trigger_code, condition.name)
+        if conflicts := reserved_assignments(self._document.project):
+            field, code = next(iter(conflicts.items()))
+            return reserved_code_message(code, field)
+        missing = _first_missing_sources(self._document, conditions)
+        for condition in conditions:
             masking = condition_masking(self._document.project, condition)
             if masking is not None:
                 if condition is missing:

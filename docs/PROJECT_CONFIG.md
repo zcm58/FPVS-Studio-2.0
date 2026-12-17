@@ -282,8 +282,9 @@ Each item carries `code`, `label`, `backend_name`, `attempted_at_utc`,
 58 (early_stop), 59 (linked_restart) and 59 then 58. Completed visits can
 only carry a successful 59. The field is absent when there are no attempts.
 Keep historical stimulus assignments intact when reading older evidence.
-New trigger assignments must leave 58 and 59 free. These UTC values cannot
-locate an EEG sample. Use the recorded stream to verify marker receipt.
+Condition starts and optional markers must leave 0 (reset), 55 (oddball),
+58 and 59 free. These UTC values cannot locate an EEG sample. Use the
+recorded stream to verify marker receipt.
 
 Store the visit facts required for the final export in both compact and full
 output modes. Build and write the distributable file at explicit study export.

@@ -1,4 +1,4 @@
-"""Paint-only transitions for the special condition editor and button assignment."""
+"""Paint-only transitions for authoring, controller checks and researcher dialogs."""
 
 from __future__ import annotations
 

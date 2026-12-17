@@ -631,7 +631,9 @@ def test_distractor_code_cannot_alias_any_condition_or_target_marker(stream_proj
     condition.attentional_blink.distractor_trigger_code = code
     report = validate_project(stream_project, refresh_hz=60)
     assert not report.is_valid
-    with pytest.raises(CompileError, match="Distractor marker must differ"):
+    assert any("Distractor marker must differ" in issue.message for issue in report.issues)
+    message = "reserves 55 for oddball onset" if code == 55 else "Distractor marker must differ"
+    with pytest.raises(CompileError, match=message):
         compile_run_spec(stream_project, condition_id=condition.condition_id, refresh_hz=60)
 
 

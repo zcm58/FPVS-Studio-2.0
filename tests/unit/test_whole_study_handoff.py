@@ -42,7 +42,7 @@ def test_multiblock_din_markers_match_saved_project_session_and_study(
     project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
     project.settings.fixation_task.enabled = False
     project.settings.session.condition_ordering = "randomized_blocks"
-    codes = [1, 55, 128, 255]
+    codes = [1, 56, 128, 255]
     for condition, code in zip(project.conditions, codes, strict=True):
         condition.name = f"Visages {code} – déjà vu"
         condition.trigger_code = code

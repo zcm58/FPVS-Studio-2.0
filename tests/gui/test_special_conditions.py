@@ -33,6 +33,10 @@ def test_editor_bounds_and_recovery(qtbot, color, size):
         color == "#202124"
     )
     theme = resolve_studio_theme(dialog.palette())
+    for field in dialog.numbers.values():
+        hint = field.palette().placeholderText().color()
+        assert hint.alpha() == 255
+        assert contrast_ratio(hint.name(), field.palette().base().color().name()) >= 4.5
     caption = next(item for item in dialog.findChildren(QLabel) if item.text() == "Total trials")
     assert contrast_ratio(caption.palette().windowText().color().name(), color) >= 4.5
     image = dialog.preview.grab().toImage()

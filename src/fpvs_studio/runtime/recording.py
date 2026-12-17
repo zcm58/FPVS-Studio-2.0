@@ -15,7 +15,7 @@ from fpvs_studio.core.recording_hardware import (
     validate_electrode_montage,
 )
 from fpvs_studio.core.run_spec import RunSpec
-from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, SESSION_MARKERS
+from fpvs_studio.core.trigger_codes import is_reserved_assignment, reserved_code_message
 from fpvs_studio.triggers.serial_backend import resolve_serial_port
 
 UNICORN_VALIDATION_NOTE = (
@@ -190,12 +190,15 @@ def validate_production_recording(options: Mapping[str, object] | None = None) -
 def validate_recording_trigger_schedule(
     run_spec: RunSpec, options: Mapping[str, object] | None = None,
 ) -> None:
-    """Reject schedules that cannot contain both the configured high and low intervals."""
+    """Reject reserved assignments and impossible pulse spacing before playback."""
 
-    if run_spec.condition.trigger_code in SESSION_MARKERS or any(
-        event.code in SESSION_MARKERS for event in run_spec.trigger_events
-    ):
-        raise RecordingConfigurationError(RESERVED_CODE_MESSAGE)
+    start = run_spec.condition.trigger_code
+    if start is not None and is_reserved_assignment(start):
+        raise RecordingConfigurationError(reserved_code_message(start, "the condition start"))
+    for event in run_spec.trigger_events:
+        oddball = event.label in ("oddball_onset", "t1_onset")
+        if is_reserved_assignment(event.code, oddball=oddball):
+            raise RecordingConfigurationError(reserved_code_message(event.code))
     effective = validate_recording_configuration(options)
     if effective not in ("brainproducts_triggerbox", "brainproducts_parallel", *_TTL_OUTPUTS):
         return

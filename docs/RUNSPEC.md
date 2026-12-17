@@ -349,9 +349,12 @@ negative frame index. It does not count toward `DisplayRunSpec.total_frames` or
 shift character/target onsets. The compiled contract and runtime preflight reject
 missing, additional, conflicting, or misaligned character markers.
 
-Normal event trigger codes must be integers from `1` through `255`. Code `0` is
-reserved for reset behavior and is not valid for `condition_start` or
-`oddball_onset` events.
+Normal event trigger codes must be integers from 1 through 255. Studio
+reserves 0 for reset, 55 for the oddball marker and 58 and 59 for session
+boundaries. Only the oddball and equivalent target onsets may use 55.
+A nonstandard oddball override leaves 55 reserved. Condition starts and
+optional markers must avoid all four codes. Codes 56 and 57 are available
+subject to the project's own marker assignments.
 
 ## Export relationship
 

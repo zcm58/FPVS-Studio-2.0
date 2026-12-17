@@ -10,8 +10,8 @@ from pydantic import Field, SerializerFunctionWrapHandler, model_serializer, mod
 from fpvs_studio.core.scene_models import SceneVisual
 from fpvs_studio.core.task_models import TaskBaseModel
 from fpvs_studio.core.trigger_codes import (
-    RESERVED_CODE_MESSAGE,
-    SESSION_MARKERS,
+    RESERVED_TRIGGER_CODES,
+    reserved_code_message,
     validate_oddball_trigger_code_policy,
 )
 
@@ -327,7 +327,7 @@ def _new_masking_catch_condition(
             f"Disable automatic catch trials for {variant} before adding a catch condition."
         )
     used_codes = {item.trigger_code for item in project.conditions}
-    used_codes.update(SESSION_MARKERS)
+    used_codes.update(RESERVED_TRIGGER_CODES)
     used_codes.update(item.masking.catch_trial.trigger_code for item in project.condition_modifiers
                       if item.masking is not None and item.masking.catch_trial is not None)
     for modifier in project.condition_modifiers:
@@ -343,8 +343,8 @@ def _new_masking_catch_condition(
         if trigger_code is None:
             raise ValueError("No unused trigger code is available for a catch condition.")
     validate_event_trigger_code(trigger_code, label="catch condition")
-    if trigger_code in SESSION_MARKERS:
-        raise ValueError(RESERVED_CODE_MESSAGE)
+    if trigger_code in RESERVED_TRIGGER_CODES:
+        raise ValueError(reserved_code_message(trigger_code, "the catch condition"))
     if trigger_code in used_codes:
         raise ValueError(f"Trigger code {trigger_code} is already used by another condition.")
     name = f"{variant.capitalize()} catch"

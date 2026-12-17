@@ -1329,7 +1329,7 @@ def test_egi_checks_high_and_low_spacing_before_presentation(execution):
     spec = plan.ordered_entries()[0].run_spec.model_copy(deep=True)
     spec.display.refresh_hz = 100
     spec.trigger_events = [
-        TriggerEvent(frame_index=-1, code=55, label="condition_start"),
+        TriggerEvent(frame_index=-1, code=1, label="condition_start"),
         TriggerEvent(frame_index=1, code=55, label="oddball_onset"),
     ]
     options = {"recording_backend": "egi_din", "egi_parallel_address": 0xDC00,
@@ -1392,7 +1392,7 @@ def test_ant_snapshot_and_schedule_use_the_configured_sampling_rate(execution):
     spec = plan.ordered_entries()[0].run_spec.model_copy(deep=True)
     spec.display.refresh_hz = 100
     spec.trigger_events = [
-        TriggerEvent(frame_index=0, code=55, label="condition_start"),
+        TriggerEvent(frame_index=0, code=1, label="condition_start"),
         TriggerEvent(frame_index=1, code=55, label="oddball_onset"),
     ]
     with pytest.raises(RecordingConfigurationError, match="ANT eego mylab TTL.*more than 12 ms"):
@@ -1530,7 +1530,7 @@ def test_triggerbox_schedule_checks_high_and_low_intervals_including_frame_minus
     spec = plan.ordered_entries()[0].run_spec
     spec = spec.model_copy(update={"trigger_events": [
         TriggerEvent(frame_index=-1, code=1, label="condition_start"),
-        TriggerEvent(frame_index=0, code=55, label="distractor_onset"),
+        TriggerEvent(frame_index=0, code=57, label="distractor_onset"),
     ]})
     options = {
         "recording_backend": "brainproducts_triggerbox", "brainproducts_amplifier": "actichamp",

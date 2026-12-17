@@ -646,6 +646,7 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
 
 @pytest.mark.parametrize("background", ["#ffffff", "#151515"])
 def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
+    from fpvs_studio.gui.design_system import contrast_ratio
     from fpvs_studio.gui.tutorial_dialog import TutorialDialog
 
     document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Tutorial")
@@ -658,6 +659,7 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
     dialog = TutorialDialog(document, parent)
     qtbot.addWidget(dialog)
     assert dialog.inherit.isChecked()
+    assert dialog.count.text() == "0 / 600"
     dialog.inherit.setChecked(False)
     dialog.size_px.setValue(70)
     dialog.rounds.setValue(2)
@@ -673,6 +675,13 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
         for control in [dialog.repeat, dialog.inherit]:
             assert control.width() >= control.sizeHint().width()
         assert dialog.preview.cross_size_px == 70
+    field = dialog.instructions.palette()
+    hint = field.placeholderText().color()
+    assert hint.alpha() == 255
+    assert contrast_ratio(hint.name(), field.base().color().name()) >= 4.5
+    assert dialog.count.text() == "679 / 600"
+    dialog.instructions.setPlainText("x" * 600 + " ")
+    assert dialog.count.text() == "600 / 600" and not dialog.error.isVisible()
     dialog.instructions.setPlainText("Watch carefully.")
     dialog._apply()
     assert dialog.result() == 1
@@ -684,7 +693,37 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
     assert fixation.tutorial.allow_repeat and fixation.tutorial.rounds == 2
     again = TutorialDialog(reopened, parent)
     qtbot.addWidget(again)
+    again.width_px.setValue(9)
+    again.base.setCurrentIndex(1)
+    again.base.activated.emit(again.base.currentIndex())
+    custom = again.preview.preview_state()
     again.inherit.setChecked(True)
-    assert again.preview.cross_size_px == fixation.cross_size_px
+    assert not again.fields.isEnabled()
+    assert again.preview.cross_size_px == again.size_px.value() == fixation.cross_size_px
+    assert again.preview.line_width_px == again.width_px.value() == fixation.line_width_px
+    assert again.preview.base_color == again.base.currentData()
+    again.inherit.setChecked(False)
+    assert again.fields.isEnabled()
+    assert again.preview.preview_state() == custom
+    assert again.base.currentData() == custom[1]
     again.reject()
     assert reopened.project.settings.fixation_task.tutorial == fixation.tutorial
+
+
+def test_long_tutorial_response_key_keeps_full_name(qtbot, tmp_path):
+    from fpvs_studio.gui.tutorial_dialog import TutorialDialog
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Key")
+    key = "custom_device_response_" * 5
+    document.project.settings.fixation_task.response_key = key
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = TutorialDialog(document, parent)
+    dialog.resize(600, 480)
+    dialog.show()
+    QApplication.processEvents()
+    label = next(w for w in dialog.findChildren(QLabel) if key.title() in w.accessibleName())
+    assert label.toolTip() == label.accessibleName()
+    assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+    assert dialog.size().toTuple() == (600, 480)
+    assert_visible_children_within_parent(dialog)

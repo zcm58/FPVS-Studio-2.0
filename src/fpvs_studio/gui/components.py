@@ -67,7 +67,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, SESSION_MARKERS
+from fpvs_studio.core.trigger_codes import RESERVED_CODE_MESSAGE, RESERVED_TRIGGER_CODES
 from fpvs_studio.gui.demographics_styles import demographics_styles
 from fpvs_studio.gui.design_system import (
     CARD_CORNER_RADIUS,
@@ -221,7 +221,7 @@ class StimulusCodeSpinBox(QSpinBox):
 
     def stepBy(self, steps: int) -> None:  # noqa: N802
         if steps:
-            while self.value() + steps in SESSION_MARKERS:
+            while self.value() + steps in RESERVED_TRIGGER_CODES:
                 steps += 1 if steps > 0 else -1
         super().stepBy(steps)
 
@@ -1506,7 +1506,8 @@ def form_controls_stylesheet(theme: StudioTheme | QPalette | None = None) -> str
     QTextEdit:hover, QPlainTextEdit:hover {{
         border-color: {theme.text_hint};
     }}
-    QPlainTextEdit[featureRequestEditor="true"] {{
+    QPlainTextEdit[featureRequestEditor="true"],
+    QPlainTextEdit#tutorial_introduction, QLineEdit[trialRange="true"] {{
         placeholder-text-color: {theme.text_hint};
     }}
     QLineEdit:focus, QComboBox:focus, QAbstractSpinBox:focus,
@@ -1585,6 +1586,29 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         background-color: {theme.page_background};
         color: {theme.text_primary};
         font-size: {FONT_SIZE_BODY}px;
+    }}
+    QTabBar#trigger_code_tabs::tab:selected {{
+        border-bottom-color: transparent;
+    }}
+    QTableWidget#trigger_code_table {{
+        background-color: {theme.surface};
+        alternate-background-color: {theme.page_background};
+        color: {theme.text_primary};
+        font-size: {FONT_SIZE_BODY}px;
+        border: none;
+        selection-background-color: {theme.primary};
+        selection-color: {theme.selected_text};
+    }}
+    QTableWidget#trigger_code_table::item {{
+        padding: 0 8px;
+    }}
+    QTableWidget#trigger_code_table QHeaderView::section {{
+        background-color: {theme.surface_alt};
+        color: {theme.text_secondary};
+        border: none;
+        border-bottom: 1px solid {theme.border_soft};
+        font-weight: 600;
+        padding: 4px 8px;
     }}
     QFrame[trialDivider="true"] {{
         background-color: {theme.border_soft};

@@ -56,7 +56,7 @@ from fpvs_studio.core.task_models import (
     TaskModule,
     task_requires_text_alignment_schema,
 )
-from fpvs_studio.core.trigger_codes import SESSION_MARKERS
+from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES
 from fpvs_studio.core.validation import validate_attentional_blink_condition
 from fpvs_studio.gui.document_support import (
     ConditionStimulusRow,
@@ -259,7 +259,7 @@ class DocumentConditionMixin:
 
     def _next_condition_trigger(self, *, preferred: int = 1) -> int:
         used = {c.trigger_code for c in self._project.conditions}
-        used.update(SESSION_MARKERS)
+        used.update(RESERVED_TRIGGER_CODES)
         used.add(self._project.settings.triggers.oddball_trigger_code)
         for modifier in self._project.condition_modifiers:
             masking = modifier.masking
@@ -277,7 +277,7 @@ class DocumentConditionMixin:
             if isinstance(c.attentional_blink, AttentionalBlinkStreamSettings)
             and c.attentional_blink.distractor_trigger_code is not None
         )
-        if preferred <= 255 and preferred not in used:
+        if 1 <= preferred <= 255 and preferred not in used:
             return preferred
         for code in range(1, 256):
             if code not in used:

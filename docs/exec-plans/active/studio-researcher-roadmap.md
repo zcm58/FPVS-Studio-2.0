@@ -921,6 +921,66 @@ were present, maximum 17.19 ms, none over 25 ms. Strict timing was off.
 Null output logged 1 at frame 0 and 55 at frames 40 and 310. See the
 [lab checks](../../agent/phase-6-lab-checks.md) for physical verification.
 
+#### Researcher interface pass, December 17, 2026
+
+- [x] The Windows gamepad dialogs now show one active request. The
+  assignment and verification steps share the same progress display.
+  The optional reconnect exercise stays in Settings. Detection response
+  choices use the device names.
+- [x] The tutorial shows the introduction length and the effective cross.
+  Switching to experiment values preserves the draft until Apply. Recovery
+  separates continuation, a standalone re-run and acknowledgement. Close
+  is the keyboard default.
+- [x] Help > About lists only 0, 55, 58 and 59 under Reserved codes.
+  This project shows configured assignments. Optional codes such as 56 and
+  57 stay local to the study. Setup skips the four numbers and explains
+  typed conflicts. Saved projects remain readable. Compilation, new config
+  exports and frozen launch checks reject conflicts without renumbering.
+- [x] Use interruptible, paint-only feedback up to 150 ms for progress and
+  the trigger tab underline. Selection, eligibility and prompt changes
+  remain immediate. Participant playback, scoring, schedules and marker
+  delivery are unchanged.
+
+**Visual checks.** Visible Windows Qt with synthetic data, both themes,
+minimum and default sizes at 100% and 125% process scale. Tutorial and
+detection also fit at 150%. Placeholder contrast was 5.80:1 in Light
+and 4.88:1 in Dark. Checks included long names, offline devices, custom
+colors, history navigation, acknowledgement errors and keyboard reversal.
+
+The motion review covered 75 paired normal and reduced-motion samples
+across assignment, launch verification, optional reconnect and the About
+tabs. Qt animation clocks were sampled at known points. A separate live
+event-loop check in both modes kept Continue disabled until the final
+release and preserved control positions. Controller input was simulated.
+Installed, physical controller and recorder qualification remain separate.
+
+**Source checks.** 140 visible Qt cases, 214 focused GUI checks and 13
+documentation checks passed. Repository precommit passed with 7,382 tests,
+24 subtests and 43 platform or privilege skips. The first run inherited
+a GUI-only setting that disabled the mock reporting path. The reporting
+tests and full tier passed in the normal isolated test environment.
+See the [visible workflow](../../GUI_WORKFLOW.md#participant-navigation-and-practice)
+for the checks to repeat with a physical controller.
+
+**Trigger reference follow-up, December 17.** Both About tabs fit at
+640 × 480 and 740 × 540 in light and dark themes at 100%, 125% and 150%.
+All 43 visible Qt checks passed, including typing, stepping, correcting
+a saved study and retaining optional markers across save and reopen.
+An exhaustive synthetic study accepted 252 of 256 condition-start values.
+Only 0, 55, 58 and 59 failed validation, compilation, new config export
+and frozen launch checks. With seed 1107 and 60 Hz, all 252 valid run
+specifications matched after removing the two condition-start code fields.
+Each kept 730 stimuli, two fixation events and 147 trigger events.
+A mock EGI run verified the custom oddball override and code 56 through
+the multi-block session and whole-study handoff. No physical output was used.
+
+Seven complete session plans matched integration commit 80f3621 byte for
+byte across 109 runs and 2,713 markers. They covered randomized blocks,
+an oddball override, a letter stream, masking with and without both catch
+options, and a mixed study. The focused GUI and documentation checks passed
+(214 and 13 respectively). The final repository precommit passed with
+7,389 tests and 24 subtests. Platform and permission limits skipped 43 tests.
+
 ### 7B. Release decision
 
 - [ ] Review support, migration, installer, update and hardware readiness.

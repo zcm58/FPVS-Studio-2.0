@@ -475,11 +475,15 @@ def test_acknowledgement_states_fit_minimum_and_default(qtbot, size, background,
     for label in dialog.findChildren(QLabel):
         if label.isVisible() and label.wordWrap():
             assert label.height() >= label.heightForWidth(label.width())
+    assert dialog.acknowledge_button.isVisible() == (state != "acknowledged")
     for button in (dialog.rerun_button, dialog.acknowledge_button, dialog.close_button):
-        assert button.width() >= button.sizeHint().width()
+        if button.isVisible():
+            assert button.width() >= button.sizeHint().width()
     if state == "pending":
-        assert dialog.acknowledge_button.text() == "Acknowledge All and Continue"
-        assert dialog.acknowledge_button.property("primaryActionRole") == "true"
+        assert dialog.acknowledge_button.text() == "Acknowledge All"
+        assert dialog.acknowledge_button.property("secondaryActionRole") == "true"
+        assert dialog.close_button.isDefault()
+        assert "2 reminders" in dialog.summary_label.text()
     elif state == "acknowledged":
         assert not dialog.acknowledge_button.isEnabled()
         assert "Acknowledged:" in dialog.details.toPlainText()
@@ -769,7 +773,13 @@ def test_linked_visit_and_superseded_history(qtbot, size, background):
     assert_visible_children_within_parent(dialog)
     assert "original run 6" in dialog.details.toPlainText()
     assert "3 remaining" in dialog.details.toPlainText()
+    assert dialog.size().toTuple() == size
+    assert dialog.continue_button.property("primaryActionRole") == "true"
+    assert not dialog.acknowledge_button.property("primaryActionRole")
+    assert dialog.close_button.isDefault()
     assert dialog.continue_button.width() >= dialog.continue_button.sizeHint().width()
+    assert dialog.continue_button.y() == dialog.acknowledge_button.y()
+    assert dialog.details.verticalScrollBar().value() == 0
     with qtbot.waitSignal(dialog.continue_requested) as emitted:
         dialog.continue_button.click()
     assert emitted.args == [first]
@@ -779,4 +789,6 @@ def test_linked_visit_and_superseded_history(qtbot, size, background):
     dialog.condition_combo.setCurrentIndex(1)
     assert not dialog.continue_button.isVisible()
     assert "Continued in session 2" in dialog.details.toPlainText()
+    assert "Continue from original" not in dialog.details.toPlainText()
+    assert dialog.details.verticalScrollBar().value() == 0
     assert dialog.rerun_button.isEnabled()

@@ -517,6 +517,7 @@ class ExplicitDetectionDialog(QDialog):
             field.setObjectName("detection_" + key)
             field.setValidator(QRegularExpressionValidator(QRegularExpression("[0-9]+"), field))
             field.setInputMethodHints(Qt.InputMethodHint.ImhDigitsOnly)
+            field.setProperty("trialRange", "true")
             field.setPlaceholderText(f"{low}–{high}")
             field.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
             caption_label = _label(caption, self, "body")
@@ -576,14 +577,13 @@ class ExplicitDetectionDialog(QDialog):
         response.addWidget(self.question)
         methods = QHBoxLayout()
         methods.setSpacing(24)
-        methods.addWidget(_label("Answer with", self, "supporting"))
-        methods.addWidget(self._option(initial, "keyboard", "Y / N keys"))
-        methods.addWidget(self._option(initial, "mouse", "Click Yes or No"))
+        methods.addWidget(self._option(initial, "keyboard", "Keyboard (Y / N)"))
+        methods.addWidget(self._option(initial, "mouse", "Mouse (Yes / No)"))
         methods.addWidget(self._option(initial, "gamepad", "Gamepad"))
         methods.addStretch()
         response.addLayout(methods)
         self.options["gamepad"].setToolTip(
-            "Use Gamepad setup to assign and check the Yes and No buttons on this computer."
+            "Assign Yes and No on this computer. Each visit requires a button check."
         )
         return response
 

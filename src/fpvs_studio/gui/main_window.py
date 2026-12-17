@@ -44,7 +44,7 @@ from fpvs_studio.core.project_bundle import (
 )
 from fpvs_studio.core.project_config_storage import PROJECT_CONFIG_SUFFIX, project_config_filename
 from fpvs_studio.gui import folder_actions
-from fpvs_studio.gui.about_dialog import AboutDialog
+from fpvs_studio.gui.about_dialog import AboutDialog, CreditsDialog
 from fpvs_studio.gui.action_palette import ActionEntry, ActionPaletteDialog
 from fpvs_studio.gui.attentional_blink_data_dialog import AttentionalBlinkDataDialog
 from fpvs_studio.gui.bundle_export_dialog import BundleExportOptionsDialog
@@ -756,6 +756,7 @@ class StudioMainWindow(QMainWindow):
             "Request a Feature...", self._show_feature_request, "request_feature_action",
         )
         self.tutorials_action = action("Tutorials", self.open_tutorials, "tutorials_action")
+        self.credits_action = action("Credits", self.show_credits_dialog, "credits_action")
         self.about_action = action("About", self.show_about_dialog, "about_action")
         self.launch_action = QAction("Launch Experiment", self)
         launch_help = (
@@ -862,6 +863,7 @@ class StudioMainWindow(QMainWindow):
             ActionEntry(self.tutorials_action, "Help", "help tutorials getting started"),
             ActionEntry(self.report_bug_action, "Help", "help bug support issue"),
             ActionEntry(self.request_feature_action, "Help", "help suggestion feedback"),
+            ActionEntry(self.credits_action, "Help", "developer author acknowledgement"),
             ActionEntry(self.about_action, "Help", "version information EEG trigger codes markers"),
         )
 
@@ -958,6 +960,7 @@ class StudioMainWindow(QMainWindow):
         self.help_menu.addAction(self.request_feature_action)
         self.help_menu.addSeparator()
         self.help_menu.addAction(self.check_updates_action)
+        self.help_menu.addAction(self.credits_action)
         self.help_menu.addAction(self.about_action)
         self.view_menu.addAction(self.library_action)
         self.view_menu.addAction(self.participant_results_action)
@@ -1190,6 +1193,11 @@ class StudioMainWindow(QMainWindow):
 
     def open_tutorials(self) -> None:
         QDesktopServices.openUrl(QUrl(_TUTORIALS_URL))
+
+    def show_credits_dialog(self) -> None:
+        dialog = CreditsDialog(self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
 
     def show_about_dialog(self) -> None:
         dialog = AboutDialog(self.document.project, self)

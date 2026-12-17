@@ -128,7 +128,7 @@ this Windows user on this computer and stay out of the project and bundle.
    requested buttons one at a time. With no assignments, use any three
    different buttons (two for a two-button device). Close when finished
    or choose **Test reconnect**. Unplug or switch the controller off and
-   wait for **Disconnection detected**. Reconnect in the same mode and
+   wait for **Controller disconnected**. Reconnect in the same mode and
    port, release all controls and repeat the first button. If the slot
    changed, close, refresh and check the assignments. Wireless receivers
    may stay visible after the pad is switched off. Disconnect the receiver
@@ -145,8 +145,11 @@ this Windows user on this computer and stay out of the project and bundle.
 **Reading the diagram.** In the test, assignment and launch dialogs, an
 outline marks an assigned button, a dashed ring marks the requested one,
 and a filled button shows live input. The text gives the button and its
-action. A quick tap stays in the last-press readout. Reduced motion keeps
-the feedback and removes the short press animation.
+action. A quick tap stays in the last-press readout. In assignment, the
+first segment means assigned and the second means verified. In a check,
+follow the prompt above the diagram. Release both buttons before continuing.
+Switching away from the launch check clears verification. Reduced motion
+shows completed steps immediately.
 
 **Generic gamepad** appears when Windows supplies no recognized model
 name or a previously selected illustration is unavailable. XInput often
@@ -176,12 +179,15 @@ condition starts, feedback and breaks. It cannot bypass a timed page, answer
 a question, report a fixation change or authorize a researcher override.
 
 In **Setup > Project**, choose **Edit…** beside **Enable participant tutorial**.
-Leave the introduction blank for standard instructions. Studio always gives
-the configured response key. Choose 1–10 practice rounds, each requiring three
-hits. **Allow R to repeat after practice** offers another round on the last
+Leave the introduction blank for standard instructions or enter up to
+600 characters. Studio always gives the configured response key.
+Choose 1–10 practice rounds, each requiring three hits.
+**Allow R to repeat practice** offers another round on the last
 results page. Space or the mapped Continue button starts the experiment.
-Clear **Use the experiment fixation cross** to change both colors, size and
-line width for practice only. Recheck it to follow future experiment edits.
+Under **Fixation cross**, clear **Use experiment settings** to change
+both colors, size and line width for practice only. Recheck it to follow
+future experiment edits. While the editor is open, switching back restores
+the practice draft. Applying with the box checked discards the override.
 Apply, check **Review**, and save Setup. Cancel discards the draft.
 The participant's accessible color preset takes precedence in both practice
 and playback. Practice requires fixation accuracy and an eligible condition.
@@ -213,9 +219,10 @@ After opening a project, Studio checks local session evidence in a background wo
 An interrupted-session window identifies the participant, visit, run occurrence,
 condition and last recorded stage. Completed runs and not-started runs are listed
 separately. A completed stimulus presentation with an unfinished follow-up activity
-is explicitly distinguished from incomplete playback. **Acknowledge and Continue**
-records that the operator has reviewed the shown incomplete sessions, then closes the
-notice. With several pending sessions the action reads **Acknowledge All and Continue**.
+is explicitly distinguished from incomplete playback. **Acknowledge** records
+that the operator reviewed the pending notice, then closes the window.
+**Acknowledge All** covers every pending notice in the list. Check the
+reminder count above the buttons before choosing it.
 Acknowledged evidence stops appearing automatically when this project reopens.
 Closing with Close, Escape or the window X does not acknowledge anything.
 
@@ -895,31 +902,42 @@ Cognitive-load authoring, existing paired-condition scaffolds, and reusable
 backward-counting tasks are documented in
 [Cognitive Load FPVS](COGNITIVE_LOAD_FPVS.md).
 
+### Credits
+
+**Help > Credits** opens a separate dialog with the developer's name
+and affiliation. You can also search for **developer** in **Find Action**.
+Check the text at 320 × 160 and 380 × 176 in both themes. Press Escape
+or choose **Close** to return to the project.
+
 ### EEG trigger codes
 
-Open **Help > About** and compare **Studio defaults** with **This project**.
+Open **Help > About** and compare **Reserved codes** with **This project**.
 The project tab lists configured codes by number, including named condition
 starts and optional markers. Hover over a shortened condition name to read
 it in full. This view uses the open project without opening a port or
 compiling a session. Check the saved EEG for actual receipt.
 
-The usual oddball or first target is 55. A second attentional-blink target
-and an optional mask onset both default to 56 in their respective tasks.
-The optional masking catch slot defaults to 57. Zero means idle or reset.
-**58 (early stop)** and **59 (linked restart)** are reserved for FPVS Studio.
+Studio reserves **0** for idle or reset, **55** for oddball onset,
+**58** for early stop and **59** for linked session restart. Choose
+other numbers for condition starts and optional markers. Codes 56 and 57
+are available unless the project already uses them.
+
 A recording sends 58 on an orderly early exit and 59 before the first activity
 in a linked continuation. A standalone rerun has no restart code. Test and
 Pilot send neither. Crashes or connection loss can prevent a marker.
 
 In older projects, change conflicting assignments in Setup before recording.
-The code controls skip 58 and 59. Studio never silently renumbers a study.
+The code controls skip reserved numbers. Studio never silently renumbers a study.
 Keep the original files and trigger definitions for earlier recordings.
 A changed protocol cannot resume a frozen schedule. Check actual receipt
 on the recorder, including any configured save or pause controls.
 
 For a visible check, open About at 640 × 480 and 740 × 540 in both themes.
-Check both tabs with an empty project, then with a long condition name
-and a custom code. Close with Escape, change the assignment and reopen.
+All four reserved rows should fit. Use the arrow keys on the tabs to
+compare them with an empty project, then a long condition name
+and a custom code. The table changes immediately, even during a quick
+reversal. Reduced motion places the underline directly under the selected
+tab. Close with Escape, change the assignment and reopen.
 
 ### Trigger Tester
 
@@ -1518,7 +1536,7 @@ The authoring window is organized around two user-facing modes:
   - raw timing fields such as `Cycles / Repeat` are hidden from the guided workflow
     while the friendly per-condition timing-template choice remains available
   - Conditions is complete when category conflicts are resolved and every condition
-    has a nonempty name, trigger code of 1 or higher and configured Base/Oddball
+    has a nonempty name, an available trigger code and configured Base/Oddball
     sources appropriate to its modality. Default and short names are accepted;
     there is no custom descriptive-name rule
   - Attentional-Blink exposes **Show fixation cross** in Fixation. Turning it off

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QFont, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -21,8 +21,10 @@ from PySide6.QtWidgets import (
 
 from fpvs_studio.gui.components import (
     apply_studio_theme,
+    mark_error_text,
     mark_primary_action,
     mark_secondary_action,
+    mark_text_role,
 )
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.workers import BackgroundTask
@@ -56,16 +58,21 @@ class ConditionRecoveryDialog(QDialog):
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 18, 18, 18)
         root.setSpacing(12)
-        self.summary_label = QLabel(
-            (
-                "Completion was not confirmed for these sessions. Acknowledge to stop "
-                "reminders on project open."
-                if self.pending_records() else "These session notices were acknowledged."
-            ) if report.records else "No interrupted conditions were found.", self,
-        )
+        pending = len(self.pending_records())
+        self.summary_label = QLabel(self)
         self.summary_label.setWordWrap(True)
-        root.addWidget(self.summary_label)
+        mark_text_role(self.summary_label, "supporting")
+        if pending:
+            count = f"{pending} reminders" if pending > 1 else "the reminder"
+            self.summary_label.setText(
+                f"Acknowledge to stop {count} when the project opens. All records stay available."
+            )
+        elif not report.records:
+            self.summary_label.setText("No interrupted sessions found.")
+        else:
+            self.summary_label.hide()
         self.condition_combo = QComboBox(self)
+        self.condition_combo.setAccessibleName("Interrupted session and run")
         self.condition_combo.setMinimumWidth(0)
         self.condition_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon,
@@ -86,38 +93,37 @@ class ConditionRecoveryDialog(QDialog):
         root.addWidget(self.condition_combo)
         self.details = QTextEdit(self)
         self.details.setReadOnly(True)
+        self.details.document().setDocumentMargin(8)
         self.details.setAccessibleName("Interrupted condition details")
         root.addWidget(self.details, 1)
-        self.confirmation = QCheckBox("Before re-running, I confirm this session has ended.", self)
+        self.details.setVisible(bool(report.records or report.warnings))
+        self.confirmation = QCheckBox("To re-run, I confirm this session has ended.", self)
         root.addWidget(self.confirmation)
         self.status_label = QLabel(self)
         self.status_label.setWordWrap(True)
+        mark_error_text(self.status_label)
         self.status_label.setVisible(False)
         root.addWidget(self.status_label)
-        actions = QVBoxLayout()
+        root.addWidget(self.summary_label)
+        actions = QHBoxLayout()
         actions.setSpacing(8)
-        rerun_actions = QHBoxLayout()
-        acknowledgement_actions = QHBoxLayout()
         self.rerun_button = QPushButton("Re-run This Condition…", self)
         mark_secondary_action(self.rerun_button)
         self.continue_button = QPushButton("Continue Session…", self)
         mark_primary_action(self.continue_button)
         self.continue_button.clicked.connect(self._request_continuation)
         self.acknowledge_button = QPushButton(self)
-        mark_primary_action(self.acknowledge_button)
+        mark_secondary_action(self.acknowledge_button)
         self.acknowledge_button.setToolTip(
             "Stop opening reminders. Session records stay unchanged and available for review."
         )
-        self.acknowledge_button.setDefault(True)
         self.close_button = QPushButton("Close", self)
-        rerun_actions.addWidget(self.continue_button)
-        rerun_actions.addWidget(self.rerun_button)
-        rerun_actions.addStretch(1)
-        acknowledgement_actions.addStretch(1)
-        acknowledgement_actions.addWidget(self.acknowledge_button)
-        acknowledgement_actions.addWidget(self.close_button)
-        actions.addLayout(rerun_actions)
-        actions.addLayout(acknowledgement_actions)
+        self.close_button.setDefault(True)
+        actions.addWidget(self.continue_button)
+        actions.addWidget(self.rerun_button)
+        actions.addStretch(1)
+        actions.addWidget(self.acknowledge_button)
+        actions.addWidget(self.close_button)
         root.addLayout(actions)
         self._warnings = report.warnings
         self.condition_combo.currentIndexChanged.connect(self._refresh)
@@ -140,9 +146,8 @@ class ConditionRecoveryDialog(QDialog):
         self.condition_combo.setEnabled(not saving)
         self.confirmation.setEnabled(not saving)
         self.close_button.setEnabled(not saving)
-        self.status_label.setText("Saving acknowledgement…" if saving else "")
         self.status_label.setToolTip("")
-        self.status_label.setVisible(saving)
+        self.status_label.hide()
         self._refresh_button()
 
     def show_save_error(self, error: Exception) -> None:
@@ -170,77 +175,96 @@ class ConditionRecoveryDialog(QDialog):
     def _refresh(self, _index: int = -1) -> None:
         self.confirmation.setChecked(False)
         record = self.selected_record()
-        lines: list[str] = []
+        self.details.clear()
+        cursor = QTextCursor(self.details.document())
+        cursor.beginEditBlock()
+        title = QTextCharFormat()
+        title.setFontWeight(QFont.Weight.Bold)
+
+        def section(heading: str, *lines: str) -> None:
+            # Insert plain text, including user-authored names and evidence paths.
+            if cursor.position():
+                cursor.insertText("\n\n")
+            cursor.insertText(heading, title)
+            if lines:
+                cursor.insertText("\n" + "\n".join(lines), QTextCharFormat())
+
         if record is not None:
-            stage = (
-                "pre-condition activities or playback; completion unconfirmed"
-                if record.stage == "armed" else record.stage.replace("_", " ")
-            )
             self.condition_combo.setToolTip(self.condition_combo.currentText())
-            lines.extend([
-                f"Participant {record.participant_number}"
-                f" — session {record.participant_session_number}",
-                f"Run {record.run_ordinal} of {record.total_runs}: {record.condition_name}",
-                f"Condition ID: {record.condition_id}",
-                "",
-                ("Stimulus playback completed; a later activity or finalization was interrupted."
-                 if record.playback_completed else "This condition was not recorded as complete."),
-                f"Last recorded stage: {stage}.",
-                f"Completed runs retained: {len(record.completed_run_ids)}.",
-                *record.completed_run_labels,
-                "",
-                "Not started:",
-                *(record.not_started_run_labels or ("None.",)),
-                "",
-                "Re-running repeats this one condition, including its before/after activities, "
-                "as a new participant visit. Existing results are preserved.",
-            ])
-            if record.playback_completed and record.stage == "post_condition":
-                lines.insert(0, "Post-tasks are unconfirmed. Continuing repeats playback too.")
-            if record.continuation:
-                lines.insert(1, f"Continuation of session {record.continuation.parent_visit}, "
-                             f"starting at original run {record.continuation.original_offset + 1}.")
-            if record.stopped:
-                lines.insert(0, "Stopped early")
             if record.successor:
-                lines.insert(0, record.successor)
+                section(record.successor)
             elif record.can_continue and record.resume_index is not None:
                 remaining = record.total_runs - record.resume_index
                 start = record.resume_index + 1
                 if record.continuation:
                     start += record.continuation.original_offset
-                lines[0:0] = [
+                section(
                     f"Continue from original run {start} · {remaining} remaining",
-                    "A new recording visit repeats any unfinished condition from the start, "
-                    "including its tasks. Completed conditions stay in the earlier visit. "
-                    "The remaining order is fixed. No skips or extra repeats.",
-                    "",
-                ]
+                    "Start a new recording. Any unfinished condition restarts with its tasks. "
+                    "Completed runs stay in the earlier visit. The remaining order is fixed. "
+                    "No skips or extra repeats.",
+                )
             elif record.can_rerun and record.protocol_version_id:
-                lines.append("No verified unfinished sequence is available to continue.")
+                section("No verified unfinished sequence is available to continue.")
+
             if record.status == "unverified":
-                lines.extend(["", "Older evidence cannot establish whether another Studio "
-                              "process is still running this session. Confirm it has ended first."])
+                section("Session status unconfirmed",
+                        "Check that no other copy of Studio is running this session.")
+            if record.playback_completed and record.stage == "post_condition":
+                section("Post-tasks are unconfirmed. Repeating this run includes playback.")
+
+            if record.can_rerun:
+                rerun = ["A new participant visit repeats only this condition and its tasks. "
+                         "Existing results are preserved."]
+                if record.protocol_version_id is None:
+                    rerun.append("The original schedule is available. Older records cannot "
+                                 "verify the protocol version or original stimulus files.")
+                section("Standalone re-run", *rerun)
+            else:
+                replacement = ["The original schedule or protocol is unavailable."]
+                if record.condition_id in self._current_condition_ids:
+                    replacement.append("Review the current setup before starting a replacement. "
+                                       "It uses current settings and a new randomized schedule.")
+                else:
+                    replacement.append("This condition is no longer in the current project.")
+                section("Replacement run", *replacement)
+
+            stage = (
+                "pre-condition activities or playback, completion unconfirmed"
+                if record.stage == "armed" else record.stage.replace("_", " ")
+            )
+            facts = [
+                "Stimulus playback completed. A later activity or finalization was interrupted."
+                if record.playback_completed else "Completion was not recorded.",
+                f"Last recorded stage: {stage}.",
+            ]
+            if record.continuation:
+                facts.append(f"Continuation of session {record.continuation.parent_visit}, "
+                             f"starting at original run {record.continuation.original_offset + 1}.")
+            section(
+                ("Stopped early · " if record.stopped else "") +
+                f"Run {record.run_ordinal} of {record.total_runs}: {record.condition_name}",
+                *facts,
+            )
+            section(f"Completed runs retained: {len(record.completed_run_ids)}",
+                    *record.completed_run_labels)
+            section("Not started", *(record.not_started_run_labels or ("None.",)))
             if record.acknowledged_at is not None:
-                lines.extend([
-                    "", f"Acknowledged: {record.acknowledged_at.isoformat(timespec='seconds')}",
-                    "Its opening reminder has been dismissed. The session record is unchanged.",
-                ])
-            if not record.can_rerun:
-                lines.extend(["", "The original schedule or protocol is unavailable. Review the "
-                              "current project setup before preparing a replacement run. "
-                              "It will use current settings and a new randomized schedule."])
-                if record.condition_id not in self._current_condition_ids:
-                    lines.append("This condition is no longer available in the current project.")
-            elif record.protocol_version_id is None:
-                lines.extend([
-                    "", "The original schedule is available. Older records do not identify "
-                    "the protocol version or verify the original stimulus files.",
-                ])
-            lines.extend(["", f"Evidence: {record.evidence_path}"])
-        lines.extend(["", *self._warnings])
-        self.details.setPlainText("\n".join(lines).strip())
-        self.confirmation.setVisible(record is not None and record.status == "unverified")
+                section(f"Acknowledged: {record.acknowledged_at.isoformat(timespec='seconds')}",
+                        "The opening reminder was dismissed. The session record is unchanged.")
+            section(
+                f"Participant {record.participant_number} "
+                f"· Session {record.participant_session_number}",
+                f"Condition ID: {record.condition_id}", f"Evidence: {record.evidence_path}",
+            )
+        if self._warnings:
+            section("Evidence warnings", *self._warnings)
+        cursor.endEditBlock()
+        self.details.moveCursor(QTextCursor.MoveOperation.Start)
+        self.confirmation.setVisible(bool(
+            record and record.status == "unverified"
+            and (record.can_rerun or record.condition_id in self._current_condition_ids)
+        ))
         self.rerun_button.setText(
             "Re-run with Current Setup…" if record is not None and not record.can_rerun
             else "Re-run This Condition…",
@@ -251,6 +275,7 @@ class ConditionRecoveryDialog(QDialog):
         record = self.selected_record()
         self.continue_button.setVisible(bool(record and record.can_continue))
         self.continue_button.setEnabled(bool(record and record.can_continue and not self._saving))
+        self.rerun_button.setVisible(record is not None)
         self.rerun_button.setEnabled(bool(
             not self._saving and record is not None
             and (record.can_rerun or record.condition_id in self._current_condition_ids)
@@ -259,11 +284,10 @@ class ConditionRecoveryDialog(QDialog):
         pending = self.pending_records()
         self.acknowledge_button.setText(
             "Saving…" if self._saving else
-            "Acknowledge All and Continue" if len(pending) > 1 else
-            "Acknowledge and Continue" if pending else "Acknowledged"
+            "Acknowledge All" if len(pending) > 1 else "Acknowledge"
         )
         self.acknowledge_button.setEnabled(bool(pending) and not self._saving)
-        self.acknowledge_button.setVisible(bool(self._records))
+        self.acknowledge_button.setVisible(bool(pending))
 
     def _request_continuation(self) -> None:
         record = self.selected_record()

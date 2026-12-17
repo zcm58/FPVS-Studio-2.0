@@ -107,8 +107,13 @@ def test_markers_cannot_collide_with_condition_or_automatic_catch_codes(tmp_path
         for modifier in project.condition_modifiers:
             if modifier.masking.variant == "color":
                 modifier.masking.catch_trial.trigger_code = 56
+    elif collision == "target":
+        # Exercise the local collision check independently of Studio's reserved 55.
+        project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+        project.settings.triggers.oddball_trigger_code = 60
+        project.conditions[0].trigger_code = 60
     else:
-        project.conditions[0].trigger_code = {"target": 55, "mask": 56, "catch_slot": 57}[collision]
+        project.conditions[0].trigger_code = {"mask": 56, "catch_slot": 57}[collision]
     with pytest.raises(CompileError, match="condition-start and automatic catch"):
         compile_run_spec(project, project_root=tmp_path, refresh_hz=60, condition_id="color-1")
     assert any("condition-start and automatic catch" in issue.message
@@ -166,6 +171,8 @@ def test_add_catch_preserves_marker_schema_and_reserves_active_event_codes():
     assert added.schema_version == ProjectSchemaVersion.V1_10
     catch = next(item for item in added.conditions if item.condition_id == identity)
     assert condition_masking(added, catch).event_triggers is not None
-    for code in (55, 56, 57):
+    with pytest.raises(ValueError, match="reserves"):
+        add_masking_catch_condition(project, "color-1", trigger_code=55)
+    for code in (56, 57):
         with pytest.raises(ValueError, match="already used"):
             add_masking_catch_condition(project, "color-1", trigger_code=code)

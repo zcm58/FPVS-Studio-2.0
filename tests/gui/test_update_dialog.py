@@ -114,7 +114,7 @@ def test_main_window_menu_groups_fit(
         (window.diagnostics_menu, ["Open Image Order Workbook"]),
         (window.help_menu, [
             "Tutorials", "Report a Bug...", "Request a Feature...", None, "Check for Updates",
-            "About",
+            "Credits", "About",
         ]),
         (window.view_menu, [
             "Experiment Library...", "Open Participant Results Workbook",
@@ -195,6 +195,56 @@ def test_main_window_exposes_help_check_for_updates_action(
     assert "Check for Updates" in actions
 
 
+@pytest.mark.parametrize("theme_mode", ["light", "dark"])
+def test_help_credits_is_a_separate_modal(controller, qtbot, tmp_path, theme_mode, request):
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from fpvs_studio.gui.about_dialog import AboutDialog, CreditsDialog
+
+    previous = controller.load_theme_mode()
+    request.addfinalizer(lambda: controller.set_theme_mode(previous))
+    controller.set_theme_mode(theme_mode)
+    _document, window = open_created_project(controller, qtbot, tmp_path)
+    window.show()
+    menu = window.help_menu
+    menu.popup(window.menuBar().mapToGlobal(QPoint(0, window.menuBar().height())))
+    qtbot.waitUntil(menu.isVisible)
+    menu.setActiveAction(window.credits_action)
+    qtbot.keyClick(menu, Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: isinstance(QApplication.activeModalWidget(), CreditsDialog))
+    dialog = window.findChild(CreditsDialog)
+    assert dialog is QApplication.activeModalWidget()
+    assert dialog.windowModality() == Qt.WindowModality.WindowModal
+    assert window.findChild(AboutDialog) is None
+    assert dialog.header.title_label.text() == "Developed by Zack Murphy"
+    assert dialog.header.subtitle_label.text().splitlines() == [
+        "Neural Engineering Research Division", "Mississippi State University",
+    ]
+    assert dialog.size().toTuple() == (380, 176)
+    for size in [(380, 176), (320, 160)]:
+        dialog.resize(*size)
+        QApplication.processEvents()
+        assert dialog.size().toTuple() == size
+        assert_visible_children_within_parent(dialog)
+        for label in (dialog.header.title_label, dialog.header.subtitle_label):
+            assert label.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByKeyboard
+            assert label.height() >= label.heightForWidth(label.width())
+            for line in label.text().splitlines():
+                assert label.width() >= label.fontMetrics().horizontalAdvance(line)
+    qtbot.keyClick(dialog, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not isValid(dialog))
+
+    window.show_action_palette()
+    palette = window._action_palette
+    palette.search_edit.setText("help developer")
+    qtbot.keyClick(palette.search_edit, Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: isinstance(QApplication.activeModalWidget(), CreditsDialog))
+    reopened = window.findChild(CreditsDialog)
+    buttons = reopened.findChild(QDialogButtonBox)
+    buttons.button(QDialogButtonBox.StandardButton.Close).click()
+    qtbot.waitUntil(lambda: not isValid(reopened))
+
+
 def test_main_window_exposes_help_about_action(controller, qtbot, tmp_path: Path) -> None:
     from fpvs_studio.gui.about_dialog import AboutDialog
 
@@ -206,10 +256,8 @@ def test_main_window_exposes_help_about_action(controller, qtbot, tmp_path: Path
     assert dialog.isVisible()
     assert dialog.windowTitle() == "About FPVS Studio"
     assert "FPVS Studio version" in dialog.header.title_label.text()
-    assert "Zack Murphy" in dialog.header.subtitle_label.text()
-    assert "Neural Engineering Research Division, Mississippi State University" in (
-        dialog.header.subtitle_label.text()
-    )
+    assert dialog.header.subtitle_label.isHidden()
+    assert not any("Zack Murphy" in label.text() for label in dialog.findChildren(QLabel))
     assert "No conditions" in dialog.assignments.item(0, 1).text()
     qtbot.keyClick(dialog, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: not isValid(dialog))
@@ -244,20 +292,33 @@ def test_trigger_reference_layout_and_project_overrides(qtbot, tmp_path, backgro
     dialog = AboutDialog(project, parent)
     qtbot.addWidget(dialog)
     dialog.show()
-    assert dialog.defaults.item(1, 0).text() == "55"
+    assert dialog.tabs.tabText(0) == "Reserved codes"
+    assert [
+        (dialog.reserved.item(i, 0).text(), dialog.reserved.item(i, 1).text())
+        for i in range(dialog.reserved.rowCount())
+    ] == [
+        ("0", "Idle or reset"), ("55", "Oddball onset"),
+        ("58", "Early stop"), ("59", "Linked session restart"),
+    ]
     assert dialog.assignments.item(1, 0).text() == "121"
-    assert "reserved for FPVS Studio" in dialog.recovery.text()
-    assert [dialog.defaults.item(i, 0).text() for i in (5, 6)] == ["58", "59"]
-    assert "Early stop" in dialog.defaults.item(5, 1).text()
-    assert "Linked session restart" in dialog.defaults.item(6, 1).text()
+    assert dialog.assignments.item(1, 1).text() == "Oddball onset"
+    assert "Standalone reruns" in dialog.recovery.text()
     assert "Repeated faces &amp; objects" in dialog.assignments.item(0, 1).toolTip()
     for size in [(640, 480), (740, 540)]:
         dialog.resize(*size)
-        for index, table in enumerate([dialog.defaults, dialog.assignments]):
+        for index, table in enumerate([dialog.reserved, dialog.assignments]):
             dialog.tabs.setCurrentIndex(index)
             QApplication.processEvents()
             assert_visible_children_within_parent(dialog)
             assert table.editTriggers() == table.EditTrigger.NoEditTriggers
+            assert dialog.tabs.currentWidget() is table and dialog.recovery.isVisible()
+            assert dialog.size().toTuple() == size
+            if table is dialog.reserved:
+                assert table.verticalScrollBar().maximum() == 0
+                last = table.rowCount() - 1
+                last_row = table.visualItemRect(table.item(last, 0))
+                assert last_row.bottom() < table.viewport().height()
+            assert dialog.recovery.property("studioTextRole") == "supporting"
             for label in dialog.findChildren(QLabel):
                 if label.isVisible() and label.wordWrap():
                     assert label.height() >= label.heightForWidth(label.width()), label.text()
@@ -271,6 +332,57 @@ def test_trigger_reference_layout_and_project_overrides(qtbot, tmp_path, backgro
                             item.text()
                         ), item.text()
     assert project.model_dump_json() == original
+
+
+def test_trigger_tabs_switch_immediately_during_motion(qtbot, sample_project, monkeypatch):
+    from fpvs_studio.gui import components
+    from fpvs_studio.gui.about_dialog import AboutDialog
+
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = AboutDialog(sample_project, parent)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    app = QApplication.instance()
+    previous = app.property("studioReduceMotion")
+    monkeypatch.setattr(components, "_system_motion_enabled", lambda: True)
+    bar = dialog.tabs.tabBar()
+    indicator = bar.indicator
+    bar.setFocus()
+    try:
+        components.apply_studio_reduce_motion(app, False)
+        qtbot.keyClick(bar, Qt.Key.Key_Right)
+        assert dialog.tabs.currentWidget() is dialog.assignments
+        assert indicator.target == 1
+        if components.widget_animation_duration(bar, 150):
+            indicator.setCurrentTime(indicator.duration() // 3)
+            position = indicator.value
+            assert 0 < position < 1
+            qtbot.keyClick(bar, Qt.Key.Key_Left)
+            assert dialog.tabs.currentWidget() is dialog.reserved
+            assert indicator.value == position and indicator.target == 0
+        dialog.hide()
+        assert indicator.value == indicator.target
+        dialog.show()
+        components.apply_studio_reduce_motion(app, True)
+        for index in (0, 1, 0):
+            dialog.tabs.setCurrentIndex(index)
+            assert indicator.value == indicator.target == index
+            assert indicator.state() == QAbstractAnimation.State.Stopped
+    finally:
+        app.setProperty("studioReduceMotion", previous)
+
+
+def test_trigger_reference_distinguishes_condition_starts_from_oddballs(sample_project):
+    from fpvs_studio.gui.about_dialog import _project_codes
+
+    condition = sample_project.conditions[0]
+    for code in (55, 56, 57, 58, 59):
+        condition.trigger_code = code
+        rows = _project_codes(sample_project)
+        assert ("55", "Oddball onset") in rows
+        prefix = "Reserved — change " if code in (55, 58, 59) else ""
+        assert (str(code), f"{prefix}Start — {condition.name}") in rows
 
 
 def test_trigger_reference_special_conditions(sample_project, sample_project_root):
@@ -290,8 +402,8 @@ def test_trigger_reference_special_conditions(sample_project, sample_project_roo
     settings.event_triggers = MaskingEventTriggers(mask_onset_code=62, catch_slot_onset_code=63)
     plan = _compile(project, sample_project_root)
     rows = _project_codes(project)
-    assert ("62", "Mask onset") in rows
-    assert ("63", "Catch slot onset") in rows
+    assert ("62", f"Mask onset — {project.conditions[0].name}") in rows
+    assert ("63", f"Catch slot onset — {project.conditions[0].name}") in rows
     assert {int(code) for code, _ in rows} == {
         event.code for entry in plan.ordered_entries() for event in entry.run_spec.trigger_events
     }
@@ -300,8 +412,8 @@ def test_trigger_reference_special_conditions(sample_project, sample_project_roo
         t2_trigger_code=64, distractor_trigger_code=65,
     )
     rows = _project_codes(sample_project)
-    assert ("55", "First target (T1)") in rows
-    assert ("64", f"Second target (T2) — {condition.name}") in rows
+    assert ("55", "Oddball onset") in rows
+    assert ("64", f"Additional target — {condition.name}") in rows
     assert ("65", f"Distractor — {condition.name}") in rows
     condition.attentional_blink.omit_first_t2 = True
     assert all(code != "64" for code, _ in _project_codes(sample_project))

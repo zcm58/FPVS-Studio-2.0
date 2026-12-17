@@ -84,13 +84,13 @@ class GamepadPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        layout.addWidget(_label(self, "Controller", "sectionTitle"))
         self.selector = ControllerPicker(self)
         self.selector.changed.connect(self._update)
         layout.addWidget(self.selector)
         self.status = _label(self, role="body")
         layout.addWidget(self.status)
-        layout.addWidget(_label(self, "Buttons on this computer", "sectionTitle"))
+        layout.addSpacing(6)
+        layout.addWidget(_label(self, "Assignments on this computer", "sectionTitle"))
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
         grid.setVerticalSpacing(6)
@@ -118,8 +118,8 @@ class GamepadPanel(QWidget):
             self.clear.append(clear)
         layout.addLayout(grid)
         layout.addWidget(_label(
-            self, "Continue also accepts the keyboard. Gamepad-enabled detection requires "
-            "a fresh Yes and No check before each visit."
+            self, "Continue also works by keyboard. For gamepad detection, verify Yes "
+            "and No before each visit."
         ))
         self.feedback = _label(self, role="body")
         self.feedback.hide()
@@ -133,7 +133,8 @@ class GamepadPanel(QWidget):
         bottom.addWidget(self.diagnostics)
         bottom.addStretch(1)
         layout.addLayout(bottom)
-        layout.addWidget(_label(self, _MODE_HELP))
+        self.mode_help = _label(self, _MODE_HELP)
+        layout.addWidget(self.mode_help)
         layout.addStretch(1)
 
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
@@ -220,11 +221,15 @@ class GamepadPanel(QWidget):
         if errors:
             self.feedback.setText(errors[0])
             self.feedback.show()
-        self.test_controller.setEnabled(self.selector.selected is not None)
+        device = self.selector.selected
+        self.mode_help.setVisible(
+            not device or not is_xinput(device.identity) or "logitech" in device.name.lower()
+        )
+        self.test_controller.setEnabled(device is not None)
         if self.selector.selected is None:
             self.status.setText(self.selector.error or _EMPTY)
         else:
-            self.status.setText("Connected. Press one button at a time to test it.")
+            self.status.setText("Connected · Press a button to check its assignment.")
             if self.isVisible():
                 self.timer.start()
 
@@ -272,6 +277,7 @@ class GamepadPanel(QWidget):
             self.timer.stop()
             self._highlight(None)
             self.test_controller.setEnabled(False)
+            self.mode_help.show()
             self.status.setText("Controller disconnected. Reconnect and select Refresh.")
             return
         if self._last_mask == mask:
@@ -287,6 +293,6 @@ class GamepadPanel(QWidget):
             self._last_press = f"{name} — {role}"
             self.status.setText(f"Pressed {self._last_press}")
         elif self._last_press:
-            self.status.setText(f"Connected. Last press was {self._last_press}.")
+            self.status.setText(f"Connected · Last press   {self._last_press}")
         else:
-            self.status.setText("Connected. Press one button at a time to test it.")
+            self.status.setText("Connected · Press a button to check its assignment.")

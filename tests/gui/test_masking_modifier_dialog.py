@@ -220,7 +220,9 @@ def test_masking_event_marker_custom_codes_apply_and_cancel(qtbot, tmp_path: Pat
 @pytest.mark.parametrize("size", [(1100, 720), (1120, 760)])
 @pytest.mark.parametrize("mask_code,catch_code,error", [
     (56, 56, "Mask and catch-slot onset trigger codes must be distinct"),
-    (55, 57, "Target, mask and catch-slot onset trigger codes must be distinct"),
+    (55, 57, "55 for oddball onset"),
+    (58, 57, "58 for early stop"),
+    (56, 59, "59 for linked session restart"),
     (1, 57, "distinct from condition-start"),
     (10, 57, "distinct from condition-start"),
 ])
@@ -242,7 +244,7 @@ def test_invalid_masking_event_markers_keep_draft_open_and_document_unchanged(
     dialog.accept()
     assert dialog.isVisible()
     assert dialog._active_task is None
-    assert error in dialog.status.toolTip()
+    assert dialog.status.toolTip().count(error) == 1
     assert document.project.model_dump() == original
     _fit(dialog)
     assert (dialog.width(), dialog.height()) == size
