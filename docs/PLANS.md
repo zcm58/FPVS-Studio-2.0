@@ -72,6 +72,8 @@ Proposals are not implemented behavior. Start in `planned/` and move a plan to
   adds per-condition fade-in and fade-out controls to Timing for sinusoidal image streams.
 - [Side-by-side frequency tagging](exec-plans/planned/side-by-side-frequency-tagging.md)
   adds two independently timed image streams on one display with explicit counterbalancing.
+- [OpenFPVS Launcher](exec-plans/planned/openfpvs-launcher.md) is a low-priority
+  C# and .NET proposal to install and launch Studio, Toolbox or both on Windows.
 
 The November 22 optimization review identified the first three proposals.
 
