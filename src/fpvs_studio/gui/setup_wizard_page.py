@@ -562,6 +562,17 @@ class SetupWizardPage(QWidget):
             self._select_step(self._step_index_for_key(step_key))
         self.refresh()
 
+    def pending_name_blocker(self) -> str | None:
+        """Check drafts before a focus change can restore the old name."""
+        for editor, label in (
+            (self.project_overview_editor.project_name_edit, "project"),
+            (self.condition_setup_step.condition_name_edit, "condition"),
+        ):
+            if editor.isModified() and not editor.text().strip():
+                editor.setFocus()
+                return f"Enter a {label} name."
+        return None
+
     def has_pending_edits(self) -> bool:
         return (
             self.project_overview_editor.has_pending_edits()

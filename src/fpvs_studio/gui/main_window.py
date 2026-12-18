@@ -13,7 +13,14 @@ from pathlib import Path
 from typing import cast
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Slot
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QKeySequence, QShowEvent
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QDesktopServices,
+    QKeySequence,
+    QResizeEvent,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -533,11 +540,38 @@ class StudioMainWindow(QMainWindow):
         )
         self.setMinimumSize(*_COMPACT_HOME_MINIMUM_SIZE)
         if self._auto_workspace_sized and self._auto_workspace_return_size is not None:
-            if self._window_still_at_auto_workspace_size():
+            if (
+                not self.isMaximized() and not self.isFullScreen()
+                and self._window_still_at_auto_workspace_size()
+            ):
                 self.resize(*self._auto_workspace_return_size)
             self._clear_auto_workspace_size()
         elif was_below_compact_minimum:
             self.resize(*_COMPACT_HOME_DEFAULT_SIZE)
+        self._fit_workspace_to_screen()
+
+    def _fit_workspace_to_screen(self) -> None:
+        """Keep the decorated window inside the current monitor's work area."""
+        if not self.isVisible() or self.isMaximized() or self.isFullScreen() or self.isMinimized():
+            return
+        screen = self.screen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        frame = self.frameGeometry()
+        if area.contains(frame):
+            return
+
+        chrome = frame.size() - self.size()
+        size = self.size().boundedTo(area.size() - chrome).expandedTo(self.minimumSize())
+        if size != self.size():
+            self.resize(size)
+            frame = self.frameGeometry()
+        # Moving only the overflowing edges preserves custom positions and monitor offsets.
+        x = max(area.left(), frame.left() - max(0, frame.right() - area.right()))
+        y = max(area.top(), frame.top() - max(0, frame.bottom() - area.bottom()))
+        if (x, y) != (frame.x(), frame.y()):
+            self.move(x, y)
 
     def _apply_utility_window_size(self) -> None:
         self._apply_expanded_window_size(_UTILITY_MINIMUM_SIZE, _UTILITY_DEFAULT_SIZE)
@@ -554,6 +588,7 @@ class StudioMainWindow(QMainWindow):
             default = default[0], min(available, default[1])
             compact = compact or self.height() > available
         self._apply_expanded_window_size(minimum, default, prefer_default=compact)
+        self._fit_workspace_to_screen()
 
     def _apply_expanded_window_size(
         self,
@@ -567,7 +602,7 @@ class StudioMainWindow(QMainWindow):
         )
         compact_return_size = (self.width(), self.height())
         self.setMinimumSize(*minimum_size)
-        if needs_resize:
+        if needs_resize and not self.isMaximized() and not self.isFullScreen():
             self.resize(*default_size)
             self._auto_workspace_sized = True
             self._auto_workspace_return_size = compact_return_size
@@ -612,8 +647,20 @@ class StudioMainWindow(QMainWindow):
             finally:
                 self._theme_refreshing = False
 
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        # A restored size can exceed the desktop even after Windows limits it.
+        # Defer the correction so it cannot recurse into this resize event.
+        screen = self.screen()
+        if self.isVisible() and screen is not None:
+            frame = self.frameSize()
+            if frame.boundedTo(screen.availableGeometry().size()) != frame:
+                QTimer.singleShot(0, self._fit_workspace_to_screen)
+
     def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
         super().showEvent(event)
+        # The controller may have copied Welcome's geometry before native chrome existed.
+        self._fit_workspace_to_screen()
         if self.main_stack.currentWidget() is self.home_page:
             self._sync_home_chrome_offset()
             QTimer.singleShot(0, self._sync_home_chrome_offset)
@@ -1214,6 +1261,11 @@ class StudioMainWindow(QMainWindow):
     def save_project(self, *, completed_setup: bool = False) -> bool:
         if self._project_update_reload_failed or self._bundle_import_processing_active:
             return False
+        if self._setup_wizard_page is not None:
+            blocker = self._setup_wizard_page.pending_name_blocker()
+            if blocker:
+                self._set_save_feedback("error", "Save blocked", blocker)
+                return False
         # Ctrl+S does not move focus like clicking Save. Commit editingFinished
         # fields first so the name currently being typed is included in the save.
         focused = self.focusWidget()
@@ -2242,7 +2294,7 @@ class StudioMainWindow(QMainWindow):
         if self._closing_for_handoff:
             return True
         flushed = self.flush_pending_edits()
-        if flushed and not self.document.dirty:
+        if flushed and not self._has_unsaved_changes():
             return True
         result = QMessageBox.question(
             self,
@@ -2410,12 +2462,15 @@ class StudioMainWindow(QMainWindow):
         self.setWindowTitle(f"{dirty_prefix}{self.document.project.meta.name} - {title}")
         self._update_save_state()
 
-    def _update_save_state(self) -> None:
-        pending = (
+    def _has_unsaved_changes(self) -> bool:
+        # A native close can arrive before the focused editor emits editingFinished.
+        return self.document.dirty or (
             self._setup_wizard_page is not None
             and self._setup_wizard_page.has_pending_edits()
         )
-        dirty = self.document.dirty or pending
+
+    def _update_save_state(self) -> None:
+        dirty = self._has_unsaved_changes()
         if dirty and self.statusBar().currentMessage() == "Project saved.":
             self.statusBar().clearMessage()
         text = "Unsaved changes" if dirty else "Saved"

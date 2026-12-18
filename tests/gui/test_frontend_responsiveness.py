@@ -261,8 +261,7 @@ def test_save_feedback_and_shortcut_work_on_home_and_setup(
         qapp.setPalette(palette)
 
 
-@pytest.mark.parametrize("field", ["project", "condition"])
-def test_save_shortcut_commits_the_focused_name(qtbot, controller, tmp_path, field):
+def _type_focused_name(qtbot, controller, tmp_path, field):
     _, window = _open_created_project(controller, qtbot, tmp_path, "Name editing")
     condition_id = window.document.create_condition(name="Original condition")
     window.save_project()
@@ -280,6 +279,61 @@ def test_save_shortcut_commits_the_focused_name(qtbot, controller, tmp_path, fie
     qtbot.keyClicks(edit, "A revised name")
     assert window.save_state_label.text() == "Unsaved changes"
     assert window.save_state_label.isVisible()
+    assert edit.hasFocus()
+    assert not window.document.dirty
+    return window, edit, condition_id
+
+
+@pytest.mark.parametrize("field", ["project", "condition"])
+@pytest.mark.parametrize("decision", ["Save", "Discard", "Cancel", "handoff"])
+def test_focused_rename_prompts_before_close(
+    qtbot, controller, tmp_path, monkeypatch, field, decision,
+):
+    window, edit, condition_id = _type_focused_name(qtbot, controller, tmp_path, field)
+    root = window.document.project_root
+    original = (window.document.project.meta.name if field == "project"
+                else window.document.get_condition(condition_id).name)
+    questions = []
+
+    def answer(parent, title, *args):
+        questions.append(title)
+        if decision == "handoff":
+            return QMessageBox.StandardButton.Cancel
+        return getattr(QMessageBox.StandardButton, decision)
+
+    monkeypatch.setattr(QMessageBox, "question", answer)
+    accepted = window.prepare_project_handoff() if decision == "handoff" else window.close()
+    assert questions == ["Unsaved Changes"]
+    assert accepted == (decision in {"Save", "Discard"})
+    assert window.isVisible() != accepted
+    if not accepted:
+        assert edit.text() == "A revised name"
+        assert window.save_state_label.text() == "Unsaved changes"
+
+    reopened = ProjectDocument.open_existing(root)
+    actual = (reopened.project.meta.name if field == "project"
+              else reopened.get_condition(condition_id).name)
+    assert actual == ("A revised name" if decision == "Save" else original)
+
+
+@pytest.mark.parametrize("field", ["project", "condition"])
+def test_close_save_requires_a_nonempty_name(qtbot, controller, tmp_path, monkeypatch, field):
+    window, edit, _ = _type_focused_name(qtbot, controller, tmp_path, field)
+    edit.selectAll()
+    qtbot.keyClick(edit, Qt.Key.Key_Backspace)
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.Save)
+    assert not window.close()
+    assert window.isVisible() and edit.hasFocus() and not edit.text()
+    assert window.save_state_label.text() == "Save blocked"
+    assert window.save_state_label.toolTip() == f"Enter a {field} name."
+    qtbot.keyClicks(edit, "Corrected")
+    assert window.close()
+    assert not window.document.dirty
+
+
+@pytest.mark.parametrize("field", ["project", "condition"])
+def test_save_shortcut_commits_the_focused_name(qtbot, controller, tmp_path, field):
+    window, edit, condition_id = _type_focused_name(qtbot, controller, tmp_path, field)
     qtbot.keyClick(edit, Qt.Key.Key_S, Qt.KeyboardModifier.ControlModifier)
     QApplication.processEvents()
     actual = (window.document.project.meta.name if field == "project"

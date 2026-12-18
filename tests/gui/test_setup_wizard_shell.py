@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtCore import (
@@ -794,6 +795,61 @@ def test_stimuli_manager_page_uses_table_focused_layout(
     assert page.assets_status_text.maximumHeight() == 96
     assert page.shell.page_container.layout().contentsMargins().left() == 24
     assert page.shell.page_container.layout().contentsMargins().right() == 24
+
+
+@pytest.mark.parametrize("work_height", [688, 826])
+def test_scaled_workspace_fits_on_show_and_return(
+    qtbot, controller: StudioController, tmp_path: Path, monkeypatch, work_height: int,
+) -> None:
+    _, window = _open_created_project(controller, qtbot, tmp_path, "Scaled workspace")
+    window.hide()
+    # Use a short work area inside the desktop, including a taskbar offset.
+    area = window.screen().availableGeometry()
+    area.setHeight(min(area.height(), work_height))
+    area.adjust(0, 8, 0, 0)
+    monkeypatch.setattr(window, "screen", lambda: SimpleNamespace(availableGeometry=lambda: area))
+    window.resize(1120, 720)
+    window.move(area.left(), area.top() + 28)
+    window.show()
+    QApplication.processEvents()
+    assert area.contains(window.frameGeometry())
+    home_size = window.size()
+    _assert_visible_children_within_parent(window.home_page)
+
+    window.show_setup_wizard(step_key="review")
+    QApplication.processEvents()
+    assert area.contains(window.frameGeometry())
+    wizard = window.setup_wizard_page
+    assert wizard.review_save_button.isVisible()
+    _assert_visible_children_within_parent(wizard.step_stack.currentWidget())
+
+    window.show_home()
+    QApplication.processEvents()
+    assert window.size() == home_size
+    assert area.contains(window.frameGeometry())
+    assert not window.statusBar().isVisible()
+
+    window.resize(1120, 720)
+    qtbot.waitUntil(lambda: area.contains(window.frameGeometry()))
+    assert window.size() == home_size
+
+
+def test_setup_preserves_maximized_home_and_restore_size(
+    qtbot, controller: StudioController, tmp_path: Path,
+) -> None:
+    _, window = _open_created_project(controller, qtbot, tmp_path, "Maximized workspace")
+    window.resize(850, 601)
+    home_size = window.size()
+    window.showMaximized()
+    qtbot.waitUntil(lambda: window.isMaximized() and window.width() > home_size.width())
+    window.show_setup_wizard(step_key="conditions")
+    QApplication.processEvents()
+    assert window.isMaximized()
+    window.show_home()
+    QApplication.processEvents()
+    assert window.isMaximized()
+    window.showNormal()
+    qtbot.waitUntil(lambda: not window.isMaximized() and window.size() == home_size)
 
 
 def test_switching_main_workflow_stack_keeps_outer_window_size_stable(

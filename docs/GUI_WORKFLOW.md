@@ -292,9 +292,12 @@ The main content uses an 8 px vertical inset and up to 1040 px of width. Native
 AB Timing uses 880 px and Character Size uses 760 px. The action row stays at the
 bottom, separate from independently scrolling lists and tables. The normal
 1120 × 820 window uses a shorter layout on scaled desktops down to a 640 px
-client height. The two-column Response layout keeps its preview beside both
-settings groups. The Fixation condition comparison shows the same guidance as
-the project limit and cannot change a setting.
+client height. When opening or switching between Home and Setup, Studio fits the
+window frame within the current monitor's work area where the minimum size allows.
+Studio preserves maximized windows and restores a custom Home size when it fits.
+The two-column Response layout keeps its preview beside both settings groups.
+The Fixation condition comparison shows the same guidance as the project limit
+and cannot change a setting.
 
 The guided Conditions editor refreshes its list from document changes. Timing
 retains drafts and validates them between steps, with table rows refreshed when
@@ -903,8 +906,11 @@ reads leave the current project intact. The synchronous document-open helper rem
 available for internal callers and focused tests.
 
 File > Save and Ctrl+S share the existing save/navigation gates. Keyboard saving first
-commits the focused name field and pending text/design edits. The menu area's compact
-save indicator stays hidden when the project is saved. On Home and Setup it appears
+commits the focused name field and pending text/design edits. Closing Studio or
+changing projects checks the same unsaved state as the menu indicator, including
+a project or condition name still being typed. Cancel keeps the edit open.
+If the name is blank, Save keeps the editor open for correction.
+The menu indicator stays hidden when the project is saved. On Home and Setup it appears
 for Unsaved changes, Save blocked, or Save failed. Failures retain the open edits and
 expose the reason in the tooltip and existing error dialog. This adds no footer or
 extra height to the guided content.
@@ -2686,8 +2692,9 @@ Session, and Fixation/Response, with effective tutorial status in Project. Edit 
 are available on first use and when editing a saved project. Review's completion actions use the shared
 bottom navigation below the summaries, with Return Home Without Saving on the left and
 Back and Save and Return Home on the right. Other steps retain Return Home, Back, and
-Next in that row. Saving returns Home with the existing nonmodal status-bar confirmation;
-returning without saving explains that edits remain in memory until the project closes.
+Next in that row. A successful save returns to Home and clears the unsaved indicator.
+Home keeps the status bar hidden. Returning without saving explains that edits
+remain in memory until the project closes.
 Conditions places Base Images and Oddball Images folder buttons beside the highlighted
 condition's fields. Edit Instructions opens its own Save/Cancel text dialog.
 `ParticipantInstructionsDialog` has a `520x360` minimum and `640x460` default size,
