@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from math import exp
+from math import atan, degrees, exp
 
 import numpy as np
 import pytest
@@ -12,12 +12,13 @@ from pydantic import ValidationError
 from fpvs_studio.core.compiler import compile_run_spec, compile_session_plan
 from fpvs_studio.core.compiler_support import CompileError
 from fpvs_studio.core.condition_modifiers import assign_modifier
-from fpvs_studio.core.enums import DutyCycleMode, StimulusModality
+from fpvs_studio.core.enums import DutyCycleMode, ImageGeometryMode, StimulusModality
 from fpvs_studio.core.masking_presets import create_masking_modifier
 from fpvs_studio.core.models import (
     ConditionPresentationSettings,
     GaussianAperture,
     GaussianNoise,
+    ImageGeometrySettings,
     SoftEdgeAperture,
 )
 from fpvs_studio.core.modifier_presets import apply_modifier_project
@@ -31,7 +32,10 @@ from fpvs_studio.engines.graphics_readiness import (
     estimate_run_spec_image_memory,
     image_render_key_for_event,
 )
-from fpvs_studio.engines.psychopy_stimuli import stimulus_render_key
+from fpvs_studio.engines.psychopy_stimuli import (
+    _prepared_image_source_and_size,
+    stimulus_render_key,
+)
 from fpvs_studio.preprocessing.image_aperture import aperture_mask, apply_aperture
 from fpvs_studio.support.error_explanations import describe_error
 
@@ -205,3 +209,73 @@ def test_detection_schedule_unchanged(sample_project, mode) -> None:
     assert run.trigger_events == original.trigger_events
     assert run.detection == original.detection
     assert run.display.total_frames == 3600
+
+
+def _small_oddball(project, aperture, w, h):
+    display = project.settings.display
+    display.use_current_screen_resolution = False
+    factor = display.screen_width_cm / (2 * display.screen_width_px * display.viewing_distance_cm)
+    presentation = project.conditions[0].presentation
+    presentation.aperture = aperture
+    presentation.oddball.image_geometry = ImageGeometrySettings(
+        mode=ImageGeometryMode.EXACT_BOX,
+        width_degrees=degrees(2 * atan(w * factor)),
+        height_degrees=degrees(2 * atan(h * factor)),
+    )
+
+
+@pytest.mark.parametrize("value,w,h", [
+    (GaussianAperture(sigma_percent=1), 16, 16),
+    (GaussianAperture(sigma_percent=1), 140, 14),
+    (SoftEdgeAperture(inner_radius_percent=1, sigma_percent=1), 12, 12),
+])
+def test_aperture_rejects_invisible_fixed_grid_and_recovers(sample_project, value, w, h):
+    _small_oddball(sample_project, value, w, h)
+    assert aperture_mask(value, (w, h)).getbbox() is None
+    issues = validate_project(sample_project).issues
+    assert any("oddball" in i.message.lower() and "aperture" in i.message.lower() for i in issues)
+    with pytest.raises(CompileError, match="aperture"):
+        compile_run_spec(sample_project, refresh_hz=60, random_seed=91)
+    _small_oddball(sample_project, GaussianAperture(), w, h)
+    recovered = compile_run_spec(sample_project, refresh_hz=60, random_seed=91)
+    assert recovered.display.aperture == GaussianAperture()
+
+
+def test_aperture_uses_actual_drawable_and_does_not_reject_odd_grids(
+    sample_project, sample_project_root,
+) -> None:
+    from types import SimpleNamespace
+
+    value = GaussianAperture(sigma_percent=1)
+    _small_oddball(sample_project, value, 16, 16)
+    display = sample_project.settings.display
+    display.use_current_screen_resolution = True
+    run = compile_run_spec(sample_project, refresh_hz=60, project_root=sample_project_root)
+    event = next(e for e in run.stimulus_sequence if e.role == "oddball")
+
+    def prepare(width):
+        return _prepared_image_source_and_size(
+            absolute_path=sample_project_root / event.image_path,
+            window=SimpleNamespace(size=(width, 1080)),
+            display=run.display, geometry=run.presentation.oddball.image_geometry,
+        )
+
+    with pytest.raises(ValueError, match="aperture") as error:
+        prepare(display.screen_width_px)
+    assert "aperture" in describe_error("Run failed", error.value).lower()
+    image, size = prepare(round(display.screen_width_px * 15 / 16))
+    assert size == (15, 15)
+    assert image.getchannel("A").getextrema()[1] == 255
+
+
+def test_aperture_cannot_erase_all_visible_source_pixels() -> None:
+    pixels = Image.new("RGBA", (200, 200), (5, 7, 9, 0))
+    pixels.paste((255, 255, 255, 255), (5, 20, 40, 180))
+    data = pixels.tobytes()
+    tight = aperture_mask(GaussianAperture(sigma_percent=5), pixels.size)
+    assert tight.getbbox() is not None
+    with pytest.raises(ValueError, match="aperture"):
+        apply_aperture(pixels, tight)
+    assert pixels.tobytes() == data
+    wide = aperture_mask(GaussianAperture(sigma_percent=35), pixels.size)
+    assert apply_aperture(pixels, wide).getchannel("A").getbbox() is not None

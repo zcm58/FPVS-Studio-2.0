@@ -42,6 +42,11 @@ def explain_error(
         )
     text = "\n".join([message, details, *(str(cause) for cause in causes)]).lower()
     cause_names = {type(cause).__name__ for cause in causes}
+    if "InvisibleApertureError" in cause_names or "the aperture hides" in text:
+        return ErrorExplanation(
+            "The image aperture would make a stimulus invisible.",
+            "In Conditions, widen or remove the aperture. Check image size and transparency.",
+        )
     if "MaskingApertureConflict" in cause_names:
         return ErrorExplanation(
             "In Conditions, set Image aperture to None before adding masking.", "",

@@ -25,7 +25,7 @@ decision has been made. The first target is the January 2027 detection pilot.
 | Request | Decision or next step |
 | --- | --- |
 | 8A · Contrast preview | In Image aperture, compare black, dark gray and neutral gray at a chosen contrast. Set the playback color in Display & Session. |
-| 8B · Image apertures | In Setup → Conditions → Image aperture. Pilot Gaussian width or Soft edge radius and width with the study images. Earlier preview backgrounds are retained only for existing studies. |
+| 8B · Image apertures | Setup → Conditions → Image aperture offers Gaussian and Soft edge. Studio stops a run if the aperture erases an image. Pilot the width and radius with the study images. |
 | 8C · Lock a study after piloting | Proposed. Prefer password-protected editing in Studio with run access for research assistants. |
 | 8D · BrainVision emotion markers | Awaiting the emotion map, restart numbering and onset definition. Preserve oddball identity in Toolbox and avoid reserved codes. |
 

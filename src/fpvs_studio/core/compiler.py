@@ -73,6 +73,7 @@ from fpvs_studio.core.frame_validation import (
     on_off_frames,
 )
 from fpvs_studio.core.gaussian_background import gray_schedule
+from fpvs_studio.core.image_layout import aperture_grid_issue
 from fpvs_studio.core.masking import (
     condition_masking,
     masking_catch_source_conditions,
@@ -212,6 +213,10 @@ def _compile_prepared_run(
     base_set, oddball_set = prepared.base_set, prepared.oddball_set
     if aperture is not None and base_set.modality != StimulusModality.IMAGE:
         raise CompileError("Apertures require image stimuli.")
+    if aperture is not None:
+        issue = aperture_grid_issue(project.settings, condition.presentation, base_set, oddball_set)
+        if issue:
+            raise CompileError(f"{condition.name}: {issue}")
     if background is not None and base_set.modality != StimulusModality.IMAGE:
         raise CompileError("Gaussian backgrounds require image stimuli.")
     # Resolve even word-only launches once, preserving manifest errors at this boundary.

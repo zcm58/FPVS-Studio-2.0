@@ -828,6 +828,73 @@ def test_image_aperture_controls_and_review(
     assert document.get_condition(key).presentation.aperture is None
 
 
+def test_aperture_editor_prevents_invisible_oddball_and_allows_correction(qtbot, tmp_path):
+    from math import atan, degrees
+
+    from fpvs_studio.core.enums import ImageGeometryMode
+    from fpvs_studio.core.models import ImageGeometrySettings
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Grid limits")
+    key = document.create_condition(name="Images")
+    folder = _write_image_directory(tmp_path / "odd", count=3, size=(200, 200))
+    document.import_condition_stimulus_folder(key, role="oddball", source_dir=folder)
+    document.update_display_settings(use_current_screen_resolution=False)
+    display = document.project.settings.display
+    angle = degrees(2 * atan(
+        16 * display.screen_width_cm / (2 * display.screen_width_px * display.viewing_distance_cm)
+    ))
+    draft = document.get_condition(key).presentation.model_copy(deep=True)
+    draft.oddball.image_geometry = ImageGeometrySettings(
+        mode=ImageGeometryMode.EXACT_BOX, width_degrees=angle, height_degrees=angle,
+    )
+    document.set_condition_presentation(key, draft)
+    dialog = ImageApertureDialog(document, document.get_condition(key))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.kind.setCurrentIndex(dialog.kind.findData("gaussian"))
+    apply = dialog.buttons.button(QDialogButtonBox.StandardButton.Ok)
+    dialog.width_control.slider.setValue(1)
+    QApplication.processEvents()
+    assert dialog.edge_note.isVisible() and "oddball" in dialog.edge_note.text().lower()
+    assert not apply.isEnabled()
+    dialog.width_control.slider.setValue(17)
+    assert apply.isEnabled() and not dialog.edge_note.isVisible()
+    dialog.width_control.slider.setValue(1)
+    dialog.kind.setCurrentIndex(dialog.kind.findData("none"))
+    assert apply.isEnabled()
+    assert document.get_condition(key).presentation == draft
+
+
+def test_aperture_preview_reports_unreadable_sample_and_recovers(qtbot, tmp_path):
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Sample recovery")
+    key = document.create_condition(name="Images")
+    folder = _write_image_directory(tmp_path / "base", count=2, size=(128, 96))
+    document.import_condition_stimulus_folder(key, role="base", source_dir=folder)
+    dialog = ImageApertureDialog(document, document.get_condition(key))
+    qtbot.addWidget(dialog)
+    dialog.show()
+    dialog.kind.setCurrentIndex(dialog.kind.findData("gaussian"))
+    QApplication.processEvents()
+    path = dialog.preview._image_path
+    assert path and path.is_relative_to(document.project_root)
+    original = path.read_bytes()
+    path.write_bytes(b"unreadable")
+    dialog.width_control.slider.setValue(18)
+    QApplication.processEvents()
+    assert any(
+        label.isVisible() and "preview unavailable" in label.text().lower()
+        for label in dialog.preview.findChildren(QLabel)
+    )
+    assert dialog.preview._image_layer.isNull()
+    path.write_bytes(original)
+    dialog.preview.repaint()
+    QApplication.processEvents()
+    assert not any(label.isVisible() for label in dialog.preview.findChildren(QLabel))
+    assert not dialog.preview._image_layer.isNull()
+    assert dialog.preview._source_pixmap.width() == 128
+    assert document.get_condition(key).presentation.aperture is None
+
+
 def test_setup_wizard_contrast_modulation_is_available_for_images_only(
     qtbot,
     controller: StudioController,

@@ -3,10 +3,20 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import exp, hypot
 
 from fpvs_studio.core.display_geometry import visual_angle_width_px
 from fpvs_studio.core.enums import ImageGeometryMode
-from fpvs_studio.core.models import DisplaySettings, ImageGeometrySettings
+from fpvs_studio.core.models import (
+    ConditionPresentationSettings,
+    DisplaySettings,
+    ImageAperture,
+    ImageGeometrySettings,
+    ProjectSettings,
+    SoftEdgeAperture,
+    StimulusSet,
+)
+from fpvs_studio.core.presentation import PresentationRole, resolve_role_presentation
 from fpvs_studio.core.run_spec import DisplayRunSpec, ImageGeometrySpec
 
 
@@ -59,6 +69,54 @@ def image_layout(
     if geometry.mode == ImageGeometryMode.COVER:
         return ImageLayout((width, height), cover_box(source, (width, height)))
     raise ValueError(f"Unsupported image geometry mode '{geometry.mode.value}'.")
+
+
+def aperture_radii(value: ImageAperture, size: tuple[int, int]) -> tuple[float, float]:
+    """Return the full-contrast radius and Gaussian sigma in final-grid pixels."""
+    scale = min(size) / 100.0
+    inner = value.inner_radius_percent * scale if isinstance(value, SoftEdgeAperture) else 0.0
+    return inner, value.sigma_percent * scale
+
+
+def aperture_peak_alpha(value: ImageAperture, size: tuple[int, int]) -> int:
+    """Evaluate the closest sample without allocating pixels or reading assets."""
+    w, h = size
+    # An even axis puts the image center halfway between the two closest pixels.
+    distance = hypot(0.5 if w % 2 == 0 else 0, 0.5 if h % 2 == 0 else 0)
+    inner, sigma = aperture_radii(value, size)
+    return round(255 * exp(-0.5 * (max(0.0, distance - inner) / sigma) ** 2))
+
+
+def aperture_grid_issue(
+    settings: ProjectSettings,
+    presentation: ConditionPresentationSettings,
+    base: StimulusSet | None,
+    oddball: StimulusSet | None,
+    *,
+    screen_width_px: int | None = None,
+) -> str | None:
+    """Check known role grids. An unresolved display must wait for actual preload."""
+    display = settings.display
+    value = presentation.aperture
+    if value is None or (display.use_current_screen_resolution and screen_width_px is None):
+        return None
+    roles: tuple[tuple[PresentationRole, StimulusSet | None], ...] = (
+        ("base", base), ("oddball", oddball),
+    )
+    for role, source in roles:
+        if source is None or source.resolution is None:
+            continue
+        resolved = resolve_role_presentation(settings.presentation, presentation, role)
+        size = image_layout(
+            display, resolved.image_geometry, source.resolution.as_tuple(),
+            screen_width_px or display.screen_width_px,
+        ).size
+        if aperture_peak_alpha(value, size) == 0:
+            return (
+                f"The aperture hides the entire {role} image at {size[0]} × {size[1]} px. "
+                "Widen the aperture or increase the image size."
+            )
+    return None
 
 
 def cover_box(

@@ -1470,3 +1470,61 @@ Python 3.11. See [the workflow](../../GUI_WORKFLOW.md) and
 aperture using the study images and lab display. Check visibility of the
 eyes, mouth and fixation cue. Measure luminance, fullscreen onsets and EEG
 markers with the lab equipment before collection.
+
+### 8B stress tests · December 19
+
+Start from Studio integration `4abcabd`. Use disposable projects, fixed seeds
+and simulated recording hardware. Keep acquisition and release checks separate.
+
+- [x] Exercise ordinary and extreme output grids, transparency, missing and
+  replaced sources. Compare the computed alpha and visible preview to the
+  actual prepared stimulus and verify recovery after a failed preparation.
+- [x] Repeat authoring, duplication, cancellation, saving and reopening across
+  roles and timing modes. Check that display-only choices never alter the plan.
+- [x] Add regression cases for verified defects. Check timing and marker
+  parity, visible Qt, focused suites and repository precommit after fixes.
+
+**Confirmed on 4abcabd** · A 1% Gaussian at 16 × 16, 20 × 20, 140 × 14
+and 98 × 12 produced zero opacity while scheduling 50 frames and two
+markers per example. A 15 × 15 control retained its central pixel. A
+narrow mask could also erase all content on a transparent PNG with an
+off-center object. Fixed-grid validation now checks both roles. Preload
+checks the actual mask and combined alpha. A failed second image released
+the first upload with no stimulus draws or markers. A wider aperture retried
+successfully. No timing or trigger code changed.
+
+In both themes a corrupt named sample silently showed the checkerboard.
+The editor now shows a file warning, discards the stale image and recovers
+when the file is restored. Confirmed at 100% and at 125% process scaling.
+The original push is the baseline for this sweep. No earlier onset was
+established.
+
+**Stress evidence** · 23,390 dimension and parameter combinations, up to
+4K, matched independent samples and visibility expectations. Of these
+20,833 retained visible alpha and 2,557 were rejected. Two visible Qt
+runs exercised 36 editor openings, 576 selection changes, 12 saves and
+reopens, duplication, modality switches and cancellation. No retained
+editors or unintended changes to a duplicate or the display color.
+Recorded exact agreement on all seven unchanged-study fingerprints.
+Neutral windowed PsychoPy checks compared 2,200 back-buffer frames with
+the expected blend. Maximum channel error was under 1.3 of 255.
+
+**Comparison with 4abcabd** · 144 valid runs covered two seeds, three
+timing modes, four image geometries, ordinary and explicit detection
+conditions, and both apertures plus an unmasked control. Compiled runs,
+17,280 prepared images and frame decisions matched exactly over 345,600
+simulated frames and 3,312 scheduled markers. No work was added to timed
+frames. These checks establish software parity only.
+
+Two consecutive interruptions and restarts preserved the frozen settings
+with both compact and full logs. Simulated serial and Unicorn UDP exports
+each contained 258 planned events. Toolbox `experimental/main` imported
+all six condition codes and oddball 55 from each export.
+
+Visible Qt passed 131 tests across Conditions, presentation, Display and
+Review. Focused checks passed for compiler (857), preprocessing (135),
+engine (751) and GUI (214). The additional engine regression exercised
+failure while preparing the second image, cleanup and a successful retry.
+Repository precommit passed 7,683 tests and 24 subtests with 43 skips.
+Counts overlap. Installed fullscreen playback, photodiode timing and
+physical marker delivery still require the lab checks above.

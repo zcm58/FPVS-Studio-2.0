@@ -278,6 +278,15 @@ boundary before becoming transparent. No spatial stretching or normalization
 forces the boundary to zero. The timing schedule, markers, response windows
 and fixation remain independent of the aperture.
 
+Check the nearest pixel center to detect an entirely zero mask without
+allocating an image. Each even dimension contributes half a pixel to the
+distance along that axis. At 1% width, for example, the Gaussian center on
+a 16 × 16 grid rounds to zero while a 15 × 15 grid has a central sample
+at full contrast. Reject a zero mask for either role on a known fixed grid
+during authoring validation and compilation. With current screen resolution,
+the selected monitor estimate is advisory and preload checks the actual grid.
+Never change the requested parameters or shift the grid to force visibility.
+
 ### Optional image backgrounds
 
 Earlier preview projects can retain `presentation.gaussian_background`. This

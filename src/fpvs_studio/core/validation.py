@@ -33,6 +33,7 @@ from fpvs_studio.core.frame_validation import (
     validate_blank_mode_frames,
     validate_sinusoidal_mode_frames,
 )
+from fpvs_studio.core.image_layout import aperture_grid_issue
 from fpvs_studio.core.masking import condition_masking, validate_masking_catch_trials
 from fpvs_studio.core.models import (
     AttentionalBlinkSettings,
@@ -1086,6 +1087,16 @@ def validate_project(
                     f"to use {effect} in '{condition.name}'."
                 ),
             ))
+        elif aperture is not None:
+            grid_issue = aperture_grid_issue(
+                project.settings, condition.presentation, source,
+                stimulus_sets.get(condition.oddball_stimulus_set_id),
+            )
+            if grid_issue:
+                issues.append(ValidationIssue(
+                    location=f"conditions.{condition.condition_id}.presentation.aperture",
+                    message=f"{condition.name}: {grid_issue}",
+                ))
         if masking is not None:
             from fpvs_studio.core.compiler_masking import validate_masking_settings
 

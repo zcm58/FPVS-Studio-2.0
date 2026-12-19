@@ -100,6 +100,11 @@ as PsychoPy. Runtime owns flow and calls engines through
 - For [image apertures](RUNSPEC.md#image-apertures), cache an 8-bit mask per
   rendered size during preload. Multiply source opacity by the mask after
   cropping and Lanczos sampling, then upload the resulting RGBA image once.
+  On the actual output grid, reject an entirely zero mask. Also reject a
+  mask that takes an image with nonzero alpha to zero alpha everywhere.
+  Report the affected file and release prior uploads before any stimulus
+  draws or condition markers. A source that already has zero alpha is
+  distinct from visibility loss caused by the aperture.
   Include mask workspace in CPU readiness. Do no mask generation or image I/O
   on timed flips. Sinusoidal modulation sets image opacity even on neutral gray.
   Pixel weight is prepared alpha times temporal opacity. Use ordinary image

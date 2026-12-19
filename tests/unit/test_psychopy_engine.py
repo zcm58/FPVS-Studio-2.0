@@ -1800,6 +1800,44 @@ def test_aperture_preloaded_and_reused_without_extra_draws(
     assert captures["window"]._flip_index == 21
 
 
+def test_aperture_failure_releases_prior_upload_before_markers_and_accepts_retry(
+    monkeypatch, sample_project, sample_project_root,
+) -> None:
+    sample_project.conditions[0].presentation.aperture = GaussianAperture(sigma_percent=5)
+    run = _two_cycle_image_run_spec(
+        sample_project, sample_project_root, duty_cycle_mode=DutyCycleMode.SINUSOIDAL,
+    )
+    second_path = sample_project_root / run.stimulus_sequence[1].image_path
+    pixels = Image.new("RGBA", (256, 256), (0, 0, 0, 0))
+    pixels.paste((255, 255, 255, 255), (2, 80, 30, 160))
+    pixels.save(second_path)
+    engine = PsychoPyEngine()
+    backend = _RecordingTriggerBackend()
+    captures = {}
+    _patch_fake_psychopy(monkeypatch, engine, _build_fake_psychopy(captures, flip_times=[]))
+    options = {"experiment_test_mode": True, "timing_warmup_frames": 0}
+    try:
+        with pytest.raises(ValueError, match="aperture hides all visible content") as error:
+            engine.run_condition(
+                run, sample_project_root, runtime_options=options, trigger_backend=backend,
+            )
+        assert second_path.name in str(error.value)
+        assert not backend.records
+        uploaded, = _image_stims(captures)
+        assert uploaded.clear_textures_count == 1
+        assert not any(name == "image_draw" for name, _ in _events(captures))
+
+        run.display.aperture = GaussianAperture(sigma_percent=35)
+        engine.run_condition(
+            run, sample_project_root, runtime_options=options, trigger_backend=backend,
+        )
+        assert len(_timed_image_draws(captures)) == run.display.total_frames
+        assert [row["code"] for row in backend.records] == [e.code for e in run.trigger_events]
+        assert all(stim.clear_textures_count == 1 for stim in _image_stims(captures))
+    finally:
+        engine.close_session()
+
+
 def test_engine_validation_uses_explicit_sinusoidal_mode(
     sample_project,
     sample_project_root,

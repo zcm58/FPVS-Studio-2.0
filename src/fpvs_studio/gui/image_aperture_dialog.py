@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.enums import DutyCycleMode, StimulusModality
+from fpvs_studio.core.image_layout import aperture_grid_issue
 from fpvs_studio.core.models import (
     Condition,
     ConditionPresentationSettings,
@@ -43,6 +44,7 @@ from fpvs_studio.gui.presentation_settings_dialog import (
     _preview_background_color,
     active_image_preview_paths,
 )
+from fpvs_studio.gui.runtime_settings_page import display_pixel_size
 from fpvs_studio.gui.window_helpers import _RUNTIME_BACKGROUND_COLOR_PRESETS
 from fpvs_studio.gui.workspace_icons import color_swatch
 
@@ -88,7 +90,10 @@ class ImageApertureDialog(QDialog):
         self._original = condition.presentation
         color = _preview_background_color(document.project.settings.display.background_color)
         self._timing = condition.duty_cycle_mode
-        self._project = document.project.settings.presentation
+        self._settings = document.project.settings
+        self._screen_width = display_pixel_size(self._settings.display, self)[0]
+        self._base = document.get_condition_stimulus_set(condition.condition_id, "base")
+        self._oddball = document.get_condition_stimulus_set(condition.condition_id, "oddball")
         current = self._original.aperture
         saved = self._original.gaussian_background
         self.kind = QComboBox(self)
@@ -134,8 +139,7 @@ class ImageApertureDialog(QDialog):
         self.sample.setAccessibleName("Preview image")
         self.sample.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self._samples: list[tuple[Literal["base", "oddball"], Path | None]] = []
-        for role in ("base", "oddball"):
-            source = document.get_condition_stimulus_set(condition.condition_id, role)
+        for role, source in (("base", self._base), ("oddball", self._oddball)):
             paths = active_image_preview_paths(document, source, condition.stimulus_variant)
             samples: list[Path | None] = [*paths] if paths else [None]
             for path in samples:
@@ -230,6 +234,14 @@ class ImageApertureDialog(QDialog):
             self.hint.setText("Choose None to return to the display color.")
         else:
             self.hint.setText("Show the entire image without fading its edges.")
+        issue = aperture_grid_issue(
+            self._settings, draft, self._base, self._oddball, screen_width_px=self._screen_width,
+        )
+        dynamic = self._settings.display.use_current_screen_resolution
+        if issue:
+            self.edge_note.setText(f"Selected display estimate. {issue}" if dynamic else issue)
+        # Dynamic resolution is verified against the drawable during preload.
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not issue or dynamic)
         self.edge_note.setVisible(bool(value and self.edge_note.text()))
         self.legacy_note.setVisible(
             self._original.gaussian_background is not None and draft.gaussian_background is None
@@ -240,7 +252,7 @@ class ImageApertureDialog(QDialog):
         self.background_note.setVisible(solid and self.background.currentIndex() != 0)
         role, path = self._samples[self.sample.currentIndex()]
         self.sample.setToolTip(self.sample.currentText())
-        settings = resolve_role_presentation(self._project, draft, role)
+        settings = resolve_role_presentation(self._settings.presentation, draft, role)
         self.preview.set_preview(
             settings=settings, modality=StimulusModality.IMAGE, value=path,
             height_value=settings.text_height.values[0], background=self.background.currentData(),

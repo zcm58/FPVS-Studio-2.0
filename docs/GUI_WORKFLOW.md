@@ -1606,6 +1606,13 @@ The authoring window is organized around two user-facing modes:
     **Preview contrast** for Sinusoidal Contrast Modulation or select **Show
     blank frame** for 50% Blank. Apply saves only the aperture for this
     condition. Set the playback color in **Display & Session**.
+  - **Preview unavailable** means the named sample could not be read.
+    Check the file or select another sample. The pattern is reserved for
+    slots without a selected file. If Studio flags an invisible image,
+    increase the width or image size, check transparency, or choose **None**.
+    The editor checks both roles, including the role outside the preview.
+    With current screen resolution the estimate is advisory. Preload checks
+    the final pixels before presenting the condition.
   - The same mask settings apply to both roles in all three image modes,
     including explicit detection. Review lists the types in Display. Hover
     over a condition in Experiment flow to inspect its parameters. Switching

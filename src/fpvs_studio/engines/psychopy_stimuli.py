@@ -35,7 +35,11 @@ from fpvs_studio.engines.graphics_readiness import image_render_key_for_event
 from fpvs_studio.engines.psychopy_preload import ImagePreload
 from fpvs_studio.engines.psychopy_window import drawable_size_px
 from fpvs_studio.preprocessing.gaussian_background import background_image
-from fpvs_studio.preprocessing.image_aperture import aperture_mask, apply_aperture
+from fpvs_studio.preprocessing.image_aperture import (
+    InvisibleApertureError,
+    aperture_mask,
+    apply_aperture,
+)
 
 LOGGER = logging.getLogger(__name__)
 _PSYCHOPY_TEXTURE_ID_ATTRIBUTES = (
@@ -573,7 +577,10 @@ def _prepared_image_source_and_size(
                 mask = aperture_mask(display.aperture, target)
                 if masks is not None:
                     masks[target] = mask
-            image = apply_aperture(image, mask)
+            try:
+                image = apply_aperture(image, mask)
+            except InvisibleApertureError as exc:
+                raise InvisibleApertureError(f"{absolute_path.name}: {exc}") from exc
         return image, target, original
 
     pixels, size, source = preload.read(decode) if preload is not None else decode()

@@ -5,7 +5,12 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from fpvs_studio.core.models import ImageAperture, SoftEdgeAperture
+from fpvs_studio.core.image_layout import aperture_radii
+from fpvs_studio.core.models import ImageAperture
+
+
+class InvisibleApertureError(ValueError):
+    """The aperture would remove every visible pixel of a stimulus."""
 
 
 def aperture_mask(value: ImageAperture, size: tuple[int, int]) -> Image.Image:
@@ -13,9 +18,7 @@ def aperture_mask(value: ImageAperture, size: tuple[int, int]) -> Image.Image:
     width, height = size
     if min(size) < 1 or (Image.MAX_IMAGE_PIXELS and width * height > Image.MAX_IMAGE_PIXELS):
         raise ValueError("Invalid aperture dimensions. Check image geometry.")
-    scale = min(size) / 100.0
-    inner = value.inner_radius_percent * scale if isinstance(value, SoftEdgeAperture) else 0.0
-    sigma = value.sigma_percent * scale
+    inner, sigma = aperture_radii(value, size)
     x = np.arange(width, dtype=np.float64) - (width - 1) / 2.0
     alpha = np.empty((height, width), dtype=np.uint8)
     # Bound the floating-point workspace even on large displays.
@@ -39,8 +42,20 @@ def apply_aperture(pixels: Image.Image, mask: Image.Image) -> Image.Image:
     """Preserve image samples and multiply existing alpha by the aperture."""
     if pixels.size != mask.size or mask.mode != "L":
         raise ValueError("An aperture must match the prepared image dimensions.")
-    result = pixels.convert("RGBA")
+    # The radial mask reaches its maximum at a pixel adjacent to the center.
+    if not mask.getpixel((mask.width // 2, mask.height // 2)):
+        raise InvisibleApertureError(
+            f"The aperture hides the entire image at {mask.width} × {mask.height} px. "
+            "Widen the aperture or increase the image size."
+        )
     if "A" in pixels.getbands():
-        mask = Image.composite(pixels.getchannel("A"), Image.new("L", mask.size), mask)
+        original = pixels.getchannel("A")
+        mask = Image.composite(original, Image.new("L", mask.size), mask)
+        if mask.getbbox() is None and original.getbbox() is not None:
+            raise InvisibleApertureError(
+                "The aperture hides all visible content in this transparent image. "
+                "Widen the aperture or check the image alignment."
+            )
+    result = pixels.convert("RGBA")
     result.putalpha(mask)
     return result

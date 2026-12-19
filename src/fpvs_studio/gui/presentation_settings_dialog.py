@@ -655,6 +655,13 @@ class _PresentationPreview(QWidget):
         self._field: GaussianBackground | None = None
         self._field_sample: QPixmap | None = None
         self._image_cache = PreviewPixmapCache()
+        self._unavailable = QLabel(
+            "Preview unavailable. Check the image file or choose another sample.", self,
+        )
+        self._unavailable.setWordWrap(True)
+        self._unavailable.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._unavailable.hide()
+        QVBoxLayout(self).addWidget(self._unavailable)
         self._fallback_pixmap = QPixmap(320, 240)
         self._fallback_pixmap.fill(QColor("#e2e8f0"))
         if inspect_aperture:
@@ -765,26 +772,36 @@ class _PresentationPreview(QWidget):
         ):
             self._reload_image_source()
         self._rebuild_image_layer()
-        if not self._image_layer.isNull():
+        if self._source_pixmap.isNull():
+            painter.fillRect(self.rect(), self.palette().window())
+        elif not self._image_layer.isNull():
             painter.setOpacity(self._opacity)
             painter.drawPixmap(0, 0, self._image_layer)
 
     def _reload_image_source(self) -> None:
         if self._modality != StimulusModality.IMAGE:
             self._image_cache.retain(())
+            self._unavailable.hide()
             self._source_pixmap = self._fallback_pixmap
             self._image_layer = QPixmap()
             self._image_layer_key = None
             return
         pixmap = self._image_cache.load(self._image_path) if self._image_path else QPixmap()
         self._image_cache.retain((self._image_path,) if self._image_path else ())
-        self._source_pixmap = pixmap if not pixmap.isNull() else self._fallback_pixmap
+        # Only a deliberately empty sample uses the pattern. A named file
+        # must never silently display that pattern or the last decoded image.
+        self._source_pixmap = pixmap if self._image_path else self._fallback_pixmap
+        self._unavailable.setVisible(self._source_pixmap.isNull())
         self._rebuild_image_layer()
 
     def _rebuild_image_layer(self) -> None:
         if self._modality != StimulusModality.IMAGE or self.width() <= 0 or self.height() <= 0:
             return
         pixmap = self._source_pixmap
+        if pixmap.isNull():
+            self._image_layer = QPixmap()
+            self._image_layer_key = None
+            return
         aspect = pixmap.width() / max(1, pixmap.height())
         box = self._geometry_box(aspect)
         mode = self._settings.image_geometry.mode
