@@ -10,7 +10,16 @@ from pathlib import Path
 from typing import TypeVar
 
 from PySide6.QtCore import QRectF, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPaintEvent, QPen, QPixmap, QResizeEvent
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QImage,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QPixmap,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -39,8 +48,11 @@ from fpvs_studio.core.enums import (
     StimulusVariant,
     TextHeightMode,
 )
+from fpvs_studio.core.image_layout import cover_box
 from fpvs_studio.core.models import (
     ConditionPresentationSettings,
+    GaussianBackground,
+    ImageAperture,
     ImageGeometrySettings,
     ProjectPresentationSettings,
     StimulusPresentationDefaults,
@@ -65,7 +77,9 @@ from fpvs_studio.gui.components import (
     mark_secondary_action,
 )
 from fpvs_studio.gui.document import ProjectDocument
+from fpvs_studio.gui.gaussian_background_dialog import background_preview
 from fpvs_studio.gui.preview_cache import PreviewPixmapCache
+from fpvs_studio.preprocessing.image_aperture import aperture_mask
 from fpvs_studio.preprocessing.manifest import asset_variant_path, find_manifest_set
 from fpvs_studio.support.error_explanations import describe_error
 
@@ -551,21 +565,106 @@ class PresentationDefaultsEditor(QWidget):
         )
 
 
+def active_image_preview_paths(
+    document: ProjectDocument,
+    stimulus_set: StimulusSet,
+    variant: StimulusVariant,
+) -> list[Path]:
+    manifest = document.manifest
+    set_id = stimulus_set.set_id
+    if manifest is not None:
+        manifest_set = find_manifest_set(manifest, set_id=set_id)
+        if manifest_set is not None and manifest_set.assets:
+            paths = []
+            for asset in _representative_sample(manifest_set.assets):
+                relative_path = asset_variant_path(asset, variant=variant)
+                if relative_path is not None:
+                    path = _resolve_preview_path(document, relative_path)
+                    if path is not None and path.is_file():
+                        paths.append(path)
+            return paths
+
+    source_dir = stimulus_set.source_dir
+    if variant == StimulusVariant.ORIGINAL:
+        if source_dir is None:
+            return []
+        folder = _resolve_preview_path(document, source_dir)
+    else:
+        nominal_folder = stimulus_derived_dir(
+            document.project_root,
+            set_id,
+        ) / stimulus_variant_dirname(variant.value)
+        try:
+            relative_folder = nominal_folder.relative_to(document.project_root).as_posix()
+        except ValueError:
+            return []
+        folder = _resolve_preview_path(document, relative_folder)
+    if folder is None or not folder.is_dir():
+        return []
+    paths = []
+    try:
+        entries = folder.iterdir()
+        for path in entries:
+            if path.suffix.lower() not in _IMAGE_SUFFIXES:
+                continue
+            safe_path = _contained_preview_file(document, path)
+            if safe_path is not None and safe_path.is_file():
+                paths.append(safe_path)
+                if len(paths) >= _PREVIEW_SAMPLE_LIMIT:
+                    break
+    except OSError:
+        return []
+    return paths
+
+
+def _resolve_preview_path(document: ProjectDocument, relative_path: str) -> Path | None:
+    try:
+        return resolve_project_relative_path(
+            document.project_root,
+            relative_path,
+        )
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+def _contained_preview_file(document: ProjectDocument, path: Path) -> Path | None:
+    try:
+        relative_path = path.relative_to(
+            document.project_root.resolve(strict=False)
+        ).as_posix()
+    except (OSError, RuntimeError, ValueError):
+        return None
+    return _resolve_preview_path(document, relative_path)
+
+
 class _PresentationPreview(QWidget):
     """Scaled, timing-neutral preview for one effective role presentation."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, inspect_aperture: bool = False) -> None:
         super().__init__(parent)
         self.setObjectName("presentation_live_preview")
+        self._inspect_aperture = inspect_aperture
+        self._aperture: ImageAperture | None = None
+        self._opacity = 1.0
         self._settings = StimulusPresentationDefaults()
         self._modality = StimulusModality.WORD
         self._text = "READ"
         self._image_path: Path | None = None
         self._height_value = self._settings.text_height.values[0]
         self._background = QColor("#000000")
+        self._field: GaussianBackground | None = None
+        self._field_sample: QPixmap | None = None
         self._image_cache = PreviewPixmapCache()
         self._fallback_pixmap = QPixmap(320, 240)
         self._fallback_pixmap.fill(QColor("#e2e8f0"))
+        if inspect_aperture:
+            self._fallback_pixmap = QPixmap(320, 320)
+            self._fallback_pixmap.fill(QColor("#dedede"))
+            painter = QPainter(self._fallback_pixmap)
+            for y in range(0, 320, 32):
+                for x in range(y % 64, 320, 64):
+                    painter.fillRect(x, y, 32, 32, QColor("#282828"))
+            painter.end()
         self._source_pixmap = self._fallback_pixmap
         self._image_layer = QPixmap()
         self._image_layer_key: tuple[object, ...] | None = None
@@ -580,25 +679,44 @@ class _PresentationPreview(QWidget):
         value: str | Path | None,
         height_value: float,
         background: str,
+        field: GaussianBackground | None = None,
+        aperture: ImageAperture | None = None,
+        opacity: float = 1.0,
     ) -> None:
+        self._aperture = aperture if modality == StimulusModality.IMAGE else None
+        self._opacity = opacity
         self._settings = settings
         self._modality = modality
         self._text = str(value) if isinstance(value, str) else "READ"
         self._image_path = value if isinstance(value, Path) else None
         self._height_value = height_value
         self._background = QColor(background)
+        active = field if modality == StimulusModality.IMAGE else None
+        if self._field != active:
+            self._field = active
+            self._render_field()
         self._reload_image_source()
         self.update()
 
     def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._rebuild_image_layer()
+        self._render_field()
+
+    def _render_field(self) -> None:
+        self._field_sample = (
+            background_preview(self._field, self.width(), self.height())
+            if self._field and not self.size().isEmpty() else None
+        )
 
     def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.fillRect(self.rect(), self._background)
+        if self._field_sample is None:
+            painter.fillRect(self.rect(), self._background)
+        else:
+            painter.drawPixmap(0, 0, self._field_sample)
         painter.setPen(QPen(QColor("#64748b"), 1))
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         if self._modality == StimulusModality.IMAGE:
@@ -629,7 +747,9 @@ class _PresentationPreview(QWidget):
                 width = height * aspect
         width = width or 5.0
         height = height or 5.0
-        scale = min((self.width() - 44) / width, (self.height() - 44) / height, 46.0)
+        scale = min((self.width() - 44) / width, (self.height() - 44) / height)
+        if not self._inspect_aperture:
+            scale = min(scale, 46.0)
         box_width = max(1.0, width * scale)
         box_height = max(1.0, height * scale)
         return QRectF(
@@ -646,6 +766,7 @@ class _PresentationPreview(QWidget):
             self._reload_image_source()
         self._rebuild_image_layer()
         if not self._image_layer.isNull():
+            painter.setOpacity(self._opacity)
             painter.drawPixmap(0, 0, self._image_layer)
 
     def _reload_image_source(self) -> None:
@@ -674,6 +795,7 @@ class _PresentationPreview(QWidget):
             self.height(),
             device_pixel_ratio,
             pixmap.cacheKey(),
+            self._aperture,
             self._settings.transform,
             mode,
             geometry.width_degrees,
@@ -690,30 +812,38 @@ class _PresentationPreview(QWidget):
         painter = QPainter(layer)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        painter.setPen(QPen(QColor("#60a5fa"), 1, Qt.PenStyle.DashLine))
-        painter.drawRect(box)
+        if not self._inspect_aperture:
+            painter.setPen(QPen(QColor("#60a5fa"), 1, Qt.PenStyle.DashLine))
+            painter.drawRect(box)
         painter.save()
         self._apply_transform(painter, box.center().x(), box.center().y())
-        if mode == ImageGeometryMode.EXACT_BOX:
-            painter.drawPixmap(box, pixmap, QRectF(pixmap.rect()))
-        else:
-            target = pixmap.scaled(
-                int(box.width()),
-                int(box.height()),
-                Qt.AspectRatioMode.KeepAspectRatioByExpanding
-                if mode == ImageGeometryMode.COVER
-                else Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            target_rect = QRectF(
-                box.center().x() - target.width() / 2,
-                box.center().y() - target.height() / 2,
-                target.width(),
-                target.height(),
-            )
-            if mode == ImageGeometryMode.COVER:
-                painter.setClipRect(box)
-            painter.drawPixmap(target_rect, target, QRectF(target.rect()))
+        # Work in backing-store pixels so fractional desktop scaling never
+        # stretches a low-resolution intermediate back up to the preview size.
+        dpr = device_pixel_ratio
+        width, height = max(1, round(box.width() * dpr)), max(1, round(box.height() * dpr))
+        if mode == ImageGeometryMode.COVER:
+            x, y, right, bottom = cover_box((pixmap.width(), pixmap.height()), (width, height))
+            pixmap = pixmap.copy(x, y, right - x, bottom - y)
+        target = pixmap.scaled(
+            width, height,
+            Qt.AspectRatioMode.IgnoreAspectRatio
+            if mode in (ImageGeometryMode.COVER, ImageGeometryMode.EXACT_BOX)
+            else Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        if self._aperture:
+            w, h = target.width(), target.height()
+            raw = aperture_mask(self._aperture, (w, h)).tobytes()
+            # Qt multiplies by the existing alpha, as in image preparation.
+            masked = target.toImage()
+            masked.setAlphaChannel(QImage(raw, w, h, w, QImage.Format.Format_Grayscale8))
+            target = QPixmap.fromImage(masked)
+        target_rect = QRectF(
+            round(box.center().x() * dpr - target.width() / 2) / dpr,
+            round(box.center().y() * dpr - target.height() / 2) / dpr,
+            target.width() / dpr, target.height() / dpr,
+        )
+        painter.drawPixmap(target_rect, target, QRectF(target.rect()))
         painter.restore()
         painter.end()
         self._image_layer = layer
@@ -999,7 +1129,10 @@ class PresentationSettingsDialog(QDialog):
         ):
             assert self.condition_lead_in_spin is not None
             lead_in_seconds = self.condition_lead_in_spin.value()
+        assert self._condition_draft is not None
         return ConditionPresentationSettings(
+            aperture=self._condition_draft.aperture,
+            gaussian_background=self._condition_draft.gaussian_background,
             common=common,
             base=self._editors["base"].build_override(),
             oddball=self._editors["oddball"].build_override(),
@@ -1063,7 +1196,7 @@ class PresentationSettingsDialog(QDialog):
                         if condition is not None
                         else StimulusVariant.ORIGINAL
                     )
-                    paths = self._active_image_preview_paths(stimulus_set, variant)
+                    paths = active_image_preview_paths(self._document, stimulus_set, variant)
                     for path in paths:
                         self.preview_stimulus_combo.addItem(path.name, path)
                     self._preview_sample_context = (
@@ -1097,75 +1230,6 @@ class PresentationSettingsDialog(QDialog):
             f"{full_value}\n\n{self._preview_sample_context}".strip()
         )
 
-    def _active_image_preview_paths(
-        self,
-        stimulus_set: StimulusSet,
-        variant: StimulusVariant,
-    ) -> list[Path]:
-        manifest = self._document.manifest
-        set_id = stimulus_set.set_id
-        if manifest is not None:
-            manifest_set = find_manifest_set(manifest, set_id=set_id)
-            if manifest_set is not None and manifest_set.assets:
-                paths = []
-                for asset in _representative_sample(manifest_set.assets):
-                    relative_path = asset_variant_path(asset, variant=variant)
-                    if relative_path is not None:
-                        path = self._resolve_preview_path(relative_path)
-                        if path is not None and path.is_file():
-                            paths.append(path)
-                return paths
-
-        source_dir = stimulus_set.source_dir
-        if variant == StimulusVariant.ORIGINAL:
-            if source_dir is None:
-                return []
-            folder = self._resolve_preview_path(source_dir)
-        else:
-            nominal_folder = stimulus_derived_dir(
-                self._document.project_root,
-                set_id,
-            ) / stimulus_variant_dirname(variant.value)
-            try:
-                relative_folder = nominal_folder.relative_to(self._document.project_root).as_posix()
-            except ValueError:
-                return []
-            folder = self._resolve_preview_path(relative_folder)
-        if folder is None or not folder.is_dir():
-            return []
-        paths = []
-        try:
-            entries = folder.iterdir()
-            for path in entries:
-                if path.suffix.lower() not in _IMAGE_SUFFIXES:
-                    continue
-                safe_path = self._contained_preview_file(path)
-                if safe_path is not None and safe_path.is_file():
-                    paths.append(safe_path)
-                    if len(paths) >= _PREVIEW_SAMPLE_LIMIT:
-                        break
-        except OSError:
-            return []
-        return paths
-
-    def _resolve_preview_path(self, relative_path: str) -> Path | None:
-        try:
-            return resolve_project_relative_path(
-                self._document.project_root,
-                relative_path,
-            )
-        except (OSError, RuntimeError, ValueError):
-            return None
-
-    def _contained_preview_file(self, path: Path) -> Path | None:
-        try:
-            relative_path = path.relative_to(
-                self._document.project_root.resolve(strict=False)
-            ).as_posix()
-        except (OSError, RuntimeError, ValueError):
-            return None
-        return self._resolve_preview_path(relative_path)
-
     def _refresh_preview(self) -> None:
         try:
             settings = self._effective_preview_settings()
@@ -1191,6 +1255,8 @@ class PresentationSettingsDialog(QDialog):
             modality=modality,
             value=self.preview_stimulus_combo.currentData(),
             height_value=float(self.preview_size_combo.currentData() or values[0]),
+            aperture=self._condition_draft.aperture if self._condition_draft else None,
+            field=self._condition_draft.gaussian_background if self._condition_draft else None,
             background=_preview_background_color(
                 self._document.project.settings.display.background_color
             ),

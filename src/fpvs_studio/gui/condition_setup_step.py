@@ -81,6 +81,13 @@ from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.designer_sources import import_designer_source
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import StimulusTypeChangeRequiresConfirmation
+from fpvs_studio.gui.gaussian_background_dialog import (
+    aperture_name,
+    aperture_summary,
+    background_name,
+    background_summary,
+)
+from fpvs_studio.gui.image_aperture_dialog import ImageApertureDialog
 from fpvs_studio.gui.participant_instructions import ParticipantInstructionsDialog
 from fpvs_studio.gui.participant_sequence import SequencePage
 from fpvs_studio.gui.presentation_settings_dialog import (
@@ -606,6 +613,14 @@ class ConditionSetupStep(QWidget):
         self.presentation_mode_label = QLabel("Presentation mode", self)
         self.presentation_mode_label.setBuddy(self.timing_template_combo)
         form.addRow(self.presentation_mode_label, mode_row)
+        self.aperture_label = QLabel("Image aperture", self)
+        self.aperture_button = QPushButton("None…", self)
+        self.aperture_button.setObjectName("condition_image_aperture")
+        self.aperture_label.setBuddy(self.aperture_button)
+        self.aperture_button.clicked.connect(self._open_image_aperture)
+        mark_secondary_action(self.aperture_button)
+        mark_compact_action(self.aperture_button, inline=True)
+        form.addRow(self.aperture_label, self.aperture_button)
         form.addRow(self.appearance_label, presentation_row)
         task_label = QLabel("Before and after", self)
         task_label.setBuddy(self.task_button)
@@ -614,6 +629,7 @@ class ConditionSetupStep(QWidget):
         form.addRow(self.instructions_label, self.instructions_row)
         for label in (
             self.catch_schedule_title, self.presentation_mode_label, self.appearance_label,
+            self.aperture_label,
             task_label, self.instructions_label,
         ):
             label.setProperty("setupMetricValue", "true")
@@ -1139,6 +1155,8 @@ class ConditionSetupStep(QWidget):
         self.modality_combo.setVisible(not ab and masking is None and recipe is None)
         self.presentation_mode_label.setVisible(not ab and masking is None)
         self.presentation_mode_row.setVisible(not ab and masking is None)
+        self.aperture_label.hide()
+        self.aperture_button.hide()
         self.all_conditions_section.setVisible(not ab and masking is None and recipe is None)
         self.repeats_rule.setVisible(not ab and masking is None and recipe is None)
         self.instructions_label.setVisible(masking is None)
@@ -1155,6 +1173,7 @@ class ConditionSetupStep(QWidget):
             self.presentation_button,
             self.task_button,
             self.timing_template_combo,
+            self.aperture_button,
             self.repeat_calculator_button,
             self.instructions_button,
             self.base_words_edit,
@@ -1268,9 +1287,27 @@ class ConditionSetupStep(QWidget):
         base_ready = self._stimulus_ready(base_set)
         oddball_ready = self._stimulus_ready(oddball_set)
         modulated = condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-        self.presentation_mode_help.setText(
-            "Fades to the background set in Display & Session." if modulated else ""
+        show_aperture = (
+            modality == StimulusModality.IMAGE and not ab
+            and masking is None and not condition.masking_catch
         )
+        self.aperture_label.setVisible(show_aperture)
+        self.aperture_button.setVisible(show_aperture)
+        background = condition.presentation.gaussian_background
+        aperture = condition.presentation.aperture
+        name = background_name(background) if background else aperture_name(aperture)
+        self.aperture_button.setText(f"{name}…")
+        hint = (
+            background_summary(background) if background else aperture_summary(aperture)
+            if aperture else "Fade the edges of base and oddball images toward the display color."
+        )
+        self.aperture_button.setToolTip(hint)
+        self.aperture_button.setAccessibleDescription(hint)
+        fade_hint = (
+            "Fades to the background set in Display & Session." if background is None
+            else "Fades to this condition’s image background."
+        )
+        self.presentation_mode_help.setText(fade_hint if modulated else "")
         self.presentation_mode_help.setVisible(modulated)
         if modulated:
             self.presentation_mode_help.setMinimumHeight(
@@ -1310,7 +1347,9 @@ class ConditionSetupStep(QWidget):
         )
         self.presentation_summary_label.setText(
             "Project defaults"
-            if condition.presentation == ConditionPresentationSettings()
+            if condition.presentation == ConditionPresentationSettings(
+                gaussian_background=background, aperture=aperture,
+            )
             else "Custom settings"
         )
         self.presentation_summary_label.setToolTip(presentation_summary)
@@ -1590,6 +1629,26 @@ class ConditionSetupStep(QWidget):
         except Exception as error:
             _show_error_dialog(self, "Condition Error", error)
             self.refresh()
+
+    def _open_image_aperture(self) -> None:
+        condition_id = self.selected_condition_id()
+        condition = self._document.get_condition(condition_id) if condition_id else None
+        if condition is None or self.is_busy():
+            return
+        dialog = ImageApertureDialog(self._document, condition, parent=self)
+        try:
+            if dialog.exec() != QDialog.DialogCode.Accepted:
+                return
+            selected = dialog.selection()
+        finally:
+            # Release the decoded sample as soon as this editor closes.
+            dialog.deleteLater()
+        if selected != condition.presentation:
+            try:
+                self._document.set_condition_presentation(condition.condition_id, selected)
+            except Exception as error:
+                _show_error_dialog(self, "Image Aperture Error", error)
+                self.refresh()
 
     def _open_presentation_settings(self) -> None:
         condition_id = self.selected_condition_id()

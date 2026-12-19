@@ -7,6 +7,12 @@
 and provides the public API. Setup and completed-session exports use the same
 format. The application release number identifies the producer.
 
+Setup and completed exports retain the [image aperture](RUNSPEC.md#image-apertures)
+and its parameters with each condition. Older preview projects can retain
+[saved Gaussian backgrounds](RUNSPEC.md#optional-image-backgrounds) instead.
+Realized per-image gray levels belong to the saved run plan. These settings
+add no EEG event codes or frequency changes in Toolbox.
+
 Studio checks the Toolbox event map before generating a handoff. Each
 condition and each automatic catch variant needs a distinct start code,
 separate from the configured oddball. Repeated presentations share the
@@ -180,8 +186,24 @@ cap against the EEG file.
 When a completed config contains acquisition evidence, Studio checks the
 selected recorder and effective output, even when the cap was left unspecified.
 The project, visit, execution, and ordered run and condition identities must
-agree. During whole-study export, the prelaunch marker schedule must also
-agree with the completed plan. A rehearsal can reuse the participant and
+agree. Condition IDs must be unique. When the handoff contains a marker
+log, each attempt must have succeeded, follow the preceding trigger index
+and match its role in the code map and its planned frame, code and label
+when available. Both oddball map spellings are accepted. Start and oddball
+codes must also agree with the setup, including a bound masking catch
+when applicable. Marker frames increase strictly within a run. Recorded
+callback times cannot decrease, even across a missing timestamp. Neither
+clock is compared across runs.
+
+A completed run of N frames has a positive integer count and ends at frame
+N − 1. A letter stream with distractor triggers can lead in at frame −1.
+Historical summaries can omit frame counts or detailed marker logs.
+
+Studio checks the frame count against the compiled run when creating a
+completion receipt and again against the prelaunch snapshot on whole-study
+export. The prelaunch marker schedule must also agree with the completed
+plan. These checks run outside stimulus presentation. They do not establish
+whether the recorder received each code. A rehearsal can reuse the participant and
 session identifiers of a research visit. Separate execution IDs keep the real
 recording in the roster, while conflicting mode flags on the same recording
 require review before export.
@@ -291,7 +313,9 @@ handoff acquisition evidence and study visit records local sender attempts.
 Each item carries `code`, `label`, `backend_name`, `attempted_at_utc`,
 `status` (sent or error) and optional `message`. The supported sequences are
 58 (early_stop), 59 (linked_restart) and 59 then 58. Completed visits can
-only carry a successful 59. The field is absent when there are no attempts.
+only carry a successful 59. The attempt time must include an explicit UTC
+offset of zero. Omit the field when there are no attempts. An empty list
+does not describe a valid stop or restart.
 Keep historical stimulus assignments intact when reading older evidence.
 Condition starts and optional markers must leave 0 (reset), 55 (oddball),
 58 and 59 free. These UTC values cannot locate an EEG sample. Use the

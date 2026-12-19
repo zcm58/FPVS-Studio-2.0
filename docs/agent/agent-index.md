@@ -100,3 +100,6 @@ Windows and Mac experiment monitor selection follows the `gui` route and the
 [launch workflow](../GUI_WORKFLOW.md#launch); native mode validation and engine screen
 mapping also use the `runtime` and `engine` focused checks. Mac enumeration, selected
 monitor rendering, Retina backing and bounded-probe coverage use the `macos` route.
+For [Windows Display Timing](../GUI_WORKFLOW.md#display-timing-diagnostics), use
+`gui`, `runtime` and `engine` plus the display diagnostics, Windows adaptive sync
+and registered display timing dialog tests. Keep its optional CSV outside visits.

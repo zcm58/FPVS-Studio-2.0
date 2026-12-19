@@ -153,7 +153,17 @@ def test_complete_seeded_plan_matches_preparation_baseline(
         random_seed=seed, session_id="preparation-parity",
         limits=limits,
     )
-    payload = json.dumps(plan.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    # Assert the new sampling tag separately. The prior complete digest must
+    # still match byte for byte after removing only that field.
+    data = plan.model_dump(mode="json")
+    for block in data["blocks"]:
+        for entry in block["entries"]:
+            display = entry["run_spec"]["display"]
+            if kind in ("image", "counting", "memory"):
+                assert display.pop("image_sampling") == "lanczos_v1"
+            else:
+                assert "image_sampling" not in display
+    payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(payload.encode()).hexdigest()
     assert digest == _BASELINE_DIGESTS[(kind, seed)]
 

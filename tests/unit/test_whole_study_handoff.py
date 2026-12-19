@@ -11,6 +11,8 @@ from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.data_sharing import SharingProfile, SharingSettings, protocol_fingerprint
 from fpvs_studio.core.models import ProjectRecordingSettings
 from fpvs_studio.core.project_config import (
+    ProjectConfigError,
+    completed_toolbox_config,
     create_project_from_config,
     export_project_config,
     find_latest_completed_toolbox_config,
@@ -94,6 +96,11 @@ def test_multiblock_din_markers_match_saved_project_session_and_study(
         )
         assert [e[1] for e in markers] == [expected_map[entry.condition_name], 201, 201, 201]
         offset += len(markers)
+
+    # Still covers every scheduled marker, but the captured run ended one frame early.
+    saved.acquisition_evidence.runs[-1].completed_frames -= 1
+    with pytest.raises(ProjectConfigError, match="frame count"):
+        completed_toolbox_config(setup, root, plan, saved.acquisition_evidence)
 
 
 def test_pilot_with_same_visit_identity_cannot_hide_an_actual_recording(tmp_path):
@@ -264,6 +271,12 @@ def test_cohort_retains_actual_versions_hardware_and_missing_evidence(tmp_path):
     changed["compiled_runs"][0]["planned_markers"][0][1] = 199
     launch_path.write_text(json.dumps(changed), encoding="utf-8")
     with pytest.raises(ValueError, match="marker schedules disagree"):
+        export_study_handoff(root, destination)
+    assert destination.read_bytes() == first
+    changed = json.loads(original)
+    changed["compiled_runs"][0]["display"]["total_frames"] += 1
+    launch_path.write_text(json.dumps(changed), encoding="utf-8")
+    with pytest.raises(ValueError, match="frame count"):
         export_study_handoff(root, destination)
     assert destination.read_bytes() == first
     changed = json.loads(original)

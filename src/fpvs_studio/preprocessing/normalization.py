@@ -31,6 +31,7 @@ from fpvs_studio.core.paths import (
     stimulus_normalized_dir,
     stimulus_normalized_images_root,
 )
+from fpvs_studio.preprocessing.image_depth import grayscale16_to_8
 from fpvs_studio.preprocessing.source_files import generated_png_name, source_image_directory_files
 
 NORMALIZATION_INPUT_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"})
@@ -549,6 +550,8 @@ def _resize_center_crop_png(
     image: Image.Image
     with Image.open(source_path, formats=("JPEG", "PNG", "BMP", "TIFF")) as image:
         ImageOps.exif_transpose(image, in_place=True)
+        if image.mode.startswith("I;16"):
+            image = grayscale16_to_8(image)
         if image.mode != "RGB":
             image = image.convert("RGB")
         if custom_size:

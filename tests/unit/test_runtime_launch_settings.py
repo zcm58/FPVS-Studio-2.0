@@ -39,7 +39,7 @@ def test_launch_settings_default_to_strict_timing_fail_fast() -> None:
     assert runtime_options["verify_graphics_memory"] is True
     assert "test_mode" not in runtime_options
     assert settings.timing_miss_threshold_multiplier == 1.5
-    assert settings.timing_warmup_frames == 240
+    assert settings.timing_warmup_frames == 36
     assert settings.completion_screen_seconds == 0.5
     assert settings.windowed_size_px == (1280, 720)
     assert settings.export_mode == EXPORT_MODE_FULL

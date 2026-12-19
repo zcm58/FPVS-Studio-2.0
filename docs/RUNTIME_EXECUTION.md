@@ -254,6 +254,52 @@ its exact frame grid, target onsets and markers. Retired within-slot image-pair
 RunSpecs are rejected before asset/display checks, and the direct engine entry point
 also rejects them before opening a window. Historical records remain decodable.
 
+## Display timing diagnostics
+
+The [Windows Diagnostics command](GUI_WORKFLOW.md#display-timing-diagnostics)
+uses `runtime/display_diagnostics.py` to match the selected Windows output
+and exact mode before and after an independent fullscreen sample. It does
+not call the session launcher, approve a refresh mode or change launch policy.
+No diagnostic samples are collected in a visit.
+
+The engine targets half a second of neutral warm-up (10–300 flips), followed
+by a baseline flip and four seconds of intervals (30–2,400). It checks a
+12-second deadline between flips. The host timestamps must be finite and
+strictly increasing. For N intervals spanning T seconds, observed Hz is N/T.
+Expected milliseconds per refresh are 1,000 divided by the nominal Windows
+rational Hz. The configured signal rate is a separate measurement in the CSV.
+
+- Jitter is the population standard deviation of intervals. Drift at interval
+  i is elapsed time minus i expected periods. Positive drift means behind.
+- Short intervals are below half a period. Late intervals exceed 1.5 periods.
+  A late interval contributes its nearest whole period count minus one to
+  the estimated misses. Late intervals and missed refreshes can differ.
+  Exact half-period ties in that estimate round up. At a classification
+  boundary Studio allows for floating-point subtraction of timestamps,
+  capped at one nanosecond. The exported intervals, drift and jitter retain
+  their measured values. Launch checks and playback timing are unchanged.
+- Stable requires no short or late intervals, jitter at most 0.5 ms, final
+  drift within one period and an observed rate within the launch comparison
+  tolerance of 0.5%. These are diagnostic thresholds for the complete sample.
+- Consistent VSync also requires the blanking and sync requests and an observed
+  WGL swap interval of one. Unknown driver evidence stays unconfirmed.
+  These are host observations. A steady blank screen cannot qualify loaded
+  stimulus performance, physical onset, panel scanout or EEG timing.
+
+Windows [display path flags](https://learn.microsoft.com/windows/win32/api/wingdi/ns-wingdi-displayconfig_path_info)
+report DRR. Older queries without virtual refresh awareness leave its status
+unknown. `runtime/windows_adaptive_sync.py` optionally reads 64-bit system
+drivers by display identity. [NVIDIA NVAPI](https://github.com/NVIDIA/nvapi/blob/main/nvapi.h)
+reports the Adaptive Sync disable flag. [AMD ADL](https://gpuopen-librariesandsdks.github.io/adl/display_8h.html)
+reports configured FreeSync use cases on a uniquely connected and mapped
+output. Missing APIs, ambiguous mappings or failed reads give no assurance.
+Neither setting proves active variable refresh. No display setting is written.
+
+The optional UTF-8 CSV contains mode and host evidence, thresholds and one
+row per interval after the baseline. It excludes warm-up, absolute flip clocks,
+study data and participant identity. Publication uses a flushed sibling file
+and atomic replacement. No check or export result is added to visit evidence.
+
 ## PsychoPy engine
 
 The PsychoPy implementation:
@@ -1893,8 +1939,15 @@ In session mode:
   defines the oddball code and explicit override
 - completion screens retain the explicit 0.5-second auto-dismiss duration
 - GUI launches use report-only timing misses, a `1.5`-frame-interval miss threshold,
-  strict post-settle warmup QC, a 240-frame timing warmup, and production graphics-memory
-  verification
+  strict post-settle warmup QC, a 36-frame technical warmup and production graphics-memory
+  verification. The first 30 frames allow compositor settling. The remaining frames
+  retain post-settle checks. The configured fixation occupies the final frames,
+  so a two-second lead-in at 60 Hz lasts 120 frames including warmup. Explicit
+  timing overrides still work. Native scenes use their own pre-task timing.
+- A run with prepared images records `runtime_metadata.image_preparation` with
+  method, untimed preparation duration in seconds and distinct pixel dimensions
+  (source width, source height, target width, target height). A session aggregate
+  omits this per-condition field. Read the corresponding run to inspect its grid.
 
 Windows/Linux runs and macOS source can enable the app-level Experiment Test Mode. The
 GUI supplies reserved participant ID `0`, omits participant metadata and manual-electrode

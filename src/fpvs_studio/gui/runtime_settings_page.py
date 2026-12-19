@@ -483,8 +483,16 @@ class DisplaySettingsEditor(QWidget):
             condition_modes = [
                 self._document.project.settings.condition_defaults.duty_cycle_mode
             ]
+        has_overrides = any(
+            condition.presentation.gaussian_background is not None
+            for condition in self._document.project.conditions
+        )
+        self.contrast_background_note_label.setText(
+            "Image backgrounds chosen in Conditions override this color."
+            if has_overrides else "Contrast Modulation fades images to this background."
+        )
         self.contrast_background_note_label.setVisible(
-            DutyCycleMode.SINUSOIDAL in condition_modes
+            has_overrides or DutyCycleMode.SINUSOIDAL in condition_modes
         )
 
         controls_enabled = self._editable and self._refresh_probe_task is None
@@ -1359,14 +1367,7 @@ class ImageDisplaySizeEditor(QWidget):
             geometry.mode == ImageGeometryMode.NATURAL_ASPECT and geometry.width_degrees is None
         )
         self._image_size_controls.refresh()
-        screen_width_px = _display_screen_width_px(display, self)
-        screen_height_px = display.screen_height_px
-        if display.use_current_screen_resolution:
-            target = selected_windows_monitor(self)
-            if target is not None:
-                screen_height_px = target.pixel_height
-            elif (screen := QApplication.primaryScreen()) is not None:
-                screen_height_px = round(screen.geometry().height() * screen.devicePixelRatio())
+        screen_width_px, screen_height_px = display_pixel_size(display, self)
 
         def pixels(angle: float | None) -> int | None:
             if angle is None or masking:
@@ -1467,15 +1468,22 @@ class ImageDisplaySizeEditor(QWidget):
         self.refresh()
 
 
-def _primary_screen_width_px() -> int:
-    screen = QApplication.primaryScreen()
-    if screen is None:
-        return 1920
-    return max(1, round(screen.geometry().width() * screen.devicePixelRatio()))
+def display_pixel_size(display: object, owner: QWidget) -> tuple[int, int]:
+    """Estimate the selected drawable in device pixels before the window opens."""
+    if bool(getattr(display, "use_current_screen_resolution", False)):
+        target = selected_windows_monitor(owner)
+        if target is not None:
+            return target.pixel_width, target.pixel_height
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            geometry = screen.geometry()
+            dpr = screen.devicePixelRatio()
+            return max(1, round(geometry.width() * dpr)), max(1, round(geometry.height() * dpr))
+    return (
+        max(1, int(getattr(display, "screen_width_px", 1920))),
+        max(1, int(getattr(display, "screen_height_px", 1080))),
+    )
 
 
 def _display_screen_width_px(display: object, owner: QWidget) -> int:
-    if bool(getattr(display, "use_current_screen_resolution", False)):
-        target = selected_windows_monitor(owner)
-        return target.pixel_width if target is not None else _primary_screen_width_px()
-    return max(1, int(getattr(display, "screen_width_px", 1920)))
+    return display_pixel_size(display, owner)[0]

@@ -8,8 +8,10 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+from PIL import Image
+
 from fpvs_studio.core.paths import resolve_project_relative_path
-from fpvs_studio.core.run_spec import RunSpec
+from fpvs_studio.core.run_spec import DisplayRunSpec, RunSpec
 from fpvs_studio.core.scene_models import SceneStreamSpec, SceneVisual
 from fpvs_studio.engines.graphics_readiness import (
     GraphicsMemoryEstimate,
@@ -17,15 +19,31 @@ from fpvs_studio.engines.graphics_readiness import (
     ImageRenderMemorySpec,
     estimate_unique_image_memory,
 )
+from fpvs_studio.engines.psychopy_preload import ImagePreload
 from fpvs_studio.engines.psychopy_stimuli import (
     ConditionResourcePreparationError,
     PreparedConditionResources,
+    prepare_image_pixels,
     synchronize_gpu,
 )
 
 
+def _scene_target(
+    definition: SceneVisual, display: DisplayRunSpec, viewport: tuple[int, int],
+) -> tuple[int, int]:
+    # Match the native PsychoPy monitor transform (deg with correctFlat=False).
+    # Only the texture grid is integral. Keep authored size, position and units.
+    assert definition.size is not None
+    scale = {"pix": 1.0, "height": float(viewport[1]),
+             "cm": viewport[0] / display.screen_width_cm,
+             "deg": viewport[0] / display.screen_width_cm * display.viewing_distance_cm * 0.017455}
+    x, y = definition.size
+    return max(1, round(x * scale[definition.units])), max(1, round(y * scale[definition.units]))
+
+
 def prepare_scene_visual(
     visual: Any, window: Any, project_root: Path, definition: SceneVisual,
+    *, display: DisplayRunSpec | None = None, preload: ImagePreload | None = None,
 ) -> Any:
     """Create one native drawable without rounding source geometry or RGB values."""
     common = {
@@ -37,8 +55,20 @@ def prepare_scene_visual(
     }
     if definition.kind == "image":
         assert definition.image_path is not None
+        path = resolve_project_relative_path(project_root, definition.image_path)
+        pixels: str | Image.Image = str(path)
+        if display is not None and display.image_sampling is not None:
+            target = _scene_target(definition, display, (int(window.size[0]), int(window.size[1])))
+
+            def decode() -> tuple[Image.Image, tuple[int, int]]:
+                with Image.open(path, formats=("JPEG", "PNG")) as image:
+                    return prepare_image_pixels(image, target), image.size
+
+            pixels, source = preload.read(decode) if preload is not None else decode()
+            if preload is not None:
+                preload.prepared(source, target)
         return visual.ImageStim(
-            window, image=str(resolve_project_relative_path(project_root, definition.image_path)),
+            window, image=pixels,
             size=definition.size, color=definition.rgb,
             interpolate=definition.interpolate, **common,
         )
@@ -77,6 +107,7 @@ def require_scene_font(font: str) -> None:
 
 def prepare_scene_resources(
     *, visual: Any, window: Any, project_root: Path, run_spec: RunSpec,
+    preload: ImagePreload | None = None,
     fixation_stimuli: Sequence[Any] = (), gpu_sync: Callable[[], None] | None = None,
 ) -> PreparedConditionResources:
     """Use the same preparation, GPU barrier, rollback and cleanup owner as FPVS."""
@@ -97,9 +128,13 @@ def prepare_scene_resources(
     )
     try:
         for definition in scene.visuals:
-            stimulus = prepare_scene_visual(visual, window, project_root, definition)
+            stimulus = prepare_scene_visual(
+                visual, window, project_root, definition, display=run_spec.display, preload=preload,
+            )
             resources._stimuli[("scene", definition.visual_id)] = stimulus
             resources._prepared_sequence.append(stimulus)
+        if preload is not None:
+            preload.checking()
         resources._prime_and_synchronize(window=window, gpu_sync=resolved_gpu_sync)
     except BaseException as error:
         cleanup = resources.release()
@@ -135,15 +170,24 @@ def scene_frame_draws(
 
 def estimate_scene_image_memory(
     scene: SceneStreamSpec, dimensions: Mapping[str, tuple[int, int]], modes: Mapping[str, str],
+    *, display: DisplayRunSpec | None = None, viewport: tuple[int, int] | None = None,
 ) -> GraphicsMemoryEstimate:
     """Budget every scene image using the actual decoded source representation."""
     variants = []
     for definition in scene.visuals:
         if definition.image_path is None:
             continue
-        width, height = dimensions[definition.image_path]
+        source = dimensions[definition.image_path]
+        prepared = display is not None and display.image_sampling is not None
+        width, height = source
+        if display is not None and prepared:
+            width, height = _scene_target(
+                definition, display,
+                viewport or (display.screen_width_px, display.screen_height_px),
+            )
         variants.append(ImageRenderMemorySpec(
             render_key=("scene", definition.visual_id), width_px=width, height_px=height,
+            source_size=source if prepared else None,
             representation=(
                 ImageMemoryRepresentation.ORDINARY_LUMINANCE_FLOAT
                 if modes[definition.image_path] == "L"

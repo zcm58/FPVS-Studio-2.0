@@ -34,6 +34,7 @@ watchdog and matched every retained report payload, receipt and capture.
 
 | Plan | Current scope or remaining gate |
 | --- | --- |
+| [Katie’s status](exec-plans/active/KATIE_STATUS.md) | Studio 4.0 source features, open study decisions and remaining lab checks. |
 | [Researcher roadmap](exec-plans/active/studio-researcher-roadmap.md) | Seven phases from the experimental baseline and display verification through the January detection pilot and release decision. |
 | [Participant Screen Designer](exec-plans/active/participant-screen-designer.md) | Phase 6 Windows source checks passed. Physical display, timing and second-workstation transfer remain open. |
 | [EEG Recording Companion](exec-plans/active/recording-companion.md) | Standalone installer and Studio launch verification. Qualify ActiView, BrainVision Recorder and Ethernet on the recording workstation. |

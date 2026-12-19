@@ -9,9 +9,10 @@ from threading import Event
 
 import pytest
 from PySide6.QtCore import QThread, QTimer
-from PySide6.QtWidgets import QPushButton, QWidget
+from PySide6.QtWidgets import QProgressDialog, QPushButton, QWidget
 from tests.gui.helpers import assert_visible_children_within_parent
 
+from fpvs_studio.gui import workers
 from fpvs_studio.gui.thread_completion import ThreadCompletion
 from fpvs_studio.gui.update_lifecycle import UpdateLifecycle
 from fpvs_studio.gui.workers import BackgroundTask, ProgressTask
@@ -52,6 +53,12 @@ class _FakeProgressDialog:
 @pytest.fixture
 def worker_lifecycle(qapp, qtbot, monkeypatch):
     quit_requests: list[bool] = []
+    # Earlier launch tests can leave an idle presentation worker owned by
+    # the original application lifecycle. Drain it before swapping owners,
+    # otherwise the shutdown tests would observe a different thread registry.
+    if workers._persistent_thread is not None:
+        workers._persistent_thread.quit()
+        qtbot.waitUntil(lambda: workers._persistent_thread is None, timeout=10000)
     original_auto_quit = qapp.quitOnLastWindowClosed()
     qapp.setQuitOnLastWindowClosed(False)
     lifecycle = UpdateLifecycle(qapp, quit_callback=lambda: quit_requests.append(True))
@@ -114,6 +121,7 @@ def test_optional_probe_cancel_drains_worker_without_blocking_gui(
     qtbot.waitUntil(returned.is_set)
     if reason != "owner_destroyed":
         qtbot.waitUntil(lambda: bool(finished))
+        qtbot.waitUntil(lambda: not parent.findChildren(QProgressDialog))
     assert cancellation_calls == [True]
 
 
@@ -132,6 +140,7 @@ def test_successful_optional_probe_does_not_cancel_during_dialog_cleanup(
     task.finished.connect(lambda: finished.append(True))
     task.start()
     qtbot.waitUntil(lambda: bool(finished))
+    qtbot.waitUntil(lambda: not parent.findChildren(QProgressDialog))
     assert results == [60.0]
     assert not canceled.is_set()
 

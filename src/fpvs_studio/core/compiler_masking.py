@@ -218,6 +218,7 @@ def compile_masking_run(
             trigger_code=trigger_code,
         ),
         display=DisplayRunSpec(
+            image_sampling="lanczos_v1" if any(v.image_path for v in scene.visuals) else None,
             refresh_hz=refresh_hz,
             background_color="#808080",
             stimulus_width_degrees=display.stimulus_width_degrees,

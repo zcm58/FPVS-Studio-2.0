@@ -59,6 +59,7 @@ from fpvs_studio.gui.bundle_export_dialog import BundleExportOptionsDialog
 from fpvs_studio.gui.components import StatusBadgeLabel, apply_studio_theme, mark_secondary_action
 from fpvs_studio.gui.condition_figure_dialog import ConditionFigureDialog
 from fpvs_studio.gui.condition_recovery_dialog import ConditionRecoveryController
+from fpvs_studio.gui.display_timing_dialog import DisplayTimingDialog
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import DocumentError, format_validation_report
 from fpvs_studio.gui.fixation_cross_data_dialog import FixationCrossDataDialog
@@ -231,6 +232,7 @@ class StudioMainWindow(QMainWindow):
         self._image_equalizer_dialog: ImageEqualizerDialog | None = None
         self._condition_figure_dialog: ConditionFigureDialog | None = None
         self._trigger_tester: TriggerTesterDialog | None = None
+        self._display_timing: DisplayTimingDialog | None = None
         self._bundle_export_processing_page: BundleExportProcessingPage | None = None
         self._bundle_export_result_page: BundleExportResultPage | None = None
         self._bundle_import_processing_page: BundleImportProcessingPage | None = None
@@ -847,6 +849,10 @@ class StudioMainWindow(QMainWindow):
             "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
         )
         self.participant_results_action.triggered.connect(self.open_participant_results)
+        self.display_timing_action = action(
+            "Display Timing…", self.show_display_timing, "display_timing_action",
+        )
+        self.display_timing_action.setVisible(sys.platform == "win32")
         self.image_order_action = QAction("Open Image Order Workbook", self)
         self.image_order_action.setObjectName("image_order_action")
         self.image_order_action.triggered.connect(self.show_image_order)
@@ -1021,6 +1027,7 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.trigger_tester_action)
         self.tools_menu.addAction(self.recording_companion_action)
         self.tools_menu.addAction(self.condition_figure_action)
+        self.diagnostics_menu.addAction(self.display_timing_action)
         self.diagnostics_menu.addAction(self.image_order_action)
 
         # Native menus collapse neighboring separators around hidden actions.
@@ -1035,6 +1042,29 @@ class StudioMainWindow(QMainWindow):
             self.show_attentional_blink_data()
         else:
             self.show_fixation_cross_data()
+
+    def show_display_timing(self) -> None:
+        if (
+            sys.platform != "win32" or self.is_launch_busy()
+            or self._launch_after_session_seed_ready or self._trigger_tester is not None
+            or self.property("experimentDisplaySelectionPending")
+            or self.property("windowsRefreshRecommendationPending")
+        ):
+            return
+        if self._display_timing is not None:
+            self._display_timing.raise_()
+            self._display_timing.activateWindow()
+            return
+        dialog = DisplayTimingDialog(self)
+        self._display_timing = dialog
+        dialog.finished.connect(self._on_display_timing_closed)
+        dialog.open()
+
+    @Slot(int)
+    def _on_display_timing_closed(self, _result: int) -> None:
+        dialog, self._display_timing = self._display_timing, None
+        if dialog is not None:
+            dialog.deleteLater()
 
     def show_image_order(self) -> None:
         """Open one project report, consolidating earlier visit files in a worker."""
@@ -1310,7 +1340,10 @@ class StudioMainWindow(QMainWindow):
     def launch_session(self) -> None:
         if self._project_update_reload_failed or self._bundle_import_processing_active:
             return
-        if self.is_launch_busy() or self._trigger_tester is not None:
+        if (
+            self.is_launch_busy() or self._trigger_tester is not None
+            or self._display_timing is not None
+        ):
             return
         blocker = self.document.companion_blocker()
         if blocker:
@@ -1339,7 +1372,10 @@ class StudioMainWindow(QMainWindow):
     def _launch_after_refresh_check(self, display_device_name: str | None = None) -> None:
         if self._project_update_reload_failed or self._bundle_import_processing_active:
             return
-        if self.is_launch_busy() or self._trigger_tester is not None:
+        if (
+            self.is_launch_busy() or self._trigger_tester is not None
+            or self._display_timing is not None
+        ):
             return
         try:
             refresh_hz = self._home_launch_refresh_hz()
@@ -1434,6 +1470,7 @@ class StudioMainWindow(QMainWindow):
             callback=checked_launch(prepared.launch, visit),
             window_title="FPVS Studio",
             persistent_thread=True,
+            image_progress=self.document.image_preparation_progress,
         )
         self._active_launch_task = task
         self.launch_action.setEnabled(False)
@@ -1453,7 +1490,7 @@ class StudioMainWindow(QMainWindow):
         if (
             not self.isVisible() or self.is_launch_busy()
             or self._bundle_import_processing_active or self._project_update_reload_failed
-            or self._trigger_tester is not None
+            or self._trigger_tester is not None or self._display_timing is not None
         ):
             return
         if resume:
@@ -1491,7 +1528,7 @@ class StudioMainWindow(QMainWindow):
         if (
             not self.isVisible() or self.is_launch_busy()
             or self._bundle_import_processing_active or self._project_update_reload_failed
-            or self._trigger_tester is not None
+            or self._trigger_tester is not None or self._display_timing is not None
         ):
             return
         try:
@@ -1626,6 +1663,7 @@ class StudioMainWindow(QMainWindow):
             ),
             callback=checked_launch(launch, visit),
             window_title="FPVS Studio", persistent_thread=True,
+            image_progress=self.document.image_preparation_progress,
         )
         self._active_launch_task = task
         self.launch_action.setEnabled(False)
@@ -1970,6 +2008,7 @@ class StudioMainWindow(QMainWindow):
             self.fixation_cross_data_action,
             self.participant_results_action,
             self.image_order_action,
+            self.display_timing_action,
             self.interrupted_sessions_action,
             self.data_sharing_action,
             self.image_resizer_action,

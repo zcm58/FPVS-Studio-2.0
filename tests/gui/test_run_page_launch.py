@@ -449,13 +449,13 @@ def test_run_page_readiness_and_launch_feedback_is_updated_on_launch(
     assert window.home_page.findChild(QListWidget, "home_recent_activity_list") is None
     assert window.home_page.findChild(QGroupBox, "home_preflight_card") is None
 
-    assert captures["project_root"] == window.document.project_root
     qtbot.waitUntil(
         lambda: (
             "status: runtime launch completed"
             in window.run_page.summary_text.toPlainText().lower()
         ),
     )
+    assert captures["project_root"] == window.document.project_root
 
 
 @pytest.mark.parametrize("size", [(960, 640), (1120, 720)])

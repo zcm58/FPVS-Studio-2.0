@@ -8,13 +8,14 @@ from __future__ import annotations
 import gc
 import logging
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 from importlib import import_module
 from itertools import chain, islice
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from PIL import Image
@@ -28,6 +29,7 @@ from fpvs_studio.core.execution import (
     AttentionalBlinkOnsetRecord,
     FixationTargetOnsetRecord,
     FrameIntervalRecord,
+    ImagePreparationMetadata,
     ResponseRecord,
     RunExecutionSummary,
     RuntimeMetadata,
@@ -66,6 +68,7 @@ from fpvs_studio.engines.psychopy_macos_display import (
     use_macos_framebuffer_pixels,
 )
 from fpvs_studio.engines.psychopy_metadata import runtime_metadata_for_run
+from fpvs_studio.engines.psychopy_preload import ImagePreload, PreparationProgress
 from fpvs_studio.engines.psychopy_scenes import (
     estimate_scene_image_memory,
     prepare_scene_resources,
@@ -121,6 +124,12 @@ class _PreparedPlayback:
     playback_plan: list[
         tuple[Any | None, Any, tuple[TriggerEvent, ...], tuple[FixationEvent, ...]]
     ]
+    image_preparation: ImagePreparationMetadata | None = None
+
+
+def _draw_layers(background: Any, foreground: Any) -> None:
+    background()
+    foreground()
 
 
 def _draw_image_with_contrast(
@@ -154,6 +163,7 @@ class PsychoPyEngine(PresentationEngine):
         self._core: Any | None = None
         self._event: Any | None = None
         self._pointer_fade_ms = 0
+        self.preparation_progress: Callable[[PreparationProgress], None] | None = None
         self._keyboard_module: Any | None = None
         self._psychopy_logging: Any | None = None
         self._window: Any | None = None
@@ -476,27 +486,46 @@ class PsychoPyEngine(PresentationEngine):
                     color=run_spec.fixation.target_color,
                 )
                 fixation_stimuli = (default_fixation_stim, target_fixation_stim)
-            graphics_context = self._graphics_readiness_before_preparation(
-                project_root, run_spec,
+            preload = (
+                ImagePreload(run_spec, visual, window, self.preparation_progress)
+                if run_spec.display.image_sampling is not None else None
             )
-            prepare_resources = (
-                prepare_scene_resources if run_spec.scene_stream is not None
-                else prepare_condition_resources
-            )
-            resources = prepare_resources(
-                visual=visual, window=window, project_root=project_root,
-                run_spec=run_spec, fixation_stimuli=fixation_stimuli,
-            )
+            try:
+                graphics_context = self._graphics_readiness_before_preparation(
+                    project_root, run_spec, preload,
+                )
+                prepare_resources = (
+                    prepare_scene_resources if run_spec.scene_stream is not None
+                    else prepare_condition_resources
+                )
+                resources = prepare_resources(
+                    visual=visual, window=window, project_root=project_root,
+                    run_spec=run_spec, fixation_stimuli=fixation_stimuli, preload=preload,
+                )
+            finally:
+                if preload is not None:
+                    preload.close()
             if not resources.ready:
                 raise RuntimeError("Condition graphics resources did not reach READY state.")
             readiness = self._graphics_readiness_after_preparation(graphics_context)
             plan = self._build_playback_plan(
                 run_spec, prepared_sequence=resources.prepared_sequence,
+                background_draws=(
+                    resources.background_draws if run_spec.display.gaussian_background else ()
+                ),
                 default_fixation_stim=default_fixation_stim,
                 target_fixation_stim=target_fixation_stim, peripheral=peripheral,
             )
+            image_preparation = None
+            if preload is not None:
+                image_preparation = ImagePreparationMetadata(
+                    method="lanczos_v1", duration_s=perf_counter() - preload.start,
+                    source_to_target_px=sorted(preload.grids),
+                )
+                preload.finish()
             return _PreparedPlayback(
                 run_spec, project_root, resources, default_fixation_stim, readiness, plan,
+                image_preparation,
             )
         except BaseException as error:
             release_failed_graphics_frames(error)
@@ -609,6 +638,7 @@ class PsychoPyEngine(PresentationEngine):
             cache_unique_variant_count = len(resources.stimuli)
             graphics_readiness = prepared.graphics_readiness
             playback_plan = prepared.playback_plan
+            backgrounds = resources.background_draws if run_spec.display.gaussian_background else ()
             prompt = None
             trial_count = 1
             trial_frames = run_spec.display.total_frames
@@ -680,6 +710,8 @@ class PsychoPyEngine(PresentationEngine):
                         )
                         keyboard_clock_armed = True
 
+                    if backgrounds:
+                        backgrounds[0]()
                     if (
                         warmup_frame_index >= blank_warmup_frames
                         and default_fixation_stim is not None
@@ -724,6 +756,8 @@ class PsychoPyEngine(PresentationEngine):
                         )
                         # One neutral flip keeps the condition byte separate from
                         # the first image marker without shifting stream frames.
+                        if backgrounds:
+                            backgrounds[0]()
                         marker_flip_time = flip()
                         warmup_last_flip_has_timestamp = marker_flip_time is not None
                         warmup_last_flip_time = (
@@ -829,6 +863,10 @@ class PsychoPyEngine(PresentationEngine):
                             # This is an offset boundary, not another compiled frame. It
                             # removes a continuous final image and closes a final blank_50
                             # interval without changing the compiled cadence or triggers.
+                            if backgrounds:
+                                frames_per_image = run_spec.display.frames_per_stimulus
+                                cycle = (completed_frames - 1) // frames_per_image
+                                backgrounds[cycle]()
                             if default_fixation_stim is not None:
                                 default_fixation_stim.draw()
                             terminal_flip_time = flip()
@@ -979,6 +1017,7 @@ class PsychoPyEngine(PresentationEngine):
                     unique_variant_count=cache_unique_variant_count,
                 ),
                 "keyboard_backend": keyboard_backend,
+                "image_preparation": prepared.image_preparation,
             }
         )
         self._log_timing_diagnostics(
@@ -1145,6 +1184,7 @@ class PsychoPyEngine(PresentationEngine):
         run_spec: RunSpec,
         *,
         prepared_sequence: Any,
+        background_draws: Sequence[Any] = (),
         default_fixation_stim: Any,
         target_fixation_stim: Any,
         peripheral: Mapping[str, Any] | None = None,
@@ -1158,6 +1198,8 @@ class PsychoPyEngine(PresentationEngine):
         )
         if scene is None and len(prepared_sequence) != len(run_spec.stimulus_sequence):
             raise RuntimeError("Prepared stimulus sequence does not match the RunSpec.")
+        if run_spec.display.gaussian_background and len(background_draws) != len(prepared_sequence):
+            raise RuntimeError("Missing prepared background for the image sequence.")
         duty_cycle_mode = run_spec.display.duty_cycle_mode
         sinusoidal_mode = scene is None and duty_cycle_mode == DutyCycleMode.SINUSOIDAL
         if sinusoidal_mode and (
@@ -1178,7 +1220,8 @@ class PsychoPyEngine(PresentationEngine):
         modulated_draw = (
             _draw_image_with_contrast
             if contrast_envelope is None
-            or is_sinusoidal_neutral_background(run_spec.display.background_color)
+            or (not background_draws and run_spec.display.aperture is None
+                and is_sinusoidal_neutral_background(run_spec.display.background_color))
             else _draw_image_over_background
         )
         trigger_lookup = self._build_trigger_lookup(run_spec)
@@ -1241,6 +1284,13 @@ class PsychoPyEngine(PresentationEngine):
                         contrast_draw_by_identity_and_frame[contrast_draw_key] = stimulus_draw
                 else:
                     stimulus_draw = prepared_stimulus_draw
+
+            if background_draws:
+                draw_background = background_draws[stimulus_index]
+                stimulus_draw = (
+                    draw_background if stimulus_draw is None
+                    else partial(_draw_layers, draw_background, stimulus_draw)
+                )
 
             while (
                 fixation_index + 1 < len(ordered_fixation_events)
@@ -1329,6 +1379,7 @@ class PsychoPyEngine(PresentationEngine):
         self,
         project_root: Path,
         run_spec: RunSpec,
+        preload: ImagePreload | None = None,
     ) -> tuple[Any, Any, WindowsGraphicsBudgetObserver, GraphicsReadinessResult] | None:
         """Evaluate renderer/RAM/VRAM headroom before condition allocation."""
 
@@ -1336,14 +1387,28 @@ class PsychoPyEngine(PresentationEngine):
             return None
         gl_module = import_module("psychopy.visual.basevisual").GL
         renderer = probe_renderer_from_gl(gl_module)
-        decoded_dimensions, decoded_modes = self._decoded_image_metadata(project_root, run_spec)
+        read_metadata = partial(self._decoded_image_metadata, project_root, run_spec)
+        decoded_dimensions, decoded_modes = (
+            preload.read(read_metadata) if preload is not None else read_metadata()
+        )
         estimate = (
-            estimate_scene_image_memory(run_spec.scene_stream, decoded_dimensions, decoded_modes)
+            estimate_scene_image_memory(
+                run_spec.scene_stream, decoded_dimensions, decoded_modes,
+                display=run_spec.display, viewport=drawable_size_px(self._require_window()),
+            )
             if run_spec.scene_stream is not None
             else estimate_run_spec_image_memory(
                 run_spec,
                 decoded_dimensions=decoded_dimensions,
                 decoded_modes=decoded_modes,
+                viewport=(
+                    drawable_size_px(self._require_window())
+                    if run_spec.display.gaussian_background else None
+                ),
+                screen_width_px=(
+                    drawable_size_px(self._require_window())[0]
+                    if run_spec.display.use_current_screen_resolution else None
+                ),
             )
         )
         observer = WindowsGraphicsBudgetObserver(renderer_hint=renderer.renderer)

@@ -144,11 +144,21 @@ class _Block(QAbstractButton):
             if self.node.detail and not self.empty:
                 p.setPen(QColor(accent))
                 _font(p, 12)
-                detail = p.fontMetrics().elidedText(
-                    self.node.detail, Qt.TextElideMode.ElideRight, box.width() // 2,
-                )
-                p.drawText(box, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, detail)
-                box.adjust(0, 0, -p.fontMetrics().horizontalAdvance(detail) - 8, 0)
+                if self.node.stack_detail:
+                    # Keep the timing and background together below the condition name.
+                    box.adjust(0, 2, 0, -2)
+                    lower = box.adjusted(0, box.height() // 2, 0, 0)
+                    box.setHeight(box.height() // 2)
+                    p.drawText(lower, _LEFT, p.fontMetrics().elidedText(
+                        self.node.detail, Qt.TextElideMode.ElideRight, lower.width(),
+                    ))
+                else:
+                    detail = p.fontMetrics().elidedText(
+                        self.node.detail, Qt.TextElideMode.ElideRight, box.width() // 2,
+                    )
+                    right = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    p.drawText(box, right, detail)
+                    box.adjust(0, 0, -p.fontMetrics().horizontalAdvance(detail) - 8, 0)
             _font(p, 13 if compact else 14, not self.empty)
             p.setPen(QColor(accent if self.tone == 2 or self.empty else theme.text_primary))
             text = "Add screen" if self.empty else self.node.label

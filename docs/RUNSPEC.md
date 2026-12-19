@@ -69,8 +69,9 @@ For each condition's effective base rate:
   - contrast for local frame `k` is sampled from
     `0.5 * (1 - cos(2*pi*k/frames_per_stimulus))`, with odd-frame samples normalized
     so their displayed peak is exactly `1.0`
-  - the trough is the selected background. Neutral gray (`#808080`) retains the
-    original contrast operation. Other colors use the same envelope as image opacity.
+  - the trough is the selected background. Unmasked images on solid neutral
+    gray (`#808080`) retain the original contrast operation. Apertures, other
+    colors and saved Gaussian backgrounds use the same envelope as image opacity.
 
 Exact ratios such as 144 Hz / 6 Hz compile without a warning. Non-integral ratios
 such as 59.94 Hz / 6 Hz compile to the nearest whole-frame cadence and produce a
@@ -253,6 +254,68 @@ Width and height are independent visual angles for the two-axis modes. Height-dr
 natural aspect remains height-driven when a project/config omits its null width during
 serialization; loading it must not introduce the legacy default width. Existing
 width-driven defaults and compiled frame schedules are unchanged.
+
+### Image apertures
+
+An ordinary image or explicit detection condition can set `presentation.aperture`.
+The compiler freezes it in `display.aperture` with `algorithm = "aperture_v1"`
+and `image_sampling = "lanczos_v1"`. Omit the field for no aperture. Both roles
+share the same parameters. Each role uses its own final pixel grid after any
+crop or resize. Words, native attentional blink and masking exclude apertures.
+
+- `kind = "gaussian"` uses `sigma_percent` (integer 1–50, default 17).
+- `kind = "soft_edge"` uses `inner_radius_percent` (integer 1–49, default 22)
+  and `sigma_percent` (integer 1–50, default 9).
+
+Convert percentages to pixels using `min(width, height) / 100`. At each pixel
+center the radial distance `r` is measured from the image center. Set `R` to
+the inner radius for Soft edge or zero for Gaussian. The 8-bit mask is
+`round(255 × exp(−0.5 × (max(0, r − R) / σ)²))`, ties to even. It attenuates
+contrast toward the display color without blurring the original image.
+Multiply existing alpha by the mask fraction and round to an 8-bit alpha.
+The weight at one σ beyond R is about 61%. A wide taper can reach the image
+boundary before becoming transparent. No spatial stretching or normalization
+forces the boundary to zero. The timing schedule, markers, response windows
+and fixation remain independent of the aperture.
+
+### Optional image backgrounds
+
+Earlier preview projects can retain `presentation.gaussian_background`. This
+field and an aperture are mutually exclusive in both projects and runs. The compiler
+copies that choice into `display.gaussian_background`. Its `algorithm` is
+`gaussian_v1`. The ordinary `background_color` remains available for the rest
+of the visit. Solid-color studies and older plans omit the field and gray levels.
+The three `kind` values are independent of the timing mode.
+
+- `noise` samples one stationary field for the drawable grid. A private NumPy
+  PCG64 generator takes normal samples in row-major order from the top left.
+  Each fills a square of `grain_px` pixels (1–64, default 4), cropped at the
+  right and bottom. Reproduction needs the same grid, settings and generator.
+- `gradient` evaluates `255 exp(−r² / (2σ²))` at each pixel center, rounded to
+  8 bits. Radius is in pixels from the display center. `sigma_percent` sets σ
+  relative to the shorter axis (1–100%, default 20%).
+- `varying_gray` uses a separate Python `random.Random(seed).gauss` stream.
+  The compiler freezes the samples in `display.gray_levels`, one byte value per
+  stimulus event in order, including repeated images. Every frame of a cycle
+  uses that value. A question or blank half consumes no additional sample.
+
+Both sampled fields use an integer mean (0–255, default 128), standard deviation
+(1–128, default 40) and seed (0–2³¹−1, default 77). Samples round to nearest
+integer, ties to even, then clip to 0–255. Actual means and deviations may
+differ after clipping. Each presentation of a condition restarts the same
+sequence, independent of participant, trial, stimulus and fixation randomization.
+Words, native attentional blink and masking cannot select this override.
+
+### Image sampling
+
+Newly compiled conditions that contain images carry
+`display.image_sampling = "lanczos_v1"`. This includes launches from older editable
+projects, tutorials, detection, image ISIs and native scenes. No project migration
+or image resizer pass is required. The compiled policy resolves the display grid
+when the presentation window is available. It never changes event order, image
+selection, fixation frames or trigger positions. Word-only runs omit the field.
+A previously frozen run without this field retains the legacy sampling path on
+replay and continuation. Reading and serializing it does not add the field.
 
 Word roles compile the fixed Studio experiment font, an opaque color, x/y position,
 and the unit used by text height and position. A fixed or balanced-randomized authored

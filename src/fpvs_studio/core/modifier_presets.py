@@ -23,6 +23,7 @@ from fpvs_studio.core.condition_modifiers import (
     validate_image_memory_definition,
 )
 from fpvs_studio.core.file_hash import file_sha256
+from fpvs_studio.core.masking import condition_masking
 from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.paths import filesystem_path, resolve_project_relative_path, templates_dir
 from fpvs_studio.core.task_assets import (
@@ -209,6 +210,10 @@ def _copy_assets(destination_root: Path, sources: Mapping[str, Path]) -> list[Pa
         raise
 
 
+class MaskingApertureConflict(ValueError):
+    """A condition must release its image effect before it can use masking."""
+
+
 def apply_modifier_project(
     project_root: Path,
     draft_project: ProjectFile,
@@ -222,6 +227,17 @@ def apply_modifier_project(
     """
 
     project = ProjectFile.model_validate(draft_project.model_dump(mode="python"))
+    # Draft previews can contain temporary conflicts. Catch them before importing
+    # assets or hiding the condition's image controls in the live project.
+    for condition in project.conditions:
+        presentation = condition.presentation
+        if (presentation.aperture or presentation.gaussian_background) and condition_masking(
+            project, condition,
+        ):
+            raise MaskingApertureConflict(
+                f"Before adding masking to '{condition.name}', open Image aperture "
+                "in Conditions and choose None."
+            )
     for modifier in project.condition_modifiers:
         owned = modifier_task_ids(modifier)
         _validate_definition(ModifierDefinition(

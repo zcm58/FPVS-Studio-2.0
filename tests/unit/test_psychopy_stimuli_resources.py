@@ -10,6 +10,7 @@ import pytest
 from PIL import Image
 
 from fpvs_studio.core.enums import StimulusModality
+from fpvs_studio.core.models import GaussianNoise
 from fpvs_studio.engines import psychopy_stimuli
 from fpvs_studio.engines.psychopy_stimuli import (
     ConditionResourceCleanupError,
@@ -92,7 +93,28 @@ def _run_spec(*keys: str, show_cross: bool = True) -> SimpleNamespace:
     return SimpleNamespace(
         stimulus_sequence=[SimpleNamespace(key=key, is_blank=False) for key in keys],
         fixation=SimpleNamespace(show_cross=show_cross),
+        display=SimpleNamespace(gaussian_background=None),
     )
+
+
+def test_background_upload_failure_rolls_back_the_prepared_images(monkeypatch, tmp_path):
+    events = []
+    _patch_stimulus_factory(monkeypatch, events)
+    spec = _run_spec("image-a", show_cross=False)
+    spec.display.gaussian_background = GaussianNoise()
+
+    def upload(window, *, image, size, **kwargs):
+        assert image.size == size == window.size
+        raise RuntimeError("background upload failed")
+
+    with pytest.raises(RuntimeError, match="background upload failed"):
+        prepare_condition_resources(
+            visual=SimpleNamespace(ImageStim=upload), window=_FakeWindow(events),
+            project_root=tmp_path, run_spec=spec, gpu_sync=lambda: events.append("gpu-sync"),
+            delete_pixel_buffer=lambda _identifier: None,
+            delete_display_list=lambda _identifier: None,
+        )
+    assert events == ["prepare:image-a", "clear-textures:image-a", "gpu-sync"]
 
 
 def test_hidden_cross_resources_prime_and_release_only_stimuli(monkeypatch, tmp_path):

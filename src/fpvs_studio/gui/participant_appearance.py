@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.participant_design import ElementLayout, ScreenDesign
 from fpvs_studio.core.task_models import TaskStep
 from fpvs_studio.engines.base import PresentationEngine
+from fpvs_studio.engines.psychopy_preload import PreparationProgress
 from fpvs_studio.engines.registry import EngineFactory
 
 
@@ -67,6 +69,7 @@ def collect_appearances(project: ProjectFile) -> Appearances:
 
 def participant_engine_factory(
     project: ProjectFile | None, *, project_root: Path | None = None,
+    progress: Callable[[PreparationProgress], None] | None = None,
 ) -> EngineFactory:
     from fpvs_studio.core.participant_portability import (
         participant_font_families,
@@ -86,6 +89,8 @@ def participant_engine_factory(
         from fpvs_studio.engines.participant_engine import ParticipantEngine
         from fpvs_studio.gui.participant_playback import QtPresenter
 
-        return ParticipantEngine(QtPresenter(pages, defaults=defaults, families=families))
+        engine = ParticipantEngine(QtPresenter(pages, defaults=defaults, families=families))
+        engine.preparation_progress = progress
+        return engine
 
     return create

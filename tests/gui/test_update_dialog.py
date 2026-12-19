@@ -111,7 +111,10 @@ def test_main_window_menu_groups_fit(
             "Data Collection Complete", None, "Update Project Version...",
             "Experiment version history…",
         ]),
-        (window.diagnostics_menu, ["Open Image Order Workbook"]),
+        (window.diagnostics_menu, [
+            *(["Display Timing…"] if sys.platform == "win32" else []),
+            "Open Image Order Workbook",
+        ]),
         (window.help_menu, [
             "Tutorials", "Report a Bug...", "Request a Feature...", None, "Check for Updates",
             "Credits", "About",

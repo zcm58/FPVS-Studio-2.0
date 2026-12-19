@@ -200,6 +200,10 @@ def test_preview_uses_secondary_origin_and_physical_size_at_150_percent(
     preview.setGeometry.assert_called_once_with(rect)
     preview.exec.assert_called_once()
     assert settings._display_screen_width_px(document.project.settings.display, editor) == 3840
+    assert settings.display_pixel_size(document.project.settings.display, editor) == (3840, 2160)
+    review = window.setup_wizard_page._review_checklist_sections()
+    rows = next(lines for key, _, lines in review if key == "image_size")
+    assert any("Estimated display 3840 × 2160 px" in line for line in rows)
     assert document.project.settings.display.model_dump() == original
     errors.assert_not_called()
 

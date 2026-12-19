@@ -31,7 +31,15 @@ from fpvs_studio.core.enums import (
     StimulusTransform,
 )
 from fpvs_studio.core.execution import FrameIntervalRecord
-from fpvs_studio.core.models import ImageGeometrySettings, ImageResolution
+from fpvs_studio.core.models import (
+    GaussianAperture,
+    GaussianGradient,
+    GaussianGray,
+    GaussianNoise,
+    ImageGeometrySettings,
+    ImageResolution,
+    SoftEdgeAperture,
+)
 from fpvs_studio.core.run_spec import FixationEvent, RunSpec, TriggerEvent
 from fpvs_studio.core.serialization import load_project_file, save_project_file
 from fpvs_studio.engines import psychopy_engine as psychopy_engine_module
@@ -345,6 +353,8 @@ def _build_fake_psychopy(
         def __init__(self, *args, image: str, **kwargs) -> None:
             super().__init__(*args, **kwargs)
             self.image = image
+            self.pos = kwargs.get("pos")
+            self.interpolate = kwargs.get("interpolate")
             self._contrast = kwargs.get("contrast", 1.0)
             self.contrast_assignment_count = 0
             self.draw_contrasts: list[float] = []
@@ -1354,6 +1364,103 @@ def test_psychopy_engine_preloads_unique_images_before_playback_flip(
     assert ("clearBuffer", 0) in events
 
 
+@pytest.mark.parametrize(("slow", "lead_in"), [(False, 0), (True, 0), (False, 120)])
+def test_image_feedback_finishes_before_warmup_and_keeps_trigger_frames(
+    monkeypatch, sample_project, sample_project_root, slow, lead_in,
+) -> None:
+    from fpvs_studio.engines import psychopy_preload
+
+    spec = _two_event_run_spec(sample_project, sample_project_root, duplicate_image=True)
+    assert spec.display.image_sampling == "lanczos_v1"
+    spec.display.background_color = "yellow"
+    spec.pre_stream_fixation_frames = lead_in
+    spec.trigger_events = [TriggerEvent(code=55, label="oddball", frame_index=1)]
+    times = iter([0.0])
+    monkeypatch.setattr(psychopy_preload, "perf_counter", lambda: next(times, float(slow)))
+    captures: dict[str, object] = {}
+    engine = PsychoPyEngine()
+    _patch_fake_psychopy(monkeypatch, engine, _build_fake_psychopy(captures, flip_times=[]))
+    backend = _RecordingTriggerBackend()
+    observations = []
+    owner = get_ident()
+    engine.preparation_progress = lambda info: observations.append((info, get_ident()))
+    try:
+        summary = engine.run_condition(
+            spec, sample_project_root,
+            runtime_options={"experiment_test_mode": True, "strict_timing": False},
+            trigger_backend=backend,
+        )
+    finally:
+        engine.close_session()
+
+    assert all(thread == owner for _, thread in observations)
+    assert [(p.phase, p.prepared, p.total) for p, _ in observations] == [
+        ("images", 0, 1), ("images", 1, 1), ("checks", 1, 1), ("presentation", 1, 1),
+    ]
+    waiting = [
+        stim for stim in _text_stims(captures) if stim.text == "Preparing the next condition.."
+    ]
+    assert len(waiting) == int(slow)
+    if slow:
+        assert waiting[0].draw_count == 1 and waiting[0].color == "#000000"
+    window = captures["window"]
+    assert isinstance(window, _FakeWindow)
+    assert window._flip_index == int(slow) + max(36, lead_in) + 2 + 1
+    assert [(r["code"], r["frame_index"]) for r in backend.records] == [(55, 1)]
+    assert summary.runtime_metadata.timing_qc_warmup_frames == max(36, lead_in)
+    prepared = summary.runtime_metadata.image_preparation
+    assert prepared.method == "lanczos_v1" and len(prepared.source_to_target_px) == 1
+    stim, = _image_stims(captures)
+    assert stim.image.size == stim.size == prepared.source_to_target_px[0][2:]
+    assert stim.interpolate is False
+    assert all((axis + 2 * pos - n) % 2 == 0
+               for axis, pos, n in zip(window.size, stim.pos, stim.size, strict=True))
+
+
+def test_frozen_image_run_without_sampling_tag_round_trips_unchanged(
+    sample_project, sample_project_root,
+) -> None:
+    spec = _tiny_run_spec(sample_project, sample_project_root)
+    data = spec.model_dump(mode="json")
+    assert data["display"].pop("image_sampling") == "lanczos_v1"
+    frozen = RunSpec.model_validate(data)
+    assert frozen.display.image_sampling is None
+    assert frozen.model_dump(mode="json") == data
+
+
+@pytest.mark.parametrize("key", [None, 0, 255, 32768, 65535])
+def test_prepared_unsigned_gray_png_uses_full_range_and_original_transparency(tmp_path, key):
+    values = np.arange(65536, dtype=np.uint16).reshape(256, 256)
+    path = tmp_path / "ramp.png"
+    Image.fromarray(values).save(path, **({"transparency": key} if key is not None else {}))
+    with Image.open(path) as source:
+        prepared = psychopy_stimuli_module.prepare_image_pixels(source, source.size)
+    expected = np.rint(values.astype(np.float64) * 255 / 65535).astype(np.uint8)
+    rgba = np.asarray(prepared.convert("RGBA"))
+    for channel in range(3):
+        np.testing.assert_array_equal(rgba[:, :, channel], expected)
+    alpha = np.full(values.shape, 255, dtype=np.uint8)
+    if key is not None:
+        alpha[values == key] = 0
+    np.testing.assert_array_equal(rgba[:, :, 3], alpha)
+
+
+def test_image_filter_bypasses_equal_grid_and_preserves_transparency(monkeypatch) -> None:
+    prepare = psychopy_stimuli_module.prepare_image_pixels
+    palette = Image.new("P", (16, 16))
+    palette.putpalette([255, 0, 0, 0, 255, 0])
+    palette.info["transparency"] = 0
+    palette.paste(1, (8, 0, 16, 16))
+    result = prepare(palette, (7, 7))
+    assert result.mode == "RGBA"
+    assert result.getpixel((3, 3))[:3] == (0, 255, 0)
+    assert 0 < result.getpixel((3, 3))[3] < 255
+    with Image.new("RGB", (13, 17), (10, 23, 47)) as original:
+        monkeypatch.setattr(Image.Image, "resize", lambda *_a, **_k: pytest.fail("resampled"))
+        exact = prepare(original, original.size)
+    assert exact.getpixel((12, 16)) == (10, 23, 47)
+
+
 def test_psychopy_engine_blocks_on_post_upload_gate_before_first_condition_flip(
     monkeypatch,
     sample_project,
@@ -1367,7 +1474,7 @@ def test_psychopy_engine_blocks_on_post_upload_gate_before_first_condition_flip(
     calls: list[str] = []
     context = object()
 
-    def _before(_project_root, _run_spec):
+    def _before(_project_root, _run_spec, _preload):
         calls.append("before")
         return context
 
@@ -1423,7 +1530,7 @@ def test_psychopy_engine_runs_and_reports_when_graphics_telemetry_is_unverified(
     monkeypatch.setattr(
         engine,
         "_graphics_readiness_before_preparation",
-        lambda _project_root, _run_spec: context,
+        lambda _project_root, _run_spec, _preload: context,
     )
 
     def _after(received_context):
@@ -1591,6 +1698,106 @@ def test_sinusoidal_images_fade_to_window_color_each_cycle(
         alpha = image.draw_opacities[-12:]
         assert alpha[::3] == pytest.approx([0, 0.5, 1, 0.5])
         assert alpha == pytest.approx(sinusoidal_contrast_envelope(12))
+
+
+@pytest.mark.parametrize("mode", list(DutyCycleMode))
+@pytest.mark.parametrize("background", [GaussianNoise(), GaussianGradient(), GaussianGray()])
+def test_image_background_on_every_flip_without_changing_foreground_or_markers(
+    monkeypatch, sample_project, sample_project_root, mode, background,
+) -> None:
+    sample_project.conditions[0].presentation.gaussian_background = background
+    run = _two_cycle_image_run_spec(
+        sample_project, sample_project_root, duty_cycle_mode=mode,
+    )
+    run.display.gray_levels = run.display.gray_levels[:2]
+    run.trigger_events.append(TriggerEvent(code=55, label="oddball", frame_index=10))
+    captures: dict[str, object] = {}
+    engine = PsychoPyEngine()
+    backend = _RecordingTriggerBackend()
+    _patch_fake_psychopy(monkeypatch, engine, _build_fake_psychopy(captures, flip_times=[]))
+    try:
+        engine.run_condition(
+            run, sample_project_root,
+            runtime_options={"experiment_test_mode": True, "timing_warmup_frames": 0},
+            trigger_backend=backend,
+        )
+    finally:
+        engine.close_session()
+
+    first, second, field = _image_stims(captures)
+    assert all(stim.clear_textures_count == 1 for stim in (first, second, field))
+    assert field.interpolate is False
+    assert field.image.size == ((2, 2) if run.display.gray_levels else field.size)
+    expected = []
+    for image in (first, second):
+        for frame in range(10):
+            expected.append(field)
+            if frame < run.display.on_frames:
+                expected.append(image)
+        if mode == DutyCycleMode.SINUSOIDAL:
+            assert image.draw_opacities[1:] == pytest.approx(sinusoidal_contrast_envelope(10))
+        assert image.contrast_assignment_count == 0
+    expected.append(field)  # measured offset
+    assert [stim for stim, _ in _timed_image_draws(captures)] == expected
+    if run.display.gray_levels:
+        assert field.draw_contrasts[1:] == pytest.approx([
+            2 * run.display.gray_levels[min(i // 10, 1)] / 255 - 1 for i in range(21)
+        ])
+    assert [(row["code"], row["frame_index"]) for row in backend.records] == [
+        (event.code, event.frame_index) for event in run.trigger_events
+    ]
+    assert captures["window"]._flip_index == 21
+
+
+@pytest.mark.parametrize("mode", list(DutyCycleMode))
+@pytest.mark.parametrize("value", [GaussianAperture(), SoftEdgeAperture()])
+def test_aperture_preloaded_and_reused_without_extra_draws(
+    monkeypatch, sample_project, sample_project_root, mode, value,
+) -> None:
+    sample_project.conditions[0].presentation.aperture = value
+    run = _two_cycle_image_run_spec(
+        sample_project, sample_project_root, duty_cycle_mode=mode,
+    )
+    run.trigger_events.append(TriggerEvent(code=55, label="oddball", frame_index=10))
+    captures: dict[str, object] = {}
+    engine = PsychoPyEngine()
+    backend = _RecordingTriggerBackend()
+    _patch_fake_psychopy(monkeypatch, engine, _build_fake_psychopy(captures, flip_times=[]))
+    calls = []
+    make_mask = psychopy_stimuli_module.aperture_mask
+
+    def record_mask(aperture, size):
+        assert captures["window"]._flip_index == 0
+        calls.append(size)
+        return make_mask(aperture, size)
+
+    monkeypatch.setattr(psychopy_stimuli_module, "aperture_mask", record_mask)
+    try:
+        engine.run_condition(
+            run, sample_project_root,
+            runtime_options={"experiment_test_mode": True, "timing_warmup_frames": 0},
+            trigger_backend=backend,
+        )
+    finally:
+        engine.close_session()
+
+    first, second = _image_stims(captures)
+    assert len(calls) == len({first.image.size, second.image.size})
+    expected = []
+    for image in (first, second):
+        assert image.clear_textures_count == 1
+        assert image.image.mode == "RGBA"
+        assert image.image.getchannel("A").getextrema() == (0, 255)
+        assert image.interpolate is False
+        expected.extend([image] * run.display.on_frames)
+        if mode == DutyCycleMode.SINUSOIDAL:
+            assert image.draw_opacities[1:] == pytest.approx(sinusoidal_contrast_envelope(10))
+        assert image.contrast_assignment_count == 0
+    assert [stim for stim, _ in _timed_image_draws(captures)] == expected
+    assert [(row["code"], row["frame_index"]) for row in backend.records] == [
+        (event.code, event.frame_index) for event in run.trigger_events
+    ]
+    assert captures["window"]._flip_index == 21
 
 
 def test_engine_validation_uses_explicit_sinusoidal_mode(
@@ -2453,12 +2660,15 @@ def test_psychopy_engine_rejects_compiled_source_resolution_drift(
         engine.close_session()
 
 
+@pytest.mark.parametrize("frozen", [False, True])
 def test_psychopy_engine_cover_crops_centrally_in_memory_and_preserves_alpha(
-    monkeypatch,
+    frozen, monkeypatch,
     sample_project,
     sample_project_root,
 ) -> None:
     run_spec = _two_event_run_spec(sample_project, sample_project_root, duplicate_image=True)
+    if frozen:
+        run_spec.display.image_sampling = None
     source_path = sample_project_root / "stimuli" / "original-images" / "base-set" / "rgba.png"
     source_path.parent.mkdir(parents=True, exist_ok=True)
     source = np.zeros((100, 200, 4), dtype=np.uint8)
@@ -2511,10 +2721,11 @@ def test_psychopy_engine_cover_crops_centrally_in_memory_and_preserves_alpha(
     rendered_source = _image_stims(captures)[0].image
     assert isinstance(rendered_source, Image.Image)
     assert rendered_source.mode == "RGBA"
-    assert rendered_source.size == (100, 100)
-    assert rendered_source.getpixel((0, 0)) == (50, 0, 0, 127)
-    assert rendered_source.getpixel((99, 0)) == (149, 0, 0, 127)
-    assert rendered_source.getpixel((0, 99)) == (50, 99, 0, 127)
+    expected = Image.fromarray(source).crop((50, 0, 150, 100))
+    if not frozen:
+        expected = expected.resize((310, 310), Image.Resampling.LANCZOS)
+    assert rendered_source.size == expected.size
+    assert rendered_source.tobytes() == expected.tobytes()
     assert sorted(path.name for path in source_path.parent.iterdir()) == files_before
 
 
@@ -3165,7 +3376,7 @@ def test_psychopy_engine_uses_final_warmup_frames_for_fixation_lead_in(
     assert trigger_backend.records[1]["time_s"] == pytest.approx(0.2)
 
 
-def test_two_second_lead_in_uses_final_half_of_default_warmup_at_sixty_hz(
+def test_two_second_lead_in_uses_final_half_of_explicit_warmup_at_sixty_hz(
     monkeypatch,
     sample_project,
     sample_project_root,

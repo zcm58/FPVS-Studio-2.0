@@ -151,6 +151,7 @@ class ProjectDocument(
     dirty_changed = Signal(bool)
     manifest_changed = Signal()
     session_plan_changed = Signal()
+    image_preparation_progress = Signal(int, int, object)
     randomization_changed = Signal()
     saved = Signal()
     _display_resolution_save_requested = Signal(int, int, object)

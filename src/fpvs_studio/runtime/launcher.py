@@ -23,6 +23,7 @@ from fpvs_studio.core.paths import runs_dir, to_project_relative_posix
 from fpvs_studio.core.recording_hardware import inactive_ttl_fields
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.session_plan import SessionPlan
+from fpvs_studio.engines.psychopy_timing import DEFAULT_WARMUP_FRAMES
 from fpvs_studio.engines.registry import EngineFactory, create_engine
 from fpvs_studio.runtime.display_refresh import DisplayRefreshVerification
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL, VALID_EXPORT_MODES
@@ -73,7 +74,7 @@ class LaunchSettings:
     verify_refresh_rate: bool = True
     verify_graphics_memory: bool = True
     timing_miss_threshold_multiplier: float = 1.5
-    timing_warmup_frames: int = 240
+    timing_warmup_frames: int = DEFAULT_WARMUP_FRAMES
     completion_screen_seconds: float = 0.5
     windowed_size_px: tuple[int, int] = (1280, 720)
     export_mode: str = EXPORT_MODE_FULL

@@ -59,7 +59,7 @@ from fpvs_studio.core.condition_timing import (
     effective_condition_base_hz,
     resolve_condition_stream_timing,
 )
-from fpvs_studio.core.enums import SchemaVersion
+from fpvs_studio.core.enums import SchemaVersion, StimulusModality
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
 from fpvs_studio.core.fixation_planning import (
     max_supported_color_changes,
@@ -72,6 +72,7 @@ from fpvs_studio.core.fixation_planning import (
 from fpvs_studio.core.frame_validation import (
     on_off_frames,
 )
+from fpvs_studio.core.gaussian_background import gray_schedule
 from fpvs_studio.core.masking import (
     condition_masking,
     masking_catch_source_conditions,
@@ -177,6 +178,16 @@ def _compile_prepared_run(
 ) -> RunSpec:
     project, refresh_hz = inputs.project, inputs.refresh_hz
     masking = condition_masking(project, condition)
+    aperture = condition.presentation.aperture
+    if aperture is not None and (
+        masking is not None or condition.masking_catch or condition.attentional_blink is not None
+    ):
+        raise CompileError("Image apertures are unavailable for AB or masking.")
+    background = condition.presentation.gaussian_background
+    if background is not None and (
+        masking is not None or condition.masking_catch or condition.attentional_blink is not None
+    ):
+        raise CompileError("Gaussian backgrounds are unavailable for AB or masking.")
     if condition.masking_catch:
         try:
             validate_masking_catch_trials(project, [condition], refresh_hz=refresh_hz)
@@ -199,6 +210,10 @@ def _compile_prepared_run(
         )
     prepared = inputs.condition(condition)
     base_set, oddball_set = prepared.base_set, prepared.oddball_set
+    if aperture is not None and base_set.modality != StimulusModality.IMAGE:
+        raise CompileError("Apertures require image stimuli.")
+    if background is not None and base_set.modality != StimulusModality.IMAGE:
+        raise CompileError("Gaussian backgrounds require image stimuli.")
     # Resolve even word-only launches once, preserving manifest errors at this boundary.
     _ = inputs.manifest
     template = inputs.template
@@ -417,6 +432,12 @@ def _compile_prepared_run(
             trigger_code=condition.trigger_code,
         ),
         display=DisplayRunSpec(
+            aperture=aperture,
+            gaussian_background=background,
+            gray_levels=gray_schedule(background, len(stimulus_sequence)),
+            image_sampling=(
+                "lanczos_v1" if any(e.image_path for e in stimulus_sequence) else None
+            ),
             refresh_hz=refresh_hz,
             background_color=display_background_color(project.settings.display.background_color),
             stimulus_width_degrees=project.settings.display.stimulus_width_degrees,

@@ -196,7 +196,7 @@ def test_runtime_launcher_dispatches_runspec_to_registered_engine(
             "verify_refresh_rate": True,
         "verify_graphics_memory": True,
         "timing_miss_threshold_multiplier": 1.5,
-        "timing_warmup_frames": 240,
+        "timing_warmup_frames": 36,
         "completion_screen_seconds": 0.5,
         "windowed_size_px": (1280, 720),
         "export_mode": "full",

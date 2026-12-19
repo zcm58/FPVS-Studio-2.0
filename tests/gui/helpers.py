@@ -40,6 +40,7 @@ class ImmediateProgressTask(QObject):
         dialog_factory=None,
         window_title: str | None = None,
         persistent_thread: bool = False,
+        image_progress=None,
         cancel_callback=None,
     ) -> None:
         super().__init__(parent_widget)

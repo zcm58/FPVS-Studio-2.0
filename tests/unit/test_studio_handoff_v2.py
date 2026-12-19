@@ -46,6 +46,138 @@ def test_completed_order_fields_must_match_the_recorded_block(field):
         ProjectConfigFile.model_validate(payload)
 
 
+@pytest.mark.parametrize("fault", [
+    "zero", "out of range", "changed frame", "wrong code",
+    "changed label", "failed send", "missing attempt", "missing index",
+    "bad restart", "duplicate id", "empty boundaries", "no UTC", "wrong UTC",
+    "repeated map entry", "wrong map", "incomplete map", "empty map",
+    "missing log", "backwards time", "duplicate frame", "false start", "false oddball",
+    "false lead", "false role",
+])
+def test_completed_receipt_cannot_replace_a_valid_handoff(tmp_path, fault):
+    path = tmp_path / "shared.fpvsconfig"
+    original = (FIXTURES / "v2-completed-biosemi.fpvsconfig").read_bytes()
+    path.write_bytes(original)
+    config = read_project_config(path)
+    completed = config.completed_session
+    evidence = completed.acquisition_evidence
+    run = evidence.runs[0]
+    attempts = run.attempted_events
+    if fault == "zero":
+        run.completed_frames = 0
+    elif fault == "out of range":
+        run.completed_frames = attempts[-1].frame_index
+    elif fault == "changed frame":
+        attempts[-1].frame_index += 1
+    elif fault == "wrong code":
+        attempts[0].code = 19
+    elif fault == "changed label":
+        attempts[-1].label = "wrong"
+    elif fault == "failed send":
+        attempts[1].status = "error"
+    elif fault == "missing attempt":
+        attempts.pop()
+    elif fault == "missing index":
+        attempts[-1].trigger_index += 1
+    elif fault == "empty boundaries":
+        evidence.session_markers = []
+    elif fault in {"bad restart", "no UTC", "wrong UTC"}:
+        from datetime import timedelta, timezone
+
+        from fpvs_studio.core.execution import SessionMarker
+
+        identity = "continuation-" if fault == "bad restart" else (
+            f"continuation-{'1' * 32}-{'2' * 32}"
+        )
+        completed.session_id = evidence.session_id = identity
+        timestamp = evidence.created_at_utc
+        if fault == "no UTC":
+            timestamp = timestamp.replace(tzinfo=None)
+        elif fault == "wrong UTC":
+            timestamp = timestamp.replace(tzinfo=timezone(timedelta(hours=3)))
+        evidence.session_markers = [SessionMarker(
+            code=59, label="linked_restart", backend_name=evidence.recording.effective_backend,
+            attempted_at_utc=timestamp, status="sent",
+        )]
+    elif fault == "repeated map entry":
+        run.code_map.append(run.code_map[0])
+    elif fault == "wrong map":
+        run.code_map[0].code = 119
+    elif fault == "incomplete map":
+        run.code_map.pop()
+    elif fault == "empty map":
+        run.code_map.clear()
+    elif fault == "missing log":
+        attempts.clear()
+        run.planned_event_count = 0
+    elif fault == "backwards time":
+        attempts[-2].time_s = None
+        attempts[-1].time_s = 0.1
+    elif fault == "duplicate frame":
+        planned = completed.ordered_runs[0].trigger_events
+        attempts[2].frame_index = planned[2].frame_index = planned[1].frame_index
+    elif fault == "false lead":
+        attempts[0].frame_index = completed.ordered_runs[0].trigger_events[0].frame_index = -1
+    elif fault == "false role":
+        attempts[0].label = run.code_map[0].label = "wrong"
+        completed.ordered_runs[0].trigger_events[0].label = "wrong"
+    elif fault in {"false start", "false oddball"}:
+        # Agreement between schedule, map and sender cannot override the authored setup.
+        planned = completed.ordered_runs[0].trigger_events
+        slot = 0 if fault == "false start" else 1
+        run.code_map[slot].code = 119
+        for intended, observed in zip(planned, attempts, strict=True):
+            if intended.label == planned[slot].label:
+                intended.code = observed.code = 119
+    else:
+        config.conditions.insert(0, config.conditions[0].model_copy(update={
+            "name": "Different", "trigger_code": 19, "order_index": 1,
+        }))
+        config.toolbox.event_map["Different"] = 19
+    with pytest.raises(ProjectConfigError):
+        write_project_config(path, config)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize("value", [True, "7200", 7200.0])
+def test_reader_does_not_coerce_recorded_frame_counts(tmp_path, value):
+    data = json.loads((FIXTURES / "v2-completed-biosemi.fpvsconfig").read_bytes())
+    data["completed_session"]["acquisition_evidence"]["runs"][0]["completed_frames"] = value
+    path = tmp_path / "bad-frames.fpvsconfig"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ProjectConfigError, match="completed_frames"):
+        read_project_config(path)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("trigger_index", False), ("frame_index", "0"), ("time_s", False),
+    ("planned_event_count", "145"), ("planned_frame", 0.0),
+])
+def test_reader_refuses_ambiguous_marker_types(field, value):
+    data = json.loads((FIXTURES / "v2-completed-biosemi.fpvsconfig").read_bytes())
+    session = data["completed_session"]
+    run = session["acquisition_evidence"]["runs"][0]
+    if field == "planned_frame":
+        session["ordered_runs"][0]["trigger_events"][0]["frame_index"] = value
+    elif field == "planned_event_count":
+        run[field] = str(run[field])
+    else:
+        run["attempted_events"][0][field] = value
+    with pytest.raises(ValidationError):
+        ProjectConfigFile.model_validate(data)
+
+
+def test_completed_marker_log_allows_unmeasured_and_equal_callback_times():
+    data = json.loads((FIXTURES / "v2-completed-biosemi.fpvsconfig").read_bytes())
+    run = data["completed_session"]["acquisition_evidence"]["runs"][0]
+    attempts = run["attempted_events"]
+    attempts[1]["time_s"] = None
+    attempts[2]["time_s"] = attempts[0]["time_s"]
+    for event in attempts:
+        event["trigger_index"] += 37
+    ProjectConfigFile.model_validate(data)
+
+
 def test_reader_refuses_repeated_json_marker_field_before_either_value_can_win(tmp_path):
     portable = (FIXTURES / "v2-setup.fpvsconfig").read_text(encoding="utf-8")
     conflicting = portable.replace(

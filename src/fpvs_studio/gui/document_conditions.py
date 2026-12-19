@@ -911,6 +911,12 @@ class DocumentConditionMixin:
             "base_stimulus_set_id": new_sets[0].set_id,
             "oddball_stimulus_set_id": new_sets[1].set_id,
         })
+        if modality == StimulusModality.WORD and (
+            condition.presentation.gaussian_background or condition.presentation.aperture
+        ):
+            updated_condition.presentation = condition.presentation.model_copy(
+                update={"gaussian_background": None, "aperture": None}
+            )
         if (
             modality == StimulusModality.WORD
             and condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL

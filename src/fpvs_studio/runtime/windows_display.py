@@ -358,6 +358,7 @@ class WindowsDisplayMode:
     denominator: int
     dynamic_refresh_enabled: bool = False
     signal_refresh_hz: float | None = None
+    dynamic_refresh_known: bool = True
 
     def __post_init__(self) -> None:
         if self.numerator <= 0 or self.denominator <= 0:
@@ -395,6 +396,7 @@ class _ActiveDisplayPath:
     denominator: int
     dynamic_refresh_enabled: bool
     signal_refresh_hz: float | None = None
+    dynamic_refresh_known: bool = True
 
 
 def _load_user32() -> Any:
@@ -618,6 +620,7 @@ def _query_active_display_paths_with_flags(
                         int(path.flags) & _DISPLAYCONFIG_PATH_BOOST_REFRESH_RATE
                     ),
                     signal_refresh_hz=_signal_refresh_hz(path, available_modes, query_flags),
+                    dynamic_refresh_known=bool(query_flags & _QDC_VIRTUAL_REFRESH_RATE_AWARE),
                 )
             )
         return active_paths
@@ -674,6 +677,7 @@ def _select_primary_display_mode(
         denominator=selected_path.denominator,
         dynamic_refresh_enabled=selected_path.dynamic_refresh_enabled,
         signal_refresh_hz=selected_path.signal_refresh_hz,
+        dynamic_refresh_known=selected_path.dynamic_refresh_known,
     )
 
 

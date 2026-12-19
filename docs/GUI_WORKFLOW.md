@@ -354,6 +354,15 @@ and Fixation/Response. The shared grid aligns row edges and both column bottoms.
 Experiment/timing aliases open Timing; display/runtime/session aliases open the
 combined step. Separate Review summaries for Display and Session both link there.
 
+During Windows image preparation the existing Studio launch dialog shows
+condition position and prepared image counts. Counts refer to distinct render
+variants, so repeated events can reuse an image. On an extended desktop Studio
+can remain visible on the researcher monitor. On one monitor participant playback
+covers it. If preparation crosses about half a second during image loading, the
+participant sees only “Preparing the next condition..” on the presentation
+background. A fast load skips that message. The progress rail disappears before
+playback. No extra screen, button press or fixed four-second wait is required.
+
 Display keeps refresh, optional **Check refresh rate**, and background controls. Setup
 can continue without running this check or after a failed check; there is no mandatory
 verification banner or required-verification state in Review. Busy checks still finish
@@ -1200,6 +1209,40 @@ test project's workbook out of its logs folder and confirm the command recreates
 Verify the no-data, stale workbook, Excel-lock retry and open failure states.
 Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
+### Display timing diagnostics
+
+On Windows, open **Diagnostics > Display Timing…** from a project. Check the
+monitor name, resolution and rate. If Windows has changed the display layout,
+choose **Refresh list**. The dialog suggests the previous participant display
+when available. Selecting a monitor here does not change the next launch.
+
+**Run check** covers that monitor with a steady gray screen for about five
+seconds after the engine loads. Esc cancels the check. No participant, stimuli,
+recorder or markers are involved. Inspect the three results together.
+
+- **Vertical sync** compares the requested synchronization, driver swap interval
+  and observed flips. If these disagree, check vertical sync in the graphics
+  control panel and run the check again.
+- **Variable refresh** separates Windows Dynamic Refresh Rate (DRR) from
+  per-display driver settings. If flagged, choose a fixed Windows rate and check
+  G-SYNC, FreeSync or Adaptive Sync in the graphics control panel and monitor.
+  A driver permitting adaptive sync cannot establish that it is currently active.
+- **Frame stability** shows jitter, drift and short or late intervals. Close
+  other graphics-intensive applications and repeat an irregular sample.
+  [Measurement rules](RUNTIME_EXECUTION.md#display-timing-diagnostics) explain
+  how Studio estimates missed refreshes and handles unknown settings.
+
+The result lasts until another check, monitor change, refresh or close.
+**Export CSV…** saves one summary and one row per interval to the chosen file.
+A canceled save or a locked file leaves the result available. The diagnostic
+does not change launch verification, study files or automatic exports. Confirm
+physical stimulus onset separately with a photodiode.
+
+For a visible smoke check, use both themes at 620 × 460 and 680 × 500. Check
+selection, cancellation, warning and missing-driver states, retry a failed save,
+and verify that switching outputs clears the result and disables export.
+See `tests/gui/test_display_timing_dialog.py` and `tests/gui/test_workers.py`.
+
 ### Image order diagnostics
 
 Choose **Diagnostics > Open Image Order Workbook** or search Find Action for
@@ -1366,7 +1409,9 @@ The authoring window is organized around two user-facing modes:
   - Display exposes an approved monitor-refresh dropdown (`59.94`, `60`,
     `60.02`, `100`, `120`, `144`, or `240 Hz`), optional `Check refresh rate`, and presentation background
     (`Black`, `Dark Gray`, `Neutral Gray` or `Custom…`). Image Contrast Modulation
-    fades to the selected color. Canceling the picker preserves the previous value.
+    fades to the selected color, including when an aperture is active. Earlier
+    preview projects may still have a saved condition background.
+    Canceling the picker preserves the previous value.
     Timing owns `Show an oddball every` for image and word experiments,
     the shared stimulus presentation frequency and inherited/custom rates for image
     and word conditions. A condition override
@@ -1386,6 +1431,12 @@ The authoring window is organized around two user-facing modes:
     the other displays `From image`. Stretch sets both angles exactly, Fit preserves the
     whole image inside the two-axis box, and Crop fills the box with a central crop.
     Changing calibration never changes the authored geometry or per-condition overrides.
+    Review → Settings summary → Image Size shows the source or center crop and
+    target pixel sizes for available base and oddball sets. An enlargement can
+    look soft. Review lists the largest enlargements first and marks a dynamic
+    monitor estimate. The selected monitor at launch determines the actual grid.
+    The presentation thumbnail uses the Qt backing resolution at every scale.
+    Windows scaling is unchanged.
     The existing natural-width default remains unchanged. Controls also include
     approximate viewing distance in cm, physical screen width in cm, intended test
     display resolution in pixels and **Use experiment display resolution**.
@@ -1543,6 +1594,27 @@ The authoring window is organized around two user-facing modes:
   - each selected FPVS Oddball Paradigm image condition exposes an advanced presentation selector for
     Continuous Display, 50% Blank, or Sinusoidal Contrast Modulation; word conditions
     expose only the first two, and changing the selection updates only that condition
+  - In **Setup → Conditions → Image aperture**, use **None** (default) for
+    the full image. **Gaussian** fades from the center. Increase **Gaussian
+    width (σ)** to show more of the image. **Soft edge** keeps full contrast
+    inside a chosen **Full-contrast radius** and fades over **Edge width (σ)**.
+    Adjust the sliders or enter percentages of the shorter rendered image side.
+    Start with 17% for Gaussian or 22% radius and 9% edge width for Soft edge.
+    A wide falloff can leave the image boundary visible. Inspect both roles.
+  - Select a base or oddball example, or use the sample pattern before import.
+    Compare **Preview background** colors on a stationary image. Adjust
+    **Preview contrast** for Sinusoidal Contrast Modulation or select **Show
+    blank frame** for 50% Blank. Apply saves only the aperture for this
+    condition. Set the playback color in **Display & Session**.
+  - The same mask settings apply to both roles in all three image modes,
+    including explicit detection. Review lists the types in Display. Hover
+    over a condition in Experiment flow to inspect its parameters. Switching
+    to words clears the effect. Before adding masking, select **None** under
+    **Image aperture** and apply. Masking and attentional blink use their own
+    presentation rules. See [image apertures](RUNSPEC.md#image-apertures).
+  - A project from the earlier preview can keep its saved noise, gradient or
+    varying gray field. Applying None or an aperture replaces it. Cancel
+    preserves the original. Those fields are unavailable in new setups.
   - image conditions use compact Base/Oddball source cards in Conditions; oddball word conditions
     use typed Base Words and Oddball Words editors with one word or short phrase per line
   - word editors save only non-empty lines while preserving the focused editor's
@@ -1609,6 +1681,8 @@ The authoring window is organized around two user-facing modes:
 - `View > Open Participant Results Workbook`
   - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
+- `Diagnostics > Display Timing…` (Windows)
+  - runs the optional [fullscreen display check](#display-timing-diagnostics)
 - `Diagnostics > Open Image Order Workbook`
   - opens the [image order comparison](#image-order-diagnostics) for the current project
 - `Tools > Image Resizer`
@@ -1617,7 +1691,14 @@ The authoring window is organized around two user-facing modes:
   - outputs center-cropped PNG copies at `512x512` by default, with secondary
     `256x256` and `1024x1024` choices. **Custom** exposes width and height in
     pixels (1 to 8192) with aspect-preserving center crop. In-project
-    normalization keeps its original presets and pixel calculations.
+    normalization keeps its original presets and geometry calculations.
+  - unsigned 16-bit grayscale sources use the full input range when converted
+    to 8-bit output. The same rule applies to new grayscale and phase-scrambled
+    copies. The manifest records `source_conversion` as `gray16-to-8-v1`
+    for those derivatives. Restoring an existing study still requires the
+    recorded file hash, including when a historical copy used clipping.
+    To replace an already clipped image, resize from the original source
+    into a new folder. Lost shades cannot be recovered from a clipped copy.
   - automatically creates the displayed sibling folder named
     `<source-folder>-fpvs-optimized` on resize. Custom dimensions append
     `-<width>x<height>`. An explicitly chosen destination takes precedence.

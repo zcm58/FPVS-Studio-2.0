@@ -29,11 +29,14 @@ from fpvs_studio.core.compiler_masking import validate_masking_settings
 from fpvs_studio.core.condition_timing import effective_condition_base_hz
 from fpvs_studio.core.enums import ExperimentCategory, PresentationUnit, StimulusModality
 from fpvs_studio.core.experiment_categories import category_conflict_condition_ids
+from fpvs_studio.core.image_layout import image_layout
 from fpvs_studio.core.masking import condition_masking, is_masking_project
 from fpvs_studio.core.models import (
     AttentionalBlinkStreamSettings,
     Condition,
+    ProjectFile,
 )
+from fpvs_studio.core.presentation import PresentationRole, resolve_role_presentation
 from fpvs_studio.core.randomization import (
     effective_randomization_modes,
     supports_independent_randomization,
@@ -74,12 +77,17 @@ from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_stimuli import condition_image_set_requires_normalization
 from fpvs_studio.gui.fixation_settings_page import fixation_review
+from fpvs_studio.gui.gaussian_background_dialog import aperture_name, background_name
 from fpvs_studio.gui.image_normalization_dialog import ImageNormalizationDialog
 from fpvs_studio.gui.presentation_settings_dialog import presentation_defaults_summary
 from fpvs_studio.gui.project_overview_page import ProjectOverviewEditor
 from fpvs_studio.gui.review_flow import ReviewPane
 from fpvs_studio.gui.run_page import RunPage
-from fpvs_studio.gui.runtime_settings_page import DisplaySettingsEditor, ImageDisplaySizeEditor
+from fpvs_studio.gui.runtime_settings_page import (
+    DisplaySettingsEditor,
+    ImageDisplaySizeEditor,
+    display_pixel_size,
+)
 from fpvs_studio.gui.session_pages import FixationSettingsEditor, SessionStructureEditor
 from fpvs_studio.gui.setup_navigation import SetupNavigation
 from fpvs_studio.gui.window_helpers import (
@@ -125,6 +133,40 @@ class _ReviewSummaryWidgets:
     rows: list[tuple[QFrame, QLabel]]
     edit_button: QPushButton
     fixation_edit_button: QPushButton
+
+
+def _image_size_rows(
+    project: ProjectFile, conditions: list[Condition], screen_width: int,
+) -> tuple[str, ...]:
+    """Show the largest enlargements first without reading project images in Qt."""
+    sets = {item.set_id: item for item in project.stimulus_sets}
+    rows: dict[str, float] = {}
+    roles: tuple[PresentationRole, ...] = ("base", "oddball")
+    for condition in conditions:
+        for role in roles:
+            set_id = (condition.base_stimulus_set_id if role == "base"
+                      else condition.oddball_stimulus_set_id)
+            source = sets.get(set_id)
+            if (source is None or source.modality != StimulusModality.IMAGE
+                    or source.resolution is None):
+                continue
+            geometry = resolve_role_presentation(
+                project.settings.presentation, condition.presentation, role,
+            ).image_geometry
+            size = source.resolution.as_tuple()
+            layout = image_layout(project.settings.display, geometry, size, screen_width)
+            w, h = layout.effective_source(size)
+            width, height = layout.size
+            ratio = max(width / w, height / h)
+            label = "Crop" if (w, h) != size else "Source"
+            line = f"{label} {w} × {h} → {width} × {height} px"
+            if ratio > 1:
+                line += " · Enlarged, may look soft"
+            rows[line] = ratio
+    ordered = sorted(rows, key=rows.__getitem__, reverse=True)
+    if len(ordered) > 2:
+        return (*ordered[:2], f"{len(ordered) - 2} more image sizes")
+    return tuple(ordered)
 
 
 def _scan_requires_setup_normalization(scan: ImageNormalizationScan) -> bool:
@@ -1418,8 +1460,22 @@ class SetupWizardPage(QWidget):
             f"{count} per condition" if fixation.enabled and max_changes > 0 else "Off"
         )
         default_lead_in = project.settings.presentation.pre_stream_fixation_seconds
+        apertures = sorted({
+            aperture_name(item.presentation.aperture)
+            for item in conditions if item.presentation.aperture is not None
+        })
+        backgrounds = sorted({
+            background_name(item.presentation.gaussian_background)
+            for item in conditions if item.presentation.gaussian_background is not None
+        })
         modes = sorted({_timing_template_label(item.duty_cycle_mode) for item in conditions})
         mode_summary = modes[0] if len(modes) == 1 else f"Mixed presentation ({len(modes)} modes)"
+        screen_w, screen_h = display_pixel_size(display, self)
+        screen_label = "Estimated display " if display.use_current_screen_resolution else ""
+        image_sizes = (
+            () if masking_project or letter_stream
+            else _image_size_rows(project, conditions, screen_w)
+        )
         size_summary = presentation_defaults_summary(project.settings.presentation.defaults)
         if masking_project:
             mode_summary = "Native masking stimuli and participant questions"
@@ -1545,7 +1601,10 @@ class SetupWizardPage(QWidget):
                 "Display",
                 (
                     refresh_summary,
-                    self._display_background_label(_color_text(display.background_color)),
+                    ("Default · " if backgrounds else "")
+                    + self._display_background_label(_color_text(display.background_color)),
+                    *(("Image apertures · " + ", ".join(apertures),) if apertures else ()),
+                    *(("Image backgrounds · " + ", ".join(backgrounds),) if backgrounds else ()),
                 ),
             ),
             (
@@ -1564,7 +1623,8 @@ class SetupWizardPage(QWidget):
                 (
                     size_summary,
                     f"Viewing distance: {display.viewing_distance_cm:g} cm · "
-                    f"{display.screen_width_px} × {display.screen_height_px} px",
+                    f"{screen_label}{screen_w} × {screen_h} px",
+                    *image_sizes,
                 ),
             ),
             (

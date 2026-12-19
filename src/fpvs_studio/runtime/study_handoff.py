@@ -370,6 +370,14 @@ def build_study_handoff(project_root: Path) -> dict[str, Any]:
                 ]:
                     raise ValueError(f"As-run condition order conflicts with execution {key}.")
                 for run, entry in zip(visit["runs"], compiled, strict=True):
+                    if completed:
+                        total = entry["display"]["total_frames"]
+                        if type(total) is not int or total <= 0 or (
+                            run["completed_frames"] is not None and total != run["completed_frames"]
+                        ) or any(marker[0] >= total for marker in run["planned_markers"]):
+                            raise ValueError(
+                                f"Compiled frame count conflicts with completion for {key}."
+                            )
                     if completed and run["planned_markers"] != entry["planned_markers"]:
                         raise ValueError(
                             f"The marker schedules disagree for run {run['run_id']}."

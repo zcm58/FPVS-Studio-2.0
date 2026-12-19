@@ -2,6 +2,8 @@
 
 Status: Active
 
+[Katie’s status at a glance](KATIE_STATUS.md) tracks the candidate and pending decisions.
+
 Agreed December 15, 2026. Phase 3 source work is complete on both branches.
 The explicit detection study needs to be usable in the **first week of
 January 2027**. Reserve a pilot before that week. Revisit priorities if the
@@ -1155,3 +1157,316 @@ and the previous qualified release remains recoverable.
 Locate prior results with angry faces as base and neutral faces as oddball.
 Compare with neutral base and angry oddball. Report what the existing data
 support before drawing conclusions or sharing anything externally.
+
+## Follow-up · Condition image fidelity and preparation
+
+December 18, 2026. Keep source bytes, compiled order and all authored fixation
+and stimulus frame counts intact. Physical display and marker checks remain separate.
+
+- [x] Apply versioned, single-pass sampling to all newly compiled image
+  conditions, including existing projects. Preserve frozen visits and fix DPI previews.
+- [x] Resolve crop and dimensions from calibration. Budget scratch and retained
+  images, prepare before warmup, prime and synchronize before drawing timed frames.
+- [x] Report preparation without transferring focus. A slow load can show one
+  static message before warmup. Reduce technical blanks without shortening fixation.
+- [x] Verify legacy round trips, rendering, progress and failure boundaries, frame
+  timing and memory. Run visible Qt checks, focused checks and precommit.
+
+The default is `lanczos_v1` on every new image compilation. Previously frozen
+runs omit the tag and retain their original sampling, including on continuation.
+Resolution follows the calibrated angle and the selected pixel-width policy.
+The CPU reader joins each read before upload. No cross-condition cache or disk
+derivative is needed. The native message appears only on slow preparation,
+without an extra participant gesture. Windows Studio reuses the launch dialog
+for per-condition variant counts. The technical minimum is 36 refreshes, with
+the entire authored lead-in preserved. Native scenes keep their own timing.
+
+December 18 source verification on Windows, with private synthetic stimuli
+and null output, used the integration checkout and a 960 × 600 decorated
+presentation window. Results do not qualify installed fullscreen acquisition,
+a second physical monitor, photodiode timing or EEG hardware.
+
+- The prior 257 and 259 pixel square charts lost a row. The new 256, 257,
+  258, 259 and 516 square charts matched their original pixels exactly.
+  Downsampling 1,024, 2,048 and 3,840 square charts to 258 produced zero
+  channel error against the single-pass reference. The strongest spurious
+  component on a 272-cycle strip fell from 69.4–86.6 pixel levels to 0.044.
+  A 960-pixel dynamic width produced 129 instead of the calibrated 258 at
+  1,920 pixels. No Windows scaling setting was changed.
+- Six 60 Hz continuous and sinusoidal runs on a GTX 1660 Ti completed
+  720 frames and 30 scheduled null markers. Median interval was 16.66 ms,
+  p99 16.85 ms, maximum 17.79 ms, zero above 25 ms. Instrumentation found
+  zero opens, resizes, image assignments or texture creation for stimuli
+  after preparation. Fast preparation took 113–307 ms. Adding 150 ms to
+  each of six first reads produced 1.02 and 1.22 s preparation intervals
+  and one wait message each. A failed final read released partially created
+  resources before any marker.
+- 48 preview cases at 100%, 125%, 150% and 200% matched the native Qt
+  reference at four measured frequencies. Visible Review checks at 1120 × 820
+  and 1360 × 900 in light and dark fit the source, target and enlargement
+  guidance. The 390 × 114 launch dialog stayed open at full progress and
+  stopped showing its rail before presentation.
+- Windows reproduction starts at Setup → Image Size and Review → Settings
+  summary. Compare a large source and a small source with the same visual
+  angle, then launch in Test Mode. Confirm the participant sees only the
+  static preparation message on a deliberately slow batch, followed by the
+  full configured fixation. Inspect the per-run preparation grids and duration.
+
+Two additional real windowed PsychoPy probes delayed only the first read by
+680 ms. Front-buffer captures on black and white showed only “Preparing the
+next condition..” once per run. Both completed 120 frames with five scheduled
+null markers each (maximum interval 18.46 ms). Across the eight successful
+runs there were 960 measured intervals and 40 matched marker positions.
+These diagnostics used the process-local event keyboard and disabled strict
+aborts. They do not establish physical key or trigger latency.
+
+Repository precommit passed 7,478 tests and 24 subtests with 43 platform
+or permission skips. Keeping the previous seeded plan hashes and testing
+only the new field separately proved the remainder of the serialized plans
+unchanged. Combined GUI checks initially stalled during deferred window
+deletion and exposed an idle worker crossing test lifecycle boundaries.
+Launch tests now join their synthetic presentation thread before releasing
+the window. The final combined selection passed 226 visible Qt tests
+with two collection warnings for imported Test Mode UI classes. The final
+focused GUI tier passed 214 tests. Ruff, Windows type checks, verification
+configuration (15 scopes) and whitespace checks passed.
+
+## Phase 7 follow-up · Display timing diagnostics
+
+- [x] Measure a short neutral fullscreen sample on demand on the chosen Windows
+  output. Compare driver swap evidence, variable refresh indicators and frame
+  delivery. Keep launch, research exports and participant timing unchanged.
+- [x] Extend the Diagnostics menu using Studio's existing desktop controls.
+  Present actionable results with a voluntary local summary and interval CSV.
+- [x] Check deterministic timing and failure cases, native worker cleanup, visible
+  light and dark layouts, CSV round trips and the shared verification tier.
+  Separate source observations from physical lab acceptance.
+
+The [Windows dialog](../../GUI_WORKFLOW.md#display-timing-diagnostics) uses
+the existing presentation thread. The [measurement rules](../../RUNTIME_EXECUTION.md#display-timing-diagnostics)
+separate configured settings from observed flip timing. The selected monitor,
+mode and framebuffer are checked on both sides of the sample. Cancel, failure
+and selection changes invalidate pending results. The optional CSV contains
+no study or participant fields.
+
+### Source verification
+
+- Focused verification passed 214 GUI, 730 engine and 1,332 runtime tests.
+  Five runtime symlink cases were skipped. The targeted timing, display,
+  driver and worker routing selection passed 167 tests.
+- The visible Windows Qt selection passed 108 tests. Inspected light and dark
+  dialogs at 620 × 460 and 680 × 500 with 100%, 125% and 150% process scaling.
+  The longer warning initially grew by three logical pixels at higher scales.
+  The final size checks held across all 48 state, size, scale and theme combinations.
+- A real Qt worker exercise with synthetic flip data made 20 checks, canceled
+  four, exported 16 and refreshed the display list three times. The first run
+  retained 20 closed progress dialogs. Releasing them after worker completion
+  reduced that to zero. One presentation thread was reused and drained.
+- Fifteen synthetic modes from 24 to 600 Hz covered 300 samples with 210,240
+  intervals. Independent reference calculations checked jitter, effective rate,
+  signed drift, short and late counts and estimated misses. Thirty CSV round trips
+  retained the expected interval counts, final indices and missed refreshes.
+- A neutral 960 × 600 decorated PsychoPy window on the 1920 × 1080 Windows
+  output measured 59.971 Hz over 240 intervals after 30 warm-up flips. Interval
+  SD was 0.304 ms and final drift was +1.916 ms, with no short or late intervals.
+  VSync was requested and the windowed WGL interval was zero. Windows reported
+  DRR off. The NVIDIA driver permitted Adaptive Sync. These observations do not
+  establish active VRR or fullscreen performance. AMD responses were simulated.
+- The first shared suite overlapped the worker cleanup edit. Updating the
+  simulated Qt dialog's deletion lifecycle fixed 15 routing failures. An updater
+  packaging subprocess also timed out under concurrent load and passed alone
+  in 0.53 seconds with the original 20-second watchdog. The final isolated
+  repo precommit tier passed 7,539 tests and 24 subtests with 43 skips. Ruff,
+  Windows type checks, the Darwin adapter type pass, documentation hygiene
+  and the 15-scope verification configuration passed.
+
+### Lab acceptance
+
+Run the actual Windows fullscreen check on each acquisition output. Repeat
+with a known adaptive-sync setting and verify display selection after a reconnect.
+Compare a loaded condition against photodiode and EEG evidence separately.
+Installed fullscreen, active VRR, AMD hardware, multi-monitor switching and
+physical onset remain open.
+
+### Files in this change
+
+- The engine uses `src/fpvs_studio/engines/display_probe.py`.
+- Under `src/fpvs_studio/runtime/` the files are `display_diagnostics.py`,
+  `windows_adaptive_sync.py` and `windows_display.py`.
+- Under `src/fpvs_studio/gui/` the files are `display_timing_dialog.py`,
+  `main_window.py` and `workers.py`.
+- Under `tests/gui/` the files are `test_display_timing_dialog.py`,
+  `test_update_dialog.py` and `test_workers.py`. The visible suite uses
+  `tests/qt_test_files.txt`.
+- Under `tests/unit/` the files are `test_display_diagnostics.py`,
+  `test_windows_adaptive_sync.py`, `test_runtime_display_refresh.py` and
+  `test_persistent_worker_routing.py`.
+- Under `docs/` the files are `ENGINE_INTERFACE.md`, `GUI_WORKFLOW.md`,
+  `RUNTIME_EXECUTION.md`, `agent/agent-index.md` and this roadmap.
+
+### Experimental Studio 4 and Toolbox evidence review
+
+- [x] Generate serial and Unicorn exports and two-stop continuation rosters
+  with both result retention modes. Compare the real reader and reopened
+  selection with the emitted schedule, then vary one receipt field at a time.
+- [x] Check completed handoffs before publication against their own captured
+  identities, frame limits and attempted markers. Preserve omitted historical
+  fields, inspection of incomplete visits and valid pre-stream starts.
+- [x] Exercise the recent image/display paths and rerun focused and repository
+  verification. Record synthetic results separately from physical qualification.
+
+Two revision imports on each recorder path preserved three matched visits
+and one interrupted exception. Reapplying each export preserved the saved
+Toolbox project. Both apps now check frame evidence against the captured
+plan wherever they hold it. Raw sender evidence remains available for review.
+
+Synthetic display checks covered 352 traces and 196,944 intervals, including
+fractional rates and offsets up to seven days. The unsigned grayscale ramp
+matched all 65,536 input levels and eight transparency keys after conversion.
+The reference hash stayed identical for 56 ordinary image paths. Newly
+generated variants matched their 8-bit references, and historical variants
+were restored byte for byte. See [rendering](../../ENGINE_INTERFACE.md),
+[handoff](../../PROJECT_CONFIG.md) and [diagnostics](../../RUNTIME_EXECUTION.md#display-timing-diagnostics).
+
+An 80-run synthetic preload check used a 120-second plan at 60 Hz and
+100 base plus 25 oddball images. All 125 file opens preceded the first
+simulated draw on every pass. Equivalent 8-bit and mixed-depth images
+produced the same pixels. No file readers remained active after preparation.
+
+Local Windows source checks passed for engines (735), preprocessing (135),
+project I/O (1,086), runtime (1,332) and the visible timing dialog (7).
+Repository precommit passed 7,597 tests and 24 subtests with 43 skips.
+The focused counts overlap precommit. A physical monitor, GPU presentation,
+EEG loopback and the installed build still need separate qualification.
+
+## 8. Follow-up requests after the integration review
+
+December 19, 2026. Keep the release decision open. The latest visual
+comparison led to **8A and the 8B revision** below. The edit lock and
+two-digit emotion coding remain proposals.
+
+### 8B. Gaussian backgrounds (superseded preview)
+
+Historical checks follow. New studies use the image apertures described
+below. The earlier controls have been removed.
+
+- [x] Offer a stationary Gaussian noise field, a smooth central Gaussian
+  gradient and a uniform gray that changes between image presentations.
+  Keep solid colors as the default and preserve existing projects.
+- [x] Connect Setup, Review, saved projects, compiled plans and playback.
+  Define the sampling unit and seed independently of image order and fixation.
+- [x] Prepare resources before the stream. Check both image display modes,
+  exact event timing and repeatability. Leave other screens unchanged.
+- [x] Verify visible layouts, old plan parity, performance and the precommit
+  suite. Separate simulated checks from physical lab qualification.
+
+**December 19 source verification** · Studio 4.0 integration, Python 3.11,
+Windows. [How to configure it](../../GUI_WORKFLOW.md) and
+[sampling rules](../../RUNSPEC.md#optional-image-backgrounds).
+
+- The earlier preview offered **Image background** with three experimental
+  fields. They also worked with Continuous Display. Varying gray used the
+  image index, holding through the blank half or fade. Static noise reproduced
+  at the same drawable size. New conditions kept the solid default.
+- Seven before/after fingerprints matched for a solid-color session and six
+  individual compilations. Image order, fixation events and trigger frames
+  remained identical. The default explicit detection design produced 360
+  gray levels for 40 trials of nine images in both requested modes.
+- A synthetic 120 s stream at 60 Hz with 100 base and 25 oddball files
+  retained 7,200 frames and 145 scheduled markers. One additional primed
+  texture covers each condition, independent of image count. At 1920×1080
+  the readiness model adds 10.55 MiB of texture storage for either static
+  field. Varying gray uses one 2×2 white texture and frozen levels. These
+  values are estimates. Median CPU generation times over seven 3840×2160
+  samples were 27 ms for default grain, 161 ms for 1 px grain and 40 ms
+  for the gradient. These preparation timings exclude GPU upload and flips.
+- Windowed PsychoPy back-buffer reads checked six combinations at 384×240
+  and 385×241, 50 frames each (600 total). Exposed backgrounds matched
+  expected RGB exactly, including blank frames and zero contrast. The odd
+  grid check also verified center blending and the black and white limits.
+  These checks measured pixels, without presenting a flickering stream.
+- With disposable projects and the Windows Qt platform at 100% scaling,
+  checked light and dark themes, 1120×820 Setup, the 900×600 appearance
+  preview and the three background dialogs (420×392 to 420×524). Compared
+  three conditions across Display & Session, Review flow and summary.
+  Corrected truncated flow details and verified the full labels. Cancel,
+  switching to words and save/reopen passed. Focused visible checks
+  covered 12 existing layout cases and nine dialog, flow and setup cases.
+- Toolbox experimental/main imported a synthetic setup and two completed
+  exports (memory-only serial and Unicorn UDP simulations). Each completed
+  export represented all six combinations with 258 scheduled marker attempts,
+  six distinct condition codes and oddball 55. No Toolbox changes required.
+- Focused passes · compiler 857, preprocessing 135, engine 745, GUI 214,
+  project I/O 1,086 with four Windows link skips. Repository
+  precommit passed 7,635 tests and 24 subtests with 43 skips.
+  Counts overlap. The final Review-only change passed the GUI tier, visible
+  flow checks, Ruff and Windows mypy.
+
+**Lab checks** · Rebuild the preview before testing installed fullscreen timing.
+Check fixation visibility, background luminance on the intended display and
+whether changing the whole screen once per image contributes to the signal.
+Use the recorder and photodiode for physical marker and onset measurements.
+
+### 8A and 8B revision · Contrast preview and image apertures
+
+The researcher chose the two image masks from the visual comparison. This
+supersedes the three experimental background choices above for new setups.
+Keep saved studies reproducible, including those with a previous field.
+
+- [x] Freeze Gaussian width or a full-contrast radius and soft-edge width
+  per condition. Keep the original image, timing, triggers and fixation intact.
+- [x] Apply a circular alpha mask once during image preparation. Share the
+  math with a static Setup preview and expose settings in Review.
+- [x] Compare default fingerprints, exercise saved studies, rendering, visible
+  Qt layouts and downstream import, then record verification and lab limits.
+
+**December 19 source verification** · Studio 4.0 integration on Windows,
+Python 3.11. See [the workflow](../../GUI_WORKFLOW.md) and
+[the frozen mask definition](../../RUNSPEC.md#image-apertures).
+
+- In Setup → Conditions → Image aperture, Gaussian starts at σ 17%.
+  Soft edge starts at full contrast through radius 22%, then σ 9%. Values
+  are percentages of the shorter rendered image side. None is the default.
+  Static comparisons use the study color, black, dark gray or neutral gray.
+  Display & Session still owns playback color. Masking Apply checks for an
+  active effect before changing the document or importing assets.
+- The seven compiler fingerprints from the unchanged study matched. Two
+  pre-aperture synthetic projects retained identical JSON data and all 12
+  conditions recompiled. Their completed configs retained all three retired
+  field types. Per-condition settings survive project import, frozen run
+  and session serialization. Two stops and two restarts preserved the
+  remaining randomized entries, aperture values, tasks and 58/59 sequence
+  with both full and compact logs.
+- The 120 s, 60 Hz fixture with 100 base and 25 oddball images kept 125
+  prepared textures, 7,200 frames and 145 markers. Median CPU preparation
+  with simulated upload was 116 ms without an aperture, 127 ms for Gaussian
+  and 128 ms for Soft edge across five measured runs. Mask generation and
+  alpha multiplication occur during preload. These times exclude GPU upload.
+- Compared every pixel of 2,200 PsychoPy back-buffer frames against the
+  analytic blend. The 385×241 and 640×360 windows covered square, landscape
+  and portrait images in grayscale, RGB and RGBA, both apertures, all three
+  timing modes and three gray levels. A 640×480 check used a synthetic
+  1,254 px face at 342 px with four background colors, including a custom
+  color. Maximum absolute channel error was under 1.3 on the 0–255 scale.
+  Blank frames and the full-contrast center at peak for Soft edge matched
+  exactly. The checks used a neutral window without timed onscreen playback.
+- Visible Qt passed 129 tests across Conditions, presentation, Display and
+  Review. Inspected the 1120×820 minimum/default setup, base and oddball
+  samples, settings summary and flow in light and dark themes. At process
+  scale 125%, checked reduced-height 1120×782 and 1120×801 layouts, custom
+  color, slider limits and no clipping. Six open/close cycles retained zero
+  dialogs after correcting preview disposal. The masking conflict, visible
+  instruction and successful retry passed in both themes.
+- Completed exports with serial and Unicorn UDP recording simulations had
+  258 planned events each. Experimental Toolbox read all six condition codes
+  and oddball 55 from both. No Toolbox changes were needed.
+- Focused passes included compiler 857, preprocessing 135, engine 751,
+  project I/O 1,086 with four Windows link skips, and GUI 214. A final
+  682-test selection covered image preparation, graphics readiness, modifier
+  conflicts, explanations and engine behavior. The final repository precommit
+  passed 7,677 tests and 24 subtests with 43 skips. Counts overlap.
+
+**Lab checks** · Rebuild the preview before installed tests. Pick the
+aperture using the study images and lab display. Check visibility of the
+eyes, mouth and fixation cue. Measure luminance, fullscreen onsets and EEG
+markers with the lab equipment before collection.

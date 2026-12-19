@@ -56,8 +56,9 @@ class _Object:
         self.deleted = True
 
 
-class _Dialog:
+class _Dialog(_Object):
     def __init__(self, *_args):
+        super().__init__()
         self.closed = False
 
     def setWindowTitle(self, _value):  # noqa: N802
@@ -182,6 +183,7 @@ def test_overlapping_presentations_keep_results_and_completion_separate(
         assert second.outcomes == []
         assert second.completions == []
         assert not second.progress_dialog.closed
+        assert not second.progress_dialog.deleted
     harness.run_one()
     harness.drain_gui()
 
@@ -195,6 +197,7 @@ def test_overlapping_presentations_keep_results_and_completion_separate(
     for task in (first, second):
         assert task.completions == ["finished"]
         assert task.progress_dialog.closed
+        assert task.progress_dialog.deleted
         assert task.deleted
 
 
@@ -234,6 +237,7 @@ def test_shutdown_finishes_queued_work_without_interrupting_running_presentation
         assert task.outcomes == []
         assert task.completions == ["finished"]
         assert task.progress_dialog.closed
+        assert task.progress_dialog.deleted
         assert task.deleted
     assert harness.lifecycle.shutdown_started.slots == []
 

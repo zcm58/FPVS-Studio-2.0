@@ -1098,6 +1098,7 @@ class RunPage(QWidget):
             dialog_factory=_compat_progress_dialog,
             window_title="FPVS Studio",
             persistent_thread=True,
+            image_progress=self._document.image_preparation_progress,
         )
         self._active_launch_task = task
         self._update_launch_buttons()

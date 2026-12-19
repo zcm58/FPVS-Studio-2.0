@@ -1070,6 +1070,22 @@ def validate_project(
                 )
         )
         masking = condition_masking(project, condition)
+        source = stimulus_sets.get(condition.base_stimulus_set_id)
+        aperture = condition.presentation.aperture
+        if (aperture or condition.presentation.gaussian_background) and (
+            masking is not None or condition.masking_catch
+            or condition.attentional_blink is not None
+            or (source is not None and source.modality != StimulusModality.IMAGE)
+        ):
+            field = "aperture" if aperture else "gaussian_background"
+            effect = "an aperture" if aperture else "a Gaussian background"
+            issues.append(ValidationIssue(
+                location=f"conditions.{condition.condition_id}.presentation.{field}",
+                message=(
+                    f"Choose an image condition without attentional blink or masking "
+                    f"to use {effect} in '{condition.name}'."
+                ),
+            ))
         if masking is not None:
             from fpvs_studio.core.compiler_masking import validate_masking_settings
 

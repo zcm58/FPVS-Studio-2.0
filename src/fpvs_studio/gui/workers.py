@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from threading import Event
 
-from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
-from PySide6.QtWidgets import QProgressDialog, QWidget
+from PySide6.QtCore import QObject, Qt, QThread, Signal, SignalInstance, Slot
+from PySide6.QtWidgets import QLabel, QProgressDialog, QWidget
 from shiboken6 import isValid
 
+from fpvs_studio.gui.components import apply_dialog_theme, mark_text_role
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.update_progress import UpdateProgressBar
 from fpvs_studio.support.diagnostics import record_internal_error
@@ -138,6 +139,23 @@ def _presentation_thread_finished() -> None:
     _persistent_worker = None
 
 
+def _configure_presentation_dialog(
+    dialog: QProgressDialog, bar: UpdateProgressBar, message: str,
+) -> None:
+    dialog.setAutoReset(False)
+    dialog.setAutoClose(False)
+    label = QLabel(message, dialog)
+    label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    mark_text_role(label, "body")
+    dialog.setLabel(label)
+    dialog.setMinimumSize(390, 114)
+    apply_dialog_theme(dialog)
+    bar.setTextVisible(False)
+    # No animated busy indicator behind a timed participant stream.
+    dialog.setRange(0, 1)
+    bar.hide()
+
+
 class ProgressTask(QObject):
     """Own progress and a worker; optional cancellation must only signal the worker."""
 
@@ -154,6 +172,7 @@ class ProgressTask(QObject):
         dialog_factory: ProgressDialogFactory = QProgressDialog,
         window_title: str | None = None,
         persistent_thread: bool = False,
+        image_progress: SignalInstance | None = None,
         cancel_callback: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(update_lifecycle())
@@ -172,6 +191,35 @@ class ProgressTask(QObject):
         self._persistent_worker: PersistentThreadTaskWorker | None = None
         self._persistent_request: _PresentationRequest | None = None
         self._dialog: QProgressDialog | None = None
+        self._bar: UpdateProgressBar | None = None
+        self._image_progress = image_progress
+
+    @Slot(int, int, object)
+    def show_image_progress(self, index: int, total: int, progress: object) -> None:
+        """Update the existing launch surface without activation or modal event pumping."""
+        from fpvs_studio.engines.psychopy_preload import PreparationProgress
+
+        dialog, bar = self._dialog, self._bar
+        if (not self._persistent_thread or not self._owner_alive or dialog is None
+                or bar is None or not isValid(dialog) or not isValid(bar)
+                or not isinstance(progress, PreparationProgress)):
+            return
+        if progress.phase == "images":
+            heading = f"Condition {index} of {total}" if index else "Preparing condition"
+            bar.setRange(0, max(1, progress.total))
+            bar.setValue(progress.prepared)
+            bar.show()
+            dialog.setLabelText(
+                f'<h3 style="margin-top: 12px; margin-bottom: 14px">{heading}</h3>'
+                '<table width="100%" cellspacing="0" cellpadding="0"><tr>'
+                '<td>Preparing images</td><td align="right">'
+                f"<b>{progress.prepared} of {progress.total}</b></td></tr></table>"
+            )
+        else:
+            bar.hide()
+            dialog.setLabelText(
+                "Checking the display" if progress.phase == "checks" else "Presentation in progress"
+            )
 
     def start(self) -> None:
         dialog = self._dialog_factory(
@@ -179,8 +227,15 @@ class ProgressTask(QObject):
             0, 0, self._parent_widget,
         )
         if isinstance(dialog, QProgressDialog):
-            dialog.setBar(UpdateProgressBar(dialog))
-            dialog.setRange(0, 0)
+            self._bar = UpdateProgressBar(dialog)
+            dialog.setBar(self._bar)
+            if self._image_progress is not None:
+                _configure_presentation_dialog(dialog, self._bar, self._label)
+                self._image_progress.connect(
+                    self.show_image_progress, Qt.ConnectionType.QueuedConnection,
+                )
+            else:
+                dialog.setRange(0, 0)
         if self._window_title is not None:
             dialog.setWindowTitle(self._window_title)
         if self._cancel_callback is None:
@@ -253,6 +308,9 @@ class ProgressTask(QObject):
             if self._cancel_callback is not None:
                 self._dialog.canceled.disconnect(self._cancel_pending_presentation)
             self._dialog.close()
+            if isinstance(self._dialog, QProgressDialog):
+                # Repeated checks can share an owner for the whole Studio session.
+                self._dialog.deleteLater()
 
     @Slot(object, object)
     def _handle_persistent_succeeded(self, request: object, result: object) -> None:

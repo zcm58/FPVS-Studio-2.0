@@ -343,7 +343,7 @@ def _ensure_derivative(
         )
         return existing_derivative
 
-    _generate_variant(variant, source_path, destination_path, seed)
+    conversion = _generate_variant(variant, source_path, destination_path, seed)
     if variant == StimulusVariant.PHASE_SCRAMBLED:
         parameters = {"policy": PHASE_SCRAMBLE_POLICY}
         deterministic_policy = PHASE_SCRAMBLE_POLICY
@@ -351,6 +351,9 @@ def _ensure_derivative(
         parameters = {}
         deterministic_policy = "deterministic-transform-v1"
         seed = None
+
+    if conversion:
+        parameters["source_conversion"] = conversion
 
     return DerivedImageRecord(
         variant=variant,
@@ -383,7 +386,12 @@ def _restore_recorded_png(
             if canonical.is_file():
                 shutil.copyfile(canonical, candidate)
             else:
-                _generate_variant(record.variant, source, candidate, seed)
+                conversion = _generate_variant(record.variant, source, candidate, seed)
+                if (conversion and "source_conversion" not in record.parameters
+                        and file_sha256(candidate) != expected):
+                    # Only retry a missing, historically clipped 16-bit derivative.
+                    # Neither attempt can be published without the recorded hash.
+                    _generate_variant(record.variant, source, candidate, seed, legacy_gray16=True)
             if file_sha256(candidate) != expected:
                 raise ValueError(
                     "Stimulus checksum differs from the manifest. Restore the original PNG "
@@ -410,15 +418,16 @@ def _restore_recorded_png(
 
 def _generate_variant(
     variant: StimulusVariant, source: Path, destination: Path, seed: int | None,
-) -> None:
+    *, legacy_gray16: bool = False,
+) -> str | None:
     generator = _variant_generator(variant)
+    options = {"legacy_gray16": True} if legacy_gray16 else {}
     if variant == StimulusVariant.PHASE_SCRAMBLED:
-        generator(source, destination, seed=seed)
-    else:
-        generator(source, destination)
+        return generator(source, destination, seed=seed, **options)
+    return generator(source, destination, **options)
 
 
-def _variant_generator(variant: StimulusVariant) -> Callable[..., None]:
+def _variant_generator(variant: StimulusVariant) -> Callable[..., str | None]:
     """Return the generator callable for a derived variant."""
 
     if variant == StimulusVariant.GRAYSCALE:

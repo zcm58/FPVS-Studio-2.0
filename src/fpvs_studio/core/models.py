@@ -444,6 +444,67 @@ class ProjectPresentationSettings(FPVSBaseModel):
         return normalized
 
 
+class _GaussianField(FPVSBaseModel):
+    model_config = ConfigDict(frozen=True)
+    algorithm: Literal["gaussian_v1"] = "gaussian_v1"
+
+
+class _SampledGray(_GaussianField):
+    mean: StrictInt = Field(default=128, ge=0, le=255)
+    standard_deviation: StrictInt = Field(default=40, ge=1, le=128)
+    seed: StrictInt = Field(default=77, ge=0, lt=2**31)
+
+
+class GaussianNoise(_SampledGray):
+    """One fixed field of normally distributed gray values."""
+
+    kind: Literal["noise"] = "noise"
+    grain_px: StrictInt = Field(default=4, ge=1, le=64)
+
+
+class GaussianGradient(_GaussianField):
+    """White at the center with a circular falloff toward black."""
+
+    kind: Literal["gradient"] = "gradient"
+    sigma_percent: StrictInt = Field(default=20, ge=1, le=100)
+
+
+class GaussianGray(_SampledGray):
+    """One normally distributed uniform gray level per image cycle."""
+
+    kind: Literal["varying_gray"] = "varying_gray"
+
+
+GaussianBackground = Annotated[
+    GaussianNoise | GaussianGradient | GaussianGray, Field(discriminator="kind"),
+]
+
+
+class _ImageAperture(FPVSBaseModel):
+    """Distances are percentages of the shorter rendered image dimension."""
+
+    model_config = ConfigDict(frozen=True)
+    algorithm: Literal["aperture_v1"] = "aperture_v1"
+
+
+class GaussianAperture(_ImageAperture):
+    """Contrast tapers from the image center."""
+
+    kind: Literal["gaussian"] = "gaussian"
+    sigma_percent: StrictInt = Field(default=17, ge=1, le=50)
+
+
+class SoftEdgeAperture(_ImageAperture):
+    """Full contrast through the specified radius, then a Gaussian taper."""
+
+    kind: Literal["soft_edge"] = "soft_edge"
+    inner_radius_percent: StrictInt = Field(default=22, ge=1, le=49)
+    sigma_percent: StrictInt = Field(default=9, ge=1, le=50)
+
+
+ImageAperture = Annotated[GaussianAperture | SoftEdgeAperture, Field(discriminator="kind")]
+
+
 class ConditionPresentationSettings(FPVSBaseModel):
     """Condition-wide and role-specific presentation overrides."""
 
@@ -451,6 +512,23 @@ class ConditionPresentationSettings(FPVSBaseModel):
     base: StimulusPresentationOverride = Field(default_factory=StimulusPresentationOverride)
     oddball: StimulusPresentationOverride = Field(default_factory=StimulusPresentationOverride)
     pre_stream_fixation_seconds: float | None = Field(default=None, ge=0)
+    aperture: ImageAperture | None = None
+    gaussian_background: GaussianBackground | None = None
+
+    @model_validator(mode="after")
+    def validate_aperture(self) -> ConditionPresentationSettings:
+        if self.aperture and self.gaussian_background:
+            raise ValueError("Remove the saved Gaussian background before applying an aperture.")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize_settings(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.aperture is None:
+            data.pop("aperture", None)
+        if self.gaussian_background is None:
+            data.pop("gaussian_background", None)
+        return data
 
     @field_validator("pre_stream_fixation_seconds")
     @classmethod

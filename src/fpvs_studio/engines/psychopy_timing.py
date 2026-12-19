@@ -12,6 +12,9 @@ from fpvs_studio.core.execution import FrameIntervalRecord, PlaybackCadence
 from fpvs_studio.core.run_spec import RunSpec
 
 WARMUP_SETTLE_FRAMES = 30
+# Keep the existing compositor settling allowance, then observe six stable intervals.
+# An authored lead-in is a separate minimum and always runs in full.
+DEFAULT_WARMUP_FRAMES = WARMUP_SETTLE_FRAMES + 6
 
 
 def measure_window_refresh_hz(window: Any) -> float:
@@ -67,9 +70,11 @@ def timing_config_for_run(
         if isinstance(raw_multiplier, (int, float)) and raw_multiplier > 1.0
         else 1.5
     )
-    raw_warmup_frames = runtime_options.get("timing_warmup_frames", 240)
+    raw_warmup_frames = runtime_options.get("timing_warmup_frames", DEFAULT_WARMUP_FRAMES)
     warmup_frames = (
-        raw_warmup_frames if isinstance(raw_warmup_frames, int) and raw_warmup_frames >= 0 else 240
+        raw_warmup_frames
+        if isinstance(raw_warmup_frames, int) and raw_warmup_frames >= 0
+        else DEFAULT_WARMUP_FRAMES
     )
     return TimingConfig(
         strict_timing=strict_timing,

@@ -36,8 +36,12 @@ from fpvs_studio.core.enums import (
     StimulusModality,
     StimulusVariant,
 )
+from fpvs_studio.core.models import GaussianAperture, GaussianGray, SoftEdgeAperture
 from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.document import ProjectDocument
+from fpvs_studio.gui.image_aperture_dialog import ImageApertureDialog
+from fpvs_studio.gui.presentation_settings_dialog import PresentationSettingsDialog
+from fpvs_studio.gui.review_flow_model import build_flow
 
 
 @pytest.fixture
@@ -701,6 +705,127 @@ def test_setup_wizard_condition_timing_template_updates_selected_condition_only(
     assert first_condition.duty_cycle_mode == DutyCycleMode.CONTINUOUS
     assert second_condition.duty_cycle_mode == DutyCycleMode.BLANK_50
     assert "50% Blank" in step.condition_list.currentItem().text()
+
+
+@pytest.mark.parametrize("theme_mode", ["light", "dark"])
+def test_image_aperture_controls_and_review(
+    qtbot, controller, tmp_path, monkeypatch, theme_mode, _restore_native_theme,
+) -> None:
+    controller.set_theme_mode(theme_mode)
+    _, window = _open_created_project(controller, qtbot, tmp_path, "Image apertures")
+    window.show_setup_wizard(step_key="conditions")
+    window.resize(1120, 820)
+    guide = window.setup_wizard_page
+    step = guide.condition_setup_step
+    document = window.document
+    assert not step.aperture_button.isVisible()
+    qtbot.mouseClick(step.add_condition_button, Qt.MouseButton.LeftButton)
+    key = step.selected_condition_id()
+    assert key and step.aperture_button.isVisible()
+    assert "None" in step.aperture_button.text()
+    accept = True
+
+    def edit(dialog):
+        dialog.show()
+        assert [dialog.kind.itemData(i) for i in range(dialog.kind.count())] == [
+            "none", "gaussian", "soft_edge",
+        ]
+        for kind, field in (("gaussian", dialog.width_control), ("soft_edge", dialog.fade)):
+            dialog.kind.setCurrentIndex(dialog.kind.findData(kind))
+            QApplication.processEvents()
+            assert field.isVisible()
+            assert dialog.radius.isVisible() == (kind == "soft_edge")
+            assert not dialog.preview.grab().isNull()
+            assert dialog.hint.heightForWidth(dialog.hint.width()) <= dialog.hint.height()
+            _assert_visible_children_within_parent(dialog)
+        dialog.kind.setCurrentIndex(dialog.kind.findData(requested.kind))
+        dialog.width_control.slider.setValue(33)
+        dialog.radius.spin.setValue(27)
+        dialog.fade.spin.setValue(8)
+        QApplication.processEvents()
+        assert dialog.width_control.spin.value() == 33
+        assert dialog.radius.slider.value() == 27
+        assert dialog.edge_note.isVisible() == (requested.kind == "gaussian")
+        assert dialog.preview._aperture == requested
+        assert dialog.sample.count() == 2
+        dialog.sample.setCurrentIndex(1)
+        original = dialog.selection()
+        assert dialog.background.count() == 3
+        for index in range(dialog.background.count()):
+            dialog.background.setCurrentIndex(index)
+            assert dialog.background_note.isVisible() == (index != 0)
+            assert dialog.preview._background.name() == dialog.background.currentData().lower()
+            assert dialog.selection() == original
+        if dialog.contrast.isVisible():
+            dialog.contrast.slider.setValue(24)
+            assert dialog.preview._opacity == 0.24
+        if dialog.blank.isVisible():
+            dialog.blank.setChecked(True)
+            assert dialog.preview._opacity == 0
+        button = QDialogButtonBox.StandardButton
+        qtbot.mouseClick(
+            dialog.buttons.button(button.Ok if accept else button.Cancel),
+            Qt.MouseButton.LeftButton,
+        )
+        return dialog.result()
+
+    monkeypatch.setattr(ImageApertureDialog, "exec", edit)
+    for requested, name in (
+        (GaussianAperture(sigma_percent=33), "Gaussian"),
+        (SoftEdgeAperture(inner_radius_percent=27, sigma_percent=8), "Soft edge"),
+    ):
+        qtbot.mouseClick(step.aperture_button, Qt.MouseButton.LeftButton)
+        qtbot.waitUntil(lambda: not step.findChildren(ImageApertureDialog))
+        for mode in (DutyCycleMode.BLANK_50, DutyCycleMode.SINUSOIDAL):
+            step.timing_template_combo.setCurrentIndex(step.timing_template_combo.findData(mode))
+            QApplication.processEvents()
+            saved = document.get_condition(key)
+            assert saved.duty_cycle_mode == mode
+            assert saved.presentation.aperture == requested
+            assert name in step.aperture_button.text()
+            assert step.aperture_button.width() >= step.aperture_button.sizeHint().width()
+            _assert_visible_children_within_parent(step.inspector)
+            assert ("Display & Session" in step.presentation_mode_help.text()) == (
+                mode == DutyCycleMode.SINUSOIDAL
+            )
+            stream = build_flow(document.project).groups[0].rows[0].stream
+            assert stream.stack_detail
+            assert name in stream.detail and name in stream.tooltip
+            assert f"σ {requested.sigma_percent}%" in stream.tooltip
+            display = next(rows for k, _, rows in guide._review_checklist_sections()
+                           if k == "display")
+            assert name in " ".join(display)
+        document.save()
+        reopened = ProjectDocument.open_existing(document.project_root)
+        assert reopened.get_condition(key).presentation.aperture == requested
+        assert "override" not in guide.runtime_settings_editor.contrast_background_note_label.text()
+        appearance = PresentationSettingsDialog(document, condition_id=key, parent=window)
+        assert appearance._build_condition().aperture == requested
+        appearance.deleteLater()
+
+    accept = False
+    requested = GaussianAperture(sigma_percent=33)
+    qtbot.mouseClick(step.aperture_button, Qt.MouseButton.LeftButton)
+    qtbot.waitUntil(lambda: not step.findChildren(ImageApertureDialog))
+    assert document.get_condition(key).presentation.aperture == SoftEdgeAperture(
+        inner_radius_percent=27, sigma_percent=8,
+    )
+    old = document.get_condition(key).model_copy(deep=True)
+    old.presentation.aperture = None
+    old.presentation.gaussian_background = GaussianGray()
+    legacy = ImageApertureDialog(document, old, parent=window)
+    assert legacy.selection() == old.presentation
+    assert legacy.background.isHidden()
+    legacy.kind.setCurrentIndex(legacy.kind.findData("none"))
+    assert legacy.selection().gaussian_background is None
+    legacy.kind.setCurrentIndex(legacy.kind.findData("gaussian"))
+    assert legacy.selection().aperture == GaussianAperture()
+    assert legacy.selection().gaussian_background is None
+    legacy.deleteLater()
+    step.modality_combo.setCurrentIndex(step.modality_combo.findData(StimulusModality.WORD.value))
+    QApplication.processEvents()
+    assert not step.aperture_button.isVisible()
+    assert document.get_condition(key).presentation.aperture is None
 
 
 def test_setup_wizard_contrast_modulation_is_available_for_images_only(

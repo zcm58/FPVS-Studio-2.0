@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -13,11 +14,12 @@ from PIL import Image
 
 from fpvs_studio.core.display_geometry import visual_angle_width_px
 from fpvs_studio.core.enums import (
-    ImageGeometryMode,
     PresentationUnit,
     StimulusModality,
     StimulusTransform,
 )
+from fpvs_studio.core.image_layout import cover_box, image_layout
+from fpvs_studio.core.models import GaussianGray
 from fpvs_studio.core.paths import resolve_project_relative_path
 from fpvs_studio.core.run_spec import (
     STUDIO_WORD_FONT_NAME,
@@ -29,7 +31,11 @@ from fpvs_studio.core.run_spec import (
     TextPresentationSpec,
     event_presentation,
 )
+from fpvs_studio.engines.graphics_readiness import image_render_key_for_event
+from fpvs_studio.engines.psychopy_preload import ImagePreload
 from fpvs_studio.engines.psychopy_window import drawable_size_px
+from fpvs_studio.preprocessing.gaussian_background import background_image
+from fpvs_studio.preprocessing.image_aperture import aperture_mask, apply_aperture
 
 LOGGER = logging.getLogger(__name__)
 _PSYCHOPY_TEXTURE_ID_ATTRIBUTES = (
@@ -109,6 +115,7 @@ class PreparedConditionResources:
     ) -> None:
         self._stimuli: dict[tuple[object, ...], Any] = {}
         self._prepared_sequence: list[Any] = []
+        self.background_draws: list[Callable[[], None]] = []
         self._fixation_stimuli: list[Any] = list(fixation_stimuli)
         self._delete_pixel_buffer = delete_pixel_buffer
         self._delete_display_list = delete_display_list
@@ -192,6 +199,7 @@ class PreparedConditionResources:
                     )
             self._cleanup_report = cleanup_report
             self._prepared_sequence.clear()
+            self.background_draws.clear()
             self._fixation_stimuli.clear()
             self._gpu_sync = None
             self._gpu_synchronized = False
@@ -272,6 +280,7 @@ def prepare_condition_resources(
     run_spec: RunSpec,
     fixation_stim: Any | None = None,
     fixation_stimuli: Sequence[Any] | None = None,
+    preload: ImagePreload | None = None,
     gpu_sync: Callable[[], None] | None = None,
     delete_pixel_buffer: Callable[[Any], None] | None = None,
     delete_display_list: Callable[[Any], None] | None = None,
@@ -305,11 +314,16 @@ def prepare_condition_resources(
         _populate_prepared_stimuli(
             stimuli=resources._stimuli,
             prepared_sequence=resources._prepared_sequence,
+            preload=preload,
             visual=visual,
             window=window,
             project_root=project_root,
             run_spec=run_spec,
         )
+        if run_spec.display.gaussian_background is not None:
+            _prepare_background(resources, visual, window, run_spec, preload)
+        if preload is not None:
+            preload.checking()
         resources._prime_and_synchronize(
             window=window,
             gpu_sync=resolved_gpu_sync,
@@ -320,6 +334,38 @@ def prepare_condition_resources(
             raise ConditionResourcePreparationError(cleanup_report) from error
         raise
     return resources
+
+
+def _draw_gray(stimulus: Any, contrast: float) -> None:
+    # A white RGB texture with signed contrast c yields (1 + c) / 2.
+    stimulus.contrast = contrast
+    stimulus.draw()
+
+
+def _prepare_background(
+    resources: PreparedConditionResources, visual: Any, window: Any,
+    run_spec: RunSpec, preload: ImagePreload | None,
+) -> None:
+    background = run_spec.display.gaussian_background
+    assert background is not None
+    viewport = drawable_size_px(window)
+    if isinstance(background, GaussianGray):
+        image = Image.new("RGB", (2, 2), "white")
+    else:
+        render = partial(background_image, background, viewport)
+        image = preload.read(render) if preload is not None else render()
+    stimulus = visual.ImageStim(
+        window, image=image, size=viewport, interpolate=False, autoLog=False,
+    )
+    # The same owner primes, synchronizes and releases this extra texture.
+    resources._stimuli[("gaussian_background",)] = stimulus
+    if isinstance(background, GaussianGray):
+        levels = run_spec.display.gray_levels
+        draws = {value: partial(_draw_gray, stimulus, 2 * value / 255 - 1)
+                 for value in set(levels)}
+        resources.background_draws.extend(draws[level] for level in levels)
+    else:
+        resources.background_draws.extend([stimulus.draw] * len(run_spec.stimulus_sequence))
 
 
 def synchronize_gpu() -> None:
@@ -351,11 +397,14 @@ def _populate_prepared_stimuli(
     *,
     stimuli: dict[tuple[object, ...], Any],
     prepared_sequence: list[Any] | None,
+    preload: ImagePreload | None = None,
     visual: Any,
     window: Any,
     project_root: Path,
     run_spec: RunSpec,
 ) -> None:
+    # One mask per output size, released before priming. The textures carry alpha.
+    masks: dict[tuple[int, int], Image.Image] = {}
     for event in run_spec.stimulus_sequence:
         if event.is_blank:
             if prepared_sequence is not None:
@@ -369,7 +418,7 @@ def _populate_prepared_stimuli(
                 window=window,
                 project_root=project_root,
                 run_spec=run_spec,
-                event=event,
+                event=event, preload=preload, masks=masks,
             )
             stimuli[render_key] = stimulus
         if prepared_sequence is not None:
@@ -397,22 +446,10 @@ def _prime_stimuli(
 def stimulus_render_key(event: StimulusEvent, *, run_spec: RunSpec) -> tuple[object, ...]:
     """Return the full immutable identity of one prepared render variant."""
 
-    role_spec = _role_presentation(run_spec, event)
     if event.stimulus_modality == StimulusModality.IMAGE:
-        geometry = role_spec.image_geometry if role_spec is not None else None
-        return (
-            "image",
-            event.image_path,
-            _transform_value(role_spec),
-            geometry.mode.value if geometry is not None else "legacy_natural_aspect",
-            geometry.width_degrees
-            if geometry is not None
-            else run_spec.display.stimulus_width_degrees,
-            geometry.height_degrees if geometry is not None else None,
-            geometry.source_resolution.width_px if geometry is not None else None,
-            geometry.source_resolution.height_px if geometry is not None else None,
-        )
+        return image_render_key_for_event(event, run_spec=run_spec)
 
+    role_spec = _role_presentation(run_spec, event)
     text_spec = role_spec.text if role_spec is not None else None
     return (
         "word",
@@ -436,6 +473,8 @@ def _prepare_stimulus(
     project_root: Path,
     run_spec: RunSpec,
     event: StimulusEvent,
+    preload: ImagePreload | None = None,
+    masks: dict[tuple[int, int], Image.Image] | None = None,
 ) -> Any:
     role_spec = _role_presentation(run_spec, event)
     flip_horiz, flip_vert, orientation = _transform_kwargs(role_spec)
@@ -448,11 +487,23 @@ def _prepare_stimulus(
             window=window,
             display=run_spec.display,
             geometry=role_spec.image_geometry if role_spec is not None else None,
+            preload=preload, masks=masks,
         )
+        # An odd target on an even viewport (or vice versa) would straddle
+        # pixel edges. Resolve ties toward positive coordinates on each axis.
+        alignment: dict[str, Any] = {}
+        if run_spec.display.image_sampling is not None:
+            viewport = drawable_size_px(window)
+            alignment["pos"] = tuple(
+                0.5 * ((axis - extent) % 2)
+                for axis, extent in zip(viewport, stimulus_size, strict=True)
+            )
+            alignment["interpolate"] = False
         return visual.ImageStim(
             window,
             image=image_source,
             size=stimulus_size,
+            **alignment,
             flipHoriz=flip_horiz,
             flipVert=flip_vert,
             ori=orientation,
@@ -507,84 +558,84 @@ def _prepared_image_source_and_size(
     window: Any,
     display: DisplayRunSpec,
     geometry: ImageGeometrySpec | None,
+    preload: ImagePreload | None = None,
+    masks: dict[tuple[int, int], Image.Image] | None = None,
 ) -> tuple[str | Any, tuple[int, int]]:
+    screen_width = _screen_width_px(window=window, display=display)
+
+    def decode() -> tuple[str | Image.Image, tuple[int, int], tuple[int, int]]:
+        image, target, original = _decode_image(absolute_path, display, geometry, screen_width)
+        if display.aperture is not None:
+            if isinstance(image, str):
+                raise ValueError("Image apertures require prepared pixels.")
+            mask = masks.get(target) if masks is not None else None
+            if mask is None:
+                mask = aperture_mask(display.aperture, target)
+                if masks is not None:
+                    masks[target] = mask
+            image = apply_aperture(image, mask)
+        return image, target, original
+
+    pixels, size, source = preload.read(decode) if preload is not None else decode()
+    if preload is not None:
+        preload.prepared(source, size)
+    return pixels, size
+
+
+def _decode_image(
+    absolute_path: Path, display: DisplayRunSpec,
+    geometry: ImageGeometrySpec | None, screen_width: int,
+) -> tuple[str | Image.Image, tuple[int, int], tuple[int, int]]:
     with Image.open(absolute_path, formats=("JPEG", "PNG")) as image:
-        source_width_px, source_height_px = image.size
-
-        if geometry is None:
-            target_width_px = _degrees_to_pixels(
-                geometry_degrees=display.stimulus_width_degrees,
-                window=window,
-                display=display,
-            )
-            target_height_px = max(
-                1,
-                round(target_width_px * (source_height_px / source_width_px)),
-            )
-            return str(absolute_path), (target_width_px, target_height_px)
-
-        expected_resolution = geometry.source_resolution.as_tuple()
-        if image.size != expected_resolution:
-            raise ValueError(
-                f"Image stimulus '{absolute_path}' decoded as "
-                f"{source_width_px}x{source_height_px}, but its compiled source "
-                f"resolution is {expected_resolution[0]}x{expected_resolution[1]}."
-            )
-
-        box_width_px = (
-            _degrees_to_pixels(
-                geometry_degrees=geometry.width_degrees,
-                window=window,
-                display=display,
-            )
-            if geometry.width_degrees is not None
-            else None
-        )
-        box_height_px = (
-            _degrees_to_pixels(
-                geometry_degrees=geometry.height_degrees,
-                window=window,
-                display=display,
-            )
-            if geometry.height_degrees is not None
-            else None
-        )
-
-        if geometry.mode == ImageGeometryMode.NATURAL_ASPECT:
-            if box_width_px is not None:
-                return str(absolute_path), (
-                    box_width_px,
-                    max(1, round(box_width_px * source_height_px / source_width_px)),
+        if geometry is not None:
+            expected = geometry.source_resolution.as_tuple()
+            if image.size != expected:
+                raise ValueError(
+                    f"Image stimulus '{absolute_path}' decoded as "
+                    f"{image.width}x{image.height}, but its compiled source "
+                    f"resolution is {expected[0]}x{expected[1]}."
                 )
-            if box_height_px is None:
-                raise ValueError("Natural Aspect geometry requires width or height.")
-            return str(absolute_path), (
-                max(1, round(box_height_px * source_width_px / source_height_px)),
-                box_height_px,
-            )
+        layout = image_layout(
+            display, geometry, image.size, screen_width,
+        )
+        if display.image_sampling is not None:
+            pixels = prepare_image_pixels(image, layout.size, crop=layout.crop)
+            return pixels, layout.size, image.size
+        if layout.crop is None:
+            return str(absolute_path), layout.size, image.size
+        return _central_cover_crop(
+            image=image, target_width_px=layout.size[0], target_height_px=layout.size[1],
+        ), layout.size, image.size
 
-        if box_width_px is None or box_height_px is None:
-            raise ValueError(f"{geometry.mode.value} image geometry requires width and height.")
 
-        if geometry.mode == ImageGeometryMode.EXACT_BOX:
-            return str(absolute_path), (box_width_px, box_height_px)
+def prepare_image_pixels(
+    image: Image.Image,
+    size: tuple[int, int],
+    *,
+    crop: tuple[int, int, int, int] | None = None,
+) -> Image.Image:
+    """Return detached, display-ready pixels. No temporary files or lazy reads."""
+    # Bound pathological calibration/aspect ratios even in Test Mode, where
+    # the normal GPU/RAM readiness gate can be disabled.
+    if Image.MAX_IMAGE_PIXELS is not None and size[0] * size[1] > Image.MAX_IMAGE_PIXELS:
+        raise ValueError(
+            f"The requested image is {size[0]} × {size[1]} pixels. "
+            "Check the viewing distance, screen width and image geometry."
+        )
+    if image.mode.startswith("I;16"):
+        from fpvs_studio.preprocessing.image_depth import grayscale16_to_8
 
-        if geometry.mode == ImageGeometryMode.CONTAIN:
-            scale = min(box_width_px / source_width_px, box_height_px / source_height_px)
-            return str(absolute_path), (
-                max(1, round(source_width_px * scale)),
-                max(1, round(source_height_px * scale)),
-            )
-
-        if geometry.mode == ImageGeometryMode.COVER:
-            cropped = _central_cover_crop(
-                image=image,
-                target_width_px=box_width_px,
-                target_height_px=box_height_px,
-            )
-            return cropped, (box_width_px, box_height_px)
-
-    raise ValueError(f"Unsupported image geometry mode '{geometry.mode.value}'.")
+        image = grayscale16_to_8(image)
+    # Pillow silently forces nearest sampling on palette and bilevel images.
+    # Preserve luminance inputs and premultiply transparency for filtering.
+    alpha = "A" in image.getbands() or "transparency" in image.info
+    mode = "RGBA" if alpha else "L" if image.mode == "L" else "RGB"
+    pixels = image.convert(mode) if image.mode != mode else image
+    if crop is not None:
+        pixels = pixels.crop(crop)
+    if pixels.size == size:
+        return pixels.copy() if pixels is image else pixels
+    return pixels.resize(size, Image.Resampling.LANCZOS)
 
 
 def _central_cover_crop(
@@ -593,17 +644,7 @@ def _central_cover_crop(
     target_width_px: int,
     target_height_px: int,
 ) -> Image.Image:
-    source_width_px, source_height_px = image.size
-    target_ratio = target_width_px / target_height_px
-    source_ratio = source_width_px / source_height_px
-    if source_ratio > target_ratio:
-        crop_width = max(1, round(source_height_px * target_ratio))
-        left = (source_width_px - crop_width) // 2
-        box = (left, 0, left + crop_width, source_height_px)
-    else:
-        crop_height = max(1, round(source_width_px / target_ratio))
-        top = (source_height_px - crop_height) // 2
-        box = (0, top, source_width_px, top + crop_height)
+    box = cover_box(image.size, (target_width_px, target_height_px))
     cropped = image.crop(box)
     if "A" in image.getbands() or "transparency" in image.info:
         return cropped.convert("RGBA")

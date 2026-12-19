@@ -151,6 +151,12 @@ def test_windows_query_preserves_nominal_and_distinct_signal_rate(monkeypatch, v
     assert mode.fraction_text == "60/1"
     assert mode.hz == 60.0
     assert mode.signal_refresh_hz == pytest.approx(60.020425119435)
+    assert not mode.dynamic_refresh_known
+    flags |= windows._QDC_VIRTUAL_REFRESH_RATE_AWARE
+    path.flags |= windows._DISPLAYCONFIG_PATH_BOOST_REFRESH_RATE
+    active = windows._query_active_display_paths_with_flags(user32, flags)
+    mode = _select_primary_display_mode(r"\\.\DISPLAY1", active)
+    assert mode.dynamic_refresh_known and mode.dynamic_refresh_enabled
 
 
 @pytest.mark.parametrize("case", [

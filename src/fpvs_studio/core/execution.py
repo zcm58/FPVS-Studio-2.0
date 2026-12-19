@@ -5,8 +5,9 @@ and serialization shape, not scoring flow control or presentation behavior."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import (
@@ -218,6 +219,14 @@ class RecordingSnapshot(FPVSBaseModel):
         return payload
 
 
+class ImagePreparationMetadata(FPVSBaseModel):
+    """Condition-local renderer and distinct source/target sizes, in pixels."""
+
+    method: Literal["lanczos_v1"]
+    duration_s: float = Field(ge=0, allow_inf_nan=False)
+    source_to_target_px: list[tuple[int, int, int, int]]
+
+
 class RuntimeMetadata(FPVSBaseModel):
     """Measured runtime/display metadata captured while executing a session."""
 
@@ -259,12 +268,20 @@ class RuntimeMetadata(FPVSBaseModel):
     graphics_memory_usage_bytes: int | None = Field(default=None, ge=0)
     graphics_memory_headroom_bytes: int | None = None
     graphics_system_available_bytes: int | None = Field(default=None, ge=0)
+    image_preparation: ImagePreparationMetadata | None = None
     condition_cache_unique_variant_count: int = Field(default=0, ge=0)
     condition_cache_gpu_synchronized: bool = False
     condition_cache_cleanup_succeeded: bool | None = None
     condition_cache_cleanup_failure_count: int = Field(default=0, ge=0)
     keyboard_backend: str | None = None
     fixation_rt_scoring_source: FixationRtScoringSource | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_runtime(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.image_preparation is None:
+            data.pop("image_preparation", None)
+        return data
 
 
 class FrameIntervalRecord(FPVSBaseModel):
@@ -410,9 +427,9 @@ class FixationTaskSummary(FPVSBaseModel):
 class TriggerRecord(FPVSBaseModel):
     """One attempted trigger emission observed during execution."""
 
-    trigger_index: int = Field(ge=0)
-    frame_index: int = Field(ge=-1)
-    time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    trigger_index: StrictInt = Field(ge=0)
+    frame_index: StrictInt = Field(ge=-1)
+    time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     code: StrictInt = Field(ge=1, le=255)
     label: str
     backend_name: str
@@ -448,10 +465,10 @@ class AcquisitionRunEvidence(FPVSBaseModel):
     condition_id: str
     condition_name: str
     code_map: list[AcquisitionCodeMapEntry] = Field(default_factory=list)
-    planned_event_count: int = Field(ge=0)
+    planned_event_count: StrictInt = Field(ge=0)
     attempted_events: list[TriggerRecord] = Field(default_factory=list)
     state: Literal["not_started", "started", "completed", "aborted", "interrupted"] = "not_started"
-    completed_frames: int | None = Field(default=None, ge=0)
+    completed_frames: StrictInt | None = Field(default=None, ge=0)
     abort_reason: str | None = None
 
 
@@ -517,16 +534,21 @@ class AcquisitionEvidence(FPVSBaseModel):
     def check_trigger_transport(self) -> None:
         """Check recorded transport attempts before exporting their research attribution."""
         expected = self.recording.effective_backend
-        if self.session_markers:
+        if self.session_markers is not None:
             from fpvs_studio.core.trigger_codes import EARLY_STOP_CODE, LINKED_RESTART_CODE
 
             codes = [item.code for item in self.session_markers]
-            if (expected == "null" or any(item.backend_name != expected
-                                          for item in self.session_markers)
+            if (expected == "null" or any(
+                        item.backend_name != expected
+                        or item.attempted_at_utc.utcoffset() != timedelta(0)
+                        for item in self.session_markers
+                    )
                     or codes not in ([EARLY_STOP_CODE], [LINKED_RESTART_CODE],
                                      [LINKED_RESTART_CODE, EARLY_STOP_CODE])
                     or (LINKED_RESTART_CODE in codes
-                        and not (self.session_id or "").startswith("continuation-"))
+                        and not re.fullmatch(
+                            r"continuation-[0-9a-f]{32}-[0-9a-f]{32}", self.session_id or "",
+                        ))
                     or (self.state == "completed" and (
                         EARLY_STOP_CODE in codes or self.session_markers[0].status != "sent"
                     ))):

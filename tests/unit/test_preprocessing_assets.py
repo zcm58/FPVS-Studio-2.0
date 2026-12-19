@@ -13,6 +13,57 @@ from fpvs_studio.preprocessing.importer import materialize_project_assets
 from fpvs_studio.preprocessing.manifest import find_manifest_set, write_stimulus_manifest
 
 
+@pytest.mark.parametrize("variant", [StimulusVariant.GRAYSCALE, StimulusVariant.PHASE_SCRAMBLED])
+def test_unsigned_gray_variants_retain_contrast_and_restore_historical_hashes(
+    sample_project, sample_project_root, variant,
+):
+    from fpvs_studio.preprocessing.controls import generate_phase_scrambled_png
+
+    root = sample_project_root
+    path = root / sample_project.stimulus_sets[0].source_dir / "gray16.png"
+    # Every original sample exceeds 255. Clipping instead of scaling gives a flat stimulus.
+    ramp = bytes(range(16, 240)) + bytes(range(16, 48))
+    Image.frombytes("I;16", (256, 256), b"".join(bytes([x, x]) for x in ramp) * 256).save(path)
+    source = path.read_bytes()
+
+    def materialize():
+        return materialize_project_assets(sample_project, project_root=root, variants=[variant])
+
+    manifest = materialize()
+    asset = next(
+        a for a in manifest.sets[0].assets if a.source.relative_path.endswith("gray16.png")
+    )
+    record, = asset.derivatives
+    output = root / record.relative_path
+
+    def reference(pixels: bytes) -> bytes:
+        ref = root / "expected.png"
+        Image.frombytes("L", (256, 256), pixels).save(ref)
+        if variant == StimulusVariant.PHASE_SCRAMBLED:
+            scrambled = root / "scrambled.png"
+            generate_phase_scrambled_png(ref, scrambled, seed=record.seed)
+            ref = scrambled
+        return ref.read_bytes()
+
+    expected = reference(ramp * 256)
+    assert output.read_bytes() == expected
+    assert record.parameters["source_conversion"] == "gray16-to-8-v1"
+    output.unlink()
+    assert materialize() == manifest
+    assert output.read_bytes() == expected
+
+    # Older studies must still recover exactly their recorded bytes, including the old clip.
+    historical = reference(bytes([255]) * 256 * 256)
+    assert historical != expected
+    del record.parameters["source_conversion"]
+    record.sha256 = sha256(historical).hexdigest()
+    write_stimulus_manifest(root, manifest)
+    output.unlink()
+    assert materialize() == manifest
+    assert output.read_bytes() == historical
+    assert path.read_bytes() == source
+
+
 def test_materialization_reuses_the_imported_derivative_and_its_provenance(
     sample_project, sample_project_root, monkeypatch,
 ) -> None:

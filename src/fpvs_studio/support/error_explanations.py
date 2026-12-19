@@ -42,6 +42,10 @@ def explain_error(
         )
     text = "\n".join([message, details, *(str(cause) for cause in causes)]).lower()
     cause_names = {type(cause).__name__ for cause in causes}
+    if "MaskingApertureConflict" in cause_names:
+        return ErrorExplanation(
+            "In Conditions, set Image aperture to None before adding masking.", "",
+        )
     if title in {"Saved Reports", "Experiment Sharing", "Data Sharing & Comparison"}:
         if "current protocol needs a new registered version" in text:
             return ErrorExplanation(

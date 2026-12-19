@@ -33,6 +33,12 @@ from fpvs_studio.core.task_models import (
     TaskQuestionKind,
     TaskStepKind,
 )
+from fpvs_studio.gui.gaussian_background_dialog import (
+    aperture_name,
+    aperture_summary,
+    background_name,
+    background_summary,
+)
 from fpvs_studio.gui.participant_sequence import CUSTOM, STREAM, SequencePage, sequence
 from fpvs_studio.gui.post_questions_dialog import validate_question_editor_module
 
@@ -50,6 +56,7 @@ class Node:
     page: SequencePage | None = None
     tooltip: str = ""
     pages: tuple[SequencePage, ...] = ()
+    stack_detail: bool = False
 
 
 @dataclass(frozen=True)
@@ -327,7 +334,18 @@ def _row(
             f"\n{recipe.target_trials} of {recipe.trials} trials with an oddball at position "
             f"{recipe.oddball_position}. After every trial: {recipe.question}"
         )
-    stream = Node(name, detail, "wave", "conditions", key, tooltip=tooltip)
+    aperture = condition.presentation.aperture
+    if aperture is not None:
+        detail += f" · {aperture_name(aperture)} aperture"
+        tooltip += f"\n{aperture_summary(aperture)}"
+    background = condition.presentation.gaussian_background
+    if background is not None:
+        detail += f" · {background_name(background)}"
+        tooltip += f"\n{background_summary(background)}"
+    stream = Node(
+        name, detail, "wave", "conditions", key, tooltip=tooltip,
+        stack_detail=background is not None or aperture is not None,
+    )
     return Row(key, tuple(before), stream, tuple(after), not block.variant)
 
 

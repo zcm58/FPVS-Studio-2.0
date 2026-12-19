@@ -1726,6 +1726,8 @@ def _pick_session_runtime_metadata(
             "graphics_system_available_bytes": _minimum_optional_int(
                 item.graphics_system_available_bytes for item in metadata
             ),
+            # Per-condition dimensions cannot be inferred from the first run.
+            "image_preparation": None,
             "condition_cache_unique_variant_count": max(
                 item.condition_cache_unique_variant_count for item in metadata
             ),

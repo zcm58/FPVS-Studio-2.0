@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 from pydantic import ValidationError
 from tests.unit.test_masking import masking_project
 from tests.unit.test_psychopy_engine import (
@@ -171,6 +172,41 @@ def test_color_masking_circles_keep_equal_diameters_at_every_soa(
         }
 
 
+@pytest.mark.parametrize(
+    ("unit", "size", "grid"),
+    [
+        ("pix", (101, 43), (101, 43)),
+        ("cm", (2.5, 1), (100, 40)),
+        ("height", (0.25, 0.125), (250, 125)),
+        ("deg", (5, 2), (279, 112)),
+    ],
+)
+def test_prepared_scene_grid_keeps_native_geometry_and_color(tmp_path, unit, size, grid):
+    Image.new("RGB", (800, 600), (20, 40, 90)).save(tmp_path / "face.png")
+    scene = _scene()
+    definition = SceneVisual(
+        visual_id="base", kind="image", image_path="face.png", units=unit, size=size,
+        position=(0.25, -0.75), rgb=(-0.3, 0.5, 0.8), interpolate=False,
+    )
+    scene.visuals[0] = definition
+    window = SimpleNamespace(size=(2000, 1000))
+    display = SimpleNamespace(
+        image_sampling="lanczos_v1", screen_width_cm=50.0, viewing_distance_cm=80.0,
+    )
+    kwargs = psychopy_scenes.prepare_scene_visual(
+        SimpleNamespace(ImageStim=lambda _window, **options: options),
+        window, tmp_path, definition, display=display,
+    )
+    assert kwargs["image"].size == grid
+    assert kwargs["size"] == size and kwargs["units"] == unit
+    assert kwargs["pos"] == definition.position and kwargs["color"] == definition.rgb
+    assert kwargs["interpolate"] is False
+    estimate = psychopy_scenes.estimate_scene_image_memory(
+        scene, {"face.png": (800, 600)}, {"face.png": "RGB"}, display=display, viewport=window.size,
+    )
+    assert estimate.retained_cpu_bytes == 4 * grid[0] * grid[1]
+
+
 def test_scene_resources_prime_sync_calibration_and_cleanup(monkeypatch, tmp_path):
     log = []
     scene = _scene()
@@ -187,8 +223,10 @@ def test_scene_resources_prime_sync_calibration_and_cleanup(monkeypatch, tmp_pat
         scene_stream=scene, fixation=SimpleNamespace(show_cross=False),
         display=SimpleNamespace(total_frames=6, screen_width_cm=52.0, viewing_distance_cm=60.0),
     )
-    monkeypatch.setattr(psychopy_scenes, "prepare_scene_visual",
-                        lambda _visual, _window, _root, item: _Stimulus(item.visual_id, log))
+    monkeypatch.setattr(
+        psychopy_scenes, "prepare_scene_visual",
+        lambda _visual, _window, _root, item, **_options: _Stimulus(item.visual_id, log),
+    )
     resources = psychopy_scenes.prepare_scene_resources(
         visual=object(), window=window, project_root=tmp_path, run_spec=run_spec,
         gpu_sync=lambda: log.append("sync"),
@@ -210,7 +248,7 @@ def test_partial_scene_preparation_releases_already_created_stimuli(monkeypatch,
         display=SimpleNamespace(total_frames=6),
     )
 
-    def build(_visual, _window, _root, item):
+    def build(_visual, _window, _root, item, **_options):
         if item.visual_id == "target":
             raise RuntimeError("source image failed")
         return _Stimulus(item.visual_id, log)

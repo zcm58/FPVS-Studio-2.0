@@ -564,6 +564,23 @@ def test_folder_optimizer_rejects_invalid_custom_size_before_creating_output(tmp
     assert not (tmp_path / "output").exists()
 
 
+@pytest.mark.parametrize("custom", [True, False])
+def test_resizer_keeps_unsigned_gray_png_luminance(tmp_path, custom):
+    folder = tmp_path / "input"
+    folder.mkdir()
+    path = folder / "ramp.png"
+    Image.frombytes("I;16", (256, 256), b"".join(
+        bytes([shade, shade]) * 256 for shade in range(256)
+    )).save(path)
+    original = path.read_bytes()
+    result = optimize_image_folder_for_fpvs(
+        input_dir=folder, output_dir=tmp_path / "out", target_size=(256, 256) if custom else 256,
+    )
+    with Image.open(result.output_files[0]) as resized:
+        assert [resized.getpixel((128, y)) for y in range(256)] == [(y, y, y) for y in range(256)]
+    assert path.read_bytes() == original
+
+
 @pytest.mark.parametrize("size", [(180, 260), (360, 180), (29, 29)])
 def test_custom_resize_crops_centrally_and_preserves_source(tmp_path, size):
     source = tmp_path / "source"

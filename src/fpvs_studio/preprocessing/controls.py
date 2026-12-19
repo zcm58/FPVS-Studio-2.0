@@ -11,6 +11,7 @@ import numpy as np
 from PIL import Image
 
 from fpvs_studio.core.paths import filesystem_path
+from fpvs_studio.preprocessing.image_depth import GRAY16_CONVERSION, grayscale16_to_8
 
 
 def generate_rot180_png(source_path: Path, destination_path: Path) -> None:
@@ -23,7 +24,9 @@ def generate_rot180_png(source_path: Path, destination_path: Path) -> None:
         image.transpose(Image.Transpose.ROTATE_180).save(destination_path, format="PNG")
 
 
-def generate_phase_scrambled_png(source_path: Path, destination_path: Path, *, seed: int) -> None:
+def generate_phase_scrambled_png(
+    source_path: Path, destination_path: Path, *, seed: int, legacy_gray16: bool = False,
+) -> str | None:
     """Generate a deterministic Fourier phase-scrambled PNG derivative."""
 
     source_path = filesystem_path(source_path)
@@ -32,7 +35,9 @@ def generate_phase_scrambled_png(source_path: Path, destination_path: Path, *, s
     rng = np.random.default_rng(seed)
 
     with Image.open(source_path, formats=("JPEG", "PNG")) as image:
-        rgb_image = image.convert("RGB")
+        scale = image.mode.startswith("I;16") and not legacy_gray16
+        pixels = grayscale16_to_8(image) if scale else image
+        rgb_image = pixels.convert("RGB")
         image_array = np.asarray(rgb_image, dtype=np.float64)
 
     scrambled_channels = [
@@ -41,6 +46,7 @@ def generate_phase_scrambled_png(source_path: Path, destination_path: Path, *, s
     ]
     scrambled_array = np.stack(scrambled_channels, axis=2)
     Image.fromarray(scrambled_array).save(destination_path, format="PNG")
+    return GRAY16_CONVERSION if scale else None
 
 
 def _phase_scramble_channel(channel: np.ndarray, rng: np.random.Generator) -> np.ndarray:

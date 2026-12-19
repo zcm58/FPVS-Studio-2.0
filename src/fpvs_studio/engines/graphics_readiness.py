@@ -17,6 +17,8 @@ from math import ceil, isfinite
 from typing import Any, Protocol, cast
 
 from fpvs_studio.core.enums import ImageGeometryMode, StimulusModality, StimulusTransform
+from fpvs_studio.core.image_layout import image_layout
+from fpvs_studio.core.models import GaussianGray
 from fpvs_studio.core.run_spec import RunSpec, StimulusEvent, event_presentation
 
 MEBIBYTE = 1024 * 1024
@@ -122,6 +124,9 @@ class ImageRenderMemorySpec:
     width_px: int
     height_px: int
     representation: ImageMemoryRepresentation
+    # Only the current decode/resize needs source scratch. Each retained
+    # ImageStim owns its final CPU pixels and texture until condition release.
+    source_size: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         try:
@@ -361,7 +366,7 @@ def image_render_key_for_event(event: StimulusEvent, *, run_spec: RunSpec) -> tu
     role_spec = event_presentation(run_spec, event)
     geometry = role_spec.image_geometry if role_spec is not None else None
     transform = role_spec.transform if role_spec is not None else StimulusTransform.NONE
-    return (
+    key = (
         "image",
         event.image_path,
         transform.value,
@@ -371,6 +376,8 @@ def image_render_key_for_event(event: StimulusEvent, *, run_spec: RunSpec) -> tu
         geometry.source_resolution.width_px if geometry is not None else None,
         geometry.source_resolution.height_px if geometry is not None else None,
     )
+    aperture = run_spec.display.aperture
+    return (*key, aperture) if aperture is not None else key
 
 
 def estimate_unique_image_memory(
@@ -428,6 +435,15 @@ def estimate_unique_image_memory(
             if is_cover:
                 retained_cpu_bytes += base_bytes
             transient_bytes = base_bytes * 2
+        if variant.source_size is not None:
+            sw, sh = variant.source_size
+            if not is_cover:
+                retained_cpu_bytes += pixel_count * _RGBA8_BYTES_PER_PIXEL
+            # Decode, converted/cropped input, premultiplied output and the
+            # separable filter intermediate can exceed either image alone.
+            transient_bytes += (
+                16 * sw * sh + 4 * variant.width_px * sh + 8 * pixel_count
+            )
         texture_bytes += _mipmapped_bytes(texture_base_bytes)
         upload_buffer_bytes += upload_bytes
         peak_transient_cpu_bytes = max(peak_transient_cpu_bytes, transient_bytes)
@@ -457,6 +473,8 @@ def estimate_run_spec_image_memory(
     *,
     decoded_dimensions: Mapping[str, tuple[int, int]] | None = None,
     decoded_modes: Mapping[str, str] | None = None,
+    screen_width_px: int | None = None,
+    viewport: tuple[int, int] | None = None,
     policy: GraphicsMemoryPolicy = DEFAULT_GRAPHICS_MEMORY_POLICY,
 ) -> GraphicsMemoryEstimate:
     """Estimate all unique image render variants scheduled by one ``RunSpec``.
@@ -470,13 +488,27 @@ def estimate_run_spec_image_memory(
     """
 
     variants: list[ImageRenderMemorySpec] = []
+    background = run_spec.display.gaussian_background
+    if background is not None:
+        width, height = (2, 2) if isinstance(background, GaussianGray) else (
+            viewport or (run_spec.display.screen_width_px, run_spec.display.screen_height_px)
+        )
+        variants.append(ImageRenderMemorySpec(
+            render_key=("gaussian_background",), width_px=width, height_px=height,
+            representation=ImageMemoryRepresentation.ORDINARY_RGBA8,
+        ))
     issues: list[str] = []
+    seen: set[Hashable] = set()
     for event in run_spec.stimulus_sequence:
         if event.is_blank or event.stimulus_modality != StimulusModality.IMAGE:
             continue
         if event.image_path is None:
             issues.append(f"Image event '{event.stimulus_id}' has no image path.")
             continue
+        key = image_render_key_for_event(event, run_spec=run_spec)
+        if key in seen:
+            continue
+        seen.add(key)
         role_spec = event_presentation(run_spec, event)
         geometry = role_spec.image_geometry if role_spec is not None else None
         if geometry is None and decoded_dimensions is None:
@@ -508,9 +540,19 @@ def estimate_run_spec_image_memory(
         if decoded_modes is not None and decoded_mode is None:
             issues.append(f"Image '{event.image_path}' has no decoded-mode record.")
             continue
-        is_luminance = decoded_mode is None or decoded_mode == "L"
+        # Masked luminance images are uploaded as RGBA, with alpha baked in.
+        is_luminance = run_spec.display.aperture is None and (
+            decoded_mode is None or decoded_mode == "L"
+        )
         is_cover = geometry is not None and geometry.mode == ImageGeometryMode.COVER
-        if is_cover:
+        prepared = run_spec.display.image_sampling is not None
+        target = source_size
+        if prepared:
+            target = image_layout(
+                run_spec.display, geometry, source_size,
+                screen_width_px or run_spec.display.screen_width_px,
+            ).size
+        if is_cover and not (prepared and is_luminance):
             representation = ImageMemoryRepresentation.COVER_RGBA8
         elif is_luminance:
             representation = ImageMemoryRepresentation.ORDINARY_LUMINANCE_FLOAT
@@ -518,14 +560,26 @@ def estimate_run_spec_image_memory(
             representation = ImageMemoryRepresentation.ORDINARY_RGBA8
         variants.append(
             ImageRenderMemorySpec(
-                render_key=image_render_key_for_event(event, run_spec=run_spec),
-                width_px=source_size[0],
-                height_px=source_size[1],
+                render_key=key, width_px=target[0], height_px=target[1],
+                source_size=source_size if prepared else None,
                 representation=representation,
             )
         )
 
     estimate = estimate_unique_image_memory(variants, policy=policy)
+    if run_spec.display.aperture and variants:
+        sizes = {(item.width_px, item.height_px) for item in variants}
+        # Cached L masks plus one strip of radii and rounded samples at preload.
+        workspace = sum(w * h for w, h in sizes) + max(
+            16 * min(w * h, max(65536, w)) + 8 * (w + min(h, 65536 // w or 1))
+            for w, h in sizes
+        )
+        peak = estimate.estimated_peak_cpu_bytes + workspace
+        estimate = replace(
+            estimate, peak_transient_cpu_bytes=estimate.peak_transient_cpu_bytes + workspace,
+            estimated_peak_cpu_bytes=peak,
+            conservative_peak_cpu_bytes=ceil(peak * policy.estimate_safety_factor),
+        )
     unique_issues = tuple(dict.fromkeys(issues))
     return replace(estimate, complete=not unique_issues, issues=unique_issues)
 

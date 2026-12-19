@@ -80,8 +80,20 @@ def test_long_imported_image_reaches_timed_preparation(
     assert t2.image_path == expected_relative
     assert "\\" not in t2.image_path and not Path(t2.image_path).is_absolute()
     preflight_run_spec(project_root, run_spec, engine=_PreflightEngine(), decode_image_assets=True)
+    opened = []
+    image_open = Image.open
+
+    def track_open(fp, *args, **kwargs):
+        opened.append(str(fp))
+        return image_open(fp, *args, **kwargs)
+
+    monkeypatch.setattr(Image, "open", track_open)
     result, captures, _triggers, _engine = _play(monkeypatch, run_spec, project_root)
     assert result.completed_frames == run_spec.display.total_frames
-    prepared_images = [str(stimulus.image) for stimulus in captures["image_stims"]]
-    assert str(imported) in prepared_images
+    assert str(imported) in opened
+    target, = [stimulus for stimulus in captures["image_stims"] if stimulus.size == (258, 129)]
+    assert isinstance(target.image, Image.Image)
+    assert target.image.size == target.size
+    assert target.image.getpixel((100, 50)) == (128, 0, 128)
+    assert imported.read_bytes() == original_bytes
     assert original.read_bytes() == original_bytes

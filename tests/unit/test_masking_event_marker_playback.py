@@ -67,7 +67,7 @@ def test_masking_markers_follow_target_and_mask_flips(
     monkeypatch.setattr(psychopy_scenes, "synchronize_gpu", lambda: None)
     draws = []
 
-    def prepare_visual(_visual, window, _root, definition):
+    def prepare_visual(_visual, window, _root, definition, **_options):
         return SimpleNamespace(
             draw=lambda: draws.append((window._flip_index, definition.visual_id)),
         )

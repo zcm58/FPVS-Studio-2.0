@@ -36,6 +36,13 @@ as PsychoPy. Runtime owns flow and calls engines through
   This avoids the legacy dispatcher's timestamp-pair name mismatch and dropped batch
   entries. Foreground muting, response filters, clearing and clocks remain intact;
   no keyboard class or Windows dispatcher is patched.
+- The Windows [Display Timing diagnostic](RUNTIME_EXECUTION.md#display-timing-diagnostics)
+  is independent of launch verification. `engines/display_probe.py` uses the
+  presentation thread, fullscreen window factory and graphics lifetime. It checks
+  the live HWND, native mode and drawable size at both ends. It collects only
+  neutral flip timestamps, the blanking and Pyglet requests and, when supported,
+  the current WGL swap interval. Esc or cancellation discards partial results.
+  Window and cursor cleanup runs on the owner thread after every exit.
 - PsychoPy imports must remain lazy and local to engine implementations.
 - Windows/Mac window creation resolves the runtime device identity against Pyglet's current
   screens for both refresh probing and session playback, explicitly using the Pyglet
@@ -84,12 +91,30 @@ as PsychoPy. Runtime owns flow and calls engines through
 - Engines apply sinusoidal contrast only when the explicit compiled image presentation
   mode requests it. The envelope is core-owned and frame-count-derived; engines must not
   infer it from the full-cycle on/off split or recompute it from a nominal frequency.
-  For neutral gray (`#808080`), keep PsychoPy's original image contrast assignment.
+  For unmasked images on solid neutral gray (`#808080`), keep PsychoPy's original contrast assignment.
   For any other presentation background, set image opacity to the same sample
-  before drawing over the cleared window. For an opaque source and sample `a`,
+  before drawing over the selected background. For an opaque source and sample `a`,
   the expected RGB channel is `background × (1 − a) + image × a`, subject to
   framebuffer rounding. Fixation draws separately. A non-gray background can
   introduce luminance or color modulation. This is not a luminance calibration.
+- For [image apertures](RUNSPEC.md#image-apertures), cache an 8-bit mask per
+  rendered size during preload. Multiply source opacity by the mask after
+  cropping and Lanczos sampling, then upload the resulting RGBA image once.
+  Include mask workspace in CPU readiness. Do no mask generation or image I/O
+  on timed flips. Sinusoidal modulation sets image opacity even on neutral gray.
+  Pixel weight is prepared alpha times temporal opacity. Use ordinary image
+  draws on continuous and 50% Blank on-frames. Off-frames expose the display
+  background. Draw fixation separately at its authored contrast.
+- Saved [Gaussian backgrounds](RUNSPEC.md#optional-image-backgrounds) use one extra
+  condition-local RGB texture, included in the graphics budget, priming barrier
+  and cleanup. Generate the stationary fields at drawable resolution during
+  preparation. Varying gray uses one 2×2 white texture at signed contrast
+  `2 × level / 255 − 1`. Bind background then image before playback, keeping
+  fixation last. Draw the field through blank frames and contrast troughs,
+  even with a neutral gray project default. Warmup and the lead-in use the
+  first sample. The measured offset uses the last displayed sample. There is
+  no extra swap, marker, file read or sampling in the timed loop. Questions,
+  instructions and practice screens keep their existing backgrounds.
 - A compiled pre-stream fixation phase is rendered after the participant gate and
   before the stream clock starts. Frame-zero stimuli and condition triggers retain
   their existing alignment by default. Opted-in AB distractor marking uses one
@@ -145,6 +170,7 @@ as PsychoPy. Runtime owns flow and calls engines through
   - `src/fpvs_studio/engines/psychopy_task_cursor.py`
   - `src/fpvs_studio/engines/psychopy_text_screens.py`
   - `src/fpvs_studio/engines/psychopy_stimuli.py`
+  - `src/fpvs_studio/engines/psychopy_preload.py`
   - `src/fpvs_studio/engines/psychopy_timing.py`
   - `src/fpvs_studio/engines/psychopy_metadata.py`
   - `src/fpvs_studio/engines/psychopy_window.py`
@@ -164,8 +190,31 @@ and before technical warmup or timed playback. Image and text objects are keyed 
 complete resolved render identity, including role transform and resolved word height,
 so the frame loop only invokes preselected bound draw calls. Horizontal and vertical
 mirrors use PsychoPy's native flip properties; 180-degree rotation uses native
-orientation. Cover geometry is cropped centrally into a retained Pillow RGB/RGBA image
-during preparation and never writes a project file.
+orientation.
+
+For `lanczos_v1`, `core/image_layout.py` resolves the integer display size using
+the configured visual angle, physical screen width, viewing distance and either
+the calibrated pixel width or the active drawable width. Cover crops once at
+source resolution. Pillow prepares one detached image for each render identity,
+using Lanczos only when dimensions differ. No source or derived asset changes.
+For unsigned 16-bit grayscale PNG inputs, the 8-bit texture uses the nearest
+level over the fixed 0–65,535 range. A transparent gray is matched at source
+precision before quantization. Equal source shades therefore remain equal
+across images, even when their individual contrast ranges differ.
+A half-pixel offset toward the positive axis when viewport and target parity
+differ keeps the ordinary image's edges on pixel boundaries. PsychoPy uses
+one texel per pixel with interpolation disabled. Native scenes use their own
+monitor transform to prepare textures while preserving authored position, size,
+units, color and interpolation.
+
+One CPU reader lets the presentation thread show a single static wait message
+if an image read or preparation batch is slow. It owns no Qt or OpenGL objects.
+Each read joins before upload. The reader stops before warmup or any timed
+scene fixation. The memory check accounts for decoded sources, transient
+filtering work, retained prepared images and target-sized GPU resources.
+Priming, GPU synchronization, post-upload checks and cleanup remain mandatory.
+The engine performs no file reads, resizing, texture creation or progress
+notifications for images inside the timed stream.
 
 Before creating either the temporary refresh probe or the session window, the PsychoPy
 helper queries the selected Pyglet screen and passes its native pixel dimensions as the

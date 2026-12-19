@@ -1366,8 +1366,9 @@ def test_launch_hash_and_layouts_belong_to_current_compiled_plan_only(
         assert verified_digest == (None if local else digest)
         return digest
 
-    def appearance_factory(project, *, project_root):
+    def appearance_factory(project, *, project_root, progress):
         assert project_root == sample_project_root
+        assert callable(progress)
         return lambda: project
 
     monkeypatch.setattr(participant_appearance, "participant_engine_factory", appearance_factory)

@@ -30,13 +30,22 @@ from tests.gui.helpers import (
 from fpvs_studio.core.enums import RunMode, StimulusVariant
 from fpvs_studio.core.execution import SessionExecutionSummary
 from fpvs_studio.core.paths import filesystem_path, stimulus_manifest_path
-from fpvs_studio.gui import assets_pages
+from fpvs_studio.gui import assets_pages, workers
 from fpvs_studio.gui.assets_pages import AssetsPage
 from fpvs_studio.gui.components import apply_studio_theme
 from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.main_window import ParticipantNumberDialog
 from fpvs_studio.runtime import launcher as runtime_launcher
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_COMPACT
+
+
+@pytest.fixture(autouse=True)
+def _finish_synthetic_visit(qtbot):
+    """Allow multiple launches within a case, then join before disposing the test window."""
+    yield
+    if workers._persistent_thread is not None:
+        workers._persistent_thread.quit()
+        qtbot.waitUntil(lambda: workers._persistent_thread is None, timeout=10000)
 
 
 def _stub_runtime_session_execution(monkeypatch, execute_session) -> None:
@@ -370,6 +379,52 @@ def test_assets_import_blocks_project_handoff_and_rejects_stale_results(
     assert page.import_source_button.isEnabled()
 
 
+def test_image_review_and_launch_progress_stay_in_the_researcher_window(
+    qtbot, controller: StudioController, tmp_path: Path,
+) -> None:
+    from fpvs_studio.engines.psychopy_preload import PreparationProgress
+    from fpvs_studio.gui.workers import ProgressTask
+
+    document, window = _open_created_project(controller, qtbot, tmp_path, "Image preparation")
+    _prepare_compile_ready_project(window, tmp_path / "images")
+    guide = window.setup_wizard_page
+    lines = next(rows for key, _, rows in guide._review_checklist_sections() if key == "image_size")
+    assert any("Source" in row and "→" in row and "Enlarged" in row for row in lines)
+    ready = Event()
+    release = Event()
+
+    def report():
+        document.image_preparation_progress.emit(2, 3, PreparationProgress("r", "images", 4, 7))
+        ready.wait(10)
+        document.image_preparation_progress.emit(2, 3, PreparationProgress("r", "images", 7, 7))
+        document.image_preparation_progress.emit(2, 3, PreparationProgress("r", "checks", 7, 7))
+        document.image_preparation_progress.emit(
+            2, 3, PreparationProgress("r", "presentation", 7, 7),
+        )
+        release.wait(10)
+
+    task = ProgressTask(
+        parent_widget=window, label="Launching experiment", callback=report, persistent_thread=True,
+        image_progress=document.image_preparation_progress,
+    )
+    task.start()
+    dialog, bar = task._dialog, task._bar
+    closed = Event()
+    dialog.destroyed.connect(closed.set)
+    try:
+        qtbot.waitUntil(lambda: bar.value() == 4)
+        assert bar.maximum() == 7 and bar.isVisible()
+        assert "Condition 2 of 3" in dialog.labelText() and "4 of 7" in dialog.labelText()
+        ready.set()
+        qtbot.waitUntil(lambda: dialog.labelText() == "Presentation in progress")
+        assert dialog.isVisible() and not bar.isVisible()
+    finally:
+        with qtbot.waitSignal(task.finished, timeout=5000):
+            ready.set()
+            release.set()
+    qtbot.waitUntil(closed.is_set)
+
+
 def test_launch_collects_participant_prompt_before_backend_preflight(
     qtbot,
     controller: StudioController,
@@ -448,6 +503,10 @@ def test_launch_action_wires_runtime_launcher_with_backend_launch_settings(
     controller.save_recording_companion(False, "", "")
     _, window = _open_created_project(controller, qtbot, tmp_path, "Launch Project")
     _prepare_compile_ready_project(window, tmp_path / "launch")
+    reported = []
+    window.document.image_preparation_progress.connect(
+        lambda index, total, event: reported.append((index, total, event.prepared)),
+    )
 
     captures: dict[str, object] = {}
     participant_number = "00042"
@@ -497,6 +556,12 @@ def test_launch_action_wires_runtime_launcher_with_backend_launch_settings(
         participant_session_number=None, engine_factory=None,
     ):
         assert progress_events == ["created", "shown", "closed", "created", "shown"]
+        if sys.platform == "win32":
+            from fpvs_studio.engines.psychopy_preload import PreparationProgress
+
+            engine = engine_factory()
+            entry = session_plan.ordered_entries()[0]
+            engine.preparation_progress(PreparationProgress(entry.run_spec.run_id, "images", 1, 2))
         captures["project_root"] = project_root
         captures["session_plan"] = session_plan
         captures["participant_number"] = participant_number
@@ -550,6 +615,9 @@ def test_launch_action_wires_runtime_launcher_with_backend_launch_settings(
 
     qtbot.waitUntil(lambda: "launch_settings" in captures)
     launch_settings = captures["launch_settings"]
+    if sys.platform == "win32":
+        qtbot.waitUntil(lambda: bool(reported))
+        assert reported == [(1, captures["session_plan"].total_runs, 1)]
     assert len(progress_dialogs) == 2
     assert progress_dialogs[0].label == "Checking participant sessions: Please wait"
     assert progress_dialogs[0].closed
@@ -583,7 +651,7 @@ def test_launch_action_wires_runtime_launcher_with_backend_launch_settings(
     assert launch_settings.strict_timing_warmup is True
     assert launch_settings.verify_graphics_memory is True
     assert launch_settings.timing_miss_threshold_multiplier == 1.5
-    assert launch_settings.timing_warmup_frames == 240
+    assert launch_settings.timing_warmup_frames == 36
     assert launch_settings.completion_screen_seconds == 0.5
     assert launch_settings.export_mode == EXPORT_MODE_COMPACT
     assert (

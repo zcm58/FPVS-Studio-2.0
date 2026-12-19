@@ -233,7 +233,9 @@ def test_luminance_estimate_covers_psychopy_float_texture_and_pbo(
     assert estimate.estimated_peak_cpu_bytes == 100 * 50 * 17
 
 
+@pytest.mark.parametrize("frozen", [False, True])
 def test_run_spec_estimate_uses_decoded_luminance_mode(
+    frozen,
     sample_project,
     sample_project_root,
 ) -> None:
@@ -250,6 +252,8 @@ def test_run_spec_estimate_uses_decoded_luminance_mode(
         role = getattr(run_spec.presentation, event.role)
         dimensions[event.image_path] = role.image_geometry.source_resolution.as_tuple()
     modes = {image_path: "L" for image_path in dimensions}
+    if frozen:
+        run_spec.display.image_sampling = None
 
     estimate = estimate_run_spec_image_memory(
         run_spec,
@@ -275,6 +279,9 @@ def test_run_spec_estimate_uses_decoded_luminance_mode(
         for event in unique_variants.values()
         if event.image_path is not None
     )
+    if not frozen:
+        expected_upload_bytes = 258 * 258 * 12 * len(unique_variants)
+        assert estimate.retained_cpu_bytes >= 258 * 258 * len(unique_variants)
     assert estimate.upload_buffer_bytes == expected_upload_bytes
 
 

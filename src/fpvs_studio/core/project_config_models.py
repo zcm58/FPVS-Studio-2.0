@@ -35,7 +35,11 @@ from fpvs_studio.core.enums import (
     StimulusVariant,
     TriggerBackendKind,
 )
-from fpvs_studio.core.execution import AcquisitionEvidence, RecordingSnapshot
+from fpvs_studio.core.execution import (
+    AcquisitionEvidence,
+    AcquisitionRunEvidence,
+    RecordingSnapshot,
+)
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
 from fpvs_studio.core.models import (
     AttentionalBlinkSettings,
@@ -303,7 +307,7 @@ class ProjectConfigToolbox(FPVSBaseModel):
 class ProjectConfigTriggerEvent(FPVSBaseModel):
     """One compiled trigger event included in a completed config."""
 
-    frame_index: int = Field(ge=-1)
+    frame_index: StrictInt = Field(ge=-1)
     code: StrictInt = Field(ge=1, le=255)
     label: str
 
@@ -326,6 +330,60 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
     random_seed: int = Field(ge=0)
     randomization: RunRandomizationSpec | None = None
     trigger_events: list[ProjectConfigTriggerEvent] = Field(default_factory=list)
+
+    def check_marker_evidence(
+        self, run: AcquisitionRunEvidence, *, start_codes: set[int], oddball_code: int,
+        allow_lead: bool,
+    ) -> None:
+        """Check the sender receipt against this run without inferring EEG delivery."""
+        limit = run.completed_frames
+        if limit is not None and (
+            limit <= 0 or any(event.frame_index >= limit for event in self.trigger_events)
+        ):
+            raise ValueError(f"Invalid completed frame count for run {self.run_id}.")
+        attempts = run.attempted_events
+        if not attempts and not run.planned_event_count and not run.code_map:
+            return  # Historical summary without a marker log.
+        if not attempts or len(attempts) != run.planned_event_count or (
+            self.trigger_events and len(attempts) != len(self.trigger_events)
+        ):
+            raise ValueError(f"Incomplete marker attempts for run {self.run_id}.")
+        # Some older maps spell the oddball role differently from their event log.
+        declared = {
+            ("oddball_onset" if item.label == "oddball" else item.label): item.code
+            for item in run.code_map
+        }
+        if len(declared) != len(run.code_map):
+            raise ValueError(f"Duplicate marker role for run {self.run_id}.")
+        # Trigger numbers can start above zero in a multi-run session. The
+        # callback clock restarts per run and can be absent for individual sends.
+        last_time = 0.0
+        last_frame = -2 if allow_lead else -1
+        for position, event in enumerate(attempts):
+            if event.time_s is not None:
+                if event.time_s < last_time:
+                    raise ValueError(f"Marker times are out of order for run {self.run_id}.")
+                last_time = event.time_s
+            if (
+                event.status != "sent"
+                or event.frame_index <= last_frame
+                or declared.get(event.label) != event.code
+                or (event.label == "condition_start") != (position == 0)
+                or (position == 0 and event.code not in start_codes)
+                or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball_code)
+                or event.trigger_index != attempts[0].trigger_index + position
+                or (limit is not None and event.frame_index >= limit)
+            ):
+                raise ValueError(f"Failed or inconsistent marker attempt for run {self.run_id}.")
+            last_frame = event.frame_index
+            if self.trigger_events:
+                planned = self.trigger_events[position]
+                if (event.frame_index, event.code, event.label) != (
+                    planned.frame_index, planned.code, planned.label,
+                ):
+                    raise ValueError(
+                        f"Marker attempt disagrees with the plan for run {self.run_id}."
+                    )
 
     @model_serializer(mode="wrap")
     def serialize_optional_randomization(
@@ -528,6 +586,8 @@ class ProjectConfigFile(FPVSBaseModel):
         expected = "completed_session" if self.completed_session is not None else "setup"
         if self.kind != expected:
             raise ValueError(f"Handoff kind must be {expected!r} for its completion content.")
+        if len({c.condition_id for c in self.conditions}) != len(self.conditions):
+            raise ValueError("The handoff contains duplicate condition IDs.")
         return self
 
     def matches_recording(self, snapshot: RecordingSnapshot) -> bool:
@@ -590,16 +650,36 @@ class ProjectConfigFile(FPVSBaseModel):
                 or evidence.recording.effective_backend == "null"
                 or any(run.state != "completed" for run in evidence.runs)):
             raise ValueError("The recording handoff was not successfully completed.")
-        conditions = {item.condition_id: item.name for item in self.conditions}
+        conditions = {item.condition_id: item for item in self.conditions}
         planned = completed.ordered_runs
         if (not planned or len(planned) != len(evidence.runs)
                 or len({run.run_id for run in planned}) != len(planned)
                 or any((run.run_id, run.condition_id, run.condition_name)
                        != (actual.run_id, actual.condition_id, actual.condition_name)
                        or not run.run_id.strip()
-                       or conditions.get(run.condition_id) != run.condition_name
+                       or run.condition_id not in conditions
+                       or conditions[run.condition_id].name != run.condition_name
                        for run, actual in zip(planned, evidence.runs, strict=True))):
             raise ValueError("Recorded runs must match the project conditions and compiled order.")
+        # Legacy masking can bind a separate catch trigger to the same source condition.
+        catch = {
+            task_id: modifier.masking.catch_trial.trigger_code
+            for modifier in self.condition_modifiers
+            if modifier.masking is not None and modifier.masking.catch_trial is not None
+            for task_id in modifier.pre_task_ids
+        }
+        for run, actual in zip(planned, evidence.runs, strict=True):
+            condition = conditions[run.condition_id]
+            starts = {condition.trigger_code}
+            if not condition.masking_catch:
+                starts.update(catch[b.task_id] for b in condition.pre_task_bindings
+                              if b.task_id in catch)
+            stream = condition.attentional_blink
+            run.check_marker_evidence(
+                actual, start_codes=starts, oddball_code=self.triggers.oddball_trigger_code,
+                allow_lead=(isinstance(stream, AttentionalBlinkStreamSettings)
+                            and stream.distractor_trigger_code is not None),
+            )
         return self
 
     @model_validator(mode="after")

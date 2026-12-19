@@ -273,6 +273,12 @@ def completed_toolbox_config(
         raise ProjectConfigError(
             "Completed handoff hardware does not match its prelaunch snapshot."
         )
+    for entry, run in zip(entries, evidence.runs, strict=True):
+        if (run.completed_frames is not None
+                and run.completed_frames != entry.run_spec.display.total_frames):
+            raise ProjectConfigError(
+                f"Completed frame count disagrees with the plan for run {run.run_id}."
+            )
     completed = _completed_session_config(
         project_root, project_root / "logs" / "acquisition", session_plan,
     )

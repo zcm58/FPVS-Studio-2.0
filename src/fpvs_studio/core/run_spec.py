@@ -7,7 +7,7 @@ outside RunSpec."""
 from __future__ import annotations
 
 from math import isclose, isfinite
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     Field,
@@ -29,6 +29,9 @@ from fpvs_studio.core.enums import (
 from fpvs_studio.core.models import (
     FixationCue,
     FPVSBaseModel,
+    GaussianBackground,
+    GaussianGray,
+    ImageAperture,
     ImageGeometrySettings,
     ImageResolution,
     PeripheralFixation,
@@ -129,6 +132,11 @@ class ConditionPresentationSpec(FPVSBaseModel):
 class DisplayRunSpec(FPVSBaseModel):
     """Frame-level display timing for one compiled condition run."""
 
+    # Missing on frozen plans from before the single-pass renderer.
+    image_sampling: Literal["lanczos_v1"] | None = None
+    aperture: ImageAperture | None = None
+    gaussian_background: GaussianBackground | None = None
+    gray_levels: tuple[Annotated[StrictInt, Field(ge=0, le=255)], ...] = ()
     refresh_hz: float = Field(gt=0)
     background_color: str
     stimulus_width_degrees: float = Field(gt=0)
@@ -143,6 +151,27 @@ class DisplayRunSpec(FPVSBaseModel):
     off_frames: int = Field(ge=0)
     duty_cycle: float = Field(gt=0, le=1)
     total_frames: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def validate_aperture(self) -> DisplayRunSpec:
+        if self.aperture and self.gaussian_background:
+            raise ValueError("Remove the saved Gaussian background before applying an aperture.")
+        if self.aperture and self.image_sampling is None:
+            raise ValueError("Image apertures require the single-pass image renderer.")
+        return self
+
+    @model_serializer(mode="wrap")
+    def serialize_display(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if self.image_sampling is None:
+            data.pop("image_sampling", None)
+        if self.aperture is None:
+            data.pop("aperture", None)
+        if self.gaussian_background is None:
+            data.pop("gaussian_background", None)
+        if not self.gray_levels:
+            data.pop("gray_levels", None)
+        return data
 
     @field_validator("background_color")
     @classmethod
@@ -490,6 +519,20 @@ class RunSpec(FPVSBaseModel):
     @model_validator(mode="after")
     def validate_stream_schema(self) -> RunSpec:
         self.validate_fixation_cues()
+        background = self.display.gaussian_background
+        if self.display.aperture is not None and (
+            self.condition.stimulus_modality != StimulusModality.IMAGE
+            or self.attentional_blink is not None or self.scene_stream is not None
+        ):
+            raise ValueError("Apertures require an image stream without AB or masking.")
+        if background is not None and (
+            self.condition.stimulus_modality != StimulusModality.IMAGE
+            or self.attentional_blink is not None or self.scene_stream is not None
+        ):
+            raise ValueError("Gaussian backgrounds require an image stream without AB or masking.")
+        expected = len(self.stimulus_sequence) if isinstance(background, GaussianGray) else 0
+        if len(self.display.gray_levels) != expected:
+            raise ValueError("Only varying gray requires exactly one gray level per image.")
         if (self.detection is not None) != (self.schema_version == "1.8.0"):
             raise ValueError("Explicit detection requires RunSpec schema 1.8.0 and a trial design.")
         if self.detection is not None:

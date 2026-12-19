@@ -136,6 +136,7 @@ class DocumentRuntimeMixin:
         _session_export_mode: str
         _last_session_plan: SessionPlan | None
         session_plan_changed: Any
+        image_preparation_progress: Any
 
         @property
         def experiment_test_mode_enabled(self) -> bool: ...
@@ -532,11 +533,21 @@ class DocumentRuntimeMixin:
             if sys.platform == "win32" and engine_name == EngineName.PSYCHOPY.value:
                 from functools import partial
 
+                from fpvs_studio.engines.psychopy_preload import PreparationProgress
                 from fpvs_studio.gui.participant_appearance import participant_engine_factory
+
+                entries = session_plan.ordered_entries()
+                positions = {entry.run_id: i for i, entry in enumerate(entries, 1)}
+
+                def report(progress: PreparationProgress) -> None:
+                    self.image_preparation_progress.emit(
+                        positions.get(progress.run_id, 0), len(entries), progress,
+                    )
 
                 # Unattributed schedules cannot inherit today's participant layouts.
                 factory = participant_engine_factory(
                     self._project if verified_setup else None, project_root=self._project_root,
+                    progress=report,
                 )
                 launch = partial(launch, engine_factory=factory)
             elif sys.platform == "darwin":
