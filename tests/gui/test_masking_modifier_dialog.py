@@ -22,6 +22,7 @@ from fpvs_studio.core.task_models import TaskOccurrence
 from fpvs_studio.gui import condition_modifier_dialog
 from fpvs_studio.gui.condition_modifier_dialog import ConditionModifierDialog
 from fpvs_studio.gui.condition_pages import ConditionsPage
+from fpvs_studio.gui.condition_setup_step import ConditionSetupStep
 from fpvs_studio.gui.condition_task_dialog import ConditionTaskDialog
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.masking_source_dialog import MaskingSourceDialog
@@ -840,3 +841,111 @@ def test_direct_layout_and_task_editors_share_one_surface_and_cancel(
     assert document.project.model_dump_json() == original
     workspace.reject()
     assert document.project.model_dump_json() == original
+
+
+@pytest.mark.parametrize("variant", ["color", "faces", "number"])
+def test_specialized_masking_uses_the_same_unapplied_activity_draft(
+    qtbot, tmp_path, monkeypatch, variant,
+):
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Choose Masking")
+    step = ConditionSetupStep(document)
+    qtbot.addWidget(step)
+    assert not step.masking_menu.menuAction().isEnabled()
+    condition_id = document.create_condition(name="Ordinary")
+    step.refresh()
+    assert step.masking_menu.menuAction().isEnabled()
+    assert not step.edit_masking_action.isVisible()
+    original = document.project.model_dump_json()
+    inspected = []
+
+    def inspect(dialog):
+        assert dialog._condition_id == condition_id
+        assert dialog.tabs.currentIndex() == 1
+        assert dialog.settings_stack.currentIndex() == 2
+        definition = dialog._definitions[dialog._selected_id]
+        inspected.append(definition.modifier.masking.variant)
+        assert dialog._scopes[dialog._selected_id] == [condition_id]
+        dialog.reject()
+        return dialog.result()
+
+    monkeypatch.setattr(ConditionModifierDialog, "exec", inspect)
+    action, = [a for a in step.masking_menu.actions() if a.text() == variant.title()]
+    action.trigger()
+    assert inspected == [variant]
+    assert document.project.model_dump_json() == original
+
+
+@pytest.mark.parametrize("selected", ["color-1", "faces-2", "number-3", "number-catch"])
+def test_specialized_masking_inspection_preserves_whole_plan_and_existing_route(
+    qtbot, tmp_path, monkeypatch, selected,
+):
+    from tests.unit.test_masking_catch_conditions import explicit_catch_project
+    from tests.unit.test_masking_event_markers import enable_markers
+
+    from fpvs_studio.core.compiler import compile_session_plan
+
+    document = ProjectDocument(
+        project_root=tmp_path, project=enable_markers(explicit_catch_project()),
+    )
+    step = ConditionSetupStep(document)
+    qtbot.addWidget(step)
+    step.show()
+    assert step.select_review_condition(selected)
+    assert step.edit_masking_action.isVisible()
+    assert not step.masking_menu.menuAction().isVisible()
+
+    def plan():
+        return compile_session_plan(
+            document.project, project_root=tmp_path, refresh_hz=60,
+            random_seed=412, session_id="same-masking-study",
+        ).model_dump_json()
+
+    baseline = plan()
+    project = document.project.model_dump_json()
+    opened = []
+
+    def inspect(dialog):
+        assert dialog._condition_id == selected
+        if not opened:
+            assert dialog._page.key == STREAM
+            dialog.reject()
+        else:
+            assert dialog.tabs.currentIndex() == 1
+            assert len(dialog._definitions) == len(document.project.condition_modifiers)
+            assert selected in dialog._scopes[dialog._selected_id]
+            assert dialog.masking_event_triggers_checkbox.isChecked()
+            dialog.accept()
+            qtbot.waitUntil(lambda: dialog._active_task is None, timeout=10000)
+            assert dialog.result() == QDialog.DialogCode.Accepted
+        opened.append(selected)
+        return dialog.result()
+
+    monkeypatch.setattr(ConditionModifierDialog, "exec", inspect)
+    step.task_button.click()
+    step.edit_masking_action.trigger()
+    assert opened == [selected, selected]
+    assert not document.dirty
+    assert document.project.model_dump_json() == project
+    assert plan() == baseline
+
+
+def test_specialized_masking_does_not_replace_an_existing_activity(qtbot, tmp_path, monkeypatch):
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Counting")
+    key = document.create_condition(name="Counting")
+    document.apply_condition_modifier_project(
+        assign_modifier(document.project, create_backward_counting_modifier(), [key])
+    )
+    step = ConditionSetupStep(document)
+    qtbot.addWidget(step)
+    assert not step.masking_menu.menuAction().isEnabled()
+    monkeypatch.setattr(
+        ConditionModifierDialog, "exec", lambda _: pytest.fail("Must keep the existing activity"),
+    )
+    step.masking_menu.actions()[0].trigger()
+    assert len(document.project.condition_modifiers) == 1
+    assert document.project.condition_modifiers[0].masking is None
+    free = document.create_condition(name="Free")
+    step.refresh()
+    assert step.select_review_condition(free)
+    assert step.masking_menu.menuAction().isEnabled()
+    assert step.masking_menu.title() == "Masking"

@@ -1486,7 +1486,7 @@ class ProjectFile(FPVSBaseModel):
             from fpvs_studio.core.masking import condition_masking
 
             if self.experiment_category != ExperimentCategory.FPVS_ODDBALL:
-                raise ValueError("Special conditions require an FPVS-Oddball project.")
+                raise ValueError("Explicit detection requires an FPVS-Oddball project.")
             modalities = {pool.set_id: pool.modality for pool in self.stimulus_sets}
             for item in special:
                 if condition_masking(self, item) is not None:

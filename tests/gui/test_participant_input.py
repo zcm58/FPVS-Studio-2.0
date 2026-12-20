@@ -406,3 +406,97 @@ def test_live_word_recall_retry_branch_and_repeated_ratings(
     assert records[3].correct and records[3].score == 1
     assert [(r.step_repetition_index, r.selected_option_ids, r.numeric_value)
             for r in records[4:6]] == [(0, ["rating-4"], 4.0), (1, ["rating-2"], 2.0)]
+
+
+@pytest.mark.parametrize("size", [QSize(800, 500), QSize(960, 600)])
+def test_recognition_does_not_reveal_eligible_words_or_accept_foils(qtbot, tmp_path, size):
+    words = ("Telescope", "Backpack", "Candle", "Chair", "Bottle", "Teapot", "Keyboard", "Door")
+    # The old caption is a non-selectable display item above the grid.
+    caption = ResolvedTaskItem("cue", text="Select the four remembered objects.",
+                               position_px=(0, 264))
+    step = ResolvedTaskStep(
+        "objects", "grid", "choice_grid", font_family="Open Sans", layout_mode="exact",
+        response_kind="single_choice", show_footer=False, items=(caption, *(
+            ResolvedTaskItem(
+                f"word-{i}", text=word, selectable=i % 2 == 1, text_height_px=44,
+                position_px=((-10 + i % 4 * 6) * 44, -220 * (i // 4)),
+            )
+            for i, word in enumerate(words)
+        )),
+    )
+    with _shown(qtbot, tmp_path, step, size=size) as (view, cells, answers):
+        assert cells["option-cue"].property("kind") == "instructions"
+        assert {cells[f"option-word-{i}"].opacity() for i in range(8)} == {1.0}
+        foil = cells["option-word-0"]
+        assert foil.hasActiveFocus()
+        QTest.keyClick(view, Qt.Key.Key_Space)
+        _click(view, foil)
+        assert not answers and not view.form.selection()
+        QTest.keyClick(view, Qt.Key.Key_Tab)
+        assert cells["option-word-1"].hasActiveFocus()
+        _click(view, cells["option-word-3"])
+        result, = answers
+        assert result.selected_item_ids == ("word-3",)
+        assert result.displayed_item_ids == tuple(item.item_id for item in step.items)
+
+
+def test_repeated_memory_round_ignores_previous_targets_and_resets(
+    qtbot, sample_project, sample_project_root,
+):
+    words = ("bridge", "ball", "door", "flute", "kite", "pen", "towel", "violin")
+    module = TaskModule(task_id="recall", name="Recall", repeat_count=4, steps=[
+        TaskStep(
+            step_id="grid", kind="choice_grid", layout_mode="exact", require_response=True,
+            allow_duplicate_selections_across_repeats=False, show_footer=False,
+            text="Choose all four remembered objects.", prompt_y=6, prompt_height=1,
+            items=[
+                TaskDisplayItem(
+                    item_id=word, text=word, modality="text", selectable=i < 4,
+                    correct=True if i < 4 else None, x=-9 + 6 * (i % 4), y=-5 * (i // 4),
+                    height=1, width=5,
+                )
+                for i, word in enumerate(words)
+            ],
+        ),
+        TaskStep(step_id="feedback", kind="timed_feedback", text="Correct", duration_seconds=1),
+    ])
+    sample_project.task_modules = [module]
+    sample_project.conditions[0].pre_task_bindings = [TaskBinding(task_id="recall")]
+    plan = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60, random_seed=41,
+    )
+    entry = next(e for e in plan.ordered_entries() if e.pre_tasks)
+    chosen = []
+
+    class Replay(StubEngine):
+        def render_task_step(self, step, project_root):
+            with _shown(qtbot, project_root, step) as (view, cells, answers):
+                if step.kind == "timed_feedback":
+                    assert step.duration_s == 1
+                    view.expire()
+                else:
+                    available = [item.item_id for item in step.items if item.selectable]
+                    assert available == [key for key in words[:4] if key not in chosen]
+                    for key in (*chosen, words[-1]):
+                        cell = cells["option-" + key]
+                        assert cell.opacity() == 1 and cell.isEnabled()
+                        _click(view, cell)
+                        assert not answers and not view.form.selection()
+                    chosen.append(available[-1])
+                    _click(view, cells["option-" + chosen[-1]])
+                answer, = answers
+                return answer
+
+    for occurrence in range(2):
+        chosen.clear()
+        outcome = run_task_modules(
+            Replay({"current_display_size_px": (960, 600)}), entry.pre_tasks,
+            project_root=sample_project_root, run_spec=entry.run_spec, block_index=0,
+            global_order_index=occurrence,
+        )
+        assert not outcome.aborted and len(outcome.responses) == 8
+        assert [r.step_id for r in outcome.responses] == ["grid", "feedback"] * 4
+        assert [r.selected_option_ids for r in outcome.responses[::2]] == [
+            [key] for key in reversed(words[:4])
+        ]
+        assert all(r.valid and r.correct for r in outcome.responses[::2])

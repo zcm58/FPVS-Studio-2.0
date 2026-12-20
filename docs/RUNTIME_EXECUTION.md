@@ -112,11 +112,19 @@ or invalid response ends the task flow after its configured attempts. Model vali
 and session preflight reject no-duplicate repeat plans unless their fixed required
 selection count can be satisfied from distinct choice-grid, questionnaire-option, or
 rating-tick pools across every module and step repetition; runtime repeats this check
-before rendering as a defense against unvalidated compiled copies. A pre-task or
-post-pre-task transition abort creates a start-aborted run result containing every
-response collected so far. A post-task abort leaves a successfully completed FPVS run
-marked complete while recording the separate task-flow abort stage and ending the
-session.
+before rendering as a defense against unvalidated compiled copies.
+
+For a repeated grid with repeat choices disabled, only accepted choices leave
+the pool. Feedback between repetitions does not reset it. Each new occurrence
+of the module starts with the full pool. Participant input ignores a blocked
+choice. If a renderer still submits a previously used ID or repeats an ID
+within one submission, the journal retains that invalid attempt with no
+correctness or score. The authored invalid-response retry limit still applies.
+
+An abort during a pre-task or the transition that follows it creates a
+start-aborted run result containing every response collected so far. A post-task
+abort keeps the completed FPVS run and records the separate task-flow abort
+stage before ending the session.
 
 Numeric-response step alignment uses core's `numeric_step_aligned`
 in both runtime acceptance and engine input validation, preserving integer precision

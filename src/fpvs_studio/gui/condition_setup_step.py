@@ -59,6 +59,10 @@ from fpvs_studio.core.validation import (
     StimulusRepeatRoleGuidance,
     condition_stimulus_repeat_guidance,
 )
+from fpvs_studio.gui.attentional_blink_stream_designer import (
+    AttentionalBlinkDialog,
+    is_letter_stream_project,
+)
 from fpvs_studio.gui.components import (
     PAGE_SECTION_GAP,
     SetupSourceCard,
@@ -70,6 +74,7 @@ from fpvs_studio.gui.components import (
 )
 from fpvs_studio.gui.condition_modifier_dialog import (
     ConditionModifierDialog,
+    add_masking_menu,
     condition_modifier_summary,
 )
 from fpvs_studio.gui.condition_workspace import (
@@ -357,13 +362,20 @@ class ConditionSetupStep(QWidget):
         self.add_condition_button.setObjectName("setup_wizard_add_condition_button")
         self.add_condition_button.clicked.connect(self._add_condition)
         mark_primary_action(self.add_condition_button)
-        self.add_special_button = QPushButton("Special conditions", self)
+        self.add_special_button = QPushButton("Specialized Paradigms", self)
         self.add_special_button.setObjectName("setup_add_special_condition")
         mark_secondary_action(self.add_special_button)
         mark_compact_action(self.add_special_button)
         special_menu = QMenu(self.add_special_button)
         self.add_detection_action = special_menu.addAction("Explicit detection…")
         self.add_detection_action.triggered.connect(lambda: self._edit_detection(create=True))
+        self.masking_menu = add_masking_menu(special_menu, self._open_masking)
+        self.edit_masking_action = special_menu.addAction("Masking…")
+        self.edit_masking_action.triggered.connect(lambda: self._open_masking())
+        self.edit_blink_action = special_menu.addAction("Attentional Blink…")
+        self.edit_blink_action.triggered.connect(self._edit_blink)
+        self.recall_action = special_menu.addAction("Recall questions…")
+        self.recall_action.triggered.connect(self._open_recall)
         self.add_special_button.setMenu(special_menu)
         self.duplicate_condition_button = QPushButton("Duplicate", self)
         self.duplicate_condition_button.setObjectName("setup_wizard_duplicate_condition_button")
@@ -1098,6 +1110,46 @@ class ConditionSetupStep(QWidget):
         condition_id = self.selected_condition_id()
         return self._document.get_condition(condition_id) if condition_id else None
 
+    def _refresh_paradigms(
+        self, condition: Condition | None, masking: MaskingSettings | None, has_conflicts: bool,
+    ) -> None:
+        project = self._document.project
+        oddball = project.experiment_category == ExperimentCategory.FPVS_ODDBALL
+        native_blink = (
+            project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
+            and not has_conflicts and is_letter_stream_project(self._document)
+        )
+        self.add_special_button.setVisible(oddball or native_blink)
+        self.add_special_button.setEnabled(
+            not self.is_busy() and (oddball or condition is not None)
+        )
+        self.edit_blink_action.setVisible(native_blink)
+        self.recall_action.setVisible(native_blink)
+        self.add_detection_action.setVisible(oddball)
+        self.edit_masking_action.setVisible(oddball and masking is not None)
+        self.edit_masking_action.setEnabled(not has_conflicts)
+        self.masking_menu.menuAction().setVisible(oddball and masking is None)
+        if not oddball or masking is not None:
+            return
+        reason = ""
+        if has_conflicts:
+            reason = "resolve legacy assignments first"
+        elif condition is None:
+            reason = "add a condition first"
+        elif condition.special_condition is not None:
+            reason = "select an ordinary condition"
+        elif project.condition_modifiers:
+            bindings = (*condition.pre_task_bindings, *condition.post_task_bindings)
+            bound = {binding.task_id for binding in bindings}
+            if any(
+                bound.intersection(modifier.pre_task_ids)
+                or bound.intersection(modifier.post_task_ids)
+                for modifier in project.condition_modifiers
+            ):
+                reason = "select a condition without an activity"
+        self.masking_menu.setTitle(f"Masking ({reason})" if reason else "Masking")
+        self.masking_menu.menuAction().setEnabled(not reason)
+
     def _refresh_editor(self, *, has_legacy_conflicts: bool | None = None) -> None:
         condition = self._current_condition()
         if has_legacy_conflicts is None:
@@ -1107,10 +1159,6 @@ class ConditionSetupStep(QWidget):
         self.condition_list.setEnabled(not self.is_busy())
         self.condition_search_edit.setEnabled(not self.is_busy())
         self.add_condition_button.setEnabled(not self.is_busy())
-        self.add_special_button.setVisible(
-            self._document.project.experiment_category == ExperimentCategory.FPVS_ODDBALL
-        )
-        self.add_special_button.setEnabled(not self.is_busy())
         recipe = condition.special_condition if condition else None
         self.detection_label.setVisible(recipe is not None)
         self.edit_detection_button.setVisible(recipe is not None)
@@ -1128,6 +1176,7 @@ class ConditionSetupStep(QWidget):
             condition.attentional_blink, AttentionalBlinkStreamSettings,
         )
         masking = condition_masking(self._document.project, condition) if condition else None
+        self._refresh_paradigms(condition, masking, has_legacy_conflicts)
         self.first_condition_help.setVisible(condition is None)
         self.identity_row.setVisible(condition is not None)
         self.inspector.setVisible(condition is not None)
@@ -1376,7 +1425,7 @@ class ConditionSetupStep(QWidget):
             self.stream_summary.set_facts(
                 "Character stream",
                 ("SOA", f"{description.soa_ms:g} ms"),
-                ("Intervening digits", str(description.intervening_digits)),
+                ("Intervening distractors", str(description.intervening_digits)),
                 ("Character duration", f"{description.item_ms:g} ms"),
             )
             self.ab_stream_summary.setText(
@@ -1474,6 +1523,45 @@ class ConditionSetupStep(QWidget):
             _show_error_dialog(self, "Condition Error", error)
             return
         self._select_condition(condition_id)
+
+    def enable_new_blink(self, request: Callable[[], None]) -> None:
+        """Only a host with a guarded new-project handoff can offer this shortcut."""
+        if self._document.project.experiment_category == ExperimentCategory.FPVS_ODDBALL:
+            menu = self.add_special_button.menu()
+            menu.addSeparator()
+            menu.addAction("Attentional Blink (new experiment)…", request)
+
+    def _edit_blink(self) -> None:
+        condition_id = self.selected_condition_id()
+        if self.is_busy() or condition_id is None or not is_letter_stream_project(self._document):
+            return
+        self.flush_pending_edits()
+        dialog = AttentionalBlinkDialog(self._document, condition_id=condition_id, parent=self)
+        try:
+            if dialog.exec() == QDialog.DialogCode.Accepted:
+                self.refresh()
+                self._select_condition(dialog.editor.selected_condition_id)
+        finally:
+            dialog.deleteLater()
+
+    def _open_recall(self) -> None:
+        condition_id = self.selected_condition_id()
+        if condition_id is not None and is_letter_stream_project(self._document):
+            self.open_review_screen(condition_id, action="recall")
+
+    def _open_masking(self, variant: str | None = None) -> None:
+        condition = self._current_condition()
+        if condition is None or condition.special_condition is not None or self.is_busy():
+            return
+        settings = condition_masking(self._document.project, condition)
+        if settings is not None:
+            if not self.edit_masking_action.isEnabled():
+                return
+            variant = settings.variant
+        elif not self.masking_menu.menuAction().isEnabled():
+            return
+        if variant is not None:
+            self.open_review_screen(condition.condition_id, masking_variant=variant)
 
     def _edit_detection(self, *, create: bool) -> None:
         if self.is_busy():
@@ -1677,6 +1765,7 @@ class ConditionSetupStep(QWidget):
     def open_review_screen(
         self, condition_id: str, *, page: SequencePage | None = None,
         phase: TaskPhase | None = None, action: str = "screen",
+        masking_variant: str | None = None,
     ) -> None:
         """Use the same detached workspace from Conditions and Review."""
         if self.is_busy() or self._document.get_condition(condition_id) is None:
@@ -1690,7 +1779,11 @@ class ConditionSetupStep(QWidget):
             parent=self,
         )
         try:
-            if page is not None or action != "screen":
+            if masking_variant is not None:
+                dialog.select_masking(masking_variant)
+            elif action == "recall":
+                dialog.select_recall_question()
+            elif page is not None or action != "screen":
                 dialog.prepare_review(page=page, phase=phase, action=action)
             dialog.exec()
         finally:

@@ -13,12 +13,15 @@ experiment. Supported values and behavior are:
 ## Creation and shared Setup
 
 Manual creation shows **FPVS-Oddball** and a disabled **Standard FPVS (Coming Soon)**
-card. Neither is selected initially. For a new cognitive-load study, create an
+card. Neither is selected initially. **Specialized Paradigms → Attentional Blink…**
+starts the native letter-stream category. The same choice from an existing
+FPVS-Oddball study creates a separate experiment. [Masking](MASKING.md) remains a
+condition activity within FPVS-Oddball. For a new cognitive-load study, create an
 FPVS-Oddball experiment and assign the [Backward counting modifier](CONDITION_MODIFIERS.md#backward-counting)
 or a condition pre-task. Existing Cognitive Load FPVS and supported Attentional-Blink
 projects retain their saved categories and settings.
 
-On experimental, [Explicit detection](GUI_WORKFLOW.md#special-conditions) is an
+On experimental, [Explicit detection](GUI_WORKFLOW.md#specialized-paradigms) is an
 FPVS-Oddball image condition. A project can contain just this preset or include
 ordinary conditions alongside it. Each trial ends with a Yes/No question.
 
@@ -36,8 +39,9 @@ dialog; empty Save clears the instructions, while Cancel preserves them. Default
 short condition names are accepted under core's existing nonempty name schema.
 Image intake/normalization occurs when advancing from Conditions. Word-list presentation
 rates remain editable in Timing. Shared display, session, fixation and response
-surfaces retain their existing ownership. There is no guided Design section; native
-AB settings remain unchanged and its editor source is retained outside Setup.
+surfaces retain their existing ownership. Open **Conditions → Specialized Paradigms**
+in a native AB project for **Attentional Blink…** and **Recall questions…**.
+The stream and questions have independent Apply and Cancel actions.
 
 Optional Image Resizer and [Image Equalizer](product-specs/image-equalizer.md) preparation
 creates separate image copies before selecting them in Conditions. Externally prepared
@@ -63,7 +67,7 @@ Fixation detection is disabled. The preset uses 24 bursts per SOA, giving 120 se
 of EEG per SOA and 72 bursts (360 seconds of stimulus presentation) overall.
 Response time is additional. **Bursts per SOA** is editable in the GUI.
 
-The retained AB editor shows a shared editable presentation rate, character sources, SOAs, intervening-letter counts, and
+The AB editor shows a shared editable presentation rate, character sources, SOAs, intervening-letter counts, and
 a target-focused timeline with labelled T1/T2 and an onset-to-onset bracket. A quarter-speed
 preview illustrates the sequence. Native text height is edited in Character Size;
 Timing checks the selected display's exact frame grid at the authored presentation
@@ -104,7 +108,7 @@ T1s 2-6 at the existing 100/300/500 ms SOAs. Its nominal T2 slots are 22/24/26
 per SOA yield 216 seconds per SOA and 648 seconds of stream presentation overall.
 The two existing recall questions remain one answer per distinct target identity.
 
-The retained AB editor preserves the burst duration, first T1 time and repetition interval during
+The AB editor preserves the burst duration, first T1 time and repetition interval during
 rate/SOA edits through core's exact retiming helper. An incompatible new grid is
 rejected without rounding. The preview brackets the first complete pair, reports
 both target counts, and exposes all target positions in its accessible description.
@@ -120,10 +124,9 @@ or deleting their images. They cannot be saved, exported, compiled or run. Creat
 new Attentional-Blink experiment; timing and stimuli are never silently converted.
 Mixed projects containing retired image pairs cannot use the separation action.
 
-Guided Setup preserves saved native AB settings without opening or applying the
-retained AB editor. Image-folder imports use workers and
-update project-owned sources immediately, including long Windows paths. Scientific
-timing and source-validation rules stay in core, not widget handlers.
+Guided Setup preserves saved native AB settings until the researcher applies an edit.
+Image-folder imports use workers and update project-owned sources immediately,
+including long Windows paths. Core validates scientific timing and sources.
 Setup image selection refreshes source metadata without decoding thumbnails.
 
 ## Legacy projects and separation

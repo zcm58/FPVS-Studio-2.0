@@ -1,4 +1,11 @@
-# Special conditions
+# Specialized Paradigms
+
+The [menu](../GUI_WORKFLOW.md#specialized-paradigms) groups authoring actions.
+Attentional Blink owns a separate native stream experiment. Masking reuses
+the condition's participant screen editor. The design below covers the
+Explicit detection preset.
+
+## Explicit detection
 
 Operate mode. Researchers use the existing Conditions workspace in bright
 offices and dim labs. Follow the selected Studio theme. A researcher should be

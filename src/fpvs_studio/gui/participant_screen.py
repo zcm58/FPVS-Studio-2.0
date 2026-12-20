@@ -31,7 +31,8 @@ class _Pictures(QQuickImageProvider):
         self._images = images
 
     def requestImage(self, id: str, size: QSize, requestedSize: QSize) -> QImage:  # noqa: N802
-        image = self._images.get(id, QImage())
+        # The editor appends an in-memory revision to a validated image key.
+        image = self._images.get(id.partition("?")[0], QImage())
         size.setWidth(image.width())
         size.setHeight(image.height())
         return image
@@ -54,6 +55,7 @@ def _contrast(first: str, second: str) -> float:
 
 def _resolve(
     screen: Screen, element: Element, size: QSize, *, validate: bool = True,
+    preview: bool = False,
 ) -> dict[str, object]:
     """Fit design coordinates uniformly, preserving the authored aspect ratio."""
     box = element.box
@@ -104,7 +106,10 @@ def _resolve(
         # Only adapt inherited colors. Explicit author choices must pass validation.
         values["color"] = "#101820" if _luminance(background) > 0.14 else "#ffffff"
     if validate and (element.text or kind == "feedback"):
-        if _contrast(values["color"], background) < 3:
+        # Preview the passive scene's colored fixation mark on its original
+        # surround. Reading text and live Qt pages always require contrast.
+        cue = preview and kind == "fixation" and values["color"].lower() != background.lower()
+        if not cue and _contrast(values["color"], background) < 3:
             raise ScreenFitError(f"{element.id}: increase text contrast against the background.")
         if fill == "transparent":
             for panel in screen.elements:
@@ -127,7 +132,10 @@ def _resolve(
         "x": x, "y": y, "w": width, "h": height,
         "z": element.layer + (256 if kind == "panel" else 800),
         "key": element.id, "kind": kind, "label": element.text, "alt": element.alt,
-        "picture": element.image_key or "", "button": button, "enabled": element.enabled,
+        "picture": element.image_key or "", "button": button,
+        # Keep targets and distractors identical, including hover and tab stops.
+        # ParticipantForm independently rejects every ineligible activation.
+        "enabled": element.enabled or element.conceal_eligibility,
         "mark": "#ffffff" if _luminance(values["accent"]) < 0.18 else "#101820",
         "multiline": element.multiline, "required": element.required,
     }
@@ -188,7 +196,9 @@ class ScreenView(QQuickView):
             }) if e.kind == "submit" and submit_mode == "hint" else e
             for e in screen.elements if submit_mode != "hidden" or e.kind != "submit"
         )
-        elements = [_resolve(screen, item, viewport) for item in visible]
+        elements = [
+            _resolve(screen, item, viewport, preview=mode == "preview") for item in visible
+        ]
         _register_fonts(elements)
         pictures = {}
         for element in screen.elements:

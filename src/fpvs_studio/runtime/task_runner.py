@@ -933,7 +933,9 @@ def _response_record(
         question=question,
         forbidden_ids=forbidden_ids,
     )
-    correct, score = _score_response(step, result, question=question)
+    correct, score = _score_response(
+        step, result, question=question, forbidden_ids=forbidden_ids,
+    )
     memory = None
     if module.image_memory is not None:
         spec = module.image_memory
@@ -1114,7 +1116,15 @@ def _score_response(
     result: TaskStepResult,
     *,
     question: TaskQuestion | None,
+    forbidden_ids: set[str] | None = None,
 ) -> tuple[bool | None, float | None]:
+    # A malformed or stale input can reach the runtime even when the presenter
+    # blocks a repeated click. Keep the raw response without credit for it.
+    selected_ids = set(result.selected_option_ids)
+    if len(selected_ids) != len(result.selected_option_ids) or (
+        forbidden_ids and not selected_ids.isdisjoint(forbidden_ids)
+    ):
+        return None, None
     if question is not None and question.correct_text is not None:
         response_text = result.text_value
         if result.aborted or result.timed_out or response_text is None or not response_text.strip():
@@ -1123,11 +1133,9 @@ def _score_response(
         return text_correct, float(text_correct)
     if question is None:
         candidates: list[Any] = [item for item in step.items if item.selectable]
-        selected_ids = set(result.selected_option_ids)
         candidate_ids = {id(candidate): candidate.item_id for candidate in candidates}
     else:
         candidates = [option for option in question.options if option.selectable]
-        selected_ids = set(result.selected_option_ids)
         candidate_ids = {id(candidate): candidate.option_id for candidate in candidates}
     authored_correctness = any(candidate.correct is not None for candidate in candidates)
     authored_scores = any(candidate.score is not None for candidate in candidates)

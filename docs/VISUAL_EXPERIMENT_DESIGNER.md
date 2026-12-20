@@ -1,13 +1,14 @@
 # Visual FPVS Experiment Designer
 
-Updated: 2026-11-06. Guided Setup has nine steps with image selection in Conditions.
+Updated December 20, 2026. Guided Setup has nine steps with image selection in Conditions.
 New Attentional-Blink projects use five-second bursts of white letters with green
-T1 and white T2 digits at 100/300/500 ms SOAs. The retained AB editor shows shared
+T1 and white T2 digits at 100/300/500 ms SOAs. The AB editor shows shared
 character pools, bursts per SOA, condition SOAs, a target-focused timeline, an onset bracket, and a
-quarter-speed illustration. Character Size edits native text height. The existing
-questionnaire editor remains available through Conditions. The AB editor source is
-retained outside the guided workflow; saved AB settings remain unchanged and no
-replacement AB authoring UI is introduced here. See
+quarter-speed illustration. Character Size edits native text height. In a native
+letter-stream project, open **Setup → Conditions → Specialized Paradigms**.
+Choose **Attentional Blink…** for the stream or **Recall questions…** for the
+selected condition's participant questions. Cancel stops the illustration and
+discards the stream draft. See
 [Experiment Categories](EXPERIMENT_CATEGORIES.md) for the current defaults, schema,
 recall scoring, and exact display-grid requirements.
 

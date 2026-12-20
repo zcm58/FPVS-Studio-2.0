@@ -519,7 +519,7 @@ def test_native_circle_styles_and_spatial_shuffle_survive_task_editor(qtbot, tmp
 
 @pytest.mark.parametrize("size", [(1100, 720), (1120, 760)])
 def test_positioned_instruction_items_expose_editable_alignment_and_preview(
-    qtbot, tmp_path, monkeypatch, size,
+    qtbot, tmp_path, size,
 ) -> None:
     module = TaskModule(task_id="masking-instructions", name="Masking", steps=[TaskStep(
         step_id="instructions", kind=TaskStepKind.INSTRUCTION, layout_mode=TaskLayoutMode.EXACT,
@@ -557,21 +557,17 @@ def test_positioned_instruction_items_expose_editable_alignment_and_preview(
     assert updated.steps[0].items[0].text == module.steps[0].items[0].text
     _assert_visible_non_scroll_children_within_parent(editor)
 
-    rendered = []
-    original = TaskParticipantPreview._paint_text_item
-
-    def capture(painter, rect, option):
-        rendered.append((option.label, option.text_alignment))
-        original(painter, rect, option)
-
-    monkeypatch.setattr(TaskParticipantPreview, "_paint_text_item", staticmethod(capture))
     preview = TaskParticipantPreview(tmp_path)
     qtbot.addWidget(preview)
     preview.resize(400, 420)
     preview.set_step(draft.steps[0])
     preview.show()
-    QApplication.processEvents()
-    assert (module.steps[0].items[0].text, "right") in rendered
+    qtbot.waitUntil(lambda: preview.board is not None and preview.board.isVisible())
+    scene = preview.board.view.rootObject().property("scene")
+    item = next(i for i in scene["items"] if i["key"] == "option-body")
+    assert item["label"] == module.steps[0].items[0].text
+    assert item["align"] == "right"
+    assert not preview.board.canvas.isVisible()
 
 
 def test_condition_task_dialog_apply_is_lossless_after_visiting_every_step(
@@ -1272,35 +1268,32 @@ def test_task_participant_preview_caches_and_invalidates_image_rendering(
         ],
     )
     preview.set_step(step)
-    QApplication.processEvents()
+    qtbot.waitUntil(lambda: preview.board is not None and preview.board.isVisible())
+    board = preview.board
+    key, = board.pictures
+    original = board.pictures[key].cacheKey()
 
-    source_key = preview._source_option_pixmaps[0].cacheKey()
-    scaled_key = preview._scaled_option_pixmaps[0].cacheKey()
+    def picture_color():
+        image = board.view.grabFramebuffer()
+        return image.pixelColor(image.width() // 2, image.height() * 2 // 5).name()
+
+    qtbot.waitUntil(lambda: picture_color() == "#ff0000")
+    size = board.view.size()
     preview.repaint()
-    QApplication.processEvents()
-    assert preview._source_option_pixmaps[0].cacheKey() == source_key
-    assert preview._scaled_option_pixmaps[0].cacheKey() == scaled_key
-
     preview.resize(420, 440)
-    QApplication.processEvents()
-    assert preview._source_option_pixmaps[0].cacheKey() == source_key
-    assert preview._scaled_option_pixmaps[0].cacheKey() != scaled_key
+    qtbot.waitUntil(lambda: board.view.size() != size)
+    assert board.pictures[key].cacheKey() == original
 
     Image.new("RGB", (36, 18), "green").save(image_path)
-    preview.repaint()
-    QApplication.processEvents()
-    refreshed_source = preview._source_option_pixmaps[0]
-    assert refreshed_source.cacheKey() != source_key
-    assert refreshed_source.size().width() == 36
-    assert refreshed_source.toImage().pixelColor(0, 0).name() == "#008000"
-    scaled_image = preview._scaled_option_pixmaps[0].toImage()
-    assert scaled_image.pixelColor(scaled_image.rect().center()).name() == "#008000"
+    qtbot.waitUntil(lambda: board.pictures[key].cacheKey() != original)
+    assert board.pictures[key].width() == 36
+    assert board.pictures[key].pixelColor(0, 0).name() == "#008000"
+    qtbot.waitUntil(lambda: picture_color() == "#008000")
     assert preview._step is not None
     assert preview._step.options[0].label == "Preview image"
-
     preview.set_step(None)
-    assert preview._source_option_pixmaps == {}
-    assert preview._scaled_option_pixmaps == {}
+    assert not board.pictures and not preview._watcher.files()
+    assert not board.isVisible()
 
 
 def test_conditions_step_opens_modifier_dialog_and_remains_nine_step_sized(

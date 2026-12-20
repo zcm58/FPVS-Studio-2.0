@@ -984,3 +984,10 @@ the approved packaged build, optical onset and a synchronized EEG receiver.
 The earlier primary-display fullscreen evidence above is separate from
 the mixed diagnostic. Darwin type checks do not qualify native macOS
 playback. Phase 5.2 still requires a second physical workstation.
+
+### Existing participant screens, December 20
+
+The [Windows migration checks](../completed/participant-exact-layout-migration.md)
+cover older Masking and Cognitive Load layouts, participant input, saved project
+and schedule parity, and the wider study sweep. The installed and physical
+acceptance items above remain open.

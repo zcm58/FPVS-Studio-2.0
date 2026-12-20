@@ -75,7 +75,7 @@ Runtime -> core execution results -> exporters -> project logs and detailed arti
 | [Companion](companion/README.md) | `gui/recording_companion_dialog.py`, `companion_installer.py`, `recording_companion.py`, `companion/` |
 | Windows participant pages | `gui/participant_appearance.py`, `gui/participant_playback.py`, `engines/participant_engine.py` and [handoff](docs/ENGINE_INTERFACE.md#windows-studio-participant-pages) |
 | Windows/Mac presentation monitor | `gui/monitor_selection_dialog.py`, `runtime/windows_display.py`, `runtime/macos_display.py`, `runtime/display_refresh.py`, `runtime/macos_session_process.py`, `engines/psychopy_window.py`; [launch contract](docs/GUI_WORKFLOW.md#launch) |
-| [Special conditions](docs/GUI_WORKFLOW.md#special-conditions) | `core/special_conditions.py`, `engines/psychopy_detection.py`, `runtime/explicit_detection.py`, `gui/special_condition_dialog.py` |
+| [Specialized Paradigms](docs/GUI_WORKFLOW.md#specialized-paradigms) | `gui/create_project_dialog.py`, `gui/condition_setup_step.py`, `gui/attentional_blink_stream_designer.py`, `gui/condition_modifier_dialog.py`, `gui/special_condition_dialog.py`. Detection uses `core/special_conditions.py`, `engines/psychopy_detection.py`, `runtime/explicit_detection.py`. |
 | Trigger Tester | `gui/trigger_tester.py`, `triggers/manual.py`, `triggers/unicorn_udp_backend.py`, port discovery |
 | Interrupted occurrence recovery | `runtime/condition_recovery.py` |
 | [Participant results](docs/RUNTIME_EXECUTION.md#exports) | `gui/main_window.py`, `runtime/image_order_exports.py`, `runtime/session_export.py`, `runtime/participant_results.py`, [workbooks](src/fpvs_studio/runtime/participant_workbooks.py), [I/O](src/fpvs_studio/runtime/research_io.py) |

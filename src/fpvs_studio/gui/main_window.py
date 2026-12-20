@@ -179,6 +179,7 @@ class StudioMainWindow(QMainWindow):
         on_request_import_project_config: Callable[[], None],
         on_request_import_project_bundle: Callable[[], None],
         on_request_settings: Callable[[], None],
+        on_request_new_blink: Callable[[], None] | None = None,
         on_request_recording_settings: Callable[[], None] | None = None,
         on_request_recording_companion: Callable[[], None] | None = None,
         on_load_fpvs_root_dir: Callable[[], Path | None] | None = None,
@@ -198,6 +199,7 @@ class StudioMainWindow(QMainWindow):
         self._study_versions = StudyVersionController(self, on_open_study_path)
         self.document.setup_save_handler = self._study_versions.save
         self._on_request_new_project = on_request_new_project
+        self._on_request_new_blink = on_request_new_blink
         self._on_request_open_project = on_request_open_project
         self._on_request_manage_projects = on_request_manage_projects
         self._on_request_import_project_config = on_request_import_project_config
@@ -335,6 +337,8 @@ class StudioMainWindow(QMainWindow):
                 on_save_project=lambda: self.save_project(completed_setup=True),
             )
             self._setup_wizard_page = page
+            if self._on_request_new_blink is not None:
+                page.condition_setup_step.enable_new_blink(self._request_new_blink)
             page.run_page.session_completed.connect(self._notify_session_completed)
             page.run_page.launch_finished.connect(self._check_condition_recovery)
             page.run_page.launch_finished.connect(self._refresh_launch_action)
@@ -2432,6 +2436,10 @@ class StudioMainWindow(QMainWindow):
     def _request_new_project(self) -> None:
         if self._prepare_project_change():
             self._on_request_new_project()
+
+    def _request_new_blink(self) -> None:
+        if self._on_request_new_blink is not None and self._prepare_project_change():
+            self._on_request_new_blink()
 
     def _request_open_project(self) -> None:
         if self._prepare_project_change():

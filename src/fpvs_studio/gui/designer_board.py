@@ -46,6 +46,13 @@ class DesignerBoard(QWidget):
         )
         self.reference = QSize(design.width, design.height)
         items = [_resolve(screen, e, self.reference, validate=False) for e in elements]
+        # The editor can overwrite an image without changing its option ID.
+        # A distinct source URL makes Qt request the new pixels even when the
+        # rest of the page (and therefore its model) is identical.
+        for item in items:
+            key = str(item["picture"])
+            if key in self.pictures:
+                item["picture"] = f"{key}?{self.pictures[key].cacheKey()}"
         _register_fonts(items)
         root = self.view.rootObject()
         root.setProperty("drag", {})

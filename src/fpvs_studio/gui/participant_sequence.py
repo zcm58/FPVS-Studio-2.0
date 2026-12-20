@@ -102,6 +102,11 @@ class SequencePage:
         elif step.kind == TaskStepKind.CHOICE_GRID:
             low, high = step.min_selections, step.max_selections
             parts.append(f"Choose {low}" if low == high else f"Choose {low} to {high}")
+            if step.repeat_count > 1 or (self.module and self.module.repeat_count > 1):
+                parts.append(
+                    "Repeat choices allowed" if step.allow_duplicate_selections_across_repeats
+                    else "No repeat choices"
+                )
         key_or_timed = step.kind in {
             TaskStepKind.INSTRUCTION, TaskStepKind.STUDY, TaskStepKind.TIMED_FEEDBACK,
         }

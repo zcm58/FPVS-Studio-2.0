@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QSizePolicy,
@@ -121,6 +122,13 @@ class CreateProjectDialog(QDialog):
             self.category_buttons[category] = button
             category_row.addWidget(button, 0, index)
         category_layout.addWidget(self.category_cards)
+        self.specialized_button = QPushButton("Specialized Paradigms", self.category_page)
+        mark_secondary_action(self.specialized_button)
+        menu = QMenu(self.specialized_button)
+        self.blink_action = menu.addAction("Attentional Blink…")
+        self.blink_action.triggered.connect(self.start_attentional_blink)
+        self.specialized_button.setMenu(menu)
+        category_layout.addWidget(self.specialized_button, 0, Qt.AlignmentFlag.AlignHCenter)
         category_layout.addStretch(1)
         self.category_stack.addWidget(self.category_page)
         self.details_page = QWidget(self)
@@ -248,6 +256,13 @@ class CreateProjectDialog(QDialog):
         self.category_summary_label.setText(selected_button.text().splitlines()[0])
         self._update_project_name_validation()
 
+    def start_attentional_blink(self) -> None:
+        """Start a new letter-stream project without changing the open study."""
+        self.from_library = False
+        self._experiment_category = ExperimentCategory.ATTENTIONAL_BLINK
+        self.category_summary_label.setText("Attentional Blink · Letter stream")
+        self._show_details_page()
+
     def _show_category_page(self) -> None:
         self.from_library = False
         self.category_stack.setCurrentWidget(self.category_page)
@@ -259,6 +274,13 @@ class CreateProjectDialog(QDialog):
             if self.category_stack.currentWidget() is self.details_page
             else self.source_page
         )
+        if self._experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
+            # Back restores the visible card choice, never a hidden menu selection.
+            self._experiment_category = None
+            for category, button in self.category_buttons.items():
+                if button.isChecked():
+                    self.select_category(category)
+                    break
         self.category_stack.setCurrentWidget(previous)
         self._update_project_name_validation()
 
@@ -297,6 +319,11 @@ class CreateProjectDialog(QDialog):
             self.folder_hint_label.setText("Studio creates a new experiment folder here.")
             self.folder_hint_label.setToolTip("")
 
+    def _show_details_page(self) -> None:
+        self.category_stack.setCurrentWidget(self.details_page)
+        self._update_project_name_validation()
+        self.project_name_edit.setFocus()
+
     def accept(self) -> None:
         """Validate the dialog fields before closing."""
 
@@ -305,10 +332,7 @@ class CreateProjectDialog(QDialog):
         if self.category_stack.currentWidget() is self.category_page:
             if self._experiment_category is None:
                 return
-            self.category_stack.setCurrentWidget(self.details_page)
-            self.back_button.setVisible(True)
-            self._update_project_name_validation()
-            self.project_name_edit.setFocus()
+            self._show_details_page()
             return
         project_name = self.project_name
         parent_directory = self.project_root_edit.text().strip()

@@ -339,6 +339,10 @@ selected display once per visit, even if the native window is reopened.
   background on its task pages. Explicit page designs take priority. `participant_pages.py` projects a resolved step onto the designer's
   layout. Exact positions use calibrated physical pixels. Shuffled content uses
   the realized order. Stable answer IDs survive changes to position or styling.
+  [Older exact task screens](FRONTEND.md#visual-designer) use the same generated
+  layout as Setup. Text controls can grow to fit, and recognition distractors
+  receive the same visual treatment as targets. Only eligible items can be
+  recorded. Compiled schedules and response rules stay independent of layout.
 - The worker decodes contained media and submits one page at a time. The GUI
   thread creates the view, checks fit and waits for exposure, focus and a
   frame swap on the selected display. It ignores input until all three hold.

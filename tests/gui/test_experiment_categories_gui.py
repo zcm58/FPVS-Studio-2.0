@@ -46,6 +46,7 @@ def test_legacy_separation_cancel_preserves_document(qtbot, ab_document, monkeyp
     widget.show()
     QApplication.processEvents()
     assert not widget.separate_conditions_button.isHidden()
+    assert widget.add_special_button.isHidden()
     notice = widget.condition_list_hint.text()
     assert "incompatible conditions" in notice
     widget._select_condition(legacy.condition_id)
@@ -161,7 +162,7 @@ def test_changing_experiments_waits_for_image_workers(
 
 @pytest.mark.parametrize("size", [(760, 500), (800, 500)])
 @pytest.mark.parametrize("dark", [False, True])
-def test_creation_offers_only_oddball_and_disabled_standard_fpvs(qtbot, dark, size):
+def test_creation_separates_blink_from_oddball_and_disabled_standard_fpvs(qtbot, dark, size):
     from PySide6.QtGui import QColor, QPalette
     from PySide6.QtWidgets import QApplication
     from tests.gui.helpers import assert_visible_children_within_parent
@@ -204,8 +205,24 @@ def test_creation_offers_only_oddball_and_disabled_standard_fpvs(qtbot, dark, si
         assert dialog.category_stack.currentWidget() is dialog.category_page
         assert dialog.category_button_group.checkedButton() is None
 
-    oddball.click()
+    assert dialog.specialized_button.isVisible()
+    assert dialog.specialized_button.width() >= dialog.specialized_button.sizeHint().width()
+    assert dialog.blink_action in dialog.specialized_button.menu().actions()
+    dialog.blink_action.trigger()
+    assert dialog.category_stack.currentWidget() is dialog.details_page
+    assert dialog.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
+    assert "Attentional Blink" in dialog.category_summary_label.text()
+    dialog.project_name_edit.setText("Letter stream")
+    dialog.back_button.click()
     dialog.accept()
+    assert dialog.category_stack.currentWidget() is dialog.category_page
+    oddball.click()
+    dialog.blink_action.trigger()
+    dialog.back_button.click()
+    assert oddball.isChecked() and dialog.experiment_category == ExperimentCategory.FPVS_ODDBALL
+    dialog.accept()
+    assert "FPVS-Oddball" in dialog.category_summary_label.text()
+    assert dialog.project_name == "Letter stream"
     assert dialog.category_stack.currentWidget() is dialog.details_page
     assert dialog.experiment_category == ExperimentCategory.FPVS_ODDBALL
     assert_visible_children_within_parent(dialog)
@@ -233,3 +250,51 @@ def test_cognitive_load_uses_image_design_and_shared_condition_pairs(qtbot, tmp_
     qtbot.addWidget(designer)
     assert isinstance(designer.editor, ImageSourcesEditor)
     assert designer.category_label.text() == "Cognitive Load FPVS"
+
+
+def test_blink_shortcut_guards_the_open_project_and_creates_a_separate_stream(
+    qtbot, controller, tmp_path, monkeypatch,
+):
+    from fpvs_studio.gui.create_project_dialog import CreateProjectDialog
+
+    document, window = open_created_project(controller, qtbot, tmp_path, "Main study")
+    step = window.setup_wizard_page.condition_setup_step
+    project_before = document.project.model_dump_json()
+    shortcut, = [action for action in step.add_special_button.menu().actions()
+                 if action.isVisible() and action.text().startswith("Attentional Blink")]
+    assert "new experiment" in shortcut.text()
+    attempts = []
+
+    def choose(dialog):
+        attempts.append(dialog.experiment_category)
+        assert dialog.category_stack.currentWidget() is dialog.details_page
+        dialog.set_parent_directory(tmp_path)
+        dialog.project_name_edit.setText("Separate letters")
+        if len(attempts) > 1:
+            dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(CreateProjectDialog, "exec", choose)
+    with monkeypatch.context() as guarded:
+        guarded.setattr(window, "maybe_save_changes", lambda: False)
+        shortcut.trigger()
+        assert not attempts
+    shortcut.trigger()
+    assert controller.main_window is window
+    assert attempts == [ExperimentCategory.ATTENTIONAL_BLINK]
+    assert document.project.model_dump_json() == project_before
+    assert not (tmp_path / "Separate letters").exists()
+    shortcut.trigger()
+    target = controller.main_window
+    assert target is not window
+    qtbot.addWidget(target)
+    qtbot.waitUntil(lambda: not window.isVisible())
+    assert document.project.model_dump_json() == project_before
+    assert target.document.project_root != document.project_root
+    assert target.document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
+    assert [c.attentional_blink.soa_ms for c in target.document.ordered_conditions()] == [
+        100, 300, 500,
+    ]
+    assert target.document.project.settings.session.block_count == 24
+    assert target.document.project.settings.protocol.base_hz == 10
+    assert target.setup_wizard_page.condition_setup_step.edit_blink_action.isVisible()

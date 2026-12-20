@@ -148,7 +148,7 @@ def _read_only(element: Element) -> Element:
     return element.model_copy(update={
         "kind": "image" if element.image_key else "instructions",
         "text": "" if element.image_key else element.text,
-        "enabled": True, "required": False,
+        "enabled": True, "required": False, "conceal_eligibility": False,
     })
 
 

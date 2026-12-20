@@ -11,6 +11,7 @@ from tests.unit.test_masking import masking_project
 from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.participant_design import ElementLayout, ScreenDesign
 from fpvs_studio.core.participant_screen import Box, Style
+from fpvs_studio.core.task_models import TaskDisplayItem
 from fpvs_studio.engines.base import ResolvedTaskItem, ResolvedTaskStep
 from fpvs_studio.gui.condition_task_drafts import (
     TaskOptionDraft,
@@ -22,7 +23,7 @@ from fpvs_studio.gui.designer_layout import build_screen
 from fpvs_studio.gui.participant_appearance import collect_appearances
 from fpvs_studio.gui.participant_input import TaskView
 from fpvs_studio.gui.participant_pages import build_task_page
-from fpvs_studio.gui.participant_screen import ScreenFitError
+from fpvs_studio.gui.participant_screen import ScreenFitError, ScreenView
 from fpvs_studio.runtime.task_runner import _resolved_step
 
 
@@ -264,3 +265,121 @@ def test_full_rating_range_fits_with_title_prompt_and_anchors(qtbot, tmp_path, s
         assert len(cells) == 100
         assert all(c.isVisible() and min(c.width(), c.height()) >= 32 for c in cells)
         assert not cells[17].isEnabled()
+
+
+@pytest.mark.parametrize("size", [QSize(800, 500), QSize(960, 600)])
+def test_positioned_masking_copy_in_preview_and_compiled_page(qtbot, tmp_path, size):
+    project = masking_project(("number",))
+    # Imported masking studies have many separate labels in two columns.
+    # The original height is a letter height, even on a multiline instruction.
+    rows = [
+        (0, .365, 1.28, .056, "Spot the target"),
+        (0, .265, 1.28, .032, "Look for one of the four symbols in the sequence."),
+        (0, .207, 1.28, .03125, "Some sequences will have no target at all."),
+        (-.38, .095, .52, .036, "During the sequence"),
+        (-.38, .018, .52, .03125, "Keep looking at the +."),
+        (-.38, -.045, .52, .03125, "Look straight ahead."),
+        (-.38, -.15, .52, .03125, "Rest while answering\nthe questions."),
+        (.31, .095, .66, .036, "After the sequence"),
+        (.31, -.005, .66, .03125, "1. Choose a rating.\nUse the first option if you saw nothing."),
+        (.31, -.145, .66, .03125, "2. Choose the symbol.\nGuess if you are uncertain."),
+        (.31, -.255, .66, .03125, "3. Estimate how often it appeared."),
+        (0, -.39, 1.28, .032, "Press Space when ready"),
+    ]
+    for task in project.task_modules:
+        for source in task.steps:
+            if source.step_id == "masking-instructions":
+                source.items = [
+                    TaskDisplayItem(
+                        item_id=f"line-{i}", modality="text", text=text, text_alignment="left",
+                        unit="window_height_fraction", x=x, y=y, width=width, height=height,
+                    )
+                    for i, (x, y, width, height, text) in enumerate(rows)
+                ]
+    before = project.model_dump_json()
+    plan = compile_session_plan(
+        project, project_root=tmp_path, refresh_hz=60, random_seed=121, session_id="migration",
+    )
+    entry = next(iter(plan.ordered_entries()))
+    module = entry.pre_tasks[0]
+    source = module.steps[0]
+    draft = step_to_draft(source)
+    preview = build_screen(draft, "step", ScreenDesign())
+    step = _resolved_step(
+        module, source, run_spec=entry.run_spec, viewport_size_px=(size.width(), size.height()),
+    )
+    page = build_task_page(step, tmp_path, None, size)
+    for screen in (preview, page.screen):
+        assert [e.text for e in screen.elements[:-1]] == [row[-1] for row in rows]
+        assert all(e.style.align == "left" for e in screen.elements[:-1])
+        with _shown(qtbot, screen, size=size) as view:
+            assert view.isExposed()
+    assert project.model_dump_json() == before
+    assert step.continue_key == "space" and step.duration_frames is None
+
+
+@pytest.mark.parametrize("scale", [1, 1.25, 1.5, 2])
+def test_exact_memory_study_and_recognition_preserve_slots_across_scales(qapp, tmp_path, scale):
+    size = QSize(round(1920 / scale), round(1080 / scale))
+    words = ("Microscope", "Headphones", "Pencil", "Violin", "Calculator", "Boat", "Brush", "Cup")
+    items = tuple(
+        ResolvedTaskItem(
+            f"word-{i}", text=word, text_height_px=44, selectable=i < 4,
+            position_px=((-10 + i % 4 * 6) * 44, -220 * (i // 4)),
+        )
+        for i, word in enumerate(words)
+    )
+    study = ResolvedTaskStep(
+        "memory", "names", "study", layout_mode="exact", font_family="Open Sans",
+        body="Please remember the following items.\n(Press Space to continue.)\n\n",
+        prompt_position_px=(0, 264), response_kind="continue", show_footer=False, items=items[:4],
+    )
+    recognition = replace(
+        study, kind="choice_grid", response_kind="single_choice", body="Which items did you see?",
+        items=tuple(reversed(items)),
+    )
+    for step in (study, recognition):
+        page = build_task_page(step, tmp_path, None, size, dpi_scale=scale)
+        assert tuple(page.item_ids.values()) == tuple(item.item_id for item in step.items)
+        assert page.screen.elements[0].text == step.body
+        assert [e.text for e in page.screen.elements[1:-1]] == [item.text for item in step.items]
+        view = TaskView(step, page, size)
+        try:
+            assert view.rootObject() is not None
+        finally:
+            view.close()
+            view.deleteLater()
+
+    # A manually sized, unusable area must still fail the real QML fit check.
+    pinned = ScreenDesign(elements={
+        "prompt": ElementLayout(box=Box(x=74, y=45, width=290, height=32)),
+    })
+    explicit = build_task_page(study, tmp_path, pinned, size, dpi_scale=scale)
+    with pytest.raises(ScreenFitError, match="prompt"):
+        TaskView(study, explicit, size)
+
+
+def test_only_passive_masking_mark_previews_in_red_against_gray(qtbot):
+    project = masking_project(("color",))
+    for step_id in ("masking-start-fixation", "masking-break-fixation"):
+        source = next(s for m in project.task_modules for s in m.steps if s.step_id == step_id)
+        draft = step_to_draft(source)
+        design = ScreenDesign(background="#808080")
+        screen = build_screen(draft, "step", design)
+        mark = screen.elements[0]
+        assert mark.kind == "fixation" and mark.style.color == "#ff0000"
+        assert mark.box.y + mark.box.height / 2 == screen.height / 2
+        with _shown(qtbot, screen, mode="preview") as view:
+            frame = view.grabWindow()
+            assert frame.pixelColor(1, 1).name() == "#808080"
+            cx, cy = frame.width() // 2, frame.height() // 2
+            assert any(
+                frame.pixelColor(x, y).red() > 180 and frame.pixelColor(x, y).green() < 90
+                for x in range(cx - 10, cx + 11) for y in range(cy - 10, cy + 11)
+            )
+        with pytest.raises(ScreenFitError, match="contrast"):
+            ScreenView(screen, mode="participant")
+        draft.options[0].label = "Read this"
+        with pytest.raises(ScreenFitError, match="contrast"):
+            ScreenView(build_screen(draft, "step", design))
+        assert source.items[0].text == "+" and source.duration_seconds == 2

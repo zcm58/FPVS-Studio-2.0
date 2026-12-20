@@ -35,6 +35,7 @@ from fpvs_studio.core.post_questions import (
 )
 from fpvs_studio.core.task_models import (
     TaskBinding,
+    TaskDisplayItem,
     TaskFontFamily,
     TaskModule,
     TaskOccurrence,
@@ -820,6 +821,41 @@ def test_recall_edit_keeps_scoring_ids_and_requires_explicit_consent(
         assert draft == original
     parent.reject()
     assert document.project == original
+
+
+@pytest.mark.parametrize("size", [(1100, 720), (1360, 840)])
+@pytest.mark.parametrize("allow", [True, False])
+def test_repeated_choice_rule_is_visible_without_editing(
+    qtbot, tmp_path, size, allow,
+):
+    doc, first, _ = _document(tmp_path)
+    project = doc.project.model_copy(deep=True)
+    project.schema_version = ProjectSchemaVersion.V1_4
+    project.task_modules = [TaskModule(
+        task_id="recognition", name="Recognition", repeat_count=4, steps=[TaskStep(
+            step_id="choose", kind="choice_grid", text="Choose one remembered object.",
+            allow_duplicate_selections_across_repeats=allow, require_response=True,
+            items=[
+                TaskDisplayItem(item_id=name.lower(), modality="text", text=name, selectable=True)
+                for name in ("Book", "Glove", "Pen", "Bag")
+            ],
+        )],
+    )]
+    project.conditions[0].pre_task_bindings = [TaskBinding(task_id="recognition")]
+    doc.apply_condition_modifier_project(project)
+    original = doc.project.model_dump_json()
+    dialog = ConditionModifierDialog(doc, condition_id=first)
+    qtbot.addWidget(dialog)
+    _theme(dialog, dark=allow)
+    dialog.resize(*size)
+    dialog.show()
+    _wait(dialog, qtbot)
+    _fit(dialog, size=size)
+    rule = "Repeat choices allowed" if allow else "No repeat choices"
+    assert dialog.rule_label.isVisible() and rule in dialog.rule_label.text()
+    assert rule in dialog.rule_label.accessibleName()
+    dialog.reject()
+    assert doc.project.model_dump_json() == original
 
 
 @pytest.mark.parametrize("mode", ["unchanged", "private", "shared"])

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from hashlib import sha256
+from itertools import pairwise
 from math import ceil, isfinite
 from typing import Literal
 
@@ -154,12 +155,82 @@ def _preview_positions(step: TaskStepDraft, originals: dict[str, TaskOptionDraft
     return positions
 
 
+def _fixation_cue(step: TaskStepDraft) -> bool:
+    """Recognize only the single mark on a passive, native masking page."""
+    return (
+        step.step_id in {"masking-start-fixation", "masking-break-fixation"}
+        and step.kind == "instruction" and step.layout_mode == "exact"
+        and step.duration_seconds is not None and not step.continue_key
+        and not step.advance_keys and not step.prompt
+        and len(step.options) == 1 and step.options[0].label == "+"
+    )
+
+
+def _top_caption(
+    step: TaskStepDraft, positions: Positions, options: dict[str, TaskOptionDraft],
+) -> str | None:
+    """Some early word and picture grids stored the prompt as a stationary text item."""
+    if step.kind not in {"study", "choice_grid"} or len(positions) < 2:
+        return None
+    key = min(positions, key=lambda k: positions[k][1])
+    x, y, _, _ = positions[key]
+    if x or any(oy <= y for k, (_, oy, _, _) in positions.items() if k != key):
+        return None
+    if key == "prompt":
+        return key
+    option = options[key]
+    if step.prompt or option.selectable or picture_key("step", option):
+        return None
+    # Only a standalone caption above a row of items. A disabled foil or a
+    # previous response inside the grid keeps its original slot and role.
+    rows = [oy for _, oy, _, _ in positions.values()]
+    return key if len(set(rows)) < len(rows) else None
+
+
+# The reference canvas has 816 px of usable width. Leave room for a
+# ten-letter word and the selection badge, or a line of text and focus rings.
+_WORD_PITCH = 176
+_ROW_PITCH = 50
+
+
+def _grid_scale(positions: Positions, caption: str) -> float:
+    """Keep text controls legible when calibrated distances are smaller than Qt buttons."""
+    cells = [pos for key, pos in positions.items() if key != caption]
+    scale = 1.0
+    # Preserve calibrated spacing unless neighboring labels or the selection
+    # indicator would consume the room needed for the response itself.
+    for values, gap in (
+        ({x for x, _, _, _ in cells}, _WORD_PITCH),
+        ({y for _, y, _, _ in cells}, _ROW_PITCH),
+    ):
+        for left, right in pairwise(sorted(values)):
+            scale = max(scale, gap / (right - left))
+    return scale
+
+
+def _place_caption(
+    result: _Placements, key: str, text: str, top: int, center: float,
+    option: TaskOptionDraft | None,
+) -> None:
+    # A legacy height measures letters, not the whole paragraph. Use the
+    # available area above the first row, leaving calibrated pictures alone.
+    limit = min(box[1] for box, _ in result.values()) - 6
+    height = max(1, min(limit - top, max(76, 34 * len(text.splitlines()))))
+    y = max(top, min(limit - height, round(center - height / 2)))
+    style = Style(
+        size=22, bold=True, padding=0, line_height=1.0,
+        align=option.text_alignment if option else "center",
+        color=task_color(option.color_rgb).name() if option and option.color_rgb else None,
+    )
+    result[key] = ((72, y, 816, height), style)
+
+
 def _project(
     step: TaskStepDraft, top: int, bottom: int, calibrated: Positions | None,
-) -> _Placements:
+) -> tuple[_Placements, str | None]:
     """Project centered, y-up task coordinates onto the available task canvas.
 
-    One reference scale preserves relative distances. A height fraction uses
+    One reference scale preserves relative target spacing. A height fraction uses
     the canvas height, and degrees use a representative field of view because
     the authoring computer has no participant monitor calibration. Text width
     is a wrapping limit in the legacy renderer, so neighboring labels can
@@ -169,31 +240,51 @@ def _project(
     positions = calibrated if calibrated is not None else _preview_positions(step, originals)
     # An acquired display has a known center. Reserve any free space above
     # it independently of the lower area occupied by the response controls.
-    middle = 300 if calibrated is not None else (top + bottom) / 2
-    scale = 1.0
+    middle = 300 if calibrated is not None or _fixation_cue(step) else (top + bottom) / 2
+    caption = _top_caption(step, positions, originals)
+    pictures = {key for key, option in originals.items() if picture_key("step", option)}
+    text_only = not pictures
+    instructions = text_only and step.kind == "instruction" and len(positions) > 1
+    text_grid = text_only and caption is not None
+    scale = _grid_scale(positions, caption) if text_only and caption else 1.0
+    columns = {pos[0] for key, pos in positions.items() if key != caption}
+    word_grid = text_grid and len(columns) >= 3
+    column_scale = 1.0
     for key, (x, y, width, height) in positions.items():
         room = middle - top if y < 0 else bottom - middle
-        if calibrated is not None and key == "prompt":
-            # A prompt wrap limit can exceed the display width. Fit the text
-            # box below without shrinking every calibrated response target.
-            width = min(width, max(72, 816 - 2 * abs(x)))
-        scale = min(scale, 408 / (abs(x) + width / 2),
-                    room / (abs(y) + max(36, height / 2)))
-        if calibrated is not None and y and (
-            key == "prompt" or not picture_key("step", originals[key])
-        ):
+        if instructions:
+            # Independent columns of prose need their wrap widths even on
+            # a short canvas. Only the row spacing needs to contract.
+            column_scale = min(column_scale, 408 / (abs(x) + width / 2))
+        if text_grid and key == caption:
+            continue
+        if text_grid and x:
+            # Label width is a wrap limit. Bound the center, leaving equal
+            # space for the outside cells of a row.
+            scale = min(scale, (408 - _WORD_PITCH / 2) / abs(x))
+        else:
+            if calibrated is not None and key == "prompt":
+                # A prompt wrap limit can exceed the display width. Fit it
+                # without shrinking every calibrated response target.
+                width = min(width, max(72, 816 - 2 * abs(x)))
+            scale = min(scale, 408 / (abs(x) + width / 2))
+        scale = min(scale, room / (abs(y) + max(36, height / 2)))
+        if calibrated is not None and y and key not in pictures:
             # Font and pointer minima do not shrink with nominal geometry.
             reserve = 38 if key == "prompt" else 30
             scale = min(scale, (room - reserve) / abs(y))
-    result = {}
+    result: _Placements = {}
+    sx = column_scale if instructions else scale
     for key, (x, y, width, height) in positions.items():
-        cx, cy = 480 + x * scale, middle + y * scale
-        w, h = width * scale, height * scale
+        if key == caption:
+            continue
+        cx, cy = 480 + x * sx, middle + y * scale
+        w, h = width * sx, height * scale
         color = None
         alignment: Literal["center", "left", "right"] = "center"
         prompt = key == "prompt"
         option_item = originals.get(key)
-        if option_item is not None and picture_key("step", option_item):
+        if key in pictures:
             style = Style(padding=0)
         else:
             if option_item is not None:
@@ -210,19 +301,30 @@ def _project(
             else:
                 font_size = 22 if prompt else min(26, max(16, round(h * 0.72)))
                 h = 76 if prompt else max(50, min(82, h * 1.65))
+                if word_grid:
+                    # Reserve a second line for a long word at fractional scaling.
+                    font_size = min(font_size, 17)
+                    h = max(h, 72)
                 # Keep labels inside adjacent columns and rows.
                 for ox, oy, _, _ in positions.values():
                     if oy == y and ox != x:
-                        w = min(w, abs(ox - x) * scale - 12)
+                        w = min(w, abs(ox - x) * sx - 12)
                     if oy != y and (ox == x or prompt or ox == 0):
-                        h = min(h, abs(oy - y) * scale - 6)
-            style = Style(size=font_size, align=alignment, color=color, padding=8,
+                        h = min(h, abs(oy - y) * scale - (2 if instructions else 6))
+            padding = 0 if instructions else 6 if text_grid else 8
+            style = Style(size=font_size, align=alignment, color=color, padding=padding,
                           bold=prompt, line_height=1.0)
         w = min(w, 2 * min(cx - 72, 888 - cx))
         h = min(h, 2 * min(cy - top, bottom - cy))
         result[key] = ((round(cx - w / 2), round(cy - h / 2),
                         max(1, round(w)), max(1, round(h))), style)
-    return result
+    if caption:
+        option = originals.get(caption)
+        _place_caption(
+            result, caption, option.label if option else step.prompt,
+            top, middle + positions[caption][1] * scale, option,
+        )
+    return result, caption
 
 
 class _Layout:
@@ -236,6 +338,7 @@ class _Layout:
         self, key: str, kind: str, rect: _Rect, text: str = "",
         *, defaults: Style | None = None, image_key: str | None = None, alt: str = "",
         required: bool = False, multiline: bool = False, enabled: bool = True,
+        conceal_eligibility: bool = False,
     ) -> None:
         design = self.design
         override = design.elements.get(key, ElementLayout())
@@ -256,6 +359,7 @@ class _Layout:
         self.items.append(Element.model_construct(
             id=key, kind=kind, text=text, box=box, style=style, layer=override.layer,
             image_key=image_key, alt=alt, required=required, multiline=multiline, enabled=enabled,
+            conceal_eligibility=conceal_eligibility,
         ))
 
     def text_response(self, question: TaskQuestionDraft, y: int) -> None:
@@ -297,7 +401,7 @@ class _Layout:
 
     def options(
         self, step: TaskStepDraft, page: str, question: TaskQuestionDraft | None, y: int,
-        positions: _Placements,
+        positions: _Placements, caption: str | None,
     ) -> None:
         options = question.options if question else step.options
         choice = step.kind == "choice_grid" or question is not None
@@ -318,17 +422,19 @@ class _Layout:
             # Saved display images have a filename-derived draft label. Only
             # questionnaire options use that label as a visible image caption.
             label = option.label if not photo or question else ""
-            if choice and not (option.shape and not option.selectable):
+            if choice and key != caption and not (option.shape and not option.selectable):
                 self.add(
                     key, "choice", rect, label, image_key=photo, enabled=option.selectable,
+                    conceal_eligibility=step.kind == "choice_grid" and step.layout_mode == "exact",
                     alt=option.label if photo else "", defaults=default,
                 )
             elif photo:
                 self.add(key, "image", rect, image_key=photo, alt=option.label, defaults=default)
             else:
-                self.add(key, "instructions", rect, label, defaults=default or Style(
-                    align=option.text_alignment, size=24, bold=True,
-                ))
+                self.add(
+                    key, "fixation" if _fixation_cue(step) else "instructions", rect, label,
+                    defaults=default or Style(align=option.text_alignment, size=24, bold=True),
+                )
         if choice and 1 < _limits(step, question)[1] < sum(o.selectable for o in options):
             self.add("feedback", "feedback", (72, 492, 530, 64))
 
@@ -368,7 +474,7 @@ def layout(
         step.submission_mode != "explicit"
     )
     bottom = 520 if extend else 484 if calibrated is not None else 462
-    positions = _project(step, y, bottom, calibrated) if exact else {}
+    positions, caption = _project(step, y, bottom, calibrated) if exact else ({}, None)
     if "prompt" in positions:
         prompt_rect, prompt_style = positions["prompt"]
         result.add("prompt", "instructions", prompt_rect, step.prompt, defaults=prompt_style)
@@ -392,7 +498,7 @@ def layout(
     elif question and question.kind == "rating":
         result.rating(question, ticks, y, dense)
     else:
-        result.options(step, page, question, y, positions)
+        result.options(step, page, question, y, positions, caption)
 
     if question and question.kind == "numeric":
         result.add("feedback", "feedback", (72, 492, 530, 64))

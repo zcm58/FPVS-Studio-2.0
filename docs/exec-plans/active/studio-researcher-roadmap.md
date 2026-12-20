@@ -302,7 +302,7 @@ shuffle. Visible Qt checks covered both palettes, editing,
 cancellation, mixed and detection-only projects, save, reopen and duplication.
 Fixed a hidden hint taking up space in the word editor and reran the combined
 layout and special-condition checks (49 passed). See the
-[Setup contract](../../GUI_WORKFLOW.md#special-conditions).
+[Setup contract](../../GUI_WORKFLOW.md#specialized-paradigms).
 
 ### Playback implementation checkpoints
 
@@ -1528,3 +1528,37 @@ failure while preparing the second image, cleanup and a successful retry.
 Repository precommit passed 7,683 tests and 24 subtests with 43 skips.
 Counts overlap. Installed fullscreen playback, photodiode timing and
 physical marker delivery still require the lab checks above.
+
+### Specialized Paradigms · Attentional Blink and Masking
+
+- [x] Trace the existing native letter-stream experiment, detached Masking editor
+  and immutable experiment categories. Capture synthetic Masking plans before
+  changing the navigation, including randomized groups and catches.
+- [x] Expose native Attentional Blink creation and editing. Reuse Masking's
+  setup route alongside the current Participant screens workflow. Keep saved
+  categories, compilation, recording, playback and export contracts unchanged.
+- [x] Check cancel, handoff, editing and reopening in visible Windows Qt. Compare
+  complete seeded Masking plans and run focused and shared verification.
+
+**December 20, 2026** · Specialized Paradigms groups setup actions only. From
+an FPVS-Oddball study, Attentional Blink uses the ordinary guarded new-project
+handoff. In native studies it opens stream editing and recall questions. The
+Masking shortcut enters the existing detached Participant screens draft for
+the selected condition. No saved category, run path or marker policy changed.
+
+- The original and updated compilers produced byte-identical synthetic plans
+  at 60 Hz across six seeds and five configurations. The first 12 comparisons
+  covered 288 runs. The other 18 compared marker-enabled ordinary, automatic
+  catch and explicit catch schedules against `f22ba59` and passed simulated
+  preflight. Across all 810 runs the plans included 54 catches, 301,320 frames
+  and 1,854 scheduled triggers. Physical display and recorder timing remain
+  separate lab checks.
+- Windows Qt passed 334 selected tests in groups. Long combined pytest runs
+  intermittently stalled while releasing closed windows during fixture cleanup.
+  Fourteen repeated window checks passed on both the original and updated
+  source. Visible light and dark menu walks preserved the original Masking
+  study, cancelled drafts and previews, opened recall, saved 20 bursts per SOA
+  and recompiled 60 five-second bursts. Setup and editor checks include the
+  shorter work area at 150% Qt scaling. See [GUI workflow](../../GUI_WORKFLOW.md#specialized-paradigms).
+- GUI focused passed 214 checks and docs focused passed 13. Repository precommit
+  passed 7,683 tests and 24 subtests with 43 environment skips. Counts overlap.

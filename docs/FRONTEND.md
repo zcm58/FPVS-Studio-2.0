@@ -52,7 +52,10 @@ continue to use PsychoPy's task renderer.
   overlap, except for decorative panels behind the content. A screen has one
   submit control, optional text inputs, at most one
   choice group and one independent rating group. It may include a feedback
-  region for exceeding the choice limit.
+  region for exceeding the choice limit. Exact recognition grids can conceal
+  eligibility so a distractor looks and focuses like a target. The form still
+  excludes ineligible choices from the answer. Ordinary disabled questions,
+  ratings and submit buttons retain their normal disabled state.
 - Resolve a style from role defaults, screen properties and element overrides,
   in that order. Support family, pixel size, bold text, line height, alignment,
   text and fill colors, accent, corner radius and padding. Boxes set spacing.
@@ -69,6 +72,9 @@ continue to use PsychoPy's task renderer.
   insufficient editing space and unusable sizes before exposure. The source
   component requires at least 12 logical pixels for type and each displayed
   image dimension, 32 pixels per interactive side and 3:1 text contrast.
+  A passive Masking fixation preview shows the original colored plus sign
+  centered on its saved surround. This cue can have lower contrast than text.
+  Instructions and live Qt pages always retain the 3:1 requirement.
   Controls reserve at least eight pixels around content for focus and selection.
   Check real layouts visually in addition to these minimums.
 - `gui.participant_form.ParticipantForm` holds only transient answers.
@@ -109,8 +115,17 @@ change task answers, geometry in degrees, order, scoring, or session timing.
 - For a new question workflow, keep answer rules on the task model. Map its
   draft to stable controls in `gui.designer_layout` alongside text, rating and
   option builders. Keep picture lookup, folder checks and native shape
-  rendering in `gui.designer_media`. Exact layouts project the original relative
-  positions onto the page. Degree spacing on the authoring display is approximate.
+  rendering in `gui.designer_media`. The task editor uses this board even for
+  older pages without saved designs. It watches the validated picture sources
+  on the selected page. Replacing a picture refreshes its Qt image without
+  changing the option ID.
+- Older exact pages inherit editable boxes in memory. Multi-column instructions
+  keep their wrap widths as rows compress. A centered prompt above a grid can
+  use the space above its first row, including when imported as a separate
+  stationary label. Text-only grids expand together when Qt needs more space
+  for words and selection indicators. Pictures retain their calibrated layout.
+  Explicit box and style overrides take precedence, and the QML fit checks still
+  run before display. Degree spacing on the authoring display is approximate.
   The preview uses authored order and an explicit submit button. Numeric input
   previews the text field. The runner owns numeric checks, shuffling, response
   keys, limits specific to the task and automatic advancement.
@@ -285,9 +300,11 @@ one of those groups.
   `stimuli/task-assets/<task-id>/`. Before answers use ordinary task exports; the
   readable root CSV remains after-only. See `CONDITION_MODIFIERS.md` and
   `POST_CONDITION_QUESTIONS.md`.
-- Setup has no separate Design step. Timing retains frequency edits. Saved AB
-  settings are preserved; the retained native AB editor and standalone image visual
-  editor remain outside the guided workflow.
+- Setup keeps nine steps. Conditions → Specialized Paradigms opens the native
+  Attentional Blink stream designer or the condition's recall questions. In
+  FPVS-Oddball it offers a new letter-stream study, Explicit detection and a
+  shortcut to the existing Masking draft. The standalone image visual editor
+  stays outside the guided workflow.
 - Fixation and Response are split guided setup areas: Fixation handles color-change
   schedule/timing, while Response handles accuracy tracking, response key/window,
   appearance, and preview.
@@ -347,7 +364,8 @@ one of those groups.
   minimum/default size, with realistic long content and relevant dynamic states.
 - Setup Wizard layout changes must update compact no-clipping coverage in
   `tests/gui/test_setup_wizard_shell.py` for all nine steps at `1120x820` and affected
-  Conditions/dialog coverage. Retained AB-editor tests remain separate from Setup.
+  Conditions/dialog coverage. Exercise the native AB modal at `1024x620` and
+  `1080x720` in both themes, including preview cancellation.
 - Do not run Qt unless the user approves a safe visible environment. Use the optional
   `full` tier with explicit opt-in, and do not use offscreen execution.
 - Run `./scripts/verify.ps1 -Scope repo -Tier precommit` when GUI changes

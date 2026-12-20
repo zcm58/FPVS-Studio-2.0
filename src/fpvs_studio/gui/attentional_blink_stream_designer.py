@@ -9,6 +9,8 @@ from PySide6.QtCore import QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QHideEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QDialog,
+    QDialogButtonBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -34,7 +36,9 @@ from fpvs_studio.core.models import AttentionalBlinkStreamSettings
 from fpvs_studio.gui.components import (
     ColorPickerButton,
     apply_attentional_blink_stream_theme,
+    apply_dialog_theme,
     mark_error_text,
+    mark_primary_action,
     mark_secondary_action,
 )
 from fpvs_studio.gui.condition_modifier_dialog import ConditionModifierDialog
@@ -222,6 +226,7 @@ class AttentionalBlinkStreamDesigner(QWidget):
             "EEG time uses the authored burst duration; answers add time."
         )
         self.burst_count_label.setBuddy(self.bursts_per_soa_spin)
+        heading.addSpacing(12)
         heading.addWidget(self.burst_count_label)
         heading.addWidget(self.bursts_per_soa_spin)
         self.burst_summary = self._label("", "secondary")
@@ -274,8 +279,8 @@ class AttentionalBlinkStreamDesigner(QWidget):
         )
         condition_heading = QHBoxLayout()
         condition_heading.addWidget(self.condition_heading)
-        condition_heading.addStretch(1)
-        condition_heading.addWidget(self.burst_summary)
+        self.burst_summary.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        condition_heading.addWidget(self.burst_summary, 1)
         layout.addLayout(condition_heading)
         self.condition_table = QTableWidget(0, 3, self)
         self.condition_table.setObjectName("ab_stream_conditions")
@@ -335,7 +340,7 @@ class AttentionalBlinkStreamDesigner(QWidget):
         self.preview_symbol.setFixedSize(46, 36)
         preview_row.addWidget(self.preview_symbol)
         self.preview_caption = self._label(
-            "Randomized example; playback uses its run seed.", "secondary"
+            "Preview order does not affect playback.", "secondary"
         )
         self.preview_caption.setWordWrap(True)
         preview_row.addWidget(self.preview_caption, 1)
@@ -446,6 +451,10 @@ class AttentionalBlinkStreamDesigner(QWidget):
         finally:
             self._refreshing = False
         self._update_preview()
+
+    @property
+    def selected_condition_id(self) -> str:
+        return self._selected_id
 
     def select_condition(self, condition_id: str) -> None:
         if condition_id in self._condition_ids:
@@ -728,7 +737,7 @@ class AttentionalBlinkStreamDesigner(QWidget):
         self.preview_timer.stop()
         self.preview_button.setChecked(False)
         self.preview_symbol.clear()
-        self.preview_caption.setText("Randomized example; playback uses its run seed.")
+        self.preview_caption.setText("Preview order does not affect playback.")
         self.timeline.active_index = None
         self.timeline.update()
 
@@ -752,3 +761,36 @@ class AttentionalBlinkStreamDesigner(QWidget):
         if hasattr(self, "preview_timer"):
             self._stop_preview()
         super().hideEvent(event)
+
+
+class AttentionalBlinkDialog(QDialog):
+    """Apply the shared stream draft once, separately from participant questions."""
+
+    def __init__(
+        self, document: ProjectDocument, *, condition_id: str, parent: QWidget,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Attentional Blink")
+        self.setMinimumSize(1024, 620)
+        screen = parent.screen()
+        # Reserve the same window chrome as the participant screens workspace.
+        room = screen.availableGeometry().height() - 44 if screen is not None else 720
+        self.resize(1080, min(720, room))
+        layout = QVBoxLayout(self)
+        self.editor = AttentionalBlinkStreamDesigner(
+            document, condition_id=condition_id, parent=self,
+        )
+        # Recall questions own a separate commit. Open them from the sibling action.
+        self.editor.question_button.hide()
+        layout.addWidget(self.editor, 1)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
+        apply_button = self.buttons.addButton("Apply", QDialogButtonBox.ButtonRole.AcceptRole)
+        mark_primary_action(apply_button)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        apply_dialog_theme(self)
+
+    def accept(self) -> None:
+        if self.editor.apply_pending_design():
+            super().accept()

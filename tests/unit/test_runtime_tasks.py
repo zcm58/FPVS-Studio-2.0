@@ -1293,6 +1293,43 @@ def test_preflight_rejects_engine_without_modular_task_capability(
         )
 
 
+@pytest.mark.parametrize("duplicate", [("apple",), ("calculator", "calculator")])
+def test_duplicate_target_has_no_credit_or_extra_feedback(
+    sample_project, sample_project_root, duplicate,
+) -> None:
+    step = _choice_step(retry=True)
+    step.allow_duplicate_selections_across_repeats = False
+    for item in step.items:
+        if item.selectable:
+            item.score = 1
+    engine = _TaskEngine([
+        TaskEngineInput(selected_item_ids=("apple",)),
+        TaskEngineInput(reaction_time_s=1),
+        TaskEngineInput(selected_item_ids=duplicate),
+        TaskEngineInput(selected_item_ids=("calculator",)),
+        TaskEngineInput(reaction_time_s=1),
+    ])
+    journal = sample_project_root / "recognition.jsonl"
+    outcome = run_task_modules(
+        engine, [_module(step, _feedback_step(), repeat_count=2)],
+        project_root=sample_project_root,
+        run_spec=_compiled_run(sample_project, sample_project_root),
+        block_index=0, global_order_index=0, checkpoint=TaskResponseCheckpoint(journal),
+    )
+    assert not outcome.aborted
+    assert [s.kind for s in engine.rendered_steps] == [
+        "choice_grid", "timed_feedback", "choice_grid", "choice_grid", "timed_feedback",
+    ]
+    first, _, rejected, last, _ = outcome.responses
+    assert first.valid and first.correct and first.score == 1
+    assert last.valid and last.correct and last.score == 1
+    assert not rejected.valid and rejected.selected_option_ids == list(duplicate)
+    assert rejected.correct is None and rejected.score is None
+    raw = json.loads(journal.read_text().splitlines()[2])
+    assert raw["selected_option_ids"] == list(duplicate)
+    assert raw["correct"] is None and raw["score"] is None
+
+
 def test_duplicate_selection_policy_is_enforced_across_step_repetitions(
     sample_project,
     sample_project_root,

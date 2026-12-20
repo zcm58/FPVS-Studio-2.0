@@ -822,7 +822,7 @@ class StudioController(QObject):
         )
         return None
 
-    def show_create_project_dialog(self) -> None:
+    def show_create_project_dialog(self, *, attentional_blink: bool = False) -> None:
         """Choose manual experiment creation or open the Experiment Library."""
 
         if not self.ensure_fpvs_root_configured():
@@ -832,6 +832,8 @@ class StudioController(QObject):
             return
         dialog = CreateProjectDialog(parent=parent)
         dialog.set_parent_directory(self._projects_parent_dir)
+        if attentional_blink:
+            dialog.start_attentional_blink()
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
         if dialog.from_library:
@@ -1355,6 +1357,7 @@ class StudioController(QObject):
         self.main_window = StudioMainWindow(
             document=document,
             on_request_new_project=self.show_create_project_dialog,
+            on_request_new_blink=lambda: self.show_create_project_dialog(attentional_blink=True),
             on_request_open_project=self.show_open_project_dialog,
             on_request_manage_projects=self.show_manage_projects_dialog,
             on_request_import_project_config=self.show_import_project_config_dialog,

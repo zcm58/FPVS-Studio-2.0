@@ -26,6 +26,22 @@ The scaffold used locally generated 512×512 PNGs of circles, squares, and trian
 with ordinary hashes, resolution metadata, and project-relative manifest paths.
 These placeholders require replacement with experimental stimuli before collection.
 
+## Four distinct recognition responses
+
+For the older recognition task, keep the four repetitions of the choice and
+feedback pair. In **Participant screens**, select the grid and check for
+**No repeat choices** below the preview. Open **Edit screen**, select the
+recognition step and clear **Allow the same choice across repetitions** in
+**Choices** for both the load and no-load variants. Preserve the one-choice
+limit per screen. After each eligible response, the next screen ignores that
+target, without changing its appearance or revealing the remaining answers.
+The next presentation starts with all four targets available again.
+
+Earlier protocols may allow the same response four times. For studies with
+research data, use **Save as new study** to separate the corrected protocol
+from previous visits. The [linked image task](CONDITION_MODIFIERS.md#remember-four-images)
+already collects four distinct choices on a single page.
+
 ## Simran & Sarah pilot settings
 
 The existing **Simran & Sarah Pilot** project uses three randomized session blocks

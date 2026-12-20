@@ -7,9 +7,14 @@ letter-stream compiler.
 
 ## Authoring
 
-Select a condition in Setup and open **Participant Screens > Add activity >
-Masking**. Choose **Color**, **Faces** or **Number**. Select a masking page and
-open **Activity settings** for SOA, target/base/mask duration, background RGB,
+Select a condition in **Setup → Conditions**. Use **Participant Screens → Add activity →
+Masking** or **Specialized Paradigms → Masking** and choose **Color**, **Faces** or
+**Number**. For an assigned Masking condition, **Specialized Paradigms → Masking…**
+opens its current activity, including shared assignments. Both routes use the same
+editor. Opening it leaves the study, timing and triggers unchanged. Cancel discards
+the draft. **Use source experiment timing…** remains a separate, explicit action.
+
+Open **Activity settings** for SOA, target/base/mask duration, background RGB,
 optional event markers and native sources. Faces requires real base and target
 images. Map each target to an identification answer. Studio stages source images
 until Apply makes them project-owned media.

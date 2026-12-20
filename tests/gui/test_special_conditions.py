@@ -1,4 +1,4 @@
-"""Special conditions use the normal Setup document and remain safe to edit."""
+"""Verify the Specialized Paradigms menu and Explicit detection editor in Setup."""
 
 import pytest
 from PySide6.QtCore import Qt
@@ -245,7 +245,12 @@ def test_add_edit_cancel_and_reopen(qtbot, tmp_path, monkeypatch, mixed):
     wizard.show()
     wizard.open_wizard(step_key="conditions", allow_step_jumps=True)
     step = wizard.condition_setup_step
-    assert step.add_special_button.isVisible()
+    QApplication.processEvents()
+    button = step.add_special_button
+    assert button.isVisible() and button.isEnabled()
+    assert button.text() == "Specialized Paradigms"
+    assert button.width() >= button.sizeHint().width()
+    assert step.add_detection_action in button.menu().actions()
     monkeypatch.setattr(ExplicitDetectionDialog, "exec", lambda self: 0)
     step.add_detection_action.trigger()
     assert len(document.project.conditions) == int(mixed)

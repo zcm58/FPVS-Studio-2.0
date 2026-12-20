@@ -11,7 +11,10 @@ from tests.gui.helpers import assert_visible_children_within_parent
 from fpvs_studio.core.attentional_blink_stream import iter_attentional_blink_stream_cycles
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.gui.attentional_blink_character_size import AttentionalBlinkCharacterSizeEditor
-from fpvs_studio.gui.attentional_blink_stream_designer import AttentionalBlinkStreamDesigner
+from fpvs_studio.gui.attentional_blink_stream_designer import (
+    AttentionalBlinkDialog,
+    AttentionalBlinkStreamDesigner,
+)
 from fpvs_studio.gui.components import studio_theme_stylesheet
 from fpvs_studio.gui.condition_setup_step import ConditionSetupStep
 from fpvs_studio.gui.design_setup_step import DesignSetupStep
@@ -635,6 +638,7 @@ def test_conditions_hide_oddball_word_editors_and_keep_questionnaire(qtbot, stre
     assert step.task_button.isVisible()
     assert not step.condition_list_hint.isVisible()
     assert "SOA 100 ms" in step.ab_stream_summary.text()
+    assert step.stream_summary.entries[1][0].text() == "Intervening distractors"
     assert not step.ab_stream_summary.isVisible()
     assert "score T1 and T2 recall separately" in step.task_button.toolTip()
     assert not isinstance(step.condition_details_section, QFrame)
@@ -865,3 +869,97 @@ def test_all_stream_setup_steps_fit_default_window(
             for label in wizard.review_checklist_container.findChildren(QLabel):
                 if label.isVisible() and label.wordWrap():
                     assert label.height() >= label.heightForWidth(label.width()), label.text()
+
+
+@pytest.mark.parametrize("minimum", [False, True])
+@pytest.mark.parametrize("dark", [False, True])
+def test_specialized_blink_dialog_fits_and_preserves_cancelled_stream(
+    qtbot, qapp, stream_document, dark, minimum,
+):
+    original = stream_document.project.model_dump_json()
+    palette = qapp.palette()
+    qapp.setPalette(QPalette(QColor("#202124" if dark else "#f4f7fb")))
+    try:
+        step = ConditionSetupStep(stream_document)
+        qtbot.addWidget(step)
+        dialog = AttentionalBlinkDialog(
+            stream_document, condition_id=step.selected_condition_id(), parent=step,
+        )
+        if minimum:
+            dialog.resize(1024, 620)
+        expected = (1024, 620) if minimum else (
+            1080, min(720, step.screen().availableGeometry().height() - 44),
+        )
+        dialog.show()
+        qtbot.waitExposed(dialog)
+        assert (dialog.width(), dialog.height()) == expected
+        assert dialog.frameGeometry().height() <= dialog.screen().availableGeometry().height()
+        editor = dialog.editor
+        assert not editor.question_button.isVisible()
+        assert_visible_children_within_parent(dialog)
+        assert editor.condition_table.horizontalScrollBar().maximum() == 0
+        assert editor.condition_table.verticalScrollBar().maximum() == 0
+        first_soa = next(iter(editor.soa_edits.values()))
+        first_soa.setText("250")
+        dialog.accept()
+        QApplication.processEvents()
+        assert editor.validation_label.isVisible() and dialog.buttons.isVisible()
+        assert_visible_children_within_parent(dialog)
+        first_soa.setText("100")
+        editor.bursts_per_soa_spin.setValue(21)
+        editor.preview_button.click()
+        assert editor.preview_timer.isActive()
+        dialog.reject()
+        assert not editor.preview_timer.isActive()
+        assert stream_document.project.model_dump_json() == original
+    finally:
+        qapp.setPalette(palette)
+
+
+def test_specialized_blink_design_validates_applies_and_opens_selected_recall(
+    qtbot, stream_document, monkeypatch,
+):
+    from fpvs_studio.gui.condition_modifier_dialog import ConditionModifierDialog
+
+    step = ConditionSetupStep(stream_document)
+    qtbot.addWidget(step)
+    step.resize(1000, 560)
+    step.show()
+    QApplication.processEvents()
+    assert step.add_special_button.isVisible()
+    assert [a for a in step.add_special_button.menu().actions() if a.isVisible()] == [
+        step.edit_blink_action, step.recall_action,
+    ]
+    second = stream_document.ordered_conditions()[1].condition_id
+    initial = stream_document.project.model_dump_json()
+
+    def design(dialog):
+        editor = dialog.editor
+        assert editor.selected_condition_id == step.selected_condition_id()
+        editor.condition_table.selectRow(1)
+        editor.bursts_per_soa_spin.setValue(21)
+        editor.soa_edits[second].setText("250")
+        dialog.accept()
+        assert not dialog.result() and editor.validation_message()
+        assert stream_document.project.model_dump_json() == initial
+        editor.soa_edits[second].setText("200")
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(AttentionalBlinkDialog, "exec", design)
+    step.edit_blink_action.trigger()
+    assert step.selected_condition_id() == second
+    assert stream_document.project.settings.session.block_count == 21
+    stream_document.save()
+    reopened = ProjectDocument.open_existing(stream_document.project_root)
+    assert reopened.get_condition(second).attentional_blink.soa_ms == 200
+    assert reopened.project.settings.session.block_count == 21
+    opened = []
+
+    def questions(dialog):
+        opened.append((dialog._condition_id, dialog._page.question is not None))
+        return 0
+
+    monkeypatch.setattr(ConditionModifierDialog, "exec", questions)
+    step.recall_action.trigger()
+    assert opened == [(second, True)]

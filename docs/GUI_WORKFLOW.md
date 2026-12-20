@@ -621,7 +621,9 @@ root unchanged.
 Creating an experiment first offers **Create manually** or **Download from library**
 with 36-pixel-high buttons.
 Downloading opens the Library without creating a blank project. Manual creation shows
-**FPVS-Oddball** and a disabled **Standard FPVS (Coming Soon)** card. For cognitive-load
+**FPVS-Oddball** and a disabled **Standard FPVS (Coming Soon)** card. Choose
+**Specialized Paradigms → Attentional Blink…** below the cards to start a letter
+stream with digit recall. For cognitive-load
 studies, add a pre-task or the **Backward counting** modifier to an FPVS-Oddball condition.
 Enter the project name and parent folder on the details page. Studio starts with the
 category's built-in defaults. Back returns
@@ -637,8 +639,9 @@ Back sits at the lower left, with the standard Create Experiment/Cancel pair at 
 lower right. Keyboard navigation follows the field order.
 
 For visible acceptance at both dialog sizes in Light and Dark, choose **Create manually**,
-check both card labels for clipping, and confirm that only **FPVS-Oddball** is selectable.
-Continue to the details page and use **Back** to verify that the selection is retained.
+check both card labels for clipping and confirm that Standard FPVS stays disabled.
+Choose Attentional Blink and go Back. Continue must require a card choice unless
+a card was already selected. Check that the name and location draft survive.
 
 Opening projects reloads the configured FPVS Studio Root Folder and lists current FPVS
 project folders discovered beneath that root. Discovery excludes the reserved
@@ -884,7 +887,7 @@ synchronously. Validation remains authoritative when a surface refreshes or laun
 is requested; there is no persistent validation cache. Closed Find Action skips QAction
 updates and reads current enabled/visible/text/shortcut state when reopened.
 
-The retained Attentional-Blink editor shares each condition description across validation, digit
+The Attentional Blink editor shares each condition description across validation, digit
 counts and the selected preview during one update. The next edit always recalculates,
 including recovery from invalid input. Existing digit cells are reused when their
 values are unchanged. Experiment state, timing and pending edits are unaffected.
@@ -895,8 +898,8 @@ Run GUI focused and repo precommit checks without Qt. In an approved visible ses
 
 1. Edit several Setup fields, then return Home and revisit Run; confirm current names,
    summaries and readiness. Check all nine Setup steps at `1120x820`.
-2. Verify saved AB settings survive guided Setup without opening its retained editor.
-   Separate AB-editor tests cover rate/SOA drafts, character pools, errors and preview.
+2. Verify that skipping the Attentional Blink editor preserves the study. Open
+   it under Specialized Paradigms, change a rate or SOA, then check Cancel and Apply.
 3. Open Manage Projects at `860x520` in both themes with many projects. Check that
    typing preserves a matching selection, an unmatched search disables project
    actions, and clearing it restores the list. Check loading, Close/reopen,
@@ -1118,7 +1121,7 @@ Registered GUI coverage lives in `tests/gui/test_trigger_tester.py`.
 
 ### Experimental visual cycle designer
 
-The retained Attentional-Blink editor provides a three-condition burst designer with
+The Attentional Blink editor provides a three-condition burst designer with
 shared **Presentation rate (Hz)** and **Bursts per SOA** fields,
 letter distractor/T1 digit/T2 digit sources, editable onset-to-onset SOAs, and a
 labelled target-focused timeline. Default SOAs are 100/300/500 ms at 10 Hz, with 0/2/4
@@ -1128,9 +1131,11 @@ recall tracking; Session uses the same persisted burst count.
 Character Size edits native text height. Timing validates exact
 frame compatibility. The post-condition questionnaire button reuses the condition
 task editor. See [Experiment Categories](EXPERIMENT_CATEGORIES.md) for the current contract.
-This editor source remains outside the current nine-step guided Setup. Setup has
-no Design section and preserves saved AB settings; an AB authoring replacement is
-deferred. The details and editor acceptance cases below describe the retained editor.
+Open **Conditions → Specialized Paradigms → Attentional Blink…** in a native
+letter-stream study. The dialog has a `1024x620` minimum and a `1080x720` default.
+On shorter desktops it reserves space for window controls and the taskbar.
+Cancel discards the stream draft and stops the preview. **Recall questions…**
+opens a separate editor for the selected condition.
 
 The rate accepts positive finite decimal values and stays an editor draft until Apply.
 Rate, burst count, character sources, colors and SOAs are validated and saved together. Existing
@@ -1149,7 +1154,7 @@ with an explanation; this does not change the authored rate or runtime validatio
 Visible acceptance at `1120x820`, in both themes: open an AB study, enter 20 Hz,
 confirm 50 ms characters, 100 characters per five-second burst and unchanged SOAs.
 Change bursts per SOA to 20; confirm 100 seconds per SOA and 60 total bursts.
-Apply, save and reopen to confirm persistence in the retained editor, Session and Home.
+Apply, save and reopen to confirm persistence in the editor, Session and Home.
 On a saved legacy native study, 7.5 Hz with SOAs `133.33333333333334`, `400`, and
 `666.6666666666666` ms remains supported when frame-compatible; new five-second
 bursts reject rates that cannot represent their duration and target positions exactly.
@@ -1161,7 +1166,7 @@ Repeated-target visible acceptance at `1120x820` in both themes: open MSMS AB,
 verify 90 characters / 9 seconds / 6 T1 / 5 T2, 216 seconds per SOA and 72 bursts.
 Inspect each SOA, source-edit and Apply, save/reopen, and confirm the first T1
 remains at 2.1 seconds. At 20 Hz verify 180 characters with unchanged onset times;
-an incompatible rate must keep the draft invalid. Check the retained editor and
+an incompatible rate must keep the draft invalid. Check the stream editor and
 expanded `1448x1086` layout for clipping. Local Qt execution remains opt-in.
 
 ### Participant results workbook
@@ -1299,8 +1304,8 @@ For image experiments, Setup > **Conditions** shows **Choose base images…** an
 **Choose oddball images…** for the selected condition. Each source shows its image
 count and resolution. The information button opens full-path details with Copy path. There are no image
 thumbnails, cycle canvas or image-preview controls in this Setup step.
-There is no guided Design section. Saved native AB settings remain unchanged, and
-its character/SOA editor source is retained outside Setup. Image pairs and the ISI
+The native AB character and SOA editor opens from [Specialized Paradigms](#specialized-paradigms)
+in Conditions. Setup keeps the same nine steps. Image pairs and the ISI
 editor are no longer available. See [Experiment Categories](EXPERIMENT_CATEGORIES.md).
 
 Folder imports run on workers and immediately update only the selected condition
@@ -1502,6 +1507,15 @@ The authoring window is organized around two user-facing modes:
     Conditions. Inside the sequence, **Back to sequence** stages the edit and
     **Cancel** in the outer window still discards it. Returning to Conditions
     without an edit leaves the document and the session plan unchanged.
+  - Older Masking and Cognitive Load tasks open here automatically. Choose
+    their instruction, study or response page and **Preview** to check the
+    layout. Use **Edit screen** and **Edit appearance…** to customize it.
+    Existing studies need no conversion or resave. Recognition distractors
+    look like the other options. The saved task determines which choices count.
+    Repeated choice grids show **No repeat choices** or **Repeat choices allowed**
+    below the preview. For a four-round recognition grid, open **Edit screen**
+    and clear **Allow the same choice across repetitions** on the **Choices**
+    tab to require four distinct answers. Check each variant before saving.
   - **Add activity** offers linked tasks and saved presets. Use **Custom tasks**
     for advanced rules and **Responses** for project exports and rebuilding.
     Existing protected start gates, branching, response scoring and catch trials
@@ -2788,9 +2802,8 @@ condition's fields. Edit Instructions opens its own Save/Cancel text dialog.
 `ParticipantInstructionsDialog` has a `520x360` minimum and `640x460` default size,
 shows the condition name and uses a plain text editor.
 Next validates Conditions before the existing image-readiness and normalization
-handoff. Setup has no separate Design step or pending AB-editor draft. Saved native AB
-settings remain unchanged. See [Visual Experiment Designer](VISUAL_EXPERIMENT_DESIGNER.md)
-for the retained editors outside guided Setup.
+handoff. The [Attentional Blink designer](VISUAL_EXPERIMENT_DESIGNER.md)
+resolves its draft before returning to Conditions. Next preserves saved settings.
 Fixation shows the lowest recommended count limit and the condition that
 sets it. Inspect individual limits in the condition list or tooltip.
 Opening Setup, adjusting timing and saving from Review preserve the authored
@@ -2855,10 +2868,27 @@ Edit Oddball every directly in an image-only project and a word project; save/re
 must retain the cadence without changing either condition's modality.
 Registered Qt coverage is maintained separately from the default non-Qt checks.
 
-### Special conditions
+### Specialized Paradigms
 
-On experimental, create an FPVS-Oddball project and choose **Conditions → Special
-conditions → Explicit detection…**. Add this as the first and only condition or
+**Setup → Conditions → Specialized Paradigms** groups authoring tools. Opening
+the menu never converts a study or switches its playback engine.
+
+- **Attentional Blink (new experiment)…** starts a separate letter-stream study
+  from an FPVS-Oddball window. The normal save prompt protects current edits.
+  From Welcome, use **Create manually → Specialized Paradigms → Attentional Blink…**.
+  In a native study, **Attentional Blink…** edits the stream and **Recall questions…**
+  selects the first post-stream question for the chosen condition. Pilot Study Mode
+  stays in Settings and accuracy stays in the study's data view.
+- **Masking** opens Color, Faces or Number for an unassigned condition. On a
+  configured condition, **Masking…** opens its existing activity settings, including
+  any shared catch assignment. **Participant screens → Add activity → Masking**
+  remains available. Both routes use the same draft. Applying defaults is a separate
+  choice. See [Masking](MASKING.md) for timing, sources and marker settings.
+
+#### Explicit detection
+
+In an FPVS-Oddball project, open **Setup → Conditions** and choose
+**Specialized Paradigms → Explicit detection…**. Add it on its own or
 alongside ordinary conditions. Select the Base and Oddball image folders as usual.
 Use **Trial design** to revise the recipe. Type or paste whole numbers directly
 into the four fields. Clearing a field shows the allowed range and keeps the

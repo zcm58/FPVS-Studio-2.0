@@ -171,6 +171,15 @@ def _read_preview_thumbnails(paths: list[Path]) -> dict[str, bytes]:
     return results
 
 
+def add_masking_menu(menu: QMenu, select: Callable[[str], None]) -> QMenu:
+    """Use the same Masking choices from Conditions and Participant screens."""
+    masking_menu = menu.addMenu("Masking")
+    for variant in ("color", "faces", "number"):
+        action = masking_menu.addAction(variant.title())
+        action.triggered.connect(lambda _checked=False, value=variant: select(value))
+    return masking_menu
+
+
 def condition_modifier_summary(document: ProjectDocument, condition_id: str) -> str:
     """Summarize declared activities without interpreting legacy free text."""
     names = [
@@ -370,10 +379,7 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.activity_button.setMenu(self.activity_menu)
         self.activity_menu.addAction("Remember four images", lambda: self._add_common("memory"))
         self.activity_menu.addAction("Backward counting", lambda: self._add_common("counting"))
-        masking_menu = self.activity_menu.addMenu("Masking")
-        for variant in ("color", "faces", "number"):
-            action = masking_menu.addAction(variant.title())
-            action.triggered.connect(lambda _checked=False, value=variant: self._add_common(value))
+        add_masking_menu(self.activity_menu, self.select_masking)
         self.activity_menu.addSeparator()
         self.activity_menu.addAction("Library and saved presets…", self._open_library)
         self.convert_button = self.activity_menu.addAction(
@@ -1792,6 +1798,10 @@ class ConditionModifierDialog(WorkspaceDialog):
                 self._show_library,
                 "Reading local modifier presets…",
             )
+
+    def select_masking(self, variant: str) -> None:
+        """Select the bound activity or prepare the same detached draft as Add activity."""
+        self._add_common(variant)
 
     def _add_common(self, kind: str) -> None:
         if not self._save_fields():

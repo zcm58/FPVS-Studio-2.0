@@ -68,7 +68,7 @@ class Element(ScreenData):
     id: ScreenKey
     kind: Literal[
         "heading", "instructions", "image", "choice", "rating", "input", "submit", "feedback",
-        "panel",
+        "panel", "fixation",
     ]
     box: Box
     text: _Text = ""
@@ -78,10 +78,15 @@ class Element(ScreenData):
     required: bool = False
     multiline: bool = False
     enabled: bool = True
+    # Some recognition tasks show distractors alongside valid responses.
+    # Their visual and keyboard treatment must not reveal the answer key.
+    conceal_eligibility: bool = Field(default=False, exclude_if=lambda value: not value)
     layer: ElementLayer = 0
 
     @model_validator(mode="after")
     def validate_content(self) -> Element:
+        if self.kind == "fixation" and self.text != "+":
+            raise ValueError("A fixation cue requires a single plus sign.")
         if self.kind == "image" and self.image_key is None:
             raise ValueError("An image requires an image key.")
         if self.image_key is not None and self.kind not in {"image", "choice"}:
@@ -98,6 +103,8 @@ class Element(ScreenData):
             raise ValueError("Only text inputs may be multiline.")
         if self.required and self.kind not in {"input", "rating"}:
             raise ValueError("Only inputs and rating groups may be required.")
+        if self.conceal_eligibility and self.kind != "choice":
+            raise ValueError("Only choices can conceal response eligibility.")
         if not self.enabled:
             if self.kind not in {"input", "rating", "choice"}:
                 raise ValueError(f"{self.kind} must be enabled.")

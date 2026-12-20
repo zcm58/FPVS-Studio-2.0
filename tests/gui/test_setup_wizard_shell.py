@@ -473,7 +473,11 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
     window.resize(1120, 820)
     window.show_setup_wizard()
     QApplication.processEvents()
-    assert window.size().toTuple() == (1120, 820)
+    # On a short desktop Setup reserves room for window chrome above the taskbar.
+    area = window.screen().availableGeometry()
+    chrome = max(44, window.frameGeometry().height() - window.height())
+    assert window.size().toTuple() == (1120, min(820, max(640, area.height() - chrome)))
+    assert window.frameGeometry().height() <= area.height()
 
     first_visible_tops: list[int] = []
     workspace_heights: list[int] = []
@@ -523,6 +527,12 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             _assert_visible_children_within_parent(wizard.project_step_surface)
         elif step_key == "conditions":
             step = wizard.condition_setup_step
+            assert step.add_special_button.isVisible()
+            assert step.add_special_button.width() >= step.add_special_button.sizeHint().width()
+            assert any(
+                a.text().startswith("Attentional Blink") and a.isVisible()
+                for a in step.add_special_button.menu().actions()
+            )
             form = step.condition_details_section.findChild(QFormLayout)
             assert form is not None
             assert form.labelAlignment() & Qt.AlignmentFlag.AlignLeft

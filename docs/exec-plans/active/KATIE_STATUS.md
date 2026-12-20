@@ -2,7 +2,7 @@
 
 Status: Active
 
-Updated December 19, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
+Updated December 20, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
 
 **Candidate** · Studio `codex/studio-4-integration` with Toolbox `experimental/main`.
 Source changes after the preview build still need a fresh installer. No release
@@ -19,6 +19,12 @@ decision has been made. The first target is the January 2027 detection pilot.
 | 5 | Independent Continue, editable and repeatable tutorials, safe stop and linked restart, markers 58 and 59 | Verify marker delivery and resumed collection with the recorder |
 | 6 | Gamepad mapping, input checks, generic fallback and source stress tests | Physical controller, second PC transfer and approved beta |
 | 7 | Integrated 4.0 preview, maintenance, bar and border fixation, demographics testing and Toolbox handoff | Qualify the rebuilt installer, upgrades, repair, rollback and uninstall before promotion |
+
+**Setup → Conditions → [Specialized Paradigms](../../GUI_WORKFLOW.md#specialized-paradigms)**
+groups Explicit detection, Masking and a separate Attentional Blink study.
+Existing Masking and Cognitive Load studies use the shared Qt task layout in
+Setup and Windows visits. No resave is required. The [Windows handoff](../../ENGINE_INTERFACE.md#windows-studio-participant-pages)
+keeps frame-timed fixation, stimulus streams and markers on the native path.
 
 ## Follow-up requests
 

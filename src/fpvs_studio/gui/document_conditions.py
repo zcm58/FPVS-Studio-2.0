@@ -164,7 +164,7 @@ class DocumentConditionMixin:
         """Create a condition with the sources required by its locked experiment type."""
 
         if special and self._project.experiment_category != ExperimentCategory.FPVS_ODDBALL:
-            raise DocumentError("Special conditions require an FPVS-Oddball project.")
+            raise DocumentError("Explicit detection requires an FPVS-Oddball project.")
         if self._project.experiment_category == ExperimentCategory.FPVS:
             raise DocumentError("Standard FPVS is coming soon.")
         if is_attentional_blink_stream_project(self._project):
