@@ -2,6 +2,10 @@
 
 ## Platform
 
+adaptive
+
+## Desktop environment
+
 Windows PySide6 desktop authoring and acquisition, with experimental macOS
 source authoring. See [the product contract](docs/product-specs/studio.md)
 and [the desktop design guide](docs/DESIGN.md).

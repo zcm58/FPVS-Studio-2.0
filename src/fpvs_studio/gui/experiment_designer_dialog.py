@@ -229,7 +229,7 @@ class ExperimentDesignerWidget(QWidget):
         self.rate_spin = self._spin(0.01, 500.0, 4.0, " Hz")
         self.rate_spin.setAccessibleName("Stream rate in hertz")
         self.rate_spin.setReadOnly(True)
-        self.rate_spin.setToolTip("Edit stimulus presentation frequency in Timing.")
+        self.rate_spin.setToolTip("Change the stimulus rate in Timing.")
         self.rate_spin.setFixedWidth(82)
         cycle_header.addWidget(self.rate_spin)
         self.slot_length_label = self._label("250 ms per normal slot", "secondary")
@@ -290,7 +290,8 @@ class ExperimentDesignerWidget(QWidget):
         isi_row.addWidget(self.isi_spin)
         isi_group.addLayout(isi_row)
         self.isi_spin.setToolTip(
-            "The ISI image or blank screen separates T1 and T2 for this duration."
+            "ISI is the gap from the end of T1 to the start of T2.\n"
+            "Show an image or a blank screen during this gap."
         )
         control_layout.addLayout(isi_group, 1)
         t2_group = QVBoxLayout()
@@ -326,7 +327,9 @@ class ExperimentDesignerWidget(QWidget):
         self.apply_button = self._button("Use this design")
         self.apply_button.setVisible(not embedded)
         mark_primary_action(self.apply_button)
-        self.apply_button.setToolTip("Apply cadence to all conditions and this condition's design.")
+        self.apply_button.setToolTip(
+            "Apply the timing pattern to every condition and the design to this one."
+        )
         footer.addWidget(self.close_button)
         footer.addWidget(self.apply_button)
         layout.addLayout(footer)
@@ -496,10 +499,7 @@ class ExperimentDesignerWidget(QWidget):
         rate = effective_condition_base_hz(self._document.project, condition)
         with QSignalBlocker(self.rate_spin):
             self.rate_spin.setValue(rate)
-        self.rate_spin.setToolTip(
-            f"Current stimulus frequency: {rate:.12g} Hz. "
-            "Edit stimulus presentation frequency in Timing.",
-        )
+        self.rate_spin.setToolTip(f"{rate:.12g} Hz. Change the stimulus rate in Timing.")
         if not self.has_pending_design():
             protocol = self._document.project.settings.protocol
             self._changing = True
@@ -777,9 +777,9 @@ class ExperimentDesignerWidget(QWidget):
                     f"T2 uses the time remaining in this {description.slot_ms:g} ms slot."
                 )
                 self.equation_label.setToolTip(
-                    f"{description.t1_ms:g} + {description.isi_ms:g} + "
-                    f"{description.t2_ms:g} = {description.slot_ms:g} ms. "
-                    f"T1 to T2 onset: {description.soa_ms:g} ms."
+                    f"{description.t1_ms:g} + {description.isi_ms:g} + {description.t2_ms:g} = "
+                    f"{description.slot_ms:g} ms.\n"
+                    f"SOA is the time between target starts ({description.soa_ms:g} ms)."
                 )
                 if refresh is not None:
                     preview = preview_attentional_blink(
@@ -827,7 +827,7 @@ class ExperimentDesignerWidget(QWidget):
             if ab and not self._source_error:
                 self.slot_content.setCurrentWidget(self.slot_canvas)
             self.apply_button.setToolTip(
-                "Apply cadence to all conditions and this condition's design." if ready
+                "Apply the timing pattern to every condition and the design to this one." if ready
                 else "Choose images for Base, T1, T2 and image ISI to continue." if ab
                 else "Choose Base and Oddball images to continue."
             )

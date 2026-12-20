@@ -347,8 +347,7 @@ class ConditionSetupStep(QWidget):
             QLineEdit.ActionPosition.LeadingPosition,
         )
         self.condition_search_edit.setToolTip(
-            "Search condition names or trigger codes. The selected condition stays visible "
-            "so you can keep editing it. Clear the search to show all conditions."
+            "Search by name or trigger code. The selected condition stays visible."
         )
         self.condition_search_edit.textChanged.connect(self._apply_condition_search)
         self.condition_search_status = QLabel(self)
@@ -488,7 +487,7 @@ class ConditionSetupStep(QWidget):
         self.presentation_button = QPushButton("Size, Position, && Transforms", self)
         self.presentation_button.setObjectName("setup_wizard_condition_presentation_button")
         self.presentation_button.setToolTip(
-            "Configure condition, Base, and Oddball presentation overrides."
+            "Override display settings for this condition, Base or Oddball."
         )
         self.presentation_button.clicked.connect(self._open_presentation_settings)
         mark_secondary_action(self.presentation_button)
@@ -503,9 +502,6 @@ class ConditionSetupStep(QWidget):
         self.task_summary_label.setObjectName("setup_wizard_condition_task_summary")
         self.task_button = QPushButton("Participant screens…", self)
         self.task_button.setObjectName("setup_wizard_condition_task_button")
-        self.task_button.setToolTip(
-            "Configure reusable participant tasks before or after this condition."
-        )
         self.task_button.clicked.connect(self._open_task_settings)
         mark_secondary_action(self.task_button)
         task_row = QWidget(self)
@@ -539,13 +535,13 @@ class ConditionSetupStep(QWidget):
         self.target_repeats_spin.setObjectName("setup_wizard_target_repeats_per_image_spin")
         self.target_repeats_spin.setRange(1, 10000)
         self.target_repeats_spin.setToolTip(
-            "Advisory target maximum repetitions for each base or oddball stimulus, "
-            "shared by all conditions. This does not change condition timing."
+            "All conditions use this suggested limit per stimulus.\n"
+            "Changing it won’t affect timing."
         )
         self.target_repeats_spin.valueChanged.connect(self._apply_target_repeats)
         self.repeat_calculator_button = QPushButton("i", self)
         self.repeat_calculator_button.setObjectName("setup_wizard_repeat_calculator_button")
-        self.repeat_calculator_button.setToolTip("Show target repeat calculations")
+        self.repeat_calculator_button.setToolTip("See how Studio calculates repeats.")
         self.repeat_calculator_button.setAccessibleName("Target repeat information")
         self.repeat_calculator_button.setAccessibleDescription(
             "Open the calculator explaining target stimulus repeat requirements."
@@ -1176,6 +1172,8 @@ class ConditionSetupStep(QWidget):
             condition.attentional_blink, AttentionalBlinkStreamSettings,
         )
         masking = condition_masking(self._document.project, condition) if condition else None
+        if not stream:
+            self.task_button.setToolTip("Set up tasks before or after this condition.")
         self._refresh_paradigms(condition, masking, has_legacy_conflicts)
         self.first_condition_help.setVisible(condition is None)
         self.identity_row.setVisible(condition is not None)
@@ -1211,9 +1209,8 @@ class ConditionSetupStep(QWidget):
         self.instructions_label.setVisible(masking is None)
         self.instructions_row.setVisible(masking is None)
         self.duplicate_condition_button.setToolTip(
-            "The duplicate shares masking settings. Use Make independent in Participant screens "
-            "to change only the duplicate's stimuli or questions."
-            if masking is not None else ""
+            "The copy shares masking settings. To change only its stimuli or questions,\n"
+            "choose Make independent in Participant screens." if masking is not None else ""
         )
         for widget in (
             self.condition_name_edit,
@@ -1236,8 +1233,8 @@ class ConditionSetupStep(QWidget):
         if condition is not None and condition.masking_catch:
             self.duplicate_condition_button.setEnabled(False)
             self.duplicate_condition_button.setToolTip(
-                "Each variant has one catch condition. Select an ordinary Masking condition "
-                "to add a catch for another variant."
+                "Each variant allows one catch. To add another, select a regular\n"
+                "Masking condition in a different variant."
             )
         if condition is None:
             self.condition_scope_label.setText("Add your first condition")
@@ -1286,10 +1283,6 @@ class ConditionSetupStep(QWidget):
             condition_modifier_summary(self._document, condition.condition_id)
         )
         self.instructions_summary.setText("Included" if condition.instructions else "None")
-        self.instructions_button.setToolTip(
-            "Edit participant instructions." if condition.instructions
-            else "Add participant instructions."
-        )
         with QSignalBlocker(self.condition_name_edit):
             self.condition_name_edit.setText(condition.name)
             self.condition_name_edit.setToolTip(condition.name)
@@ -1402,9 +1395,7 @@ class ConditionSetupStep(QWidget):
             else "Custom settings"
         )
         self.presentation_summary_label.setToolTip(presentation_summary)
-        self.presentation_button.setToolTip(
-            "Configure this condition's size, position and transforms.\n" + presentation_summary
-        )
+        self.presentation_button.setToolTip(presentation_summary)
         self.presentation_button.setAccessibleDescription(presentation_summary)
         self._set_checklist_statuses(True, trigger_ready, base_ready, oddball_ready)
         self._set_source_summary(base_set, role="base")
@@ -1433,10 +1424,7 @@ class ConditionSetupStep(QWidget):
                 f"between T1 and T2 · {description.item_ms:g} ms per character.\n\n"
                 + recall_help
             )
-            self.task_button.setToolTip(
-                "Edit tasks shown before or after this condition. " + recall_help
-            )
-            self.condition_list.setToolTip("Saved Attentional-Blink condition settings.")
+            self.task_button.setToolTip(recall_help)
 
     def _set_checklist_statuses(
         self,

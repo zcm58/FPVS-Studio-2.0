@@ -201,9 +201,7 @@ class NaturalQuestionOptions(QWidget):
         self.add_button = QPushButton("Add answer", self)
         self.remove_button = QPushButton("Remove answer", self)
         self.scoring_checkbox = QCheckBox("Score answers", self)
-        self.scoring_checkbox.setToolTip(
-            "Optional correctness and scores. Unchecked questions record answers without scoring.",
-        )
+        self.scoring_checkbox.setToolTip("Leave off to record answers without scoring them.")
         mark_secondary_action(self.add_button)
         mark_destructive_action(self.remove_button)
         actions.addWidget(self.add_button)
@@ -418,7 +416,7 @@ class QuestionnaireEditor(QWidget):
         )
         self.step_value_spin.setSpecialValueText("Any / default")
         self.step_value_spin.setToolTip(
-            "Any increment for numeric answers; a one-unit default for rating scales.",
+            "Numeric answers can use any increment. Rating scales default to 1.",
         )
         self.minimum_label_edit = QLineEdit(self)
         self.minimum_label_edit.setObjectName("condition_task_question_minimum_label_edit")
@@ -473,8 +471,8 @@ class QuestionnaireEditor(QWidget):
         if simple:
             self.options_edit.hide()
         self.options_edit.setToolTip(
-            "One option per line: ID | label | selectable or display-only | correct | "
-            "optional score | optional project image path"
+            "One option per line\nID | label | selectable or display-only | correct | optional "
+            "score | optional project image path"
         )
         answers_form.addRow(self.randomize_question_options_checkbox)
         field_group = self._range_fields if simple else task_field_row
@@ -505,8 +503,7 @@ class QuestionnaireEditor(QWidget):
         rules_form.addRow("Matches value", self.branch_match_edit)
         rules_form.addRow("Go to step ID", self.branch_target_edit)
         self.branch_target_edit.setToolTip(
-            "Leave empty to continue in the usual order. "
-            "Enter a step ID to route a matching answer."
+            "Enter the step ID for a matching answer. Leave blank to continue in order."
         )
         if simple:
             self.question_tabs.hide()

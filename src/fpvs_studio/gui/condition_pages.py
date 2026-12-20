@@ -165,9 +165,7 @@ class ConditionsPage(QWidget):
         self.target_repeats_spin = QSpinBox(self)
         self.target_repeats_spin.setObjectName("condition_target_repeats_per_image_spin")
         self.target_repeats_spin.setRange(1, 10000)
-        self.target_repeats_spin.setToolTip(
-            "Target maximum repetitions for each individual base or oddball stimulus."
-        )
+        self.target_repeats_spin.setToolTip("Suggested limit per base or oddball stimulus.")
         self.target_repeats_spin.valueChanged.connect(self._apply_target_repeat_fields)
 
         self.variant_combo = QComboBox(self)

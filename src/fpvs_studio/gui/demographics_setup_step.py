@@ -530,11 +530,11 @@ class DemographicsSetupStep(QWidget):
         toolbar.addWidget(self.add_button)
         toolbar.addStretch(1)
         self.discard_button = QPushButton("Discard draft", self)
-        self.discard_button.setToolTip("Revert unapplied questionnaire edits.")
+        self.discard_button.setToolTip("Discard only changes you haven’t applied.")
         self.restore_defaults_button = QPushButton("Restore defaults", self)
-        self.restore_defaults_button.setToolTip("Replace all questions with the Studio defaults.")
+        self.restore_defaults_button.setToolTip("Replace every question with Studio’s defaults.")
         self.preview_button = QPushButton("Preview questionnaire", self)
-        self.preview_button.setToolTip("Try the participant questionnaire.")
+        self.preview_button.setToolTip("Try the questionnaire without saving answers.")
         for button in (self.discard_button, self.restore_defaults_button, self.preview_button):
             mark_secondary_action(button)
             mark_compact_action(button)
@@ -553,7 +553,7 @@ class DemographicsSetupStep(QWidget):
             "Show demographics on every Test Mode launch"
         )
         self.test_demographics_checkbox.setToolTip(
-            "Applies to all projects on this computer. Enable Test Mode separately in Settings."
+            "Applies to all projects on this computer. Turn on Test Mode in Settings."
         )
         self.test_demographics_checkbox.setChecked(document.show_test_demographics)
         self.test_demographics_checkbox.toggled.connect(self._set_test_demographics)
@@ -577,7 +577,7 @@ class DemographicsSetupStep(QWidget):
         self.question_list.setItemDelegate(OutlineDelegate(self.question_list))
         self.question_list.setMouseTracking(True)
         self.question_list.setAccessibleName("Questions in presentation order")
-        self.question_list.setToolTip("Drag to change the question order.")
+        self.question_list.setToolTip("Drag questions to reorder them.")
         self.question_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.question_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.question_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

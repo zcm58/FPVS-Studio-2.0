@@ -52,7 +52,6 @@ class QuestionCanvas(QWidget):
         toolbar.addStretch(1)
         self.appearance = QPushButton("Edit appearance…", self)
         self.appearance.setObjectName("question_edit_appearance")
-        self.appearance.setToolTip("Adjust the selected question's layout and appearance.")
         self.appearance.setAutoDefault(False)
         mark_secondary_action(self.appearance)
         toolbar.addWidget(self.appearance)

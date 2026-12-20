@@ -237,7 +237,7 @@ class TrialOrderPreview(QWidget):
         self.next.setAccessibleName("Next trials")
         self.next.clicked.connect(lambda: self._page(1))
         self.shuffle = QPushButton(workspace_icon("shuffle", theme.primary), "Shuffle again", self)
-        self.shuffle.setToolTip("Change only the order of trials with and without an oddball.")
+        self.shuffle.setToolTip("Shuffle only which trials contain an oddball.")
         for button in (self.previous, self.next, self.shuffle):
             button.setAutoDefault(False)
             mark_secondary_action(button)
@@ -288,8 +288,8 @@ class TrialOrderPreview(QWidget):
         self.shuffle.setEnabled(mode != "manual" and editable)
         self.shuffle.setText("New example" if mode == "new" else "Shuffle again")
         self.shuffle.setToolTip(
-            "Show another possible order. Each participant receives a fresh draw."
-            if mode == "new" else "Replace the trial order saved for every participant."
+            "Preview another order. Each participant gets a new draw." if mode == "new" else
+            "Replace the saved trial order for all participants."
         )
         order = design.trial_order() if design else ()
         if self.order == order and self._manual == manual:
@@ -551,7 +551,7 @@ class ExplicitDetectionDialog(QDialog):
         self.image_order.setObjectName("detection_image_order")
         self.image_order.setAccessibleName("Image order")
         self.image_order.setToolTip(
-            "Applies to this condition. Sequential uses the filenames in each folder."
+            "For this condition, Sequential follows filename order in each folder."
         )
         self.image_order.setAccessibleDescription(self.image_order.toolTip())
         populate_order_choices(self.image_order, images=True)
@@ -583,7 +583,7 @@ class ExplicitDetectionDialog(QDialog):
         methods.addStretch()
         response.addLayout(methods)
         self.options["gamepad"].setToolTip(
-            "Assign Yes and No on this computer. Each visit requires a button check."
+            "Assign Yes and No on this computer. Check the buttons before each visit."
         )
         return response
 

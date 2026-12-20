@@ -107,12 +107,12 @@ _BASE_COLOR_OPTIONS = (("Blue", "#0000FF"), ("White", "#FFFFFF"))
 _TARGET_COLOR_OPTIONS = (("Red", "#FF0000"),)
 _DEFAULT_BASE_COLOR = "#0000FF"
 _DEFAULT_TARGET_COLOR = "#FF0000"
-_BASE_COLOR_TOOLTIP = "Normal fixation color shown during presentation."
+_BASE_COLOR_TOOLTIP = "Fixation color between changes."
 _TARGET_COLOR_TOOLTIP = (
-    "Temporary color used for each change."
+    "Color shown during a change."
 )
 _RESPONSE_KEY_TOOLTIP = (
-    "Key participants press when they see a target."
+    "Participants press this key when a target appears."
 )
 _KEYBOARD_ROWS = (
     (
@@ -264,7 +264,7 @@ class ResponseKeyPickerPopover(QFrame):
             for label, key in row:
                 button = QPushButton(label, self)
                 button.setObjectName(f"response_key_{key}_button")
-                button.setToolTip(f"Use {label} as the fixation response key.")
+                button.setToolTip(f"Assign {label} to fixation responses.")
                 button.setMinimumHeight(28)
                 if key == "space":
                     button.setMinimumWidth(150)
@@ -487,8 +487,9 @@ class FixationSettingsEditor(QWidget):
         self.target_share.setSuffix("%")
         self.target_share.setAccessibleName("Target share")
         self.target_share.setToolTip(
-            "Round to the nearest whole change. With two or more changes, "
-            "each condition has at least one target and one distractor."
+            "Targets require a response. Distractors are changes to ignore.\n"
+            "Studio rounds to the nearest change. With two or more changes,\n"
+            "each condition gets at least one of each."
         )
         self.target_share.valueChanged.connect(
             lambda value: self._change_task(target_percent=value)
@@ -513,8 +514,7 @@ class FixationSettingsEditor(QWidget):
         self.show_cross_checkbox = QCheckBox("Show fixation cross", self)
         self.show_cross_checkbox.setObjectName("show_fixation_cross_checkbox")
         self.show_cross_checkbox.setToolTip(
-            "Show fixation before and during the stream. Turning this off also disables "
-            "fixation color changes, accuracy responses and the fixation tutorial."
+            "Turning fixation off also disables color changes, scoring and the tutorial."
         )
         self.show_cross_checkbox.toggled.connect(self._apply_cross_visibility)
 
@@ -533,11 +533,10 @@ class FixationSettingsEditor(QWidget):
         self.target_count_mode_combo.addItem("Same number per condition", userData="fixed")
         self.target_count_mode_combo.addItem("Vary within a range", userData="randomized")
         self.target_count_mode_combo.setAccessibleName("Number of color changes")
-        count_tooltip = "Choose a set count or a range for each condition presentation."
+        count_tooltip = "Choose a fixed count or a range for each presentation."
         if supports_independent_randomization(document.project):
             count_tooltip += (
-                " The choice in Display & Session controls whether counts and exact "
-                "change times repeat across participants."
+                " Display & Session controls whether counts and timing repeat across participants."
             )
         self.target_count_mode_combo.setToolTip(count_tooltip)
         self.target_count_mode_combo.setAccessibleDescription(count_tooltip)
@@ -581,9 +580,8 @@ class FixationSettingsEditor(QWidget):
         self.min_gap_spin.setObjectName("min_gap_spin")
         self.min_gap_spin.setRange(0, 10000)
         self.min_gap_spin.setToolTip(
-            "Time without a color change before the first change, between changes, "
-            "and after the last change. For example, 2000 ms prevents changes "
-            "during the first two seconds of each condition."
+            "Leave this gap before the first change, between changes and\n"
+            "after the last. For two seconds, enter 2000 ms."
         )
         self.min_gap_spin.setAccessibleDescription(self.min_gap_spin.toolTip())
         self.min_gap_spin.valueChanged.connect(self._apply_fixation_settings)
@@ -592,9 +590,7 @@ class FixationSettingsEditor(QWidget):
         self.pre_stream_fixation_spin.setObjectName("pre_stream_fixation_seconds_spin")
         self.pre_stream_fixation_spin.setSingleStep(0.25)
         self.pre_stream_fixation_spin.setSuffix(" s")
-        self.pre_stream_fixation_spin.setToolTip(
-            "Fixation-only time after Space is pressed and before condition frame zero."
-        )
+        self.pre_stream_fixation_spin.setToolTip("Time from Continue to the first stimulus.")
         self.pre_stream_fixation_spin.valueChanged.connect(self._apply_pre_stream_fixation)
 
         self.max_gap_spin = QSpinBox(self)
@@ -715,9 +711,9 @@ class FixationSettingsEditor(QWidget):
         self.pre_stream_fixation_note.setObjectName("pre_stream_fixation_note")
         self.pre_stream_fixation_note.setWordWrap(True)
         self.pre_stream_fixation_note.setToolTip(
-            "Normally, the first stimulus and condition marker start at frame zero. "
-            "With distractor markers enabled, the condition marker occurs on a neutral "
-            "flip immediately before frame zero."
+            "The first stimulus and condition marker normally start on frame zero.\n"
+            "With distractor markers enabled, the condition marker moves to the\n"
+            "neutral flip immediately before frame zero."
         )
         timing_layout.addRow(self.pre_stream_fixation_note)
 
@@ -803,7 +799,7 @@ class FixationSettingsEditor(QWidget):
             self.condition_limits = QComboBox(feasibility_card)
             self.condition_limits.setObjectName("fixation_condition_limits")
             self.condition_limits.setAccessibleName("Compare per-condition change limits")
-            self.condition_limits.setToolTip("Compare the maximum changes for each condition")
+            self.condition_limits.setToolTip("Compare change limits by condition.")
             self.condition_limits.setSizeAdjustPolicy(
                 QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
             )
@@ -1089,11 +1085,6 @@ class FixationSettingsEditor(QWidget):
         self.pre_stream_fixation_note.setText(
             note if show_cross else "Shows a blank screen before the stream starts."
         )
-        self.pre_stream_fixation_spin.setToolTip(
-            "Time after Space is pressed and before condition frame zero. "
-            + (note if show_cross else "Shows a blank screen.")
-        )
-
         show_fixation_sections = self._section_mode in {"all", "fixation"}
         for group, panel in (
             (self.fixation_behavior_group, self.fixation_behavior_panel),
@@ -1221,7 +1212,7 @@ class FixationSettingsEditor(QWidget):
         )
         details = _FIXATION_FEASIBILITY_TOOLTIP_TEXT
         if guidance_rows:
-            details += "\nThe lowest recommendation is shown for the project.\n" + "\n".join(
+            details += "\nThe lowest limit sets the project recommendation.\n" + "\n".join(
                 f"{row.condition_name}: {_change_count(row)} "
                 f"({row.condition_duration_seconds:g} s)"
                 for row in guidance_rows

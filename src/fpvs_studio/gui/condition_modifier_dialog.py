@@ -414,7 +414,7 @@ class ConditionModifierDialog(WorkspaceDialog):
             )
             if self._project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK:
                 button.setEnabled(False)
-                button.setToolTip("Use Custom tasks for attentional blink conditions.")
+                button.setToolTip("Use Custom tasks for attentional blink.")
         side.addWidget(self.modifier_list)
         body.addWidget(sidebar)
         self.detail = QWidget(self)
@@ -434,12 +434,12 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.scope_button = QPushButton("Assignments…", self.detail)
         self.scope_button.clicked.connect(self._choose_conditions)
         self.copy_button = QPushButton("Make independent", self.detail)
-        self.copy_button.setToolTip("Copy this activity for this condition only.")
+        self.copy_button.setToolTip("Give this condition its own copy of the activity.")
         self.copy_button.clicked.connect(self._copy_for_condition)
         line.addWidget(self.scope_button)
         line.addWidget(self.copy_button)
         self.try_button = QPushButton("Preview", self.detail)
-        self.try_button.setToolTip("Try this screen without saving any responses.")
+        self.try_button.setToolTip("Try the screen without saving responses.")
         self.try_button.clicked.connect(self._try_screen)
         line.addWidget(self.try_button)
         self.design_button = QPushButton("Design layout", self.detail)
@@ -534,7 +534,9 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.cancel_button.clicked.connect(self.reject)
         footer.addWidget(self.cancel_button)
         self.apply_button = QPushButton("Apply", self.footer)
-        self.apply_button.setToolTip("Changes stay in the draft until Apply. Save in Setup.")
+        self.apply_button.setToolTip(
+            "Edits stay in the draft until Apply. Save the project in Setup."
+        )
         self.apply_button.clicked.connect(self.accept)
         mark_primary_action(self.apply_button)
         mark_secondary_action(self.cancel_button)
@@ -681,7 +683,10 @@ class ConditionModifierDialog(WorkspaceDialog):
             timing_spin.setRange(0.000001, 100000)
             timing_spin.setSuffix(" ms")
             timing_spin.setAccessibleName(title)
-            timing_spin.setToolTip(title)
+            timing_spin.setToolTip(
+                "SOA is the time from when the target appears to when the mask appears."
+                if key == "soa_ms" else title
+            )
             timing_spin.valueChanged.connect(self._mark_dirty)
             self.masking_timing_spins[key] = timing_spin
         for title, keys in (
@@ -716,10 +721,10 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.masking_catch_slot_onset_spin = StimulusCodeSpinBox(markers_row)
         for title, key, spin, tooltip in (
             ("Mask onset", "mask_onset_code", self.masking_mask_onset_spin,
-             "EEG code at mask onset in target slots, including catch sequences."),
+             "Marks mask onset in target slots, including catches."),
             ("Catch slot", "catch_slot_onset_code", self.masking_catch_slot_onset_spin,
-             "EEG code at an omitted target's scheduled onset in a catch sequence; "
-             "separate from the catch condition's start code."),
+             "Marks when the missing target would have appeared. "
+             "Use a different code for the start of the catch condition."),
         ):
             label = QLabel(title, markers_row)
             label.setBuddy(spin)
@@ -1262,9 +1267,9 @@ class ConditionModifierDialog(WorkspaceDialog):
         self.remove_button.setText("Remove question set" if self._selected_questions
                                    else "Remove activity")
         self.remove_button.setToolTip(
-            "Remove this complete set from this condition. Edit questions to remove a single item."
+            "Remove the whole set from this condition. Use Edit questions to remove just one."
             if self._selected_questions else
-            "Remove this activity and all its linked screens from this condition."
+            "Remove this activity and its linked screens from this condition."
         )
         self.description_label.hide()
         self.question_flow_label.hide()
@@ -1368,11 +1373,11 @@ class ConditionModifierDialog(WorkspaceDialog):
                 f"{settings.variant.title()} event markers",
             )
             self.masking_event_triggers_checkbox.setToolTip(
-                f"Applies to all {settings.variant.title()} SOAs and catch conditions in this "
-                "project. Enables target, mask and omitted-target EEG markers. Target onset "
-                "uses the project oddball code "
+                f"Applies to all {settings.variant.title()} SOAs and catch conditions.\n"
+                "Marks targets, masks and omitted targets.\n"
+                "Targets use the project oddball code "
                 f"({self._project.settings.triggers.oddball_trigger_code}). "
-                "Other settings and variants are preserved."
+                "Other variants stay unchanged."
             )
             self._refresh_masking_sources(settings)
         else:
@@ -1487,11 +1492,10 @@ class ConditionModifierDialog(WorkspaceDialog):
         )
         self.design_button.setText("Design preview" if timed_scene else "Design layout")
         self.design_button.setToolTip(
-            "This timed screen uses its calibrated position during playback. "
-            "Use Edit screen to change it." if timed_scene else
-            "Change the layout for all assigned conditions. "
-            "Use Make independent to edit only this condition."
-            if count > 1 else "Edit the layout for this screen."
+            "Playback uses the calibrated position. Use Edit screen to change it."
+            if timed_scene else
+            "Changes affect all assigned conditions. Choose Make independent to edit only this one."
+            if count > 1 else ""
         )
         if modifier.kind == ConditionModifierKind.BACKWARD_COUNTING:
             phase_copy = (
@@ -1568,9 +1572,8 @@ class ConditionModifierDialog(WorkspaceDialog):
             f"{self._project.settings.protocol.oddball_every_n} items."
         )
         self.masking_timing_label.setToolTip(
-            "Source: 5 Hz, "
-            "40 cycles/run, three randomized SOA triplets. Native sources replace "
-            "ordinary condition pools while Masking is assigned."
+            "Masking replaces the usual stimulus sets. Each run uses 40 cycles\n"
+            "at 5 Hz with three randomized SOA triplets."
         )
 
     def _edit_masking_sources(self) -> None:
@@ -2381,8 +2384,8 @@ class ConditionModifierDialog(WorkspaceDialog):
         )
         dialog.setWindowTitle("Custom tasks")
         dialog.update_shared_checkbox.setToolTip(
-            "Unchecked edits create independent copies of changed shared tasks. "
-            "Target recall needs a shared edit to preserve automatic scoring."
+            "Leave off to copy shared tasks you edit. Keep on for target\n"
+            "recall so Studio can score it automatically."
         )
         for editor in (dialog.pre_editor, dialog.post_editor):
             drafts = editor.modules()

@@ -61,8 +61,8 @@ def _library_review_button(parent: QWidget) -> QPushButton:
     button = QPushButton("Review Library link…", parent)
     button.setAutoDefault(False)
     button.setToolTip(
-        "Open Update Project Version to check the installed version. "
-        "Choose Change library link only if the link is incorrect."
+        "Check the version in Update Project Version.\n"
+        "Use Change library link only if the link is wrong."
     )
     mark_primary_action(button)
     return button
@@ -223,16 +223,17 @@ class DataSharingDialog(QDialog):
         self.enabled_checkbox.toggled.connect(self._enabled_changed)
         sharing_layout.addWidget(self.enabled_checkbox)
         self.enabled_checkbox.setToolTip(
-            "Share newly completed sessions for this experiment. Turning sharing off pauses "
-            "unsent reports; Retry pending resumes them explicitly.\n\n"
-            "Private reports include age, sex, handedness, colorblind status, reviewed removed "
-            "electrodes and opaque study/session IDs for repeat visits; experiment/version, "
-            "protocol fingerprint, random report ID, "
-            "Studio version, completion time, condition IDs/order, fixation targets/hits/misses/"
-            "false alarms/accuracy, mean response time and observation count, scoring method, "
-            "refresh rate and response window when available. No original participant numbers, "
-            "names, notes, raw EEG or individual answers. The project dashboard shows private "
-            "study summaries; comparison remains fixation-only."
+            "Only new eligible sessions are shared. Turning this off holds unsent reports\n"
+            "until you choose Retry pending.\n\n"
+            "Private reports include age, sex, handedness, colorblind status,\n"
+            "reviewed electrode removals and coded study and session IDs for repeat visits.\n"
+            "Each report lists the experiment and version, protocol fingerprint, random\n"
+            "report ID, Studio version, completion time, condition IDs and order.\n\n"
+            "Fixation data includes targets, hits, misses, false alarms, accuracy, mean\n"
+            "response time, observation count, scoring method and, when available,\n"
+            "refresh rate and response window.\n\n"
+            "No original participant numbers, names, notes, raw EEG or individual answers.\n"
+            "The private dashboard summarizes the study. Comparisons cover fixation only."
         )
         connection = QHBoxLayout()
         connection.setSpacing(8)
@@ -240,22 +241,20 @@ class DataSharingDialog(QDialog):
         self.connect_button.setObjectName("sharing_connect")
         self.connect_button.setAutoDefault(False)
         self.connect_button.setToolTip(
-            "First approved connection enables sharing unless you saved an opt-out. "
-            "Connecting never uploads old sessions."
+            "Your first approval turns sharing on unless you opted out.\n"
+            "Connecting won’t upload past sessions."
         )
         self.connect_button.clicked.connect(lambda: self.action_requested.emit("connect"))
         mark_primary_action(self.connect_button)
         connection.addWidget(self.connect_button)
         self.refresh_studies_button = QPushButton("Refresh studies", self)
-        self.refresh_studies_button.setToolTip(
-            "Find matching studies using this computer's lab access."
-        )
+        self.refresh_studies_button.setToolTip("Find matching studies for this computer’s lab.")
         self.refresh_studies_button.clicked.connect(lambda: self.action_requested.emit("discover"))
         mark_secondary_action(self.refresh_studies_button)
         connection.addWidget(self.refresh_studies_button)
         self.lab_access_button = QPushButton("Lab access…", self)
         self.lab_access_button.setToolTip(
-            "Connect this computer to your lab in the Experiment Library."
+            "Connect this computer to your lab through the Experiment Library."
         )
         self.lab_access_button.clicked.connect(lambda: self.action_requested.emit("lab_access"))
         mark_secondary_action(self.lab_access_button)
@@ -266,15 +265,16 @@ class DataSharingDialog(QDialog):
         connection.addStretch(1)
         self.disconnect_button = QPushButton("Revoke access", self)
         self.disconnect_button.setObjectName("sharing_disconnect")
-        self.disconnect_button.setToolTip("Revoking access leaves received reports with the owner.")
+        self.disconnect_button.setToolTip("The study owner keeps reports already received.")
         self.disconnect_button.clicked.connect(lambda: self.action_requested.emit("disconnect"))
         mark_secondary_action(self.disconnect_button)
         connection.addWidget(self.disconnect_button)
         self.archive_button = QPushButton("Archive uploaded history", self)
         self.archive_button.setObjectName("sharing_archive")
         self.archive_button.setToolTip(
-            "Archive older accepted upload history locally to make room for new contributions. "
-            "Research records and shared results remain available; the latest comparison is kept."
+            "Archive older uploads on this PC to free space.\n"
+            "Research records and shared results remain available,\n"
+            "including the latest comparison."
         )
         self.archive_button.clicked.connect(lambda: self.action_requested.emit("archive"))
         mark_secondary_action(self.archive_button)
@@ -283,7 +283,7 @@ class DataSharingDialog(QDialog):
         project_actions = QHBoxLayout()
         self.protocol_button = QPushButton("Copy experiment code", self)
         self.protocol_button.setToolTip(
-            "Copy the code that identifies these experiment settings for your study administrator."
+            "Give this code to your study administrator to identify these settings."
         )
         self.protocol_button.clicked.connect(lambda: self.action_requested.emit("protocol"))
         mark_secondary_action(self.protocol_button)
@@ -295,8 +295,8 @@ class DataSharingDialog(QDialog):
         self.review_captures_button = QPushButton("Review captures…", self)
         self.review_captures_button.setObjectName("sharing_review_captures")
         self.review_captures_button.setToolTip(
-            "Review excluded sessions before archiving their local reporting evidence. "
-            "Research results, queued reports and captures needing recovery are preserved."
+            "Review excluded sessions before archiving them. Results, queued\n"
+            "reports and records needed for recovery stay in place."
         )
         self.review_captures_button.clicked.connect(lambda: self.action_requested.emit("review"))
         mark_secondary_action(self.review_captures_button)
@@ -332,14 +332,14 @@ class DataSharingDialog(QDialog):
         comparison_layout.addWidget(self.comparison_notice)
         self.set_comparison(
             [], scope="Local: latest eligible completed session. Shared: matching protocol.",
-            notice="", details="Shared accuracy needs at least 10 session reports from "
-            "3 device enrollments per condition. This is task performance; "
-            "it does not measure EEG quality.",
+            notice="", details="Each condition needs compatible scoring and at least\n"
+            "10 session reports from 3 device enrollments.\n"
+            "Task accuracy does not measure EEG quality.",
         )
         footer = QHBoxLayout()
         self.retry_button = QPushButton("Retry pending / refresh", self)
         self.retry_button.setObjectName("sharing_retry")
-        self.retry_button.setToolTip("Resume held reports explicitly and refresh the comparison.")
+        self.retry_button.setToolTip("Send held reports and refresh the comparison.")
         self.retry_button.clicked.connect(lambda: self.action_requested.emit("retry"))
         mark_secondary_action(self.retry_button)
         footer.addWidget(self.retry_button)
@@ -423,10 +423,9 @@ class DataSharingDialog(QDialog):
             f"· Captures: {captures:,}/{capture_limit:,}"
         )
         self.counts_label.setToolTip(
-            "The sent count includes only reports kept here for comparison. Older reports "
-            "move to the local archive and still count online. Captures include unfinished "
-            "and excluded sessions. Use Review captures to archive excluded records and "
-            "make room for new ones."
+            "Archived reports still count online.\n"
+            "Captures include unfinished and excluded sessions.\n"
+            "Use Review captures to archive excluded records."
         )
         self._update_controls()
 

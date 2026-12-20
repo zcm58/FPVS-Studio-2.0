@@ -82,6 +82,9 @@ def test_masking_tabs_fit_and_edits_preserve_native_sources(
     assert not dialog.masking_event_triggers_checkbox.isChecked()
     assert dialog.masking_mask_onset_spin.value() == 56
     assert dialog.masking_catch_slot_onset_spin.value() == 57
+    soa = dialog.masking_timing_spins["soa_ms"]
+    assert soa.accessibleName() == "Target-to-mask SOA"
+    assert "when the target appears to when the mask appears" in soa.toolTip()
     assert "project oddball code (55)" in dialog.masking_event_triggers_checkbox.toolTip()
     assert dialog.masking_event_triggers_checkbox.text() == f"{variant.title()} event markers"
     assert f"Applies to all {variant.title()} SOAs and catch conditions" in (

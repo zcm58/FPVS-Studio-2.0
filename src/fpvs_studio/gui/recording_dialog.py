@@ -77,7 +77,7 @@ def _add_trigger_support(form: QFormLayout, device: QComboBox) -> QLabel:
     status = QLabel(device.parentWidget())
     status.setWordWrap(True)
     mark_text_role(status, "supporting")
-    status.setToolTip("Check marker receipt and timing on your recording setup.")
+    status.setToolTip("Check the recorded markers and their timing on your equipment.")
     form.addRow("Trigger support", status)
 
     def update_status() -> None:
@@ -227,13 +227,13 @@ class _WiredMarkerFields:
         if prefix == "ant":
             self.rate = self._number_field(parent, configuration, "sampling_rate_hz", 16384)
             self.rate.setAccessibleName("eego Recorder sampling rate in Hz")
-            self.rate.setToolTip("Enter the EEG sampling rate selected in eego Recorder.")
+            self.rate.setToolTip("Match the sampling rate in eego Recorder.")
             form.addRow("Recorder sampling rate (Hz)", self.rate)
         self.pulse = self._number_field(parent, configuration, "pulse_width_ms", 1000)
         if prefix == "egi":
             self.pulse.setObjectName("egi_din_pulse_width_edit")
         self.pulse.setAccessibleName(f"{pulse_name} pulse width in milliseconds")
-        self.pulse.setToolTip("Set the high pulse and minimum idle interval for this setup.")
+        self.pulse.setToolTip("Sets both pulse duration and the shortest gap between pulses.")
         form.addRow(f"{pulse_name} pulse width (ms)", self.pulse)
         self.saved: dict[str, object] = {
             key: configuration[key] for key in self.draft() if configuration.get(key) is not None
@@ -343,7 +343,6 @@ class RecordingSetupEditor(QWidget):
             self.backend_combo.addItem("Invalid saved choice — select a recording device", backend)
             index = self.backend_combo.count() - 1
         self.backend_combo.setCurrentIndex(index)
-        self.backend_combo.setToolTip(str(backend) if backend is not None else "Legacy serial")
         self.montage_combo = _ElectrodeMontageCombo(self)
         self.montage_combo.setAccessibleName("Electrode montage")
         self.montage_combo.set_recording(
@@ -353,7 +352,9 @@ class RecordingSetupEditor(QWidget):
         self.port_edit.setObjectName("unicorn_udp_port_edit")
         self.port_edit.setValidator(QIntValidator(1, 65535, self.port_edit))
         self.port_edit.setAccessibleName("Unicorn Recorder UDP port")
-        self.port_edit.setToolTip("Match Recorder's UDP input port; an integer from 1 to 65535.")
+        self.port_edit.setToolTip(
+            "Match Recorder’s UDP input port. Enter a whole number from 1 to 65535."
+        )
         self.biosemi_port_selector = BioSemiPortSelector(
             biosemi_serial_port, biosemi_serial_baudrate, self,
         )
@@ -376,9 +377,9 @@ class RecordingSetupEditor(QWidget):
         self.brainproducts_port_edit.setObjectName("brainproducts_serial_port_edit")
         self.brainproducts_port_edit.setAccessibleName("Brain Products TriggerBox COM port")
         self.brainproducts_port_edit.setToolTip(
-            "Detected ports remain editable. You can also enter the COM port from Device Manager. "
-            "Install the vendor driver and close other programs using that port. "
-            "Studio uses the vendor's fixed 2,000,000 baud USB protocol.",
+            "Choose a port or enter the COM port from Device Manager.\n"
+            "Install the TriggerBox driver and close other apps using the port.\n"
+            "Studio uses 2,000,000 baud.",
         )
         self.brainproducts_port_row = QWidget(self)
         port_layout = QHBoxLayout(self.brainproducts_port_row)
@@ -389,9 +390,8 @@ class RecordingSetupEditor(QWidget):
         self.detect_ports_button.setAutoDefault(False)
         self.detect_ports_button.setAccessibleName("Detect TriggerBox COM ports")
         self.detect_ports_button.setToolTip(
-            "Refresh TriggerBox ports and check access by opening and closing recognized ports "
-            "and your manually selected COM port. "
-            "No marker bytes are sent.",
+            "Checks access by opening and closing detected TriggerBox ports\n"
+            "and your manually selected COM port. No marker bytes are sent.",
         )
         mark_form_field_action(self.detect_ports_button)
         port_layout.addWidget(self.detect_ports_button)
@@ -413,8 +413,8 @@ class RecordingSetupEditor(QWidget):
         self.brainproducts_sampling_rate_combo = QComboBox(self)
         self.brainproducts_sampling_rate_combo.setAccessibleName("EEG sampling rate in Hz")
         self.brainproducts_sampling_rate_combo.setToolTip(
-            "Match the EEG sampling rate selected in BrainVision Recorder. "
-            "This is independent of the display refresh rate and FPVS image rate.",
+            "Match the EEG sampling rate in BrainVision Recorder.\n"
+            "Display refresh and image rates are separate.",
         )
         self._populate_sampling_rates(configuration.get("brainproducts_sampling_rate_hz"))
         self.brainproducts_pulse_edit = QLineEdit(
@@ -426,11 +426,11 @@ class RecordingSetupEditor(QWidget):
         )
         self.brainproducts_pulse_edit.setAccessibleName("Brain Products trigger pulse width in ms")
         self.brainproducts_pulse_edit.setToolTip(
-            "1–1000 ms. Choose high and low intervals for the amplifier sample rate: "
-            "for example, at least 8 ms at 250 Hz for actiCHamp/LiveAmp, or 20 ms at "
-            "100 Hz for actiCHamp. Studio requires at least this pulse width between "
-            "pulses at zero; event spacing must exceed twice the pulse width. "
-            "Verify recorded markers and physical timing with the actual amplifier.",
+            "Use 1–1000 ms. Allow at least this long at zero between pulses.\n"
+            "Events must be more than twice the pulse width apart.\n\n"
+            "At 250 Hz, allow at least 8 ms for actiCHamp or LiveAmp.\n"
+            "At 100 Hz, allow at least 20 ms for actiCHamp.\n"
+            "Check markers and timing on your amplifier.",
         )
         self.endpoint_label = QLabel("Host: 127.0.0.1 (this computer only)", self)
         form = QFormLayout()
@@ -855,7 +855,9 @@ class RecordingSetupEditor(QWidget):
             self.pulse_requirement_label,
         ):
             widget.setVisible(brainproducts)
-        self.backend_combo.setToolTip(str(selected))
+        # Only unresolved choices need the original ID to diagnose an imported setting.
+        known = any(selected == key for _, key in RECORDING_HARDWARE_CHOICES)
+        self.backend_combo.setToolTip("" if known else f"Unknown recording device: {selected}")
         if unicorn:
             guidance = (
                 "Launch checks that Unicorn Recorder is open and recording before the "
@@ -872,9 +874,9 @@ class RecordingSetupEditor(QWidget):
                 "Net Station and check the received codes before collecting data."
             )
             detail = (
-                "The Windows LPT output sends an eight-bit value and returns to zero. "
-                "Confirm the cable pinout, DIN input mode, polarity and timing for this amplifier. "
-                "Test and Pilot playback do not send markers."
+                "The Windows parallel port sends eight bits, then resets to zero.\n"
+                "Verify the cable pinout, DIN mode, polarity and timing.\n"
+                "Test and Pilot modes send no markers."
             )
         elif selected == "ant_mylab_ttl":
             guidance = (
@@ -882,9 +884,8 @@ class RecordingSetupEditor(QWidget):
                 "Start recording in eego Recorder and check the received codes."
             )
             detail = (
-                "Studio uses a Windows parallel port. Set each pulse and idle interval "
-                "to at least three samples at the rate selected in eego Recorder. "
-                "Confirm timing on your equipment before collecting study data."
+                "With the Windows parallel port, allow at least three samples each for\n"
+                "the pulse and idle gap at your eego Recorder rate. Verify timing before use."
             )
         elif brainproducts:
             amplifier = self._selected_amplifier()
@@ -907,42 +908,36 @@ class RecordingSetupEditor(QWidget):
             if liveamp:
                 guidance += " LiveAmp requires the wired eight-bit STE or STE compact input."
             marker_setup = (
-                "Connect to the wired eight-bit STE or STE compact input; the built-in "
-                "LiveAmp jack cannot carry Studio's full marker codes. In Recorder 1, group "
-                "the eight STE inputs together as Stimulus; exclude the native jack inputs. "
-                "STE row numbers vary by setup, so do not select the first eight rows blindly. "
-                "Set polarity so idle zero is ignored and sent values are preserved. "
-                "STE compact requires LiveAmp revision 04 or later, firmware 4.77 or later, "
-                "and Recorder 1.27.0001 or later, with wired trigger input enabled. "
-                "Wireless Trigger accessories require separate timing qualification. "
+                "Use the wired eight-bit STE or STE compact input.\n"
+                "The LiveAmp jack can’t carry all codes. In Recorder 1, group the eight\n"
+                "STE inputs as Stimulus and exclude the native jack inputs.\n"
+                "Check the row labels because positions vary. Set polarity to ignore\n"
+                "idle zero and preserve sent codes.\n\n"
+                "STE compact needs wired input enabled, LiveAmp revision 04+,\n"
+                "firmware 4.77+ and Recorder 1.27.0001+. Check wireless timing separately."
                 if liveamp else
-                "In BrainVision Recorder, enable the lower eight bits as high-active Stimulus "
-                "inputs. For Recorder 2, use the Workspace Editor's marker settings. "
+                "Enable the lower eight bits as high-active Stimulus inputs.\n"
+                "In Recorder 2, use the Workspace Editor’s marker settings."
             )
             detail = (
-                "For actiCHamp / actiCHamp Plus. Connect the parallel port using the "
-                "vendor-compatible trigger cable. Use the I/O start address from Device "
-                "Manager > Resources, with a compatible InpOut driver installed and running. "
-                "Detection "
-                "only reads Windows metadata; it does not test the driver or attached amplifier. "
-                "Enable high-active Stimulus inputs in Recorder. Confirm received codes, "
-                "repeated markers and physical timing before collecting study data."
+                "For actiCHamp or actiCHamp Plus, use a compatible trigger cable and\n"
+                "the I/O start address from Device Manager > Resources. Keep a compatible\n"
+                "InpOut driver installed and running. Detection lists Windows ports only.\n"
+                "It can’t test the driver or amplifier.\n\n"
+                "Enable high-active Stimulus inputs in Recorder. Check codes, repeated\n"
+                "markers and physical timing in a recording before collecting data."
                 if parallel else
-                "The TriggerBox software package supplies the USB serial driver. The driver "
-                "remains available after Configuration/Test IO fully exits; Studio opens the "
-                "COM port directly. Pressing Stop stops cyclic test output but can leave "
-                "the port occupied. Fully exit both utilities before using Studio. "
-                "Connect the TriggerBox USB port to this computer and use the vendor's "
-                "amplifier-specific output cable. For TriggerBox Plus, set the lower "
-                "eight output switches to PC. "
-                + marker_setup + "Disable Recorder Debouncing "
-                "for Studio markers unless its effect has been validated; it can suppress "
-                "closely spaced markers. Recorder and the amplifier "
-                "own EEG acquisition; Studio cannot check that they are recording. "
-                "Choose pulse width for the amplifier sample rate and confirm all codes, "
-                "repeated markers and timing in an actual recording before collecting study data. "
-                "TriggerBox Plus USB specification: delay/jitter <1 ms. Studio applies no fixed "
-                "timing correction; verify physical timing on your equipment."
+                "Connect TriggerBox by USB. Use the vendor cable for your amplifier.\n"
+                "On TriggerBox Plus, set the lower eight output switches to PC.\n"
+                "Studio opens the COM port directly. The USB driver stays available\n"
+                "after you exit Configuration and Test IO.\n\n"
+                f"{marker_setup}\n\n"
+                "Disable Recorder Debouncing unless validated. It can suppress close markers.\n"
+                "Studio can’t verify that EEG is recording. Match pulse width to sample rate.\n"
+                "Before collecting data, check all codes, repeated markers and physical\n"
+                "timing in a recording.\n\n"
+                "TriggerBox Plus specifies USB delay/jitter <1 ms.\n"
+                "Studio applies no fixed timing correction."
             )
         elif biosemi:
             guidance = ""
@@ -958,14 +953,13 @@ class RecordingSetupEditor(QWidget):
             )
             guidance += "Test and Pilot modes never send markers."
             detail = (
-                f"{'ActiveThree' if selected == 'biosemi_active_three' else 'ActiveTwo'} uses "
-                "BioSemi's compatible USB Trigger Interface and the "
-                "current project's serial port/baud settings. Verify interface wiring, "
-                "recorded markers and physical timing with your system. "
-                "The USB Trigger Interface on the stimulus PC is separate from the EEG "
-                "receiver and ActiView. Select its port in Device Manager. Closing serial "
-                "test tools releases their connections; stopping output may leave a port open. "
-                "Studio sends triggers; BioSemi software owns EEG recording."
+                "The USB Trigger Interface on the stimulus PC is\n"
+                "separate from the EEG receiver and ActiView.\n"
+                "Match the project’s port and baud rate to the interface in Device Manager.\n"
+                "Exit serial test tools to release the port.\n"
+                "Stopping output alone may leave it open.\n\n"
+                "Studio sends markers. ActiView records EEG. Check wiring, recorded\n"
+                "codes and physical timing on your system."
             )
         else:
             guidance = "Select a recording device to replace the unrecognized saved choice."

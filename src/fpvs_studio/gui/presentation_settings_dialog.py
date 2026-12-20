@@ -263,7 +263,7 @@ class PresentationDefaultsEditor(QWidget):
         self.text_height_values_edit.setObjectName(f"{object_prefix}_text_height_values_edit")
         self.text_height_values_edit.setPlaceholderText("Example: 0.03, 0.04, 0.05")
         self.text_height_values_edit.setToolTip(
-            "Enter one fixed value or two or more unique randomized values."
+            "Enter one fixed value or several different values to randomize."
         )
         self.font_value_label = QLabel("Arial (fixed)", self)
         self.font_value_label.setObjectName(f"{object_prefix}_font_value_label")
@@ -385,7 +385,7 @@ class PresentationDefaultsEditor(QWidget):
             if name == "image_geometry":
                 check.toggled.connect(self._update_geometry_state)
             check.toggled.connect(self._emit_changed)
-            check.setToolTip("Clear this option to reset the entire group to its inherited value.")
+            check.setToolTip("Clear to restore this group’s inherited settings.")
             section.body_layout.addWidget(check)
             self._override_checks[name] = check
         section.body_layout.addWidget(content)
@@ -467,10 +467,9 @@ class PresentationDefaultsEditor(QWidget):
             TextHeightMode.BALANCED_RANDOMIZED
         )
         self.text_height_values_edit.setToolTip(
-            "Enter two or more unique comma-separated values. Studio balances their use "
-            "without immediate repeats."
-            if randomized
-            else "Enter exactly one fixed text-height value."
+            "Enter at least two different values, separated by commas.\n"
+            "Studio balances them and avoids consecutive repeats." if randomized else
+            "Enter one fixed text height."
         )
 
     def _clear_legacy_text_height_compatibility(self) -> None:
@@ -936,8 +935,8 @@ class PresentationSettingsDialog(QDialog):
         self.header.title_label.setObjectName("presentation_settings_header")
         self.header.subtitle_label.setObjectName("presentation_settings_helper")
         self.header.setToolTip(
-            "Runtime transforms do not create stimulus files. Base and Oddball may "
-            "override complete presentation groups."
+            "Transforms leave source files unchanged. Base and Oddball can\n"
+            "each override a whole group of settings."
         )
 
         self.editor_tabs = QTabWidget(self)

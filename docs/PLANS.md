@@ -85,6 +85,8 @@ The November 22 optimization review identified the first three proposals.
 - [Plan review workflow](exec-plans/plan-review-workflow.md)
 - [Measured technical debt](exec-plans/tech-debt-tracker.md)
 - [Completed implementation/release records](exec-plans/completed/)
+- [Studio tooltip review](exec-plans/completed/studio-tooltip-copy.md) covers shorter
+  control hints, native Windows popup sizes and privacy and equipment guidance.
 - [Peripheral fixation tasks](exec-plans/completed/peripheral-fixation.md) covers paired bars, the full border and target and distractor scoring.
 - [Studio and Toolbox handoff edge cases](exec-plans/completed/handoff-edge-cases.md) covers condition editing, multi-block exports and native recording discontinuities.
 - [Recorder support and handoff checks](exec-plans/completed/hardware-handoff-stress.md)

@@ -43,8 +43,8 @@ def add_participant_fonts(combo: QComboBox) -> None:
         combo.addItem(f"{name} (local only)", name)
         combo.setItemData(
             combo.count() - 1,
-            f"{name} must be installed on this computer. "
-            "For a portable study, choose Arial or Open Sans.",
+            f"{name} must be installed here. For use on other computers, choose Arial or Open "
+            "Sans.",
             Qt.ItemDataRole.ToolTipRole,
         )
 
@@ -171,7 +171,7 @@ class Inspector(QScrollArea):
             clear.setAutoRaise(True)
             clear.setFixedWidth(44)
             clear.setAccessibleName("Reset " + label)
-            clear.setToolTip("Remove this override and inherit the default.")
+            clear.setToolTip("Use the default again.")
             clear.clicked.connect(partial(self._reset, key))
             row_layout.addWidget(clear)
             self.rows[key] = line, clear

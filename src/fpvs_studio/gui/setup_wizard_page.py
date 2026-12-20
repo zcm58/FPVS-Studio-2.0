@@ -796,8 +796,7 @@ class SetupWizardPage(QWidget):
         self.timing_refresh_hz_combo.setPlaceholderText("Select display rate")
         self.timing_refresh_hz_combo.setMaximumWidth(200)
         self.timing_refresh_hz_combo.setToolTip(
-            "Use the same monitor refresh rate for all conditions. "
-            "This also updates Display & Session.",
+            "Changing this rate updates all conditions and Display & Session.",
         )
         refresh_label.setBuddy(self.timing_refresh_hz_combo)
         refresh_controls = QVBoxLayout(refresh_group)
@@ -1851,13 +1850,13 @@ class SetupWizardPage(QWidget):
         condition_id = self.condition_setup_step.selected_condition_id()
         condition = self._document.get_condition(condition_id) if condition_id else None
         if not here and not self._step_jump_enabled:
-            shortcut.setToolTip("Available in Conditions")
+            shortcut.setToolTip("Open Conditions to use this shortcut.")
             shortcut.setEnabled(False)
         elif self._next_navigation_busy():
-            shortcut.setToolTip("Wait for the current check to finish")
+            shortcut.setToolTip("Wait for the current check to finish.")
             shortcut.setEnabled(False)
         elif condition is None:
-            shortcut.setToolTip("Select a condition to edit its participant screens")
+            shortcut.setToolTip("Select a condition to edit its participant screens.")
             shortcut.setEnabled(not here)
         else:
             shortcut.setToolTip(f"Edit participant screens for {condition.name}")

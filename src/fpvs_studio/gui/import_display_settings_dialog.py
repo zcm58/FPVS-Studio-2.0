@@ -173,9 +173,9 @@ class ImportDisplaySettingsDialog(QDialog):
         )
         self.detect_button.setObjectName("import_display_detect_button")
         self.detect_button.setToolTip(
-            "Read the selected display's native Windows refresh rate and resolution."
-            if sys.platform == "win32"
-            else "Detect the primary display's refresh rate and resolution."
+            "Read the selected display’s native Windows refresh rate and resolution."
+            if sys.platform == "win32" else
+            "Read the primary display’s refresh rate and resolution."
         )
         self.detect_button.clicked.connect(self._choose_display)
         mark_secondary_action(self.detect_button)

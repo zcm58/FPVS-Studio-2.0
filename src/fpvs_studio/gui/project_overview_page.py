@@ -33,16 +33,15 @@ from fpvs_studio.gui.window_helpers import (
 )
 
 _PARTICIPANT_TUTORIAL_TOOLTIP = (
-    "Run three practice fixation color changes before the first condition starts when "
-    "fixation accuracy tracking is enabled."
+    "Practice before the first condition. Each round requires three\n"
+    "correct responses. Turn on fixation accuracy tracking to use it."
 )
 _REPEAT_PARTICIPANT_SESSIONS_TOOLTIP = (
-    "Let a participant return using the same participant number for Session 2,\n"
-    "Session 3, and later visits. Each visit has separate results.\n"
-    "Previous session data is preserved.\n"
-    "Enable before collection to continue a stopped visit from Interrupted Sessions.\n\n"
-    "When off, a participant number with an earlier session cannot be used\n"
-    "again in this project. This does not change condition repeats within a session."
+    "Reuse a participant number for later visits. Each visit has separate\n"
+    "results and earlier results stay intact.\n\n"
+    "Enable before collection to resume stopped visits in Interrupted Sessions.\n"
+    "When off, each number can be used only once per project.\n"
+    "Condition repeats are unaffected."
 )
 
 
@@ -105,7 +104,7 @@ class ProjectOverviewEditor(QWidget):
         self.experiment_category_value = QLabel(self)
         self.experiment_category_value.setObjectName("project_experiment_category")
         self.experiment_category_value.setToolTip(
-            "Experiment category is fixed. Create a new experiment to use another category."
+            "The category is fixed. To change it, create a new experiment."
         )
 
         self.project_description_edit = LeftToRightPlainTextEdit(self)

@@ -63,8 +63,8 @@ class ParallelPortSelector(QWidget):
         self.edit.setAccessibleName("Parallel port address in hexadecimal")
         self.edit.setPlaceholderText("e.g. 0x378")
         self.combo.setToolTip(
-            "Enter the I/O start address shown in Device Manager > Resources, in hexadecimal "
-            "(for example 0x378). USB printer adapters do not provide a supported parallel port.",
+            "Enter the hexadecimal start address from Device Manager > Resources,\n"
+            "such as 0x378. USB printer adapters won’t work.",
         )
         self.edit.setToolTip(self.combo.toolTip())
         row.addWidget(self.combo, 1)
@@ -72,8 +72,8 @@ class ParallelPortSelector(QWidget):
         self.detect_button.setAutoDefault(False)
         self.detect_button.setAccessibleName("Detect parallel ports")
         self.detect_button.setToolTip(
-            "List Windows parallel-port names and I/O addresses without loading a driver, "
-            "opening a port or sending markers. Missing addresses must be entered manually.",
+            "Find port names and I/O addresses without loading a driver,\n"
+            "opening ports or sending markers. Enter missing addresses manually.",
         )
         mark_secondary_action(self.detect_button)
         row.addWidget(self.detect_button)

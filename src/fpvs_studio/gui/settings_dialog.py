@@ -348,9 +348,7 @@ class AppSettingsDialog(QDialog):
             button.setAutoDefault(False)
             button.setProperty("settingsThemeOption", "true")
             button.setMinimumWidth(78)
-            button.setToolTip(
-                "Follow the system theme." if mode == "auto" else f"Use the {mode} theme."
-            )
+            button.setToolTip("Follow the system theme." if mode == "auto" else "")
             self.theme_button_group.addButton(button)
             self.theme_buttons[mode] = button
             theme_toggle_layout.addWidget(button, 1)
@@ -404,9 +402,7 @@ class AppSettingsDialog(QDialog):
 
         self.library_button = QPushButton("Manage Library Access…", workspace)
         self.library_button.setObjectName("settings_experiment_library")
-        self.library_button.setToolTip(
-            "Connect or disconnect this computer's Experiment Library access."
-        )
+        self.library_button.setToolTip("Connect this computer to a lab or disconnect it.")
         mark_secondary_action(self.library_button)
         self.library_button.setVisible(on_show_library is not None)
         self.library_button.clicked.connect(self._show_library)
@@ -433,7 +429,7 @@ class AppSettingsDialog(QDialog):
         )
         self.sophia_mode_checkbox.setObjectName("sophia_mode_checkbox")
         self.sophia_mode_checkbox.setToolTip(
-            "Type Confirmed after starting EEG recording to continue."
+            "Start EEG recording, then type “Confirmed” to continue."
         )
         self.sophia_mode_checkbox.setChecked(
             biosemi_recording_confirmation_required
@@ -449,7 +445,7 @@ class AppSettingsDialog(QDialog):
         )
         self.sophia_mode_ticker_checkbox.setObjectName("sophia_mode_ticker_checkbox")
         self.sophia_mode_ticker_checkbox.setToolTip(
-            "Controls only the Home screen ticker; launch confirmation remains separate."
+            "Hiding the ticker keeps the recording reminder at launch."
         )
         self.sophia_mode_ticker_checkbox.setChecked(sophia_mode_ticker_enabled)
         self.sophia_mode_ticker_checkbox.setEnabled(
@@ -484,16 +480,14 @@ class AppSettingsDialog(QDialog):
             self.experiment_test_mode_checkbox.setObjectName("experiment_test_mode_checkbox")
             refresh_policy = (
                 "verifies the local display" if sys.platform == "darwin"
-                else "bypasses connected-display refresh verification"
+                else "skips the display refresh check"
             )
             self.experiment_test_mode_checkbox.setToolTip(
-                "For this app session only. Starts off each time FPVS Studio opens. "
-                "Uses logged null-trigger output, skips the recording reminder, "
-                f"{refresh_policy}, and replaces participant "
-                "collection with an explicit test-launch acknowledgement. To try the "
-                "questionnaire, open Setup > Demographics. Fullscreen "
-                "presentation remains enabled, along with compiled timing validation and "
-                "runtime timing QC."
+                "Resets when Studio closes. Studio logs triggers without sending them\n"
+                f"and {refresh_policy}. It skips the recording reminder.\n\n"
+                "Confirm a test launch instead of entering participant details.\n"
+                "To try the questionnaire, use Setup > Demographics.\n"
+                "Fullscreen playback and timing checks before and during the run stay on."
             )
             self.experiment_test_mode_checkbox.setChecked(experiment_test_mode_enabled)
             self.experiment_test_mode_checkbox.toggled.connect(
@@ -507,11 +501,9 @@ class AppSettingsDialog(QDialog):
                 pilot = self.attentional_blink_pilot_mode_checkbox
                 pilot.setObjectName("attentional_blink_pilot_mode_checkbox")
                 pilot.setToolTip(
-                    "Uses the project's demographics questionnaire and saves T1/T2 accuracy "
-                    "without EEG hardware. It skips the recording reminder and graphics-memory "
-                    f"checks and {refresh_policy}. Fullscreen playback and timing records "
-                    "remain enabled. "
-                    "Takes precedence over Test Mode for attentional-blink studies only."
+                    "Studio skips the recording reminder and graphics memory check.\n"
+                    f"It {refresh_policy}. Playback stays fullscreen.\n"
+                    "Studio still records timing."
                 )
                 pilot.setChecked(attentional_blink_pilot_mode_enabled)
                 pilot.toggled.connect(self._set_attentional_blink_pilot_mode_enabled)
@@ -588,8 +580,8 @@ class AppSettingsDialog(QDialog):
             on_default_recording_configuration_changed is not None,
         )
         self.save_default_recording_button.setToolTip(
-            "Save the displayed hardware settings for this computer. Projects with an override "
-            "keep their settings. The BioSemi serial port remains project-specific."
+            "Save these settings for this computer. Existing project overrides\n"
+            "stay in place. Each project keeps its BioSemi port."
         )
         self.save_default_recording_button.clicked.connect(self._save_default_recording_setup)
         self.recording_editor.draft_changed.connect(
@@ -601,8 +593,8 @@ class AppSettingsDialog(QDialog):
         mark_secondary_action(self.use_default_recording_button)
         self.use_default_recording_button.setVisible(on_recording_configuration_changed is not None)
         self.use_default_recording_button.setToolTip(
-            "Remove this project's recording override and replace the displayed edits with "
-            "the computer default. The project's BioSemi serial port is preserved."
+            "Replace this project’s recording settings and unsaved edits with\n"
+            "the computer defaults. Keep its BioSemi port."
         )
         self.use_default_recording_button.clicked.connect(self._use_default_recording_setup)
         self._recording_save_buttons = (
@@ -676,7 +668,7 @@ class AppSettingsDialog(QDialog):
         advanced_layout.addWidget(_section_title("Developer tools", advanced))
         self.developer_mode_checkbox = QCheckBox("Enable developer mode", advanced)
         self.developer_mode_checkbox.setObjectName("developer_mode_checkbox")
-        self.developer_mode_checkbox.setToolTip("Restart FPVS Studio to apply this change.")
+        self.developer_mode_checkbox.setToolTip("Restart Studio to apply this change.")
         self.developer_mode_checkbox.setChecked(developer_mode_requested)
         self.developer_mode_checkbox.setEnabled(on_developer_mode_changed is not None)
         self.developer_mode_checkbox.toggled.connect(self._toggle_developer_mode)

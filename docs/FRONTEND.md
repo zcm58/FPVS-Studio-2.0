@@ -218,6 +218,11 @@ one of those groups.
 - Keep visible supporting text when it changes a decision, explains a result or
   helps someone recover. Put optional detail in a tooltip or disclosure. Preserve
   authored content and complete values when a layout deliberately elides them.
+- Use tooltips to answer a practical question, such as whether an edit affects
+  other conditions or a test sends markers. Omit hints that only repeat a
+  text button. Keep names for icon buttons, the reason a control is disabled,
+  and complete paths and measured values. Give long recording and privacy
+  guidance natural breaks and check the actual Windows popup at higher scaling.
 - Use `StatusBadgeLabel(inline=True)` for local readiness or progress text beside
   its subject. Keep the state explicit in words and use semantic colors. Keep
   action-specific errors beside the affected control or in the recovery dialog.

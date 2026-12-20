@@ -564,9 +564,14 @@ def test_busy_unconfigured_and_cancel_states(qtbot):
     assert "Lab access" in dialog.status_label.text()
     assert "No original participant numbers" in dialog.enabled_checkbox.toolTip()
     assert "age, sex, handedness, colorblind status" in dialog.enabled_checkbox.toolTip()
-    assert "reviewed removed electrodes" in dialog.enabled_checkbox.toolTip()
-    assert "saved an opt-out" in dialog.connect_button.toolTip()
-    assert "received reports with the owner" in dialog.disconnect_button.toolTip()
+    disclosure = " ".join(dialog.enabled_checkbox.toolTip().split())
+    assert "reviewed electrode removals" in disclosure
+    assert "coded study and session IDs" in disclosure
+    assert "raw EEG or individual answers" in disclosure
+    assert "holds unsent reports" in disclosure and "Retry pending" in disclosure
+    assert "unless you opted out" in dialog.connect_button.toolTip()
+    assert "won’t upload past sessions" in dialog.connect_button.toolTip()
+    assert "owner keeps reports" in dialog.disconnect_button.toolTip()
     assert "does not measure EEG quality" in dialog.comparison_table.toolTip()
     assert not dialog.comparison_notice.isVisible()
 

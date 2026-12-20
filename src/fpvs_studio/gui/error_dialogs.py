@@ -86,9 +86,7 @@ class ErrorDialogReporter(QObject):
         button = QPushButton(REPORT_BUTTON_TEXT, box)
         button.setObjectName("report_error_button")
         button.setAccessibleName(REPORT_BUTTON_TEXT)
-        button.setToolTip(
-            "Review the error details and add an optional note before sending."
-        )
+        button.setToolTip("Review the details and add a note before sending.")
         button.setAutoDefault(False)
         button.setDefault(False)
         box.addButton(button, QMessageBox.ButtonRole.ActionRole)

@@ -45,9 +45,9 @@ from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.error_dialogs import decorate_error_dialog
 from fpvs_studio.support.error_explanations import ErrorExplanation
 
-_CYCLE_HELP_TEXT = "Cycle = one turn of base presentations plus one oddball presentation."
+_CYCLE_HELP_TEXT = "One cycle includes the base presentations and one oddball."
 _FIXATION_FEASIBILITY_TOOLTIP_TEXT = (
-    "Derived from each condition's duration and the current fixation timing settings."
+    "Based on each condition’s duration and fixation timing."
 )
 _RUNTIME_BACKGROUND_COLOR_PRESETS: tuple[tuple[str, str], ...] = (
     ("Black", "#000000"),
@@ -168,9 +168,8 @@ def _sync_timing_template_combo(
         )
     else:
         guidance = (
-            "Word conditions support Continuous Display and 50% Blank. "
-            "Switching an image condition to Words resets Sinusoidal Contrast Modulation to "
-            "Continuous Display."
+            "Words support Continuous Display and 50% Blank.\n"
+            "Switching to Words resets Sinusoidal Contrast Modulation to Continuous Display."
         )
     combo.setToolTip(guidance)
     combo.setAccessibleName("Presentation mode")

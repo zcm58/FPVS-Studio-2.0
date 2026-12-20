@@ -529,9 +529,8 @@ class UpdateDialog(QDialog):
         self.title_label.setText(self._idle_title)
         self._set_status(SOURCE_UPDATE_INSTRUCTIONS)
         self.status_label.setToolTip(
-            "After pulling, follow the updated checkout's setup instructions "
-            "if dependencies changed. "
-            "On macOS, use Setup Mac.command."
+            "If dependencies changed, follow the updated setup instructions.\n"
+            "On macOS, run Setup Mac.command."
         )
         self.download_button.setEnabled(False)
         self.download_button.hide()

@@ -309,9 +309,7 @@ class PostQuestionsDialog(WorkspaceDialog):
         title = QVBoxLayout()
         title.setSpacing(3)
         header = DialogHeader(self.windowTitle(), "", parent=heading)
-        header.title_label.setToolTip(
-            f"{self._timing} every presentation of the selected conditions.",
-        )
+        header.title_label.setToolTip(f"{self._timing} every presentation of these conditions.")
         title.addWidget(header)
         self.scope_label = _label("", heading)
         mark_text_role(self.scope_label, "supporting")
@@ -355,12 +353,12 @@ class PostQuestionsDialog(WorkspaceDialog):
         footer = QHBoxLayout(actions)
         footer.setContentsMargins(14, 10, 14, 10)
         self.preview_button = QPushButton("Test answers", self)
-        self.preview_button.setToolTip("Try the answer rules for all questions in a basic layout.")
+        self.preview_button.setToolTip("Test all answer rules in a simple layout.")
         self.preview_button.clicked.connect(self._preview)
         mark_secondary_action(self.preview_button)
         footer.addWidget(self.preview_button)
         self.remove_button = QPushButton("Unassign set", self)
-        self.remove_button.setToolTip("Remove all these questions from the selected conditions.")
+        self.remove_button.setToolTip("Remove the entire set from the selected conditions.")
         self.remove_button.setVisible(self._existing)
         self.remove_button.clicked.connect(self._remove)
         mark_destructive_action(self.remove_button)
@@ -368,7 +366,7 @@ class PostQuestionsDialog(WorkspaceDialog):
         footer.addStretch(1)
         self.shared_checkbox = QCheckBox("Edit shared questions", self)
         self.shared_checkbox.setToolTip(
-            "Unchecked edits create a private copy when other conditions share these questions.",
+            "Leave off to edit a copy without changing other conditions.",
         )
         self.shared_checkbox.setVisible(len(self._using_ids) > 1)
         self.shared_checkbox.toggled.connect(self._shared_changed)
@@ -379,7 +377,8 @@ class PostQuestionsDialog(WorkspaceDialog):
         footer.addWidget(self.cancel_button)
         self.apply_button = QPushButton("Apply questions", self)
         self.apply_button.setToolTip(
-            "Required, self-paced and unscored by default. Continue submits an answer.",
+            "Questions are required, self-paced and unscored by default.\n"
+            "Continue submits the answer.",
         )
         self.apply_button.clicked.connect(self.accept)
         mark_primary_action(self.apply_button)

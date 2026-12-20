@@ -118,6 +118,14 @@ def test_repeated_burst_preview_shows_counts_and_first_complete_pair(
     assert editor.cycle_summary.text() == "90 characters · 9 s · 6 T1 / 5 T2"
     assert editor.burst_summary.text() == "216 s EEG per SOA · 72 total bursts"
     assert "five-second" not in editor.bursts_per_soa_spin.toolTip()
+    assert "A burst is one short stream" in editor.bursts_per_soa_spin.toolTip()
+    header = editor.condition_table.horizontalHeaderItem(1)
+    assert header.text() == "SOA (ms)"
+    assert "start of the first target" in header.toolTip()
+    assert "start of the second" in header.toolTip()
+    assert all(edit.toolTip() == header.toolTip() for edit in editor.soa_edits.values())
+    assert "random seed" in editor.shuffle_button.toolTip()
+    assert "starting number" in editor.shuffle_button.toolTip()
     for row, lag in enumerate((1, 3, 5)):
         editor.condition_table.selectRow(row)
         description = editor.timeline.description
@@ -561,7 +569,9 @@ def test_randomized_examples_use_playback_rules_without_editing_project(qtbot, s
     original = editor.timeline.symbols
     assert original == expected
     assert "Random order" in editor.base_order_label.text()
-    assert "not their presentation order" in editor.base_edit.toolTip()
+    assert "in any order" in editor.base_edit.toolTip()
+    assert "Random order" in editor.base_order_label.text()
+    assert "no immediate repeats" in editor.base_order_label.text()
     base_positions = [index for index, role in enumerate(description.roles) if role == "base"]
     assert all(original[index] in "DCBA" for index in base_positions)
     assert [original[index] for index in base_positions] != [

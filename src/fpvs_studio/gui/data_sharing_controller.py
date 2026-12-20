@@ -721,10 +721,9 @@ class DataSharingController(QObject):
         minimum = remote.minimum_sessions if remote is not None else 10
         devices = remote.minimum_devices if remote is not None else 3
         details = (
-            f"Shared accuracy requires at least {minimum} session reports from "
-            f"{devices} device enrollments "
-            "per condition with compatible scoring. "
-            "This task performance does not measure EEG quality."
+            "Each condition needs compatible scoring and at least\n"
+            f"{minimum} session reports from {devices} device enrollments.\n"
+            "Task accuracy does not measure EEG quality."
         )
         notice = ""
         if remote is not None and remote.message:
@@ -738,7 +737,8 @@ class DataSharingController(QObject):
         timestamp = f" ({view.latest_completed_at})" if view.latest_completed_at else ""
         dialog.set_comparison(
             rows, scope=f"Local: latest eligible completed session{timestamp}.\n"
-            "Shared: same experiment/version/protocol; this enrollment's reports are excluded.",
+            "Shared: matching experiment, version and protocol.\n"
+            "Reports from this enrollment are excluded.",
             notice=notice, details=details,
         )
         dialog.set_busy(False)

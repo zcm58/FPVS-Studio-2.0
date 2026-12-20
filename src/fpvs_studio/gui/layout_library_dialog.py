@@ -101,7 +101,7 @@ class LayoutLibraryDialog(QDialog):
         mark_text_role(label, "sectionTitle")
         bar.addWidget(label, 1)
         self.style_only = QCheckBox("Style only")
-        self.style_only.setToolTip("Keep the current positions, panels and element overrides.")
+        self.style_only.setToolTip("Keep positions, panels and individual element settings.")
         bar.addWidget(self.style_only)
         preview.addLayout(bar)
         self.board = DesignerBoard(self)

@@ -73,7 +73,7 @@ def test_ab_cross_can_be_hidden_saved_and_shown_again(qtbot, tmp_path):
     assert editor.findChild(QLabel, "fixation_cross_hidden_note") is None
     assert editor.pre_stream_fixation_spin.isEnabled()
     assert "blank screen" in editor.pre_stream_fixation_note.text()
-    assert "Normally, the first stimulus and condition marker start at frame zero." in (
+    assert "The first stimulus and condition marker normally start on frame zero." in (
         editor.pre_stream_fixation_note.toolTip()
     )
     assert "With distractor markers enabled" in editor.pre_stream_fixation_note.toolTip()
@@ -258,7 +258,7 @@ def test_fixation_settings_editor_shows_feasibility_without_conditions(
     )
     assert (
         editor.fixation_feasibility_label.toolTip()
-        == "Derived from each condition's duration and the current fixation timing settings."
+        == "Based on each condition’s duration and fixation timing."
     )
     assert not editor.fixation_adjustment_label.isVisible()
 
@@ -281,6 +281,9 @@ def test_fixation_guidance_names_the_condition_that_sets_the_effective_limit(
     assert editor.target_count_max_spin.maximum() == 13
     assert editor.fixation_feasibility_label.text() == (
         "Recommended maximum changes per condition: 7\nLimited by Sixty Seconds (60 s)."
+    )
+    assert "lowest limit sets the project recommendation" in (
+        editor.fixation_feasibility_label.toolTip()
     )
     assert "Two Minutes: 15 changes (120 s)" in editor.fixation_feasibility_label.toolTip()
     assert "Sixty Seconds: 7 changes (60 s)" in editor.fixation_feasibility_label.toolTip()

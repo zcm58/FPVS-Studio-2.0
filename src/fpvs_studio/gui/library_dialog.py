@@ -287,7 +287,7 @@ class LibraryDialog(QDialog):
         connection_actions.setSpacing(6)
         self.refresh_button = self._button("Refresh", "refresh", self.lab_section)
         self.disconnect_button = self._button("Disconnect", "disconnect", self.lab_section)
-        self.disconnect_button.setToolTip("Disconnect this computer from the lab.")
+        self.disconnect_button.setToolTip("Disconnect this computer from your lab.")
         connection_actions.addWidget(self.refresh_button)
         connection_actions.addWidget(self.disconnect_button)
         connection_actions.addStretch(1)
@@ -676,11 +676,11 @@ class LibraryDialog(QDialog):
         guidance = ""
         if view_only:
             self.install_button.setText("View-only access")
-            guidance = "Your lab has view-only access; downloading experiments is not permitted."
+            guidance = "Your lab has view-only access. Downloads are not permitted."
         elif installed is not None and installed.state == "new":
             guidance = (
-                "Creates a separate project in your Studio Root Folder. "
-                "Review display, timing and triggers in Setup before use."
+                "Creates a separate project in your Studio root folder. "
+                "Check display, timing and triggers in Setup before use."
             )
         if "lab" in self._loading and self.can_download:
             guidance = "Wait for the current Library check to finish."

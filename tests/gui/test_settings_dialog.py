@@ -286,6 +286,8 @@ def test_theme_choices_are_exclusive_and_apply_immediately(qtbot, tmp_path, init
     assert dialog.theme_button_group.exclusive()
     assert dialog.theme_buttons[initial_mode].isChecked()
     assert "system" in dialog.theme_buttons["auto"].toolTip().lower()
+    assert not dialog.theme_buttons["dark"].toolTip()
+    assert not dialog.theme_buttons["light"].toolTip()
     assert any(label.text() == "Appearance" for label in dialog.findChildren(QLabel))
     assert changes == []
 

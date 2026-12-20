@@ -152,17 +152,18 @@ class DisplayTimingDialog(QDialog):
             self.states.append(state)
             self.details.append(detail)
         self.details[0].setToolTip(
-            "A driver interval of 1 requests one display refresh per flip. "
-            "Consistent timing also requires a stable measured rate."
+            "An interval of 1 requests one refresh per frame.\n"
+            "Check the measured rate for stability."
         )
         self.details[1].setToolTip(
-            "Windows dynamic refresh and driver adaptive sync are separate settings. "
-            "An allowed setting does not establish whether the monitor used it."
+            "Windows dynamic refresh and driver adaptive sync are separate.\n"
+            "A setting may be allowed without being active."
         )
         self.details[2].setToolTip(
-            "Jitter is the standard deviation of frame intervals. Positive drift means "
-            "the sample ran long. Short intervals are below half a refresh period, "
-            "and late intervals exceed one and a half periods."
+            "Jitter shows how much frame intervals vary (standard deviation).\n"
+            "Positive drift means the test ran long.\n"
+            "Short frames take less than half a refresh period.\n"
+            "Late frames take more than 1.5 periods."
         )
         layout.addLayout(grid, 1)
         self.note = QLabel(self)

@@ -69,16 +69,13 @@ class RandomizationEditor(QWidget):
         commands.setSpacing(8)
         self.condition_order_button = QPushButton("Edit condition order...", self)
         self.condition_order_button.setObjectName("condition_order_button")
-        self.condition_order_button.setToolTip(
-            "Open the Pseudorandom Condition Order Editor to arrange the order "
-            "for every participant.",
-        )
+        self.condition_order_button.setToolTip("Set the condition order for all participants.")
         mark_secondary_action(self.condition_order_button)
         commands.addWidget(self.condition_order_button)
         self.clear_saved_order_button = QPushButton("Use automatic condition order", self)
         self.clear_saved_order_button.setObjectName("clear_saved_condition_order_button")
         self.clear_saved_order_button.setToolTip(
-            "Remove the saved arrangement. The condition-order choice above still applies."
+            "Remove the saved order. The ordering option above still applies."
         )
         mark_secondary_action(self.clear_saved_order_button)
         commands.addWidget(self.clear_saved_order_button)
@@ -98,7 +95,7 @@ class RandomizationEditor(QWidget):
         layout.addWidget(self.error_label)
         self.reset_patterns_button = QPushButton("Create new random patterns", self)
         self.reset_patterns_button.setToolTip(
-            "Replace the project's stored patterns, including any repeatable patterns."
+            "Replace all saved patterns, including those reused across participants."
         )
         mark_secondary_action(self.reset_patterns_button)
         self.reset_patterns_button.hide()
@@ -217,34 +214,34 @@ class RandomizationEditor(QWidget):
     def _refresh_choice_details(self) -> None:
         saved = self._document.project.settings.session.saved_condition_order is not None
         for domain, combo in self.mode_combos.items():
+            fixed = combo.currentData() == "fixed"
             if combo.currentData() == "sequential":
                 detail = (
-                    "Images follow filename order and words follow the order in their list. "
-                    "The base and oddball pools each start over at the end."
+                    "Images follow filename order. Words follow list order.\n"
+                    "Base and oddball lists each restart when they reach the end."
                 )
-                combo.setToolTip(detail)
-                combo.setAccessibleDescription(detail)
-                continue
-            fixed = combo.currentData() == "fixed"
-            if domain == "stimulus":
-                text = ("Every participant receives the same image / word order for each "
-                        "condition presentation." if fixed else
-                        "Image / word order is randomized separately for each participant.")
+            elif domain == "stimulus":
+                detail = (
+                    "Every participant receives the same image or word order for each presentation."
+                    if fixed else "Studio shuffles images or words separately for each participant."
+                )
             elif domain == "fixation" and self._document.project.settings.fixation_task.peripheral:
-                text = ("Every participant sees the same changes at the same times." if fixed else
-                        "Change times and patterns are randomized separately for each participant.")
+                detail = (
+                    "Every participant sees the same changes at the same times."
+                    if fixed else "Each participant gets a new pattern and timing of changes."
+                )
             elif domain == "fixation":
-                text = ("Every participant receives the same fixation cross color change times "
-                        "for each condition presentation." if fixed else
-                        "Fixation cross color change times are randomized separately "
-                        "for each participant.")
+                detail = (
+                    "Every participant receives the same schedule of fixation color changes."
+                    if fixed else "Studio varies the timing of color changes for each participant."
+                )
             else:
-                text = ("Every participant receives the same condition order." if fixed else
-                        "Condition order is randomized separately for each participant.")
-            detail = (
-                f"{text} Pseudorandom reuses a stored random pattern while the project "
-                "settings stay the same. Existing balancing and timing rules apply to both choices."
-            )
+                detail = (
+                    "Every participant receives the same condition order."
+                    if fixed else "Studio shuffles conditions separately for each participant."
+                )
+            if fixed:
+                detail += "\nChanging project settings can change the pattern."
             combo.setToolTip(detail)
             combo.setAccessibleDescription(detail)
         fixed_order = self.mode_combos["condition_order"].currentData() == "fixed"

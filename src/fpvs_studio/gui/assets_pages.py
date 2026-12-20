@@ -74,7 +74,7 @@ class AssetsPage(QWidget):
             checkbox.stateChanged.connect(self._apply_supported_variants)
             if variant == StimulusVariant.ORIGINAL:
                 checkbox.setEnabled(False)
-                checkbox.setToolTip("Original stimuli are always available to the project.")
+                checkbox.setToolTip("Original images stay available in this project.")
             self._variant_checkboxes[variant] = checkbox
             variants_row.addWidget(checkbox)
         variants_row.addStretch(1)
@@ -82,7 +82,6 @@ class AssetsPage(QWidget):
 
         self.import_source_button = QPushButton("Import Source Folder…", self)
         self.import_source_button.setObjectName("assets_import_source_button")
-        self.import_source_button.setToolTip("Import a folder for the selected image source.")
         self.import_source_button.clicked.connect(self._import_selected_source)
         self.refresh_button = QPushButton("Refresh Source Details", self)
         self.refresh_button.setObjectName("assets_refresh_button")

@@ -38,17 +38,15 @@ _UPDATE_GUIDANCE = (
     "continuing data collection."
 )
 _UPDATE_DETAILS = (
-    "Update this project's experiment settings and stimuli in the current folder. "
-    "Keep participant data, local recording/display setup and a recoverable backup "
-    "of the previous version. Review protocol changes before continuing an ongoing study."
+    "Replaces settings and stimuli in this folder. Studio keeps a backup, participant data "
+    "and local recording and display settings. Review changes before resuming collection."
 )
 _SEPARATE_GUIDANCE = (
     "Enter the installed version to update in place, or download a separate copy."
 )
 _SEPARATE_DETAILS = (
-    "Download the new version into a separate folder and review its changes before "
-    "using it in an ongoing study. Your current project's edits and participant data "
-    "stay in the existing folder."
+    "Download to a separate folder. Your edits and participant data stay in the original "
+    "project. Review changes before resuming collection."
 )
 
 
@@ -126,7 +124,7 @@ class ProjectVersionDialog(QDialog):
         self.installed_version_edit = QLineEdit(self.link_panel)
         self.installed_version_edit.setObjectName("project_version_installed_version")
         self.installed_version_edit.setPlaceholderText("Unknown")
-        version_help = "Leave blank if the installed Library version is unknown."
+        version_help = "Leave blank if you don’t know which version is installed."
         self.installed_version_edit.setToolTip(version_help)
         self.installed_version_edit.setAccessibleDescription(version_help)
         self.installed_version_edit.setMaxLength(64)
@@ -201,7 +199,7 @@ class ProjectVersionDialog(QDialog):
         self.remind_button = QPushButton("Remind me later", self)
         self.remind_button.setObjectName("project_version_remind_button")
         self.remind_button.clicked.connect(lambda: self.action_requested.emit("remind"))
-        reminder_help = "Offer this version again after 30 minutes while this project is open."
+        reminder_help = "Remind me in 30 minutes if this project is still open."
         self.remind_button.setToolTip(reminder_help)
         self.remind_button.setAccessibleDescription(reminder_help)
         buttons.addWidget(self.close_button)
@@ -322,7 +320,7 @@ class ProjectVersionDialog(QDialog):
 
     def _link_selection_changed(self, *_args: object) -> None:
         item = self.selected_link_item()
-        link_help = "Choose the Library experiment this project came from."
+        link_help = "Choose the original Library experiment."
         self.link_combo.setToolTip(f"{item.title} ({item.item_id})" if item else link_help)
         self.link_combo.setAccessibleDescription(link_help)
         if not self._linked or self._linking:

@@ -115,7 +115,7 @@ class ConditionRecoveryDialog(QDialog):
         self.acknowledge_button = QPushButton(self)
         mark_secondary_action(self.acknowledge_button)
         self.acknowledge_button.setToolTip(
-            "Stop opening reminders. Session records stay unchanged and available for review."
+            "Stop reminders for this session. Its records stay available for review."
         )
         self.close_button = QPushButton("Close", self)
         self.close_button.setDefault(True)

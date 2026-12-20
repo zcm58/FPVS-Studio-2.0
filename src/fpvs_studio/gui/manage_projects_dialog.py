@@ -191,7 +191,7 @@ class ManageProjectsDialog(QDialog):
 
         self.open_button = QPushButton("Open Project", self)
         self.open_button.setObjectName("manage_projects_open_button")
-        self.open_button.setToolTip("Open the latest working project.")
+        self.open_button.setToolTip("Open the current working copy.")
         self.open_button.setDefault(True)
         mark_primary_action(self.open_button)
         self.open_button.clicked.connect(self._request_open)
@@ -199,7 +199,7 @@ class ManageProjectsDialog(QDialog):
 
         self.rename_button = QPushButton("Rename...", self)
         self.rename_button.setObjectName("manage_projects_rename_button")
-        self.rename_button.setToolTip("Change the project name; the folder stays in place.")
+        self.rename_button.setToolTip("Renaming the project leaves its folder in place.")
         mark_secondary_action(self.rename_button)
         self.rename_button.clicked.connect(self._request_rename)
         action_row.addWidget(self.rename_button)

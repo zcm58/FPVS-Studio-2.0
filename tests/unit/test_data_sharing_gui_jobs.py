@@ -1214,7 +1214,7 @@ def test_comparison_keeps_cohort_rules_separate_from_current_notice(state, messa
     assert "24 session reports from 4 device enrollments" in values["details"]
     assert "does not measure EEG quality" in values["details"]
     assert "2026-10-08T15:00:00Z" in values["scope"]
-    assert "this enrollment's reports are excluded" in values["scope"]
+    assert "Reports from this enrollment are excluded" in values["scope"]
 
 
 def _document_launch_methods(namespace):
@@ -1568,10 +1568,16 @@ def test_sharing_privacy_tooltips_describe_current_fields_without_importing_qt()
             and node.args and isinstance(node.args[0], ast.Constant)
         ):
             tooltips[node.func.value.attr] = node.args[0].value
-    privacy = tooltips["enabled_checkbox"]
-    for field in ("age", "sex", "handedness", "colorblind", "electrodes", "opaque"):
+    privacy = " ".join(tooltips["enabled_checkbox"].split())
+    for field in (
+        "age", "sex", "handedness", "colorblind status", "reviewed electrode removals",
+        "coded study and session IDs", "protocol fingerprint", "random report ID",
+        "completion time", "condition IDs and order", "observation count", "scoring method",
+        "refresh rate and response window", "holds unsent reports", "Retry pending",
+    ):
         assert field in privacy
     assert "No original participant numbers" in privacy
-    assert "fixation-only" in privacy
-    assert "saved an opt-out" in tooltips["connect_button"]
-    assert "never uploads old sessions" in tooltips["connect_button"]
+    assert "names, notes, raw EEG or individual answers" in privacy
+    assert "Comparisons cover fixation only" in privacy
+    assert "unless you opted out" in tooltips["connect_button"]
+    assert "won’t upload past sessions" in tooltips["connect_button"]

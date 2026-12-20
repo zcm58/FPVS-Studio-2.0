@@ -92,7 +92,7 @@ class LocalTestDisplayDialog(QDialog):
             decimals=2, step=0.25, suffix=" cm",
         )
         self.screen_width_spin.setValue(display.screen_width_cm)
-        self.screen_width_spin.setToolTip("Measure the width across the lit screen.")
+        self.screen_width_spin.setToolTip("Measure only the lit area, from left to right.")
         self.distance_spin = create_double_spin_box(
             parent=self, object_name="local_test_viewing_distance", minimum=1, maximum=500,
             decimals=1, step=5, suffix=" cm",

@@ -71,7 +71,7 @@ class LibraryPublisherDialog(QDialog):
         self.item_id_edit.setObjectName("publisher_item_id")
         self.item_id_edit.setMaxLength(80)
         self.item_id_edit.setToolTip(
-            "Stable library ID using lowercase letters, digits and hyphens."
+            "Use lowercase letters, digits and hyphens. Keep this ID for future versions."
         )
         self.version_edit = QLineEdit("1.0.0", self.form)
         self.version_edit.setObjectName("publisher_version")

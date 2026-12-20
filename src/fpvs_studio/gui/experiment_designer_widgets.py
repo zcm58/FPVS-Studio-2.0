@@ -100,7 +100,7 @@ class SourceTile(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setAccessibleName(f"Add {role} images to the sequence")
-        self.setToolTip("Click to add a block, or drag these thumbnails onto the sequence.")
+        self.setToolTip("Click to add a block or drag the thumbnails onto the sequence.")
 
     def set_pixmaps(self, pixmaps: Sequence[QPixmap]) -> None:
         self.pixmaps = tuple(pixmaps[:4] if self.role == "base" else pixmaps[:1])
@@ -295,7 +295,7 @@ class CycleCanvas(QAbstractScrollArea):
         self.setAccessibleName(
             "Repeating sequence. Delete removes; Alt arrows move selected slots."
         )
-        self.setToolTip("Target-pair thumbnails are schematic. Exact durations appear below.")
+        self.setToolTip("Target pairs are schematic. See exact durations below.")
         self.horizontalScrollBar().valueChanged.connect(self.viewport().update)
 
     def roles(self) -> tuple[str, ...]:

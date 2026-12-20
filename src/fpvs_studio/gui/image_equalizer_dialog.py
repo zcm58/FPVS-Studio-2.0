@@ -72,9 +72,10 @@ class ImageEqualizerDialog(QDialog):
         )
         self.summary_label = shell.subtitle_label
         self.summary_label.setToolTip(
-            "Matches whole-image mean intensity and RMS contrast using one automatic target. "
-            "Resize or crop first. Monitor calibration is handled outside this tool. "
-            "Color images become grayscale. Originals are preserved."
+            "RMS contrast measures how much pixel brightness varies\n"
+            "relative to the image’s mean brightness. Studio matches both.\n"
+            "Color images become grayscale. Originals stay unchanged.\n"
+            "Resize or crop first. Calibrate the monitor separately."
         )
         self.setProperty("launchSurfaceRoot", "true")
         self.setProperty("imageTool", "true")
@@ -128,8 +129,7 @@ class ImageEqualizerDialog(QDialog):
         row.setSpacing(8)
         self.add_button = QPushButton("Add Input Folder…", self)
         self.add_button.setToolTip(
-            "Read images directly inside a folder; subfolders are skipped. "
-            "Studio suggests a new output folder beside it."
+            "Skips subfolders. Studio suggests an output folder next to the source."
         )
         self.add_button.clicked.connect(self._add_folder)
         self.output_button = QPushButton("Change Output…", self)

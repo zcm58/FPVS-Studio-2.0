@@ -91,7 +91,7 @@ class WelcomeWindow(QWidget):
         self.import_project_button = QPushButton("Import Project Bundle", self.hero_container)
         self.import_project_button.setObjectName("import_project_bundle_button")
         self.import_project_button.setToolTip(
-            f"Drop a {PROJECT_BUNDLE_SUFFIX} file anywhere in this window to import it."
+            f"Drop a {PROJECT_BUNDLE_SUFFIX} file anywhere in this window."
         )
         mark_welcome_action(self.import_project_button, "secondary")
         self.import_project_button.setMinimumHeight(52)

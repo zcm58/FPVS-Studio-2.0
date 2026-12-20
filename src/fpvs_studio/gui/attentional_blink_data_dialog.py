@@ -89,22 +89,22 @@ class AttentionalBlinkDataDialog(QDialog):
         )
         self.soa_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.soa_table.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignCenter)
+        soa_header = self.soa_table.horizontalHeaderItem(0)
+        assert soa_header is not None
+        soa_header.setToolTip(
+            "SOA measures the time between the starts of the first\n"
+            "and second targets (T1 and T2), in milliseconds."
+        )
         trigger_header = self.soa_table.horizontalHeaderItem(1)
         assert trigger_header is not None
-        trigger_header.setToolTip("All trigger codes recorded for this SOA, in numerical order.")
-        self.soa_table.setToolTip(
-            "T1 and T2 correct / answered use separate valid-answer counts. "
-            "Hover over a cell to see its complete value, including all recorded trigger codes."
-        )
+        trigger_header.setToolTip("All trigger codes recorded at this SOA, sorted by number.")
+        self.soa_table.setToolTip("T1 and T2 each count only valid answers.")
         self.bursts_table = self._table(
             ["Participant / session", "Burst", "SOA / code", "T1 target → answer",
              "T1 correct", "T2 target → answer", "T2 correct", "Stimulus time (s)", "Status"],
             "ab_accuracy_bursts",
         )
-        self.bursts_table.setToolTip(
-            "Chronological burst numbers restart for each participant session. "
-            "Hover over a cell for its full value; scroll horizontally for all columns."
-        )
+        self.bursts_table.setToolTip("Burst numbers restart at 1 for each session.")
         self.tabs.addTab(self.soa_table, "Accuracy by SOA")
         self.tabs.addTab(self.bursts_table, "Bursts over time")
         self.data_card.body_layout.addWidget(self.tabs, 1)

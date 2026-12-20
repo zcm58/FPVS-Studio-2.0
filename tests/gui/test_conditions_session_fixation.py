@@ -638,11 +638,11 @@ def test_cycle_tooltips_and_fixation_feasibility_render_and_update(
     qtbot.mouseClick(window.conditions_page.add_condition_button, Qt.MouseButton.LeftButton)
     assert (
         window.conditions_page.sequence_count_spin.toolTip()
-        == "Cycle = one turn of base presentations plus one oddball presentation."
+        == "One cycle includes the base presentations and one oddball."
     )
     assert (
         window.conditions_page.oddball_cycles_spin.toolTip()
-        == "Cycle = one turn of base presentations plus one oddball presentation."
+        == "One cycle includes the base presentations and one oddball."
     )
 
     page = window.setup_dashboard_page.fixation_schedule_editor
@@ -657,14 +657,14 @@ def test_cycle_tooltips_and_fixation_feasibility_render_and_update(
     assert "Per-condition estimated feasible max color changes:" not in guidance_before
     assert (
         page.fixation_feasibility_label.toolTip().startswith(
-            "Derived from each condition's duration and the current fixation timing settings."
+            "Based on each condition’s duration and fixation timing."
         )
     )
     feasibility_card = page.findChild(QWidget, "fixation_feasibility_card")
     assert feasibility_card is not None
     assert (
         feasibility_card.toolTip().startswith(
-            "Derived from each condition's duration and the current fixation timing settings."
+            "Based on each condition’s duration and fixation timing."
         )
     )
 

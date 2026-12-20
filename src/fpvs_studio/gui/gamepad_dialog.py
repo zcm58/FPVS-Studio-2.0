@@ -64,7 +64,11 @@ class ControllerPicker(QWidget):
         self.source = QComboBox(self)
         self.source.addItems(["XInput", "Windows joystick"])
         self.source.setAccessibleName("Controller input source")
-        self.source.setToolTip(_MODE_HELP)
+        self.source.setToolTip(
+            "Match the switch on your Logitech F310 or F710.\n"
+            "X uses XInput. D uses Windows joystick.\n"
+            "After switching, reconnect and reassign the buttons."
+        )
         self.source.currentIndexChanged.connect(lambda: self.refresh())
         layout.addWidget(self.source)
         self.combo = QComboBox(self)

@@ -48,7 +48,7 @@ class LibrarySubmissionDialog(QDialog):
         self.form = QWidget(page)
         form = QFormLayout(self.form)
         self.title_edit = QLineEdit(self.form)
-        self.title_edit.setToolTip("Library titles may contain up to 160 characters.")
+        self.title_edit.setToolTip("Up to 160 characters.")
         self.author_edit = QLineEdit(self.form)
         self.author_edit.setMaxLength(200)
         self.email_edit = QLineEdit(self.form)
@@ -56,7 +56,7 @@ class LibrarySubmissionDialog(QDialog):
         self.description = QPlainTextEdit(self.form)
         self.description.setMaximumHeight(85)
         self.description.setToolTip(
-            "Purpose, protocol and stimulus source; up to 4,000 characters."
+            "Describe the purpose, protocol and stimulus source in up to 4,000 characters."
         )
         for label, widget in (
             ("Project title", self.title_edit),
@@ -68,17 +68,13 @@ class LibrarySubmissionDialog(QDialog):
         body.addWidget(self.form)
         self.rights = QCheckBox("I have permission to share this project.", page)
         self.rights.setToolTip(
-            "I confirm that I may distribute all included stimuli and authored materials "
-            "through the Experiment Library."
+            "I confirm that I may distribute all included stimuli and authored materials\n"
+            "through the Experiment Library.\n\n"
+            "Studio excludes participant data, results, logs and local credentials.\n"
+            "Check text and images for identifying details. For bundles over 64 MiB\n"
+            "and under 2 GiB, connect your lab PI account."
         )
         body.addWidget(self.rights)
-        self.rights.setToolTip(
-            self.rights.toolTip()
-            + " "
-            + "Participant data, results, logs and local credentials are excluded. "
-            "Review authored text and images for identifying information before submitting. "
-            "For bundles over 64 MiB and under 2 GiB, connect your lab PI account.",
-        )
         self.review = QPlainTextEdit(page)
         self.review.setReadOnly(True)
         self.review.setAccessibleName("Prepared submission inventory")
@@ -122,7 +118,7 @@ class LibrarySubmissionDialog(QDialog):
         self.link_upload.currentIndexChanged.connect(self._sync_link_action)
         linking.addWidget(self.link_upload, 1)
         link = QPushButton("Copy Linking Code", history)
-        link.setToolTip("Paste the code in My experiments on your OpenFPVS account page.")
+        link.setToolTip("Paste the code under My experiments in your OpenFPVS account.")
         link.clicked.connect(lambda: self.action_requested.emit("link"))
         self.buttons["link"] = link
         linking.addWidget(link)

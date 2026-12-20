@@ -136,8 +136,7 @@ class DisplaySettingsEditor(QWidget):
         for refresh_hz in APPROVED_MONITOR_REFRESH_RATES_HZ:
             self.refresh_hz_combo.addItem(f"{refresh_hz:g} Hz", userData=refresh_hz)
         self.refresh_hz_combo.setToolTip(
-            "Approved presentation-display rates. Check refresh rate reads the active "
-            "native display mode and applies its approved value."
+            "Use Check refresh rate to apply the display’s current rate if Studio supports it."
         )
         self.refresh_hz_combo.currentIndexChanged.connect(self._apply_refresh_hz)
 
@@ -146,8 +145,7 @@ class DisplaySettingsEditor(QWidget):
             _prefixed_object_name(object_name_prefix, "detect_refresh_button")
         )
         self.detect_refresh_button.setToolTip(
-            "Reads the active native display mode, then briefly opens a fullscreen "
-            "check to verify stable frame delivery."
+            "Briefly opens a fullscreen test to check the display rate and frame timing."
         )
         self.detect_refresh_button.clicked.connect(self._start_refresh_detection)
         mark_secondary_action(self.detect_refresh_button)
@@ -630,16 +628,14 @@ class DisplaySettingsEditor(QWidget):
         verification = self._refresh_verification
         display_mode = verification.display_mode
         signal = (
-            f"Display signal {display_mode.signal_refresh_hz:.3f} Hz; "
+            f"Display signal {display_mode.signal_refresh_hz:.3f} Hz\n"
             if display_mode.signal_refresh_hz is not None
             and display_mode.signal_refresh_hz != display_mode.hz else ""
         )
         self.timing_status_label.setToolTip(
-            f"{display_mode.platform_name} mode {display_mode.status_text}; "
-            f"{signal}"
-            f"PsychoPy observed {verification.psychopy_measured_hz:.3f} Hz; "
-            f"project target {self.current_refresh_hz():g} Hz. "
-            "Runtime QC reports dropped or late frames separately."
+            f"{display_mode.platform_name} mode {display_mode.status_text}\n{signal}PsychoPy "
+            f"observed {verification.psychopy_measured_hz:.3f} Hz. Project target "
+            f"{self.current_refresh_hz():g} Hz.\nStudio reports dropped or late frames separately."
         )
         if display_mode.platform_name == "Windows":
             display = windows_display_label(display_mode.display_name)
@@ -948,9 +944,9 @@ class _ImageSizeControls:
         ):
             self.geometry_mode_combo.addItem(label, key)
         self.geometry_mode_combo.setToolTip(
-            "Keep proportions sets one angle and derives the other from each image. "
-            "Stretch sets both angles exactly. Fit keeps the whole image within the box; "
-            "Crop fills the box and removes overflow."
+            "Keep proportions sets one angle and calculates the other.\n"
+            "Stretch uses both angles. Fit shows the whole image.\n"
+            "Crop fills the box and trims the edges."
         )
         self.geometry_mode_combo.setAccessibleName("Image sizing")
         self.width_degrees_spin = FiniteDoubleSpinBox(minimum=0.0, parent=parent)
@@ -1018,14 +1014,12 @@ class _ImageSizeControls:
         self.width_degrees_spin.setEnabled(geometry.width_degrees is not None)
         self.height_degrees_spin.setEnabled(geometry.height_degrees is not None)
         self.width_degrees_spin.setToolTip(
-            "Horizontal visual angle of the image or sizing box."
-            if geometry.width_degrees is not None
-            else "Width follows each source image's proportions. Change Image sizing to set it."
+            "Horizontal visual angle of the image or box." if geometry.width_degrees is not None
+            else "Width follows each image’s proportions. Change Image sizing to set it yourself."
         )
         self.height_degrees_spin.setToolTip(
-            "Vertical visual angle of the image or sizing box."
-            if geometry.height_degrees is not None
-            else "Height follows each source image's proportions. Change Image sizing to set it."
+            "Vertical visual angle of the image or box." if geometry.height_degrees is not None
+            else "Height follows each image’s proportions. Change Image sizing to set it yourself."
         )
         with QSignalBlocker(self.viewing_distance_spin):
             self.viewing_distance_spin.setValue(display.viewing_distance_cm)
@@ -1276,7 +1270,7 @@ class ImageDisplaySizeEditor(QWidget):
         self.configure_presentation_button = QPushButton("Configure Presentation...", self)
         self.configure_presentation_button.setObjectName("configure_project_presentation_button")
         self.configure_presentation_button.setToolTip(
-            "Configure project image geometry, runtime transforms, and word appearance."
+            "Set default image size, transforms and word appearance."
         )
         self.configure_presentation_button.clicked.connect(self._show_presentation_settings)
         mark_secondary_action(self.configure_presentation_button)
@@ -1394,10 +1388,9 @@ class ImageDisplaySizeEditor(QWidget):
             return
         self.full_screen_preview_button.setEnabled(not height_driven_natural)
         self.full_screen_preview_button.setToolTip(
-            "Unavailable for height-constrained Natural Aspect because the width follows "
-            "each source image. Configure Presentation includes a scaled source preview."
-            if height_driven_natural
-            else "Preview the authored geometry box or natural-aspect width reference."
+            "Width varies by image at this height. Use the scaled source preview in "
+            "Configure Presentation." if height_driven_natural else
+            "Preview the sizing box or the width used for natural proportions."
         )
 
         physical_width_cm = visual_angle_width_cm(

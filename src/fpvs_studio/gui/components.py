@@ -165,7 +165,7 @@ class ColorPickerButton(QPushButton):
         self._color_hex = ""
         self._dialog_title = title
         self.setAccessibleName(title)
-        self.setToolTip("Choose a color visually or enter an exact hex value.")
+        self.setToolTip("Pick a color or enter a hex code like #FF0000 for red.")
         self.setIconSize(QSize(20, 20))
         self.setAutoDefault(False)
         mark_secondary_action(self)
@@ -1017,7 +1017,7 @@ class SetupSourceCard(QFrame):
         self.source_details_button = QPushButton("i", header)
         self.source_details_button.setObjectName(f"{object_name}_source_details_button")
         self.source_details_button.setAccessibleName(f"{title} source details")
-        self.source_details_button.setToolTip("View the full source path and copy it.")
+        self.source_details_button.setToolTip("View or copy the full source path.")
         mark_compact_info_action(self.source_details_button)
         self.source_details_button.setVisible(show_details)
         self.source_details_button.setEnabled(False)

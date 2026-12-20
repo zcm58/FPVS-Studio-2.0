@@ -75,19 +75,19 @@ class BioSemiPortSelector(QWidget):
         self.edit.setObjectName("biosemi_serial_port_edit")
         self.edit.setAccessibleName("BioSemi trigger interface serial port")
         self.combo.setToolTip(
-            "Choose the USB Trigger Interface port shown in Device Manager, or enter it. "
-            "Generic USB serial names do not identify BioSemi hardware. COM3 is the default."
+            "Choose or type the USB Trigger Interface port from Device Manager.\n"
+            "Generic port names do not identify BioSemi. The default is COM3."
         )
         row.addWidget(self.combo, 1)
         self.refresh_button = QPushButton("Refresh", self)
         self.refresh_button.setAutoDefault(False)
-        self.refresh_button.setToolTip("Refresh serial-port names without opening any ports.")
+        self.refresh_button.setToolTip("Refresh the list without opening any ports.")
         self.check_button = QPushButton("Check Port", self)
         self.check_button.setAutoDefault(False)
         self.check_button.setToolTip(
-            f"Open and close only the selected port at {baudrate} baud / 8N1. "
-            "No marker bytes are sent. Access does not confirm BioSemi identity or marker receipt. "
-            "The driver may change control lines while opening the port."
+            f"Opens and closes this port at {baudrate} baud (8N1). No marker bytes are sent.\n"
+            "The driver may change control lines. Access alone can’t confirm\n"
+            "the device or marker receipt."
         )
         for button in (self.refresh_button, self.check_button):
             mark_secondary_action(button)

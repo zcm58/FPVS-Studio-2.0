@@ -157,8 +157,7 @@ class TaskModuleEditor(QWidget):
         self.module_repeat_count_spin.setObjectName("condition_task_module_repeat_count_spin")
         self.module_repeat_count_spin.setRange(1, 1000)
         self.module_repeat_count_spin.setToolTip(
-            "Repeat the complete ordered step group. For example, a choice followed by "
-            "feedback repeated four times runs [choice, feedback] four times."
+            "A repeat includes every step, from the first prompt through any feedback."
         )
         self.replaces_start_gate_checkbox = QCheckBox(
             "Replace the standard condition start screen",
@@ -168,8 +167,7 @@ class TaskModuleEditor(QWidget):
             "condition_task_replaces_start_gate_checkbox"
         )
         self.replaces_start_gate_checkbox.setToolTip(
-            "Use when this pre-condition module already provides the participant's "
-            "ready/reminder screen, avoiding a duplicate standard transition."
+            "Skip the usual ready screen if this task already tells participants when to start."
         )
         self.replaces_start_gate_checkbox.setVisible(allow_replaces_start_gate)
         module_form = QFormLayout()
@@ -197,7 +195,7 @@ class TaskModuleEditor(QWidget):
         self.counting_link_edit = QLineEdit(self.counting_group)
         self.counting_link_edit.setObjectName("condition_task_counting_link")
         self.counting_link_edit.setToolTip(
-            "Use the same counting link for a load start and its end report."
+            "Use the same link at the start of counting and when reporting the count."
         )
         counting_form.addRow("Counting link", self.counting_link_edit)
         self.counting_step_spin = QDoubleSpinBox(self.counting_group)
@@ -870,8 +868,7 @@ class ConditionTaskDialog(WorkspaceDialog):
         )
         self.update_shared_checkbox.setObjectName("condition_task_update_shared")
         self.update_shared_checkbox.setToolTip(
-            "A reusable module has one shared definition. Enable this to update its "
-            "settings everywhere it is used. Condition bindings keep their own order."
+            "Update this task everywhere it’s used. Each condition keeps its own task order."
         )
         self.update_shared_checkbox.setVisible(bool(bound_ids & other_bound_ids))
 
@@ -883,8 +880,8 @@ class ConditionTaskDialog(WorkspaceDialog):
         self.header.title_label.setObjectName("condition_task_dialog_header")
         self.header.subtitle_label.setObjectName("condition_task_dialog_helper")
         self.header.setToolTip(
-            "Task timing stays separate from the FPVS stream. Exact layouts use degrees "
-            "of visual angle; responsive grids adapt to the participant display."
+            "Tasks run outside the FPVS stream. Exact layouts use degrees of\n"
+            "visual angle. Grids adapt to the participant’s screen."
         )
 
         self.phase_tabs = QTabWidget(self)

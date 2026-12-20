@@ -93,7 +93,7 @@ class LinkedStudyDialog(QDialog):
         self.share.setEnabled(self._can_share)
         if not self._can_share:
             self.share.setToolTip(
-                "Roster sharing requires Data Sharing and completed local collection."
+                "Enable Data Sharing and finish local collection before sharing the roster."
             )
         self.share.clicked.connect(self._confirm_roster)
         buttons.rejected.connect(self.accept)

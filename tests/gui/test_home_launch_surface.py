@@ -619,8 +619,12 @@ def test_home_quick_action_buttons_present_and_wired(
     assert launch_button.text() == "Launch Experiment"
     assert window.run_page.launch_button.text() == "Launch Experiment"
     assert window.launch_action.text() == "Launch Experiment"
+    assert window.launch_action.statusTip() == (
+        "Launch Experiment with fullscreen display verification and timing checks. "
+        "Participant details are collected before launch checks run."
+    )
     assert (
-        "fullscreen display verification and timing checks"
+        "checks the fullscreen display and timing"
         in window.launch_action.toolTip().lower()
     )
     assert launch_button.isEnabled() is False
@@ -929,7 +933,7 @@ def test_ready_home_launch_state_does_not_keep_blocker_tooltip(
     assert launch_button is not None
     assert launch_button.isEnabled()
     assert "Needs setup:" not in launch_button.toolTip()
-    assert "fullscreen display verification and timing checks" in launch_button.toolTip().lower()
+    assert "checks the fullscreen display and timing" in launch_button.toolTip().lower()
 
 
 def test_no_standalone_preflight_controls_are_exposed(

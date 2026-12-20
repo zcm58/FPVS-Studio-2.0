@@ -813,12 +813,14 @@ class StudioMainWindow(QMainWindow):
         self.credits_action = action("Credits", self.show_credits_dialog, "credits_action")
         self.about_action = action("About", self.show_about_dialog, "about_action")
         self.launch_action = QAction("Launch Experiment", self)
-        launch_help = (
+        self.launch_action.setToolTip(
+            "Enter participant details first.\n"
+            "Studio then checks the fullscreen display and timing."
+        )
+        self.launch_action.setStatusTip(
             "Launch Experiment with fullscreen display verification and timing checks. "
             "Participant details are collected before launch checks run."
         )
-        self.launch_action.setToolTip(launch_help)
-        self.launch_action.setStatusTip(launch_help)
         self.launch_action.triggered.connect(self.launch_session)
         self.document.companion.changed.connect(self._refresh_launch_action)
         self._refresh_launch_action()
@@ -850,7 +852,7 @@ class StudioMainWindow(QMainWindow):
         self.participant_results_action = QAction("Open Participant Results Workbook", self)
         self.participant_results_action.setObjectName("participant_results_action")
         self.participant_results_action.setToolTip(
-            "Open demographics, fixation accuracy and reaction times, and task answers in Excel."
+            "Open demographics, fixation scores, response times and task answers in Excel."
         )
         self.participant_results_action.triggered.connect(self.open_participant_results)
         self.display_timing_action = action(
@@ -2136,8 +2138,8 @@ class StudioMainWindow(QMainWindow):
         archived = bool(state and state.archived)
         self.collection_action.setEnabled(not archived)
         self.collection_action.setToolTip(
-            "Restore this project in Manage Projects to change collection state."
-            if archived else label
+            "Restore this project in Manage Projects to change collection status."
+            if archived else ""
         )
         self.export_study_action.setEnabled(complete and self._study_export_task is None)
         self._refresh_linked_study_action()

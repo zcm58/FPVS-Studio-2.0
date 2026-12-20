@@ -67,13 +67,10 @@ class CreateProjectDialog(QDialog):
         source_choices.setSpacing(16)
         self.manual_button = QPushButton("Create manually", self.source_page)
         self.manual_button.setObjectName("create_experiment_manually")
-        self.manual_button.setToolTip("Choose an experiment category, name and save location.")
         self.manual_button.clicked.connect(self._show_category_page)
         self.library_button = QPushButton("Download from library", self.source_page)
         self.library_button.setObjectName("create_experiment_from_library")
-        self.library_button.setToolTip(
-            "Browse complete experiments and set up an editable local copy."
-        )
+        self.library_button.setToolTip("Download an editable copy of a Library experiment.")
         self.library_button.clicked.connect(self._choose_library)
         for button in (self.manual_button, self.library_button):
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)

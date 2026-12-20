@@ -202,10 +202,10 @@ class HomePage(QWidget):
         self.launch_button = QPushButton("Launch Experiment", self)
         self.launch_button.setObjectName("home_launch_experiment_button")
         mark_home_launch_action(self.launch_button)
-        self._launch_tooltip_text = (
+        self._launch_tooltip_text = "Checks fullscreen display and timing before playback."
+        self._launch_status_tip_text = (
             "Launch Experiment with fullscreen display verification and timing checks."
         )
-        self._launch_status_tip_text = self._launch_tooltip_text
         self.edit_setup_button = QPushButton("Edit Setup", self)
         self.edit_setup_button.setObjectName("home_edit_setup_button")
         mark_secondary_action(self.edit_setup_button)
@@ -614,8 +614,8 @@ class HomePage(QWidget):
         )
         self.block_count_value.setText(str(count))
         self.block_count_value.setToolTip(
-            f"{session_settings.block_count} bursts per SOA, in randomized order."
-            if burst_mode else "Total separate condition presentations." if ordinary else ""
+            f"{session_settings.block_count} bursts per SOA in random order." if burst_mode else
+            "Total condition presentations, including repeats." if ordinary else ""
         )
         self.fixation_heading.setText(
             fixation_name(fixation_settings) if fixation_settings.peripheral else "Fixation Cross"
@@ -746,8 +746,8 @@ class HomePage(QWidget):
     def _set_status_indicator(self, report: LauncherReadinessReport) -> None:
         if self._collection_complete:
             self.launch_button.setText("Review results")
-            self.launch_button.setToolTip("Review task accuracy and response times")
-            self.launch_button.setStatusTip(self.launch_button.toolTip())
+            self.launch_button.setToolTip("See task accuracy and response times.")
+            self.launch_button.setStatusTip("Review task accuracy and response times")
             self._launch_available = True
             self._refresh_companion()
             self.launch_status_label.set_state("ready", "Data Collection Complete")
@@ -846,7 +846,8 @@ class HomePage(QWidget):
     @staticmethod
     def _bind_button_to_action(button: QPushButton, action: QAction, label: str) -> None:
         button.setText(label)
-        if action.toolTip():
+        # QAction falls back to its label when it has no explicit help.
+        if action.toolTip() and action.toolTip() != label:
             button.setToolTip(action.toolTip())
         if action.statusTip():
             button.setStatusTip(action.statusTip())

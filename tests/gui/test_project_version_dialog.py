@@ -161,7 +161,7 @@ def test_unlinked_review_shows_only_link_inputs_until_an_experiment_is_selected(
     assert not dialog.link_button.isEnabled()
     assert dialog.installed_version_edit.placeholderText() == "Unknown"
     assert dialog.installed_version_edit.accessibleDescription() == (
-        "Leave blank if the installed Library version is unknown."
+        "Leave blank if you don’t know which version is installed."
     )
     assert dialog.installed_version_edit.toolTip() == (
         dialog.installed_version_edit.accessibleDescription()

@@ -1460,7 +1460,7 @@ def test_settings_dialog_sophia_mode_checkbox_triggers_callback(
     assert checkbox is not None
     assert ticker_checkbox is not None
     assert checkbox.text() == "Enable Recording Reminder"
-    assert checkbox.toolTip() == "Type Confirmed after starting EEG recording to continue."
+    assert checkbox.toolTip() == "Start EEG recording, then type “Confirmed” to continue."
     assert checkbox.isChecked() is True
     assert ticker_checkbox.isEnabled() is True
     assert ticker_checkbox.isChecked() is False
@@ -1491,7 +1491,7 @@ def test_settings_dialog_sophia_mode_ticker_checkbox_triggers_callback(
     checkbox = dialog.findChild(QCheckBox, "sophia_mode_ticker_checkbox")
     assert checkbox is not None
     assert checkbox.text() == "Show recording reminder ticker on Home"
-    assert "launch confirmation remains separate" in checkbox.toolTip()
+    assert "Hiding the ticker keeps the recording reminder at launch" in checkbox.toolTip()
     assert checkbox.isChecked() is True
 
     qtbot.mouseClick(checkbox, Qt.MouseButton.LeftButton)
@@ -1536,16 +1536,17 @@ def test_settings_dialog_experiment_test_mode_is_explicit_and_fits(
     checkbox = dialog.findChild(QCheckBox, "experiment_test_mode_checkbox")
     assert checkbox is not None
     assert checkbox.text() == "Enable experiment test mode"
-    assert "Starts off each time FPVS Studio opens" in checkbox.toolTip()
-    assert "logged null-trigger output" in checkbox.toolTip()
+    assert "Resets when Studio closes" in checkbox.toolTip()
+    assert "logs triggers without sending them" in checkbox.toolTip()
     refresh_policy = (
         "verifies the local display" if controller_module.sys.platform == "darwin"
-        else "bypasses connected-display refresh verification"
+        else "skips the display refresh check"
     )
     assert refresh_policy in checkbox.toolTip()
-    assert "replaces participant collection" in checkbox.toolTip()
-    assert "runtime timing QC" in checkbox.toolTip()
-    assert "Fullscreen presentation remains enabled" in checkbox.toolTip()
+    assert "instead of entering participant details" in checkbox.toolTip()
+    assert "timing checks before and during the run" in checkbox.toolTip()
+    assert "Fullscreen playback" in checkbox.toolTip()
+    assert "Setup > Demographics" in checkbox.toolTip()
     assert checkbox.isChecked() is False
     assert checkbox.width() >= checkbox.fontMetrics().horizontalAdvance(checkbox.text())
     assert_visible_children_within_parent(dialog)

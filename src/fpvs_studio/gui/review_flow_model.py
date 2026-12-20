@@ -318,7 +318,7 @@ def _row(
     if (recipe is None and not block.variant
             and project.settings.fixation_task.accuracy_task_enabled):
         after.append(Node("Fixation feedback", icon="fix", route="response", condition_id=key,
-                          tooltip="Shown when a fixation result is available."))
+                          tooltip="Only shown when a fixation result is available."))
     detail = f"{effective_condition_base_hz(project, condition):g} Hz"
     if duration is not None:
         detail += f" · {duration:g} s"

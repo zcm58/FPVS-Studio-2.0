@@ -103,9 +103,9 @@ class ConditionTimingTable(QWidget):
         self._display_shared_hz = self.shared_frequency_spin.value()
         self.shared_frequency_spin.setAccessibleName("Shared stimulus presentation frequency")
         self.shared_frequency_spin.setToolTip(
-            "Stimulus presentations per second, independent of monitor refresh rate. "
-            "Inherited conditions use this value; custom frequencies stay unchanged. "
-            "Frequency changes preserve oddball cycles and update the duration.",
+            "Stimuli per second, independent of monitor refresh.\n"
+            "Changing this rate adjusts duration and keeps the cycle count.\n"
+            "Custom rates stay fixed.",
         )
         heading.setBuddy(self.shared_frequency_spin)
         if cadence_controls is None:
@@ -123,7 +123,7 @@ class ConditionTimingTable(QWidget):
         self.apply_button = QPushButton("Apply timing", self)
         self.apply_button.setObjectName("apply_condition_frequencies_button")
         self.apply_button.setToolTip(
-            "Apply frequency, oddball cycles and presentations together.",
+            "Apply frequency, cycle count and presentation count together.",
         )
         mark_primary_action(self.apply_button)
         mark_compact_action(self.apply_button, inline=True)
@@ -233,7 +233,7 @@ class ConditionTimingTable(QWidget):
             self.table.setItem(row, 0, name)
             spin = self._frequency_spin(f"condition_frequency_{condition.condition_id}")
             spin.setAccessibleName(f"Stimulus frequency for {condition.name}")
-            spin.setToolTip(f"{condition.name}: change this condition's stimulus frequency.")
+            spin.setToolTip(f"Set a custom rate for {condition.name}.")
             spin.setValue(effective_condition_base_hz(project, condition))
             spin.valueChanged.connect(
                 lambda value, key=condition.condition_id:
@@ -264,14 +264,13 @@ class ConditionTimingTable(QWidget):
             count_spin.setRange(1, 2_147_483_647)
             count_spin.setKeyboardTracking(False)
             count_spin.setToolTip(
-                "Total separate presentations, including the first. "
-                "A custom count replaces shared repeats for this condition.",
+                "Includes the first presentation. Overrides shared repeats for this condition.",
             )
             count_spin.setValue(effective_condition_presentation_count(project, condition))
             if condition_masking(project, condition) is not None:
                 count_spin.setEnabled(False)
                 count_spin.setToolTip(
-                    "Masking presentation counts follow the existing variant and catch grouping. "
+                    "Masking keeps its variant and catch grouping.\n"
                     "Set repeats in Display & Session. Each catch runs once per variant.",
                 )
             count_spin.valueChanged.connect(
@@ -291,7 +290,7 @@ class ConditionTimingTable(QWidget):
             self.table.setCellWidget(row, 5, total_label)
             reset = QPushButton("Use shared", self)
             reset.setAutoDefault(False)
-            reset.setToolTip("Replace this condition's custom frequency with the shared frequency.")
+            reset.setToolTip("Use the shared frequency again.")
             reset.setAccessibleName(f"Use shared frequency for {condition.name}")
             reset.clicked.connect(
                 lambda _checked=False, key=condition.condition_id: self._reset(key),
@@ -401,7 +400,7 @@ class ConditionTimingTable(QWidget):
                 spin.setRange(recipe.trials, recipe.trials)
                 spin.setSpecialValueText(f"{recipe.trials} trials")
                 spin.setAccessibleName(f"Trials for {condition.name}")
-                spin.setToolTip("Edit this trial design in Conditions.")
+                spin.setToolTip("Change the trial design in Conditions.")
                 spin.setEnabled(False)
                 continue
             count = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
@@ -436,8 +435,8 @@ class ConditionTimingTable(QWidget):
             reset.setText("Shared" if override is None else "Use shared")
             reset.setEnabled(override is not None)
             reset.setToolTip(
-                "Uses the shared frequency." if override is None
-                else "Replace the custom frequency with the shared frequency."
+                "Already using the shared frequency." if override is None else
+                "Use the shared frequency again."
             )
         self._syncing = False
 
@@ -538,10 +537,10 @@ class ConditionTimingTable(QWidget):
             duration.setToolTip(detail)
             label.setText("Unresolved" if seconds is None else f"{count * seconds:g} s")
             label.setToolTip(
-                "Select a monitor refresh rate and resolve stream timing to calculate the total."
+                "Choose a monitor refresh rate and check stream timing to see the total."
                 if seconds is None else
-                f"{count} separate presentation(s) × {seconds:.12g} seconds. "
-                "Stimulation only; excludes lead-in, tasks, waiting and feedback.",
+                f"{count} × {seconds:.12g} s of stimulation. "
+                "Excludes lead-in, tasks, waiting and feedback.",
             )
 
     def _draft_changed(self) -> None:

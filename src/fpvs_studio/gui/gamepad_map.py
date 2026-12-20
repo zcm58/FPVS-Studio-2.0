@@ -509,7 +509,7 @@ class ControllerMap(QWidget):
         self.layout_choice.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
         self.layout_choice.setAccessibleName("Illustrated controller layout")
         self.layout_choice.setToolTip(
-            "Choose the closest illustration. Check the reported buttons before assigning."
+            "Choose the closest layout. Check which buttons light up before assigning them."
         )
         self.layout_choice.currentTextChanged.connect(self._choose_layout)
         row.addWidget(self.layout_choice)

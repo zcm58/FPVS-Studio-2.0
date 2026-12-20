@@ -234,7 +234,7 @@ class TriggerTesterDialog(QDialog):
         port_row.addWidget(self.port_edit, 1)
         self.check_port_button = QPushButton("Check Port", self)
         self.check_port_button.setAutoDefault(False)
-        self.check_port_button.setToolTip("Check the connection without sending a trigger.")
+        self.check_port_button.setToolTip("Check the port without sending a trigger.")
         mark_secondary_action(self.check_port_button)
         self.check_port_button.clicked.connect(self._check_port)
         port_row.addWidget(self.check_port_button)
@@ -273,9 +273,7 @@ class TriggerTesterDialog(QDialog):
         self.find_port_button = QPushButton("Find Port…", self)
         self.find_port_button.setCheckable(True)
         self.find_port_button.setAutoDefault(False)
-        self.find_port_button.setToolTip(
-            "Find the BioSemi interface by reconnecting its USB cable."
-        )
+        self.find_port_button.setToolTip("Reconnect the USB cable to identify the BioSemi port.")
         mark_secondary_action(self.find_port_button)
         self.find_port_button.toggled.connect(self._find_port_toggled)
         actions.addWidget(self.find_port_button)
@@ -402,8 +400,8 @@ class TriggerTesterDialog(QDialog):
             else "Press 0–9 to send the matching trigger code."
         )
         self.digit_buttons[0].setToolTip(
-            "Unicorn Recorder UDP uses event codes 1–9 in Trigger Tester." if unicorn
-            else "0 writes idle and may not appear as a marker."
+            "Use codes 1–9 for Unicorn Recorder UDP tests." if unicorn else
+            "0 resets the line to idle and may not appear as a marker."
         )
         self._port_changed()
         if self.isVisible():
@@ -728,7 +726,7 @@ class TriggerTesterDialog(QDialog):
                     f"FPVS Studio has successfully connected to the {device}."
                 )
                 self.status_label.setToolTip(
-                    f"Send a test trigger to verify receipt in {recorder}.",
+                    f"Send a test trigger and check for it in {recorder}.",
                 )
             else:
                 self.status_label.setText(self._configuration_issue())

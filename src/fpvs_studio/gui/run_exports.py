@@ -39,9 +39,9 @@ def run_export_checkbox(
     checkbox = QCheckBox("Save detailed timing, event and trigger CSVs", parent)
     checkbox.setObjectName("detailed_run_exports_checkbox")
     checkbox.setToolTip(
-        "Participant results are always saved in logs/participant_summary.xlsx. "
-        "FPVS image sessions also update logs/image_order.xlsx in compact and detailed mode. "
-        "Choose Diagnostics > Open Image Order Workbook to compare runs."
+        "Results are always saved in logs/participant_summary.xlsx.\n"
+        "FPVS image sessions also update logs/image_order.xlsx in either mode.\n"
+        "Compare runs in Diagnostics > Open Image Order Workbook."
     )
     checkbox.setChecked(enabled)
 

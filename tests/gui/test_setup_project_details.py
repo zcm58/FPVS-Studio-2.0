@@ -626,13 +626,12 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
     assert checkbox.isVisible()
     assert checkbox.width() >= checkbox.sizeHint().width()
     help_text = " ".join(checkbox.toolTip().split())
-    assert "Session 2" in help_text
-    assert "Session 3" in help_text
+    assert "Reuse a participant number for later visits" in help_text
     assert "Each visit has separate results" in help_text
-    assert "Previous session data is preserved" in help_text
-    assert "When off" in help_text
-    assert "an earlier session cannot be used again in this project" in help_text
-    assert "does not change condition repeats within a session" in help_text
+    assert "earlier results stay intact" in help_text
+    assert "Enable before collection" in help_text and "Interrupted Sessions" in help_text
+    assert "When off, each number can be used only once per project" in help_text
+    assert "Condition repeats are unaffected" in help_text
     assert checkbox.accessibleDescription() == checkbox.toolTip()
     assert checkbox.whatsThis() == checkbox.toolTip()
     assert_visible_children_within_parent(wizard.project_step_surface)

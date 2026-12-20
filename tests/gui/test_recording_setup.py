@@ -239,6 +239,7 @@ def test_recording_setup_geometry_and_validation(
         assert dialog.apply_button.isEnabled()
     elif backend == "biosemi_active_three":
         assert dialog.backend_combo.currentText() == "BioSemi ActiveThree"
+        assert not dialog.backend_combo.toolTip()
         assert "USB Trigger Interface" in dialog.guidance_label.toolTip()
         assert dialog.apply_button.isEnabled()
     elif backend == "brainproducts_parallel":
@@ -295,7 +296,7 @@ def test_triggerbox_amplifier_specific_recording_guidance_fits(
         assert "wired 8-bit STE" in dialog.brainproducts_amplifier_combo.currentText()
         assert "wired eight-bit STE or STE compact" in dialog.guidance_label.text()
         assert "exclude the native jack inputs" in dialog.guidance_label.toolTip()
-        assert "first eight rows blindly" in dialog.guidance_label.toolTip()
+        assert "Check the row labels because positions vary" in dialog.guidance_label.toolTip()
         assert "1.27.0001" in dialog.guidance_label.toolTip()
         assert "lower eight bits as high-active" not in dialog.guidance_label.toolTip()
     else:

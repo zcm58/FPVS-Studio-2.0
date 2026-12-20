@@ -133,7 +133,7 @@ class ImageResizerPage(QWidget):
         self.size_combo.addItem("256 × 256", userData=256)
         self.size_combo.addItem("1024 × 1024", userData=1024)
         self.size_combo.addItem("Custom")
-        self.size_combo.setToolTip("Images are center-cropped to fit without stretching.")
+        self.size_combo.setToolTip("Crops from the center to fit without stretching.")
         size_label = _field_label("Output size (px)", controls_panel)
         size_label.setBuddy(self.size_combo)
         form.addWidget(size_label, 2, 0)

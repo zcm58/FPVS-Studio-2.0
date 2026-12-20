@@ -167,10 +167,7 @@ class ConditionOrderDialog(QDialog):
         commands.setSpacing(8)
         self.generate_button = QPushButton("Generate new order", self)
         self.generate_button.setObjectName("generate_condition_order_button")
-        self.generate_button.setToolTip(
-            "Generate a pseudorandom order for the requested presentations. "
-            "Some counts allow only one valid order.",
-        )
+        self.generate_button.setToolTip("Some presentation counts allow only one valid order.")
         self.generate_button.setAutoDefault(False)
         mark_secondary_action(self.generate_button)
         commands.addWidget(self.generate_button)
@@ -260,8 +257,8 @@ class ConditionOrderDialog(QDialog):
                 header.setBackground(self.order_list.palette().alternateBase())
                 header.setSizeHint(QSize(0, self.order_list.fontMetrics().height() + 14))
                 header.setToolTip(
-                    "Only conditions with presentations remaining appear in this block."
-                    if partial else "Each condition appears once in this block."
+                    "Only conditions with presentations left appear here."
+                    if partial else "Each condition appears once per block."
                 )
                 self.order_list.addItem(header)
                 for condition_id in self._order[offset:offset + size]:

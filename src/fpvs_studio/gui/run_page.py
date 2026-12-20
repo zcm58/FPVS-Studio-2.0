@@ -285,8 +285,8 @@ class ParticipantNumberDialog(QDialog):
         )
         self.manual_removed_electrodes_edit.setMinimumWidth(placeholder_width + 32)
         self.manual_removed_electrodes_edit.setToolTip(
-            "Enter electrodes physically removed or unplugged before recording. "
-            "Separate labels with commas (for example, FT7, P9, Oz)."
+            "List electrodes removed or unplugged before recording.\n"
+            "Separate labels with commas, for example FT7, P9, Oz."
         )
         self.manual_removed_electrodes_edit.setClearButtonEnabled(True)
         self.manual_removed_electrodes_edit.setLayoutDirection(
@@ -785,14 +785,12 @@ class RunPage(QWidget):
         self.launch_button = QPushButton("Launch Experiment", self)
         self.launch_button.setObjectName("launch_session_button")
         mark_launch_action(self.launch_button)
-        self.launch_button.setToolTip(
-            "Start a fullscreen session with display and timing checks."
-        )
+        self.launch_button.setToolTip("Run fullscreen display and timing checks before playback.")
         self.launch_button.setMinimumHeight(42)
         self.launch_button.clicked.connect(self.launch_session)
         self.compile_button = QPushButton("Preview Session Plan", self)
         self.compile_button.setObjectName("compile_session_button")
-        self.compile_button.setToolTip("Inspect condition order and timing before launching.")
+        self.compile_button.setToolTip("Check the order and timing without starting a session.")
         self.compile_button.clicked.connect(self.compile_session)
         mark_secondary_action(self.compile_button)
 

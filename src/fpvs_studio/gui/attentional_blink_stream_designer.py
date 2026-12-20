@@ -46,6 +46,11 @@ from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.support.error_explanations import describe_error
 
+_SOA_TOOLTIP = (
+    "SOA is the time from the start of the first target (T1)\n"
+    "to the start of the second (T2), in milliseconds."
+)
+
 
 def is_letter_stream_project(document: ProjectDocument) -> bool:
     """The stream form never replaces an existing within-slot image design."""
@@ -205,9 +210,9 @@ class AttentionalBlinkStreamDesigner(QWidget):
         self.rate_edit.setAccessibleName("Presentation rate in Hz")
         self.rate_edit.setMaximumWidth(100)
         self.rate_edit.setToolTip(
-            "Characters per second for all conditions. Enter a positive number. "
-            "SOAs remain unchanged and must span whole characters; playback also "
-            "requires whole display frames per character."
+            "Characters per second for all conditions. Choose a rate that fits\n"
+            "whole frames per character and whole characters per SOA.\n"
+            "SOAs stay fixed."
         )
         self.rate_caption.setBuddy(self.rate_edit)
         heading.addWidget(self.rate_caption)
@@ -222,8 +227,8 @@ class AttentionalBlinkStreamDesigner(QWidget):
         self.bursts_per_soa_spin.setMaximumWidth(80)
         self.bursts_per_soa_spin.setAccessibleName("Bursts per SOA")
         self.bursts_per_soa_spin.setToolTip(
-            "How many bursts to present for each SOA. All bursts are shuffled together. "
-            "EEG time uses the authored burst duration; answers add time."
+            "A burst is one short stream of characters. Studio shuffles bursts\n"
+            "across SOAs. The EEG estimate excludes time for answers."
         )
         self.burst_count_label.setBuddy(self.bursts_per_soa_spin)
         heading.addSpacing(12)
@@ -256,18 +261,14 @@ class AttentionalBlinkStreamDesigner(QWidget):
                     "Random order · no immediate repeats", "secondary"
                 )
                 column.addWidget(self.base_order_label)
-                field.setToolTip(
-                    "These are the available characters, not their presentation order. "
-                    "Playback samples them randomly, with no immediately repeated distractor."
-                )
+                field.setToolTip("Enter the available distractors in any order.")
             else:
                 row = QHBoxLayout()
                 row.addWidget(self._label("Color", "secondary"))
                 color.setObjectName(f"ab_{role}_color")
                 color.setToolTip(
-                    "Choose a color visually or enter an exact hex value. "
-                    "Changing a target color also requires updating its recall question "
-                    "and participant instructions."
+                    "Choose a color or enter a hex code like #FF0000 for red.\n"
+                    "If the target color changes, update the recall question and instructions."
                 )
                 row.addWidget(color)
                 row.addStretch(1)
@@ -287,6 +288,9 @@ class AttentionalBlinkStreamDesigner(QWidget):
         self.condition_table.setHorizontalHeaderLabels(
             ["Condition", "SOA (ms)", "Distractors between T1 and T2"]
         )
+        soa_header = self.condition_table.horizontalHeaderItem(1)
+        assert soa_header is not None
+        soa_header.setToolTip(_SOA_TOOLTIP)
         self.condition_table.verticalHeader().hide()
         self.condition_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.condition_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -330,7 +334,8 @@ class AttentionalBlinkStreamDesigner(QWidget):
         self.shuffle_button = QPushButton("Shuffle example", self)
         self.shuffle_button.setObjectName("ab_shuffle_example")
         self.shuffle_button.setToolTip(
-            "Show another random example. This does not change the experiment or its run seed."
+            "Only the example changes. The random seed (the starting number\n"
+            "for the study’s shuffle) stays the same."
         )
         mark_secondary_action(self.shuffle_button)
         self.shuffle_button.clicked.connect(self._shuffle_example)
@@ -346,7 +351,7 @@ class AttentionalBlinkStreamDesigner(QWidget):
         preview_row.addWidget(self.preview_caption, 1)
         self.question_button = QPushButton("Recall questions…", self)
         self.question_button.setToolTip(
-            "Inspect the participant recall questions and other tasks for this condition."
+            "Review recall questions and other tasks for this condition."
         )
         mark_secondary_action(self.question_button)
         self.question_button.clicked.connect(self._edit_question)
@@ -436,6 +441,7 @@ class AttentionalBlinkStreamDesigner(QWidget):
                 self.condition_table.setItem(row, 0, item)
                 edit = QLineEdit(str(settings.soa_ms), self.condition_table)
                 edit.setAccessibleName(f"{condition.name} SOA in milliseconds")
+                edit.setToolTip(_SOA_TOOLTIP)
                 edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 edit.textChanged.connect(self._draft_edited)
                 self.soa_edits[condition.condition_id] = edit

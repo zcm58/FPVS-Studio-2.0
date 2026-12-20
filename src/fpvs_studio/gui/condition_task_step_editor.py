@@ -263,7 +263,9 @@ class TaskOptionTable(QTableWidget):
         self.setCellWidget(row, 10, unit_combo)
         alignment_combo = QComboBox(self)
         alignment_combo.setAccessibleName(f"Text alignment for {option.option_id}")
-        alignment_combo.setToolTip("Align text within its width; X and Y remain the center anchor.")
+        alignment_combo.setToolTip(
+            "Align text within the box. X and Y still set the center anchor."
+        )
         for value in ("left", "center", "right"):
             alignment_combo.addItem(value.title(), value)
         alignment_combo.setCurrentIndex(alignment_combo.findData(option.text_alignment))

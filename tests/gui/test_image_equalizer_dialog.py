@@ -120,6 +120,8 @@ def test_states_fit_with_long_accessible_paths(qtbot, qapp, size, dark, monkeypa
     qapp.setPalette(_verification_palette(dark=dark))
     dialog = gui.ImageEqualizerDialog()
     qtbot.addWidget(dialog)
+    assert "RMS contrast" not in dialog.summary_label.text()
+    assert "how much pixel brightness varies" in dialog.summary_label.toolTip()
     dialog.resize(*size)
     dialog.show()
     assert not dialog.run_button.isEnabled()

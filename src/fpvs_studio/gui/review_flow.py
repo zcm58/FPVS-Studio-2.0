@@ -59,7 +59,7 @@ class ReviewPane(QWidget):
         self.caption.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         self.shuffle = QPushButton("Shuffle preview", self)
         self.shuffle.setObjectName("review_shuffle")
-        self.shuffle.setToolTip("Try another possible order without changing the experiment.")
+        self.shuffle.setToolTip("Only the preview changes. The saved order stays the same.")
         mark_compact_action(self.shuffle)
         self.shuffle.clicked.connect(self._shuffle)
         self.shuffle.hide()
