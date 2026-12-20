@@ -56,6 +56,7 @@ class DataSharingController(QObject):
         backend: ModuleType | None = None,
         startup_notice: Callable[[tuple[StartupReportNotice, ...]], None] = lambda _notices: None,
         lab_access: Callable[[], None] = lambda: None,
+        review_library_link: Callable[[], None] = lambda: None,
     ) -> None:
         super().__init__(app)
         self._backend = backend or service
@@ -71,6 +72,7 @@ class DataSharingController(QObject):
         self._startup_notified = False
         self._startup_notice = startup_notice
         self._lab_access = lab_access
+        self._review_library_link = review_library_link
         self._off_job: UpdateJob | None = None
         self._off_error = ""
         self._launch_waiter: tuple[StudioMainWindow, Callable[[], None]] | None = None
@@ -161,6 +163,7 @@ class DataSharingController(QObject):
                     ) if discovering else (
                         "Could not check saved reports. See the Studio log for details."
                     ),
+                    is_project=not discovering,
                 )
             elif discovering:
                 self._startup_roots = cast(list[Path], outcome.value)
@@ -171,6 +174,17 @@ class DataSharingController(QObject):
 
         job.finished.connect(finished)
 
+    @staticmethod
+    def _library_comparison(view: SharingView) -> str:
+        profile = view.settings.profile
+        if view.conflicting_library_link is None or profile is None:
+            return ""
+        item_id, version = view.conflicting_library_link
+        return (
+            f"Library   {item_id}  ·  {version}\n"
+            f"Results   {profile.experiment_id}  ·  {profile.experiment_version}"
+        )
+
     def _report_startup_view(self, root: Path, view: SharingView) -> None:
         if not view.settings.enabled:
             return
@@ -180,7 +194,9 @@ class DataSharingController(QObject):
             )
         elif view.error:
             _LOGGER.warning("Startup reporting needs attention for %s: %s", root, view.error)
-            self._startup_notices[root] = StartupReportNotice(root, view.error)
+            self._startup_notices[root] = StartupReportNotice(
+                root, view.error, self._library_comparison(view),
+            )
         elif view.pending_count:
             self._startup_notices[root] = StartupReportNotice(
                 root, "Saved reports are pending. Studio will retry on its next launch.",
@@ -209,6 +225,14 @@ class DataSharingController(QObject):
         self._view = None
         self._studies = None
         self._request("sync")
+
+    def library_link_changed(self, window: StudioMainWindow) -> None:
+        """Re-read local status after an explicit relink, without retrying any reports."""
+        if (
+            self._current(window) and self.dialog is not None and self.dialog.isVisible()
+            and self._job is None and self._off_job is None
+        ):
+            self._request("load")
 
     def show(self, window: StudioMainWindow) -> None:
         if self._lifecycle.is_shutting_down or window.is_launch_busy():
@@ -481,6 +505,12 @@ class DataSharingController(QObject):
                 dialog.set_busy(False, "Choose a study to connect.")
                 return
             self._request("connect", project_id)
+        elif action == "library_link":
+            if (
+                self._job is None and self._off_job is None and self._view is not None
+                and self._view.conflicting_library_link is not None
+            ):
+                self._review_library_link()
         elif action == "lab_access":
             if self._job is None and self._off_job is None:
                 self._lab_access()
@@ -655,6 +685,7 @@ class DataSharingController(QObject):
             )
         dialog.set_state(
             connected=profile is not None, enabled=view.settings.enabled,
+            library_comparison=self._library_comparison(view),
             profile=profile_text, status=status, pending=view.pending_count,
             held=view.held_count, uploaded=view.uploaded_count,
             captures=view.capture_count, capture_limit=view.capture_limit,

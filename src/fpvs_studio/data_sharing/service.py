@@ -22,7 +22,7 @@ from fpvs_studio.core.paths import filesystem_path, project_json_path
 from fpvs_studio.core.serialization import load_project_file
 from fpvs_studio.data_sharing.client import DataSharingClient, check_cancel
 from fpvs_studio.data_sharing.errors import DataSharingCancelled, DataSharingError
-from fpvs_studio.data_sharing.library_scope import validate_library_scope
+from fpvs_studio.data_sharing.library_scope import LibraryLinkMismatch, validate_library_scope
 from fpvs_studio.data_sharing.storage import (
     MAX_RECORDS,
     CaptureArchiveReview,
@@ -85,6 +85,7 @@ class SharingView:
     capture_limit: int = MAX_RECORDS
     reviewable_capture_count: int = 0
     capture_review: CaptureArchiveReview | None = None
+    conflicting_library_link: tuple[str, str] | None = None
 
 
 def configured() -> bool:
@@ -166,15 +167,19 @@ def load_view(
                 latest = report
     status = "pending" if settings.enabled else "off"
     error = ""
+    conflicting_link = None
     if settings.profile is not None:
         try:
             validate_library_scope(root, settings.profile)
         except DataSharingError as scope_error:
             status = "protocol_mismatch"
             error = str(scope_error)
+            if isinstance(scope_error, LibraryLinkMismatch):
+                conflicting_link = scope_error.installed_link
             latest = None
     if settings.profile is not None and settings.profile.protocol_sha256 != protocol_sha256:
         status = "protocol_mismatch"
+        conflicting_link = None
         error = "This experiment has changed. Its current protocol needs a new registered version."
         latest = None
     if any(record.state == "failed" for record in scoped):
@@ -213,6 +218,7 @@ def load_view(
         latest_completed_at=latest.completed_at.isoformat() if latest else None,
         status=status,
         error=error,
+        conflicting_library_link=conflicting_link,
         pending_count=counts["pending"],
         held_count=counts["held"],
         uploaded_count=counts["uploaded"],

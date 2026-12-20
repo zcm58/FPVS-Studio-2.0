@@ -99,6 +99,7 @@ class ProjectUpdateController(QObject):
         apply_update: Callable[[ProjectBundleUpdateResult], None],
         studio_root: Callable[[], Path],
         client: LibraryClient | None = None,
+        link_changed: Callable[[StudioMainWindow], None] = lambda _window: None,
     ) -> None:
         super().__init__(app)
         self._review_requested.connect(
@@ -109,6 +110,7 @@ class ProjectUpdateController(QObject):
         self._import_bundle = import_bundle
         self._apply_update = apply_update
         self._studio_root = studio_root
+        self._link_changed = link_changed
         self._lifecycle = update_lifecycle(app)
         self._lifecycle.shutdown_started.connect(self._shutdown)
         self._window: StudioMainWindow | None = None
@@ -480,8 +482,12 @@ class ProjectUpdateController(QObject):
             save_library_origin(root, origin)
             return None
 
-        self._start(save, lambda _value: self._queue_check(window, automatic=False),
-                    "Saving this project's Library link…")
+        def saved(_value: object) -> None:
+            if link:
+                self._link_changed(window)
+            self._queue_check(window, automatic=False)
+
+        self._start(save, saved, "Saving this project's Library link…")
 
     def _install(self) -> None:
         result = self._result

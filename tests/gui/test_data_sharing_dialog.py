@@ -2,14 +2,34 @@
 
 from __future__ import annotations
 
+from threading import Event
+from types import SimpleNamespace
+
 import pytest
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QCheckBox, QLabel, QMessageBox, QPushButton, QWidget
 from tests.gui.helpers import assert_visible_children_within_parent
 
-from fpvs_studio.core.data_sharing import SharingStudyChoice
-from fpvs_studio.data_sharing.storage import CaptureArchiveReview, ReviewedCapture
+from fpvs_studio.core.data_sharing import (
+    SharingProfile,
+    SharingSettings,
+    SharingStudyChoice,
+    protocol_fingerprint,
+)
+from fpvs_studio.core.library_origin import (
+    LibraryProjectOrigin,
+    load_library_origin,
+    save_library_origin,
+)
+from fpvs_studio.core.serialization import save_project_file
+from fpvs_studio.data_sharing import service
+from fpvs_studio.data_sharing.storage import (
+    CaptureArchiveReview,
+    ReviewedCapture,
+    load_settings,
+    save_settings,
+)
 from fpvs_studio.gui.data_sharing_dialog import (
     ComparisonRow,
     DataSharingDialog,
@@ -55,7 +75,7 @@ def sharing_palette(qapp, background):
 @pytest.mark.parametrize("background", ["#202124", "#f4f7fb"])
 @pytest.mark.parametrize("count", [1, 20])
 def test_saved_reports_notice_lists_full_project_paths_without_clipping(
-    qtbot, tmp_path, size, background, count,
+    qtbot, tmp_path, size, background, count, sharing_palette,
 ):
     parent = QWidget()
     qtbot.addWidget(parent)
@@ -78,14 +98,17 @@ def test_saved_reports_notice_lists_full_project_paths_without_clipping(
     assert dialog.isModal()
     assert dialog.windowModality() == Qt.WindowModality.ApplicationModal
     assert dialog.projects_edit.isReadOnly()
-    text = dialog.projects_edit.toPlainText()
-    for notice in notices:
-        assert str(notice.project_root) in text
-        assert notice.message in text
+    assert dialog.project_combo.isVisible() == (count > 1)
+    assert dialog.project_combo.count() == count
+    for index, notice in enumerate(notices):
+        dialog.project_combo.setCurrentIndex(index)
+        assert str(notice.project_root) in dialog.projects_edit.toPlainText()
+        assert notice.message in dialog.projects_edit.toPlainText()
+        assert dialog.project_combo.toolTip() == str(notice.project_root)
+        assert dialog.sharing_button.isVisible() and not dialog.library_button.isVisible()
     assert dialog.projects_edit.accessibleName()
-    if count > 1:
-        assert dialog.projects_edit.verticalScrollBar().maximum() > 0
-    for label in (dialog.header.title_label, dialog.guidance_label):
+    assert dialog.project_combo.accessibleName()
+    for label in (dialog.header.title_label,):
         required = label.fontMetrics().boundingRect(
             QRect(0, 0, label.contentsRect().width(), 10000),
             Qt.TextFlag.TextWordWrap, label.text(),
@@ -104,6 +127,8 @@ def test_saved_reports_notice_dismissal_preserves_report_notice(qtbot, tmp_path,
     notice = StartupReportNotice(tmp_path / "Study", "A saved report needs review.")
     dialog = SavedReportsDialog((notice,), parent=parent)
     qtbot.addWidget(dialog)
+    requests = []
+    dialog.review_requested.connect(lambda *args: requests.append(args))
     dialog.show()
     if dismissal == "button":
         dialog.dismiss_button.click()
@@ -112,7 +137,177 @@ def test_saved_reports_notice_dismissal_preserves_report_notice(qtbot, tmp_path,
     else:
         dialog.close()
     assert not dialog.isVisible()
+    assert not requests
     assert notice == StartupReportNotice(tmp_path / "Study", "A saved report needs review.")
+
+
+@pytest.mark.parametrize("size", [(560, 360), (680, 440)])
+@pytest.mark.parametrize("background", ["#202124", "#f4f7fb"])
+def test_review_selected_project_by_path_and_issue(
+    controller, qtbot, tmp_path, size, background, sharing_palette, monkeypatch,
+):
+    roots = (tmp_path / "First" / "Heights", tmp_path / "Second" / "Heights")
+    notices = (
+        StartupReportNotice(roots[0], "Reports need review."),
+        StartupReportNotice(
+            roots[1], "Results access belongs to a different Library experiment or version.",
+            "Library   heights  ·  1.0.0\\nResults   heights  ·  1.0.1",
+        ),
+    )
+    opened = []
+    monkeypatch.setattr(
+        controller, "request_open_project",
+        lambda root, *, on_opened: opened.append((root, on_opened)),
+    )
+    controller._show_startup_sharing_notice(notices)
+    dialog = controller._saved_reports_dialog
+    qtbot.addWidget(dialog)
+    dialog.resize(*size)
+    assert dialog.sharing_button.isVisible() and not dialog.library_button.isVisible()
+    qtbot.keyClick(dialog.project_combo, Qt.Key.Key_Down)
+    qtbot.wait(10)
+    assert dialog.library_button.isVisible() and dialog.sharing_button.isVisible()
+    assert dialog.size().toTuple() == size
+    assert_visible_children_within_parent(dialog)
+    for button in (dialog.dismiss_button, dialog.sharing_button, dialog.library_button):
+        width = button.fontMetrics().horizontalAdvance(button.text())
+        assert button.contentsRect().width() >= width
+    text = dialog.projects_edit.toPlainText()
+    assert "1.0.0" in text and "1.0.1" in text and "Change library link" in text
+    assert "Update Project Version" in dialog.library_button.toolTip()
+    assert str(roots[1]) in text and str(roots[0]) not in text
+    dialog.library_button.click()
+    assert controller._saved_reports_dialog is None
+    assert opened == [(roots[1], controller.show_project_versions)]
+    controller._show_startup_sharing_notice(notices)
+    other = controller._saved_reports_dialog
+    qtbot.addWidget(other)
+    other.sharing_button.click()
+    assert opened[-1] == (roots[0], controller.show_data_sharing)
+
+
+@pytest.mark.parametrize("via_sharing", [False, True])
+def test_correct_verified_library_mismatch_from_welcome(
+    controller, qtbot, sample_project_root, sample_project, monkeypatch, via_sharing,
+):
+    from tests.gui.test_project_version_dialog import _item
+
+    from fpvs_studio.data_sharing.client import DataSharingClient
+    from fpvs_studio.gui import project_update_controller as versions
+    from fpvs_studio.library.project_updates import ProjectLinkChoices, ProjectUpdateResult
+
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    item = _item(item_id="heights", title="Heights", version="1.0.1")
+    origin = LibraryProjectOrigin(
+        service_url="https://library.example.invalid", item_id=item.item_id,
+        installed_version="1.0.0", local_project_id=sample_project.meta.project_id,
+    )
+    save_library_origin(root, origin)
+    profile = SharingProfile(
+        title=item.title, device_id="test-machine", experiment_id=item.item_id,
+        experiment_version=item.version, protocol_sha256=protocol_fingerprint(sample_project, root),
+    )
+    settings = SharingSettings(enabled=True, profile=profile)
+    save_settings(root, settings)
+    calls = []
+    client = DataSharingClient(
+        "https://results.example.invalid", transport=lambda *args: calls.append(args),
+        store_factory=lambda *_args: pytest.fail("Review must not need a Results credential"),
+    )
+    monkeypatch.setattr(DataSharingClient, "configured", staticmethod(lambda: client))
+    monkeypatch.setattr(
+        versions, "check_project_update",
+        lambda _client, link, **_kw: ProjectUpdateResult("current", link),
+    )
+    monkeypatch.setattr(
+        versions, "project_link_choices", lambda *_a, **_kw: ProjectLinkChoices(public=(item,)),
+    )
+    reports = controller._data_sharing()
+    updates = controller._project_versions()
+    view = service.sync_startup_project(root, Event(), client=client)
+    reports._report_startup_view(root, view)
+    controller._show_startup_sharing_notice(tuple(reports._startup_notices.values()))
+    notice = controller._saved_reports_dialog
+    qtbot.addWidget(notice)
+    assert "1.0.0" in notice.projects_edit.toPlainText()
+    assert "1.0.1" in notice.projects_edit.toPlainText()
+    if via_sharing:
+        notice.sharing_button.click()
+        qtbot.waitUntil(lambda: reports.dialog is not None and reports._job is None)
+        sharing = reports.dialog
+        assert sharing.library_button.isVisible() and sharing.library_button.isEnabled()
+        assert "1.0.0" in sharing.profile_label.text() and "1.0.1" in sharing.profile_label.text()
+        assert not sharing.retry_button.isEnabled()
+        sharing.library_button.click()
+    else:
+        notice.library_button.click()
+    qtbot.waitUntil(lambda: updates.dialog is not None and updates._job is None)
+    window = controller.main_window
+    qtbot.addWidget(window)
+    assert window.document.project_root == root
+    review = updates.dialog
+    assert review.relink_button.isVisible()
+    assert load_library_origin(root) == origin and load_settings(root) == settings
+    review.relink_button.click()
+    qtbot.waitUntil(lambda: review.link_panel.isVisible() and updates._job is None)
+    assert review.link_installed_version() is None and not review.link_button.isEnabled()
+    review.link_combo.setCurrentIndex(1)
+    review.installed_version_edit.setText("1.0.1")
+    review.link_button.click()
+    qtbot.waitUntil(lambda: updates._job is None and reports._job is None)
+    assert load_library_origin(root).installed_version == "1.0.1"
+    if via_sharing:
+        assert not sharing.library_button.isVisible() and sharing.retry_button.isEnabled()
+    assert load_settings(root) == settings and not calls
+    assert service.sync_startup_project(root, Event(), client=client).status == "ready"
+
+
+def test_root_discovery_failure_never_opens_root_as_project(controller, qtbot, tmp_path):
+    controller._show_startup_sharing_notice((
+        StartupReportNotice(tmp_path, "Could not check projects.", is_project=False),
+    ))
+    dialog = controller._saved_reports_dialog
+    qtbot.addWidget(dialog)
+    assert not dialog.sharing_button.isVisible() and not dialog.library_button.isVisible()
+    assert "Studio folder" in dialog.projects_edit.toPlainText()
+    qtbot.keyClick(dialog, Qt.Key.Key_Return)
+    assert controller._saved_reports_dialog is None
+
+
+def test_sharing_review_preserves_edits_and_honors_handoff_guards(
+    controller, tmp_path, monkeypatch,
+):
+    window = SimpleNamespace(
+        document=SimpleNamespace(project_root=tmp_path),
+        prepare_project_handoff=lambda: False,
+    )
+    reviewed = []
+    monkeypatch.setattr(controller, "main_window", window)
+    monkeypatch.setattr(controller, "_can_publish_from", lambda _target: False)
+    monkeypatch.setattr(controller, "request_open_project", lambda *a, **kw: pytest.fail("reopen"))
+    controller._review_project(tmp_path, lambda: reviewed.append("busy"))
+    monkeypatch.setattr(controller, "_can_publish_from", lambda _target: True)
+    controller._review_project(tmp_path / "other", lambda: reviewed.append("canceled"))
+    controller._review_project(tmp_path, lambda: reviewed.append("current"))
+    assert reviewed == ["current"]
+
+
+def test_canceled_handoff_does_not_open_review_for_previous_document(
+    controller, qtbot, sample_project, sample_project_root, monkeypatch,
+):
+    # A document can finish reading after the current window has refused a handoff.
+    job = object()
+    monkeypatch.setattr(controller, "_project_open_job", job)
+    monkeypatch.setattr(controller, "main_window", SimpleNamespace(document=object()))
+    monkeypatch.setattr(controller, "_open_document", lambda _document: None)
+    result = SimpleNamespace(cancelled=False, error=None, value=(
+        sample_project_root, sample_project, None,
+    ))
+    reviews = []
+    controller._finish_project_open(job, result, lambda: reviews.append("wrong project"))
+    qtbot.wait(10)
+    assert reviews == []
 
 
 @pytest.mark.parametrize("project_open", [False, True])
@@ -147,7 +342,7 @@ def test_controller_shows_dismissible_report_notice_on_visible_window(
 @pytest.mark.parametrize(
     "state", [
         "empty", "single", "multiple", "discovering", "approval", "ready", "busy", "error",
-        "validation", "offline", "full", "conflict",
+        "validation", "offline", "full", "conflict", "library",
     ],
 )
 @pytest.mark.parametrize("background", ["#202124", "#f4f7fb"])
@@ -159,14 +354,21 @@ def test_sharing_dialog_fits_long_content_and_all_tabs(qtbot, size, state, shari
         + "\nExperiment: " + "study-" * 12 + "\nVersion: " + "2026.10.05+reviewed-" * 3
         + "\nProtocol SHA-256: " + "a" * 64
     )
-    connected = state in {"ready", "busy", "offline", "full"}
+    comparison = (
+        f"Library   {'m' * 80}  ·  1.0.0+{'w' * 58}\n"
+        f"Results   {'W' * 80}  ·  1.0.1+{'W' * 58}" if state == "library" else ""
+    )
+    connected = state in {"ready", "busy", "offline", "full", "library"}
     studies = [] if state == "empty" else [_study(), _study(2)] if state in {
         "multiple", "validation",
     } else [_study()]
     dialog.set_studies(studies)
     dialog.set_state(
         connected=connected, enabled=connected, profile=profile,
-        status="The service is temporarily unavailable. Reports remain pending; retry when "
+        library_comparison=comparison,
+        status="The Library link and Results do not match. Confirm the installed version "
+        "before changing the link or reconnecting to Results." if state == "library" else
+        "The service is temporarily unavailable. Reports remain pending; retry when "
         "the connection is available." if state == "error" else
         "Choose a shared study before connecting."
         if state == "validation" else "Waiting for connection. Reports are saved locally; "
@@ -207,9 +409,16 @@ def test_sharing_dialog_fits_long_content_and_all_tabs(qtbot, size, state, shari
     assert "still count online" in dialog.counts_label.toolTip()
     assert f"Captures: {512 if state == 'full' else 32}/512" in dialog.counts_label.text()
     assert dialog.review_captures_button.isEnabled() == (state not in {"busy", "discovering"})
-    assert dialog.profile_label.text() == profile.partition("\n")[0]
-    assert dialog.profile_label.toolTip() == profile
+    shown = dialog.profile_label.text()
+    assert shown.replace("\u200b", "") == (comparison or profile.partition("\n")[0])
+    if comparison:
+        assert "\u200b" in shown and comparison in dialog.profile_label.toolTip()
+        assert dialog.profile_label.accessibleDescription() == comparison
+    assert profile in dialog.profile_label.toolTip()
     assert dialog.profile_label.isVisible() == connected
+    assert dialog.library_button.isVisible() == (state == "library")
+    if state == "library":
+        assert dialog.library_button.isEnabled() and not dialog.retry_button.isEnabled()
     assert dialog.study_combo.isVisible() != connected
     assert dialog.connect_button.isEnabled() == (
         not connected and state not in {"empty", "multiple", "validation", "discovering"}

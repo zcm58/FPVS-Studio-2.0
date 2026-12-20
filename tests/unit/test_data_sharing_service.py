@@ -405,6 +405,7 @@ def test_same_protocol_wrong_library_scope_cannot_send_compare_or_enable(
     view = sync_project(tmp_path, HASH, Event(), release_held=True, client=backend)
     assert view.status == "protocol_mismatch"
     assert "different Library experiment or version" in view.error
+    assert view.conflicting_library_link == (item_id, version)
     assert not view.local_conditions and view.remote is None and not calls
     assert list_records(tmp_path)[0] == queued
     with pytest.raises(DataSharingError, match="different Library experiment or version"):
@@ -416,6 +417,26 @@ def test_same_protocol_wrong_library_scope_cannot_send_compare_or_enable(
     assert not calls
     disabled = set_sharing_enabled(tmp_path, False, HASH, Event(), client=backend)
     assert not disabled.settings.enabled and list_records(tmp_path)[0].state == "held"
+
+
+def test_confirming_library_link_resolves_repeated_startup_without_rewriting_history(
+    tmp_path, sample_project,
+):
+    save_project_file(sample_project, tmp_path / "project.json")
+    enable(tmp_path)
+    original = load_settings(tmp_path)
+    library_origin(tmp_path, version="2.0")
+    backend = client(lambda *_args: pytest.fail("Startup without work must stay local"))
+    view = sync_startup_project(tmp_path, Event(), client=backend)
+    assert view.conflicting_library_link == ("study", "2.0")
+    changed = load_view(tmp_path, "b" * 64, Event(), client=backend)
+    assert changed.status == "protocol_mismatch" and changed.conflicting_library_link is None
+    library_origin(tmp_path)
+    for _ in range(2):
+        view = sync_startup_project(tmp_path, Event(), client=backend)
+        assert view.status == "ready" and not view.error
+        assert view.conflicting_library_link is None
+    assert load_settings(tmp_path) == original and not list_records(tmp_path)
 
 
 @pytest.mark.parametrize("unknown_version", [True, False])

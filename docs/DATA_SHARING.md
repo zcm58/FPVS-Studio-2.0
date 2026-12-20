@@ -99,12 +99,27 @@ snapshots. Projects without pending/recoverable work skip hashing and HTTP. The
 saved sharing preference, Library scope, authored protocol and OS credentials are rechecked before
 delivery. Held reports still require explicit Retry. Missing/moved projects are
 skipped; malformed metadata remains intact and is logged. After the pass finishes,
-one dismissible modal lists affected project folders, full paths and report issues,
-including waiting/pending delivery. Successful checks stay silent. Dismiss, Escape
+one dismissible notice lets the operator select an affected project and read its full
+path and report issue, including waiting or pending delivery. **Review sharing**
+opens Data Sharing & Comparison for that project. A discovery failure for the
+Studio root offers no project action. Successful checks stay silent. Dismiss, Escape
 and window close leave all reports and sharing settings unchanged; the dialog does
 not recur during that startup pass. Startup shares the same job ownership
 and launch/shutdown gate as project-open and after-run work, and resumes interrupted
 projects after the presentation cycle.
+
+When a valid Library link disagrees with the saved Results enrollment, the notice
+shows both experiment IDs and versions. **Review Library link** opens the project
+version window. Verify the installed release with the study administrator. Use
+**Change library link** only to correct mistaken metadata. If the Library link is
+correct, use **Review sharing** to check the registered study and this computer's
+access. An edited protocol needs its own matching registration. Changing a label
+cannot make a different protocol eligible.
+
+Selecting a project or reviewing its link never edits the link, switches enrollment,
+or releases held reports. Opening a project or the sharing dialog still follows
+normal delivery rules. A confirmed link edit refreshes an open sharing panel locally.
+The saved report destination and consent stay unchanged.
 
 Keep the startup reminder limited to one dismissible notice per app launch for
 outstanding authorized Results uploads across projects. Show it again on the
@@ -527,9 +542,10 @@ instantiated. Request lifecycle checks with project switching and application sh
 remain separate end-to-end acceptance. Registered Qt tests require a user-approved
 safe visible environment; never use local offscreen Qt.
 
-The compact dialog now uses `820x480` minimum and `880x540` default. Registered tests
-cover those sizes, including offline status, full-value tooltips and concise comparison
-notices. This revised layout has not yet had an approved visible check. See
+Visible Windows checks on 2026-12-20 covered both tabs at `820x480` and `880x540`
+and startup recovery at `560x360` and `680x440` in light and dark themes.
+Synthetic projects exercised both review paths, explicit link correction, dismissal,
+long IDs, offline status and full-value tooltips. See
 [GUI workflow](GUI_WORKFLOW.md#private-experiment-sharing) for the manual smoke path.
 
 Live acceptance remains pending: authorize and provision an isolated Results

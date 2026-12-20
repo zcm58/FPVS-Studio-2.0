@@ -60,12 +60,22 @@ def explain_error(
                 "then connect this project to the matching version.",
             )
         if "results access belongs to a different library experiment or version" in text:
+            if title != "Saved Reports":
+                return ErrorExplanation(
+                    "The Library link and Results do not match. Confirm the installed version "
+                    "before changing the link or reconnecting to Results.", "",
+                )
             return ErrorExplanation(
-                "Studio paused sharing because this project is connected to a different "
-                "experiment or version in the Experiment Library. Your reports are still "
-                "saved on this computer.",
-                "Ask your study administrator to confirm which experiment and version "
-                "should receive these reports before you reconnect.",
+                "Sharing is paused. Results expects a different experiment or version. "
+                "Reports are still saved on this computer.",
+                "Confirm the version with your study administrator. Use Change library link "
+                "to fix it or Review sharing to check Results access.",
+            )
+        if "this machine needs its own results enrollment" in text:
+            return ErrorExplanation(
+                "This computer needs its own Results access. Reports are saved locally.",
+                "In Data Sharing & Comparison, choose Revoke access to clear the old "
+                "connection, then Refresh studies and Connect to the matching study.",
             )
         if message in {
             "Waiting for connection. Studio will retry on its next launch.",

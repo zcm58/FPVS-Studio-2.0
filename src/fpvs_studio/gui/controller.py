@@ -1042,10 +1042,18 @@ class StudioController(QObject):
         root, project, manifest = cast(
             tuple[Path, ProjectFile, StimulusManifest | None], result.value,
         )
-        self._open_document(ProjectDocument(project_root=root, project=project, manifest=manifest))
+        document = ProjectDocument(project_root=root, project=project, manifest=manifest)
+        self._open_document(document)
         if on_opened is not None:
-            window = self.main_window
-            QTimer.singleShot(0, lambda: on_opened() if self.main_window is window else None)
+            def review_opened_document() -> None:
+                window = self.main_window
+                if (
+                    not self._update_lifecycle.is_shutting_down and window is not None
+                    and window.document is document
+                ):
+                    on_opened()
+
+            QTimer.singleShot(0, review_opened_document)
 
     def show_settings_dialog(self, *, initial_category: str = "General") -> None:
         """Show application-level settings, including the FPVS Studio root folder."""
@@ -1200,16 +1208,21 @@ class StudioController(QObject):
         return self._fpvs_root_dir
 
     def _review_library_project(self, root: Path) -> None:
+        self._review_project(root, self.show_project_versions)
+
+    def _review_project(self, root: Path, review: Callable[[], None]) -> None:
+        if self._update_lifecycle.is_shutting_down:
+            return
         window = self.main_window
         if window is not None:
             if not self._can_publish_from(window):
                 return
             if window.document.project_root.resolve() == root.resolve():
-                self.show_project_versions()
+                review()
                 return
             if not window.prepare_project_handoff():
                 return
-        self.request_open_project(root, on_opened=self.show_project_versions)
+        self.request_open_project(root, on_opened=review)
 
     def _import_library_bundle(
         self, path: Path, manifest: ProjectBundleManifest, origin: LibraryProjectOrigin,
@@ -1235,6 +1248,7 @@ class StudioController(QObject):
                 self._app, current_window=lambda: self.main_window,
                 import_bundle=self._import_library_bundle,
                 apply_update=self._apply_library_project_update,
+                link_changed=lambda window: self._data_sharing().library_link_changed(window),
                 studio_root=self._library_root,
             )
         return self._project_update_controller
@@ -1258,7 +1272,7 @@ class StudioController(QObject):
             self._data_sharing_controller = DataSharingController(
                 self._app, current_window=lambda: self.main_window,
                 startup_notice=self._show_startup_sharing_notice,
-                lab_access=self.show_library,
+                lab_access=self.show_library, review_library_link=self.show_project_versions,
             )
         return self._data_sharing_controller
 
@@ -1274,6 +1288,11 @@ class StudioController(QObject):
             return
         dialog = SavedReportsDialog(notices, parent=parent)
         self._saved_reports_dialog = dialog
+        dialog.review_requested.connect(
+            lambda root, library: self._review_project(
+                root, self.show_project_versions if library else self.show_data_sharing,
+            )
+        )
 
         def finished(_result: int) -> None:
             if self._saved_reports_dialog is dialog:

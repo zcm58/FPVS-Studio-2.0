@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -52,10 +53,25 @@ class ComparisonRow:
 class StartupReportNotice:
     project_root: Path
     message: str
+    library_comparison: str = ""
+    is_project: bool = True
+
+
+def _library_review_button(parent: QWidget) -> QPushButton:
+    button = QPushButton("Review Library link…", parent)
+    button.setAutoDefault(False)
+    button.setToolTip(
+        "Open Update Project Version to check the installed version. "
+        "Choose Change library link only if the link is incorrect."
+    )
+    mark_primary_action(button)
+    return button
 
 
 class SavedReportsDialog(QDialog):
     """Dismissible startup summary; report state remains owned by the backend."""
+
+    review_requested = Signal(object, bool)
 
     def __init__(
         self, notices: tuple[StartupReportNotice, ...], *, parent: QWidget,
@@ -72,37 +88,68 @@ class SavedReportsDialog(QDialog):
         self.header = DialogHeader("Check report sharing", "", parent=self)
         self.header.subtitle_label.hide()
         layout.addWidget(self.header)
-        self.guidance_label = QLabel(
-            ("Open this project" if len(notices) == 1 else "Open each project below")
-            + " and choose View > Data Sharing & Comparison to review the sharing settings.",
-            self,
-        )
-        self.guidance_label.setWordWrap(True)
-        layout.addWidget(self.guidance_label)
+        self._notices = notices
+        self.project_combo = QComboBox(self)
+        self.project_combo.setObjectName("saved_reports_selection")
+        self.project_combo.setAccessibleName("Project to review")
+        self.project_combo.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        for index, notice in enumerate(notices):
+            root = notice.project_root
+            position = f"{index + 1} of {len(notices)}"
+            self.project_combo.addItem(f"{position}  ·  {root.name}  —  {root.parent}")
+            self.project_combo.setItemData(index, str(root), Qt.ItemDataRole.ToolTipRole)
+        self.project_combo.setVisible(len(notices) > 1)
+        layout.addWidget(self.project_combo)
         self.projects_edit = QPlainTextEdit(self)
         self.projects_edit.setObjectName("saved_reports_projects")
         self.projects_edit.setReadOnly(True)
-        self.projects_edit.setAccessibleName("Projects with saved reports needing attention")
-        self.projects_edit.setPlainText("\n\n".join(
-            f"{notice.project_root.name}\n"
-            f"{describe_error('Saved Reports', notice.message)}\n\n"
-            f"Project folder\n{notice.project_root}"
-            for notice in notices
-        ))
-        self.projects_edit.setToolTip("\n\n".join(
-            f"{notice.project_root}\n{notice.message}" for notice in notices
-        ))
+        self.projects_edit.setAccessibleName("Sharing issue and project folder")
+        self.projects_edit.setTabChangesFocus(True)
         layout.addWidget(self.projects_edit, 1)
         footer = QHBoxLayout()
-        footer.addStretch(1)
         self.dismiss_button = QPushButton("Dismiss", self)
         self.dismiss_button.setDefault(True)
-        mark_primary_action(self.dismiss_button)
-        self.dismiss_button.clicked.connect(self.accept)
+        mark_secondary_action(self.dismiss_button)
+        self.dismiss_button.clicked.connect(self.reject)
         footer.addWidget(self.dismiss_button)
+        footer.addStretch(1)
+        self.sharing_button = QPushButton("Review sharing…", self)
+        self.sharing_button.setAutoDefault(False)
+        self.sharing_button.clicked.connect(lambda: self._review(False))
+        footer.addWidget(self.sharing_button)
+        self.library_button = _library_review_button(self)
+        self.library_button.clicked.connect(lambda: self._review(True))
+        footer.addWidget(self.library_button)
         layout.addLayout(footer)
+        self.project_combo.currentIndexChanged.connect(self._show_notice)
+        self._show_notice(0)
         apply_dialog_theme(self)
         self.dismiss_button.setFocus()
+
+    def _show_notice(self, index: int) -> None:
+        notice = self._notices[index]
+        root = notice.project_root
+        self.project_combo.setToolTip(str(root))
+        issue = describe_error("Saved Reports", notice.message)
+        heading = root.name if len(self._notices) == 1 else ""
+        folder = "Project folder" if notice.is_project else "Studio folder"
+        blocks = (heading, notice.library_comparison, issue, f"{folder}   {root}")
+        self.projects_edit.setPlainText("\n\n".join(filter(None, blocks)))
+        self.projects_edit.setToolTip(f"{root}\n{notice.message}")
+        self.sharing_button.setVisible(notice.is_project)
+        self.library_button.setVisible(bool(notice.library_comparison))
+        if notice.library_comparison:
+            self.sharing_button.setProperty("primaryActionRole", None)
+            mark_secondary_action(self.sharing_button)
+        else:
+            self.sharing_button.setProperty("secondaryActionRole", None)
+            mark_primary_action(self.sharing_button)
+
+    def _review(self, library: bool) -> None:
+        notice = self._notices[self.project_combo.currentIndex()]
+        if notice.is_project and (not library or notice.library_comparison):
+            self.accept()
+            self.review_requested.emit(notice.project_root, library)
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -129,6 +176,7 @@ class DataSharingDialog(QDialog):
         self.resize(880, 540)
         self._configured = configured
         self._connected = False
+        self._library_conflict = False
         self._enabled = False
         self._loaded = False
         self._busy = False
@@ -212,6 +260,9 @@ class DataSharingDialog(QDialog):
         self.lab_access_button.clicked.connect(lambda: self.action_requested.emit("lab_access"))
         mark_secondary_action(self.lab_access_button)
         connection.addWidget(self.lab_access_button)
+        self.library_button = _library_review_button(self)
+        self.library_button.clicked.connect(lambda: self.action_requested.emit("library_link"))
+        connection.addWidget(self.library_button)
         connection.addStretch(1)
         self.disconnect_button = QPushButton("Revoke access", self)
         self.disconnect_button.setObjectName("sharing_disconnect")
@@ -352,15 +403,20 @@ class DataSharingDialog(QDialog):
         self, *, connected: bool, enabled: bool, profile: str, status: str,
         pending: int = 0, held: int = 0, uploaded: int = 0,
         captures: int = 0, capture_limit: int = 512, reviewable_captures: int = 0,
+        library_comparison: str = "",
     ) -> None:
         self._connected, self._enabled = connected, enabled
+        self._library_conflict = bool(library_comparison) and connected
         self._loaded = True
         self._reviewable_captures = reviewable_captures
         self._updating = True
         self.enabled_checkbox.setChecked(enabled)
         self._updating = False
-        self.profile_label.setText(profile.partition("\n")[0])
-        self.profile_label.setToolTip(profile)
+        # Wrap long IDs in this label only. Keep the exact values in the tooltip and notice.
+        comparison = re.sub(r"(\S{32})(?=\S)", r"\1" + "\u200b", library_comparison)
+        self.profile_label.setText(comparison or profile.partition("\n")[0])
+        self.profile_label.setAccessibleDescription(library_comparison)
+        self.profile_label.setToolTip("\n".join(filter(None, (library_comparison, profile))))
         self.status_label.setText(status)
         self.counts_label.setText(
             f"Pending: {pending:,} · Held: {held:,} · Sent reports on this PC: {uploaded:,} "
@@ -450,13 +506,17 @@ class DataSharingDialog(QDialog):
         self.connect_button.setEnabled(
             ready and not self._connected and bool(self.project_id())
         )
+        self.library_button.setVisible(self._library_conflict)
+        self.library_button.setEnabled(not self._busy and self._library_conflict)
         self.disconnect_button.setVisible(self._connected)
         self.disconnect_button.setEnabled(not self._busy and self._connected)
         self.enabled_checkbox.setEnabled(
             self._connected and (not self._busy or self._enabled)
             and (self._configured or self._enabled)
         )
-        self.retry_button.setEnabled(ready and self._connected and self._enabled)
+        self.retry_button.setEnabled(
+            ready and self._connected and self._enabled and not self._library_conflict
+        )
         self.archive_button.setEnabled(not self._busy and self._loaded)
         self.review_captures_button.setEnabled(
             not self._busy and self._loaded and self._reviewable_captures > 0

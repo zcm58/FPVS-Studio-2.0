@@ -87,13 +87,17 @@ completed sessions, with opt-out/backlog release and cancel/shutdown guards.
 Accepted uploads automatically archive older local history, keeping the latest
 comparison and exact receipts/mappings. Startup retries eligible pending reports
 for known projects without reopening them. After the pass, one dismissible modal
-lists affected project folders, full paths and report issues. It uses `560x360`
-minimum / `680x440` default with scrollable, selectable plain-text details; Dismiss,
-Escape and window close leave report state intact. Successful checks stay silent,
-and presentation defers the summary until reporting resumes. Welcome no longer
-contains a saved-report status line. Presentation cancels reporting across projects.
-Retained uploaded counts the
-active local cache. Archive uploaded history remains a local retry without HTTP.
+shows the full path and issue for the selected project. With multiple issues,
+choose a project by name and folder. **Review sharing** opens its Data Sharing &
+Comparison dialog. For conflicting Library and Results destinations, compare both
+IDs and versions, then choose **Review Library link** to open Update Project Version.
+**Change library link** is a separate, explicit edit. Review retains a current open
+document and uses normal save and handoff checks when switching projects.
+The notice uses `560x360` minimum / `680x440` default with scrollable, selectable
+plain-text details. Dismiss, Escape and window close leave report state intact.
+Successful checks stay silent. Presentation defers the summary until reporting resumes.
+Welcome has no saved-report status line. Presentation cancels reporting across projects.
+Retained uploaded counts the active local cache. Archive uploaded history remains a local retry without HTTP.
 Active capture capacity is visible; Review captures offers confirmed local archival
 of unchanged terminal excluded evidence when capacity needs recovery.
 Copy protocol fingerprint supplies the hash for administrator project setup;
@@ -105,8 +109,11 @@ See [Data sharing](DATA_SHARING.md) for exact fields, cohort limits and activati
 Registered checks cover both tabs and connection states at minimum/default sizes.
 For visible acceptance, open View > Data Sharing & Comparison, inspect both tabs at
 those sizes, hover the checkbox/title/table headers for details, and exercise opt-in/out,
-retry, archive and cancellation with a fake service. The compact layout still requires
-an approved visible check; production multi-machine acceptance remains a separate service check.
+retry, archive and cancellation with a fake service. For a Library mismatch, confirm
+the displayed versions against a disposable project. Open each review path from
+Welcome. Check that dismissing the notice leaves the link alone and that confirming
+the correct link clears the mismatch on the next scan. Production multi-machine
+acceptance remains a separate service check.
 
 ## Participant navigation and practice
 

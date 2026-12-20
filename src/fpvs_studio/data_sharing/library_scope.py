@@ -17,6 +17,18 @@ from fpvs_studio.data_sharing.errors import DataSharingError
 from fpvs_studio.data_sharing.storage import SharingStorageError, load_settings
 
 
+class LibraryLinkMismatch(DataSharingError):
+    """A valid installed link disagrees with the enrolled Results destination."""
+
+    def __init__(self, item_id: str, version: str) -> None:
+        super().__init__(
+            "Results access belongs to a different Library experiment or version. "
+            "Reconnect with access for this project's installed version.",
+            code="protocol",
+        )
+        self.installed_link = (item_id, version)
+
+
 def library_enrollment_scope(root: Path, *, service_url: str | None = None) -> dict[str, str]:
     """Unlinked studies use their protocol; linked studies require the installed release."""
     try:
@@ -49,11 +61,7 @@ def validate_library_scope(root: Path, profile: SharingProfile) -> None:
         scope["experiment_id"] != profile.experiment_id
         or scope["experiment_version"] != profile.experiment_version
     ):
-        raise DataSharingError(
-            "Results access belongs to a different Library experiment or version. "
-            "Reconnect with access for this project's installed version.",
-            code="protocol",
-        )
+        raise LibraryLinkMismatch(scope["experiment_id"], scope["experiment_version"])
 
 
 def verified_handoff_scope(

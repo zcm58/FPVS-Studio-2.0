@@ -99,6 +99,8 @@ class _Result:
 class _StartupReportNotice:
     project_root: Path
     message: str
+    library_comparison: str = ""
+    is_project: bool = True
 
 
 class _Job:
@@ -454,6 +456,20 @@ def test_fresh_launch_reminds_until_acknowledged_and_respects_off_or_held(state)
     assert all(len(group) == 1 and group[0].project_root == root for group in notices)
 
 
+def test_startup_notice_only_routes_verified_conflicts_to_library(state):
+    view = SharingView(
+        SharingSettings(enabled=True, profile=_profile()), status="protocol_mismatch",
+        error="Diagnostic wording may change.", conflicting_library_link=("local", "2.0.0"),
+    )
+    controller = state.controller
+    controller._report_startup_view(state.root, view)
+    notice = controller._startup_notices[state.root]
+    assert "local" in notice.library_comparison and "2.0.0" in notice.library_comparison
+    assert "reviewed-study" in notice.library_comparison and "1.0.0" in notice.library_comparison
+    controller._report_startup_view(state.root, replace(view, conflicting_library_link=None))
+    assert not controller._startup_notices[state.root].library_comparison
+
+
 def test_startup_discovery_error_identifies_the_root_folder(state, monkeypatch):
     def fail_discovery(*_args, **_kwargs):
         raise OSError("Project root is unavailable")
@@ -468,6 +484,7 @@ def test_startup_discovery_error_identifies_the_root_folder(state, monkeypatch):
     assert notices == [(_StartupReportNotice(
         state.root,
         "Could not check projects under this root folder. See the Studio log for details.",
+        is_project=False,
     ),)]
     assert not state.backend.calls
 

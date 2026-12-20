@@ -14,7 +14,14 @@ def test_saved_reports_explain_mismatched_destination_and_recovery():
     assert "different experiment or version" in copy
     assert "still saved on this computer" in copy
     assert "study administrator" in copy
+    assert "Change library link" in copy and "Results access" in copy
     assert "Check the item" not in copy
+
+
+def test_copied_enrollment_explains_how_to_restore_this_computer():
+    copy = describe_error("Experiment Sharing", "This machine needs its own results enrollment.")
+    assert "this computer" in copy.lower()
+    assert "Revoke access" in copy and "Refresh studies" in copy and "Connect" in copy
 
 
 def test_pending_reports_explain_automatic_retry_without_manual_instructions():
