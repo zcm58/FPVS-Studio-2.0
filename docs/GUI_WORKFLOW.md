@@ -349,16 +349,13 @@ its existing cadence/summary surface outside the hidden FPVS table. Visible acce
 at 1120x820 in both themes, check 5 and 1000 stimuli, Tab from frequency to cadence to
 Discard/Apply timing, then change cadence and save/reopen. Registered coverage is in
 `tests/gui/test_setup_experiment_display.py`; visible Qt checks remain opt-in.
-Its **Display refresh rate** selector edits the same target as Display & Session,
-so legacy durations can be resolved before leaving Timing. An unset target stays
-unselected until the user chooses a rate; opening Timing does not save a default.
-Both selectors stay synchronized, preserve timing drafts and share refresh-setting
-errors and verification invalidation. The Timing selector is disabled during a check.
+Set or check refresh rate in **Display & Session**. Timing uses that rate to
+calculate condition durations.
 Display & Session has soft-framed Display and Session columns with shared section
 headings and 16 px internal padding. Reuse choices use compact semibold field labels.
 Session owns participant reuse, condition order, totals, managed AB/masking repeats
 and the fixed start key. **Image Size** groups stimulus geometry and its preview actions.
-In **Display & Session**, choose **Display calibration…** to set viewing
+In **Display & Session**, expand **Display calibration** to set viewing
 distance, physical screen width and resolution. Response
 places the key, accuracy window and appearance controls beside a shared preview. Display’s refresh
 check and Response’s key picker use the same compact height and corner radius as

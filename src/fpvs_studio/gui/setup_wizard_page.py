@@ -7,10 +7,9 @@ from dataclasses import dataclass
 from math import ceil
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
-    QComboBox,
     QDialog,
     QFrame,
     QGridLayout,
@@ -20,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QStackedWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -407,11 +407,6 @@ class SetupWizardPage(QWidget):
         self.progress_steps.step_requested.connect(self._go_to_step_from_progress)
         self.progress_step_labels = self.progress_steps.step_labels
 
-        self.progress_steps.screens_requested.connect(self._open_participant_screens)
-        self.condition_setup_step.condition_list.currentItemChanged.connect(
-            self._refresh_screen_shortcut,
-        )
-
         self.step_stack = _CurrentWidgetStack(self)
         self.step_stack.setObjectName("setup_wizard_step_stack")
         self.step_stack.setSizePolicy(
@@ -720,23 +715,20 @@ class SetupWizardPage(QWidget):
         columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(PAGE_SECTION_GAP * 2)
         columns.setAlignment(Qt.AlignmentFlag.AlignTop)
-        calibration_dialog = QDialog(self)
-        calibration_dialog.setWindowTitle("Display calibration")
-        calibration_dialog.setMinimumWidth(420)
-        calibration_layout = QVBoxLayout(calibration_dialog)
-        calibration_layout.setContentsMargins(20, 16, 20, 16)
         calibration = self.image_display_size_editor.calibration_card
-        calibration_layout.addWidget(calibration)
-        calibration.show()
-        calibration_close = QPushButton("Close", calibration_dialog)
-        calibration_close.clicked.connect(calibration_dialog.accept)
-        calibration_layout.addWidget(calibration_close, alignment=Qt.AlignmentFlag.AlignRight)
-        self.display_calibration_button = QPushButton("Display calibration…", self)
-        mark_secondary_action(self.display_calibration_button)
-        self.display_calibration_button.clicked.connect(calibration_dialog.open)
+        calibration.title_label.hide()
+        self.display_calibration_button = QToolButton(self)
+        self.display_calibration_button.setText("Display calibration")
+        self.display_calibration_button.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon,
+        )
+        self.display_calibration_button.setArrowType(Qt.ArrowType.RightArrow)
+        self.display_calibration_button.setCheckable(True)
+        self.display_calibration_button.toggled.connect(self._toggle_display_calibration)
         self.display_settings_card.body_layout.addWidget(
             self.display_calibration_button, alignment=Qt.AlignmentFlag.AlignLeft,
         )
+        self.display_settings_card.body_layout.addWidget(calibration)
         columns.addWidget(self.display_settings_card, 2)
         columns.addWidget(self.session_settings_card, 3)
         QWidget.setTabOrder(
@@ -745,6 +737,10 @@ class SetupWizardPage(QWidget):
         )
         QWidget.setTabOrder(
             self.display_calibration_button,
+            self.image_display_size_editor.use_current_resolution_checkbox,
+        )
+        QWidget.setTabOrder(
+            self.image_display_size_editor.screen_height_px_spin,
             self.session_structure_editor.block_count_spin,
         )
         self.display_session_step_surface = _SetupStepSurface(
@@ -808,33 +804,10 @@ class SetupWizardPage(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
         ab = self._document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
-        refresh_group = QWidget(page)
-        refresh_label = QLabel("Display refresh rate", refresh_group)
-        refresh_label.setProperty("setupMetricValue", "true")
-        self.timing_refresh_hz_combo = QComboBox(page)
-        self.timing_refresh_hz_combo.setObjectName("timing_refresh_hz_combo")
-        self.timing_refresh_hz_combo.setAccessibleName("Display refresh rate")
-        self.timing_refresh_hz_combo.setPlaceholderText("Select display rate")
-        self.timing_refresh_hz_combo.setMaximumWidth(200)
-        self.timing_refresh_hz_combo.setToolTip(
-            "Changing this rate updates all conditions and Display & Session.",
-        )
-        refresh_label.setBuddy(self.timing_refresh_hz_combo)
-        refresh_controls = QVBoxLayout(refresh_group)
-        refresh_controls.setContentsMargins(0, 0, 0, 0)
-        refresh_controls.setSpacing(8)
-        refresh_controls.addWidget(refresh_label)
-        refresh_controls.addWidget(self.timing_refresh_hz_combo)
-        if ab:
-            layout.addWidget(refresh_group)
-        self.timing_refresh_hz_combo.currentIndexChanged.connect(self._apply_timing_refresh_hz)
         timing_controls = self.runtime_settings_editor.take_timing_controls()
         self.condition_timing_table = ConditionTimingTable(
             self._document, page, cadence_controls=None if ab else timing_controls,
-            refresh_controls=None if ab else refresh_group, defer_hidden_refresh=True,
-        )
-        QWidget.setTabOrder(
-            self.timing_refresh_hz_combo, self.condition_timing_table.shared_frequency_spin,
+            defer_hidden_refresh=True,
         )
         if not ab:
             QWidget.setTabOrder(
@@ -858,27 +831,6 @@ class SetupWizardPage(QWidget):
         if ab:
             layout.addWidget(timing_controls)
         return page
-
-    def _apply_timing_refresh_hz(self) -> None:
-        refresh_hz = self.timing_refresh_hz_combo.currentData()
-        if refresh_hz is not None:
-            self.runtime_settings_editor.select_refresh_hz(float(refresh_hz))
-            self._sync_timing_refresh_hz()
-
-    def _sync_timing_refresh_hz(self) -> None:
-        display_combo = self.runtime_settings_editor.refresh_hz_combo
-        with QSignalBlocker(self.timing_refresh_hz_combo):
-            self.timing_refresh_hz_combo.clear()
-            for index in range(display_combo.count()):
-                self.timing_refresh_hz_combo.addItem(
-                    display_combo.itemText(index), display_combo.itemData(index),
-                )
-            self.timing_refresh_hz_combo.setCurrentIndex(self.timing_refresh_hz_combo.findData(
-                self._document.project.settings.display.preferred_refresh_hz,
-            ))
-        self.timing_refresh_hz_combo.setEnabled(
-            not self.runtime_settings_editor.is_verifying_display(),
-        )
 
     def _review_step_page(self) -> QWidget:
         self.review_checklist_container = QWidget(self)
@@ -977,15 +929,6 @@ class SetupWizardPage(QWidget):
             self._completed_steps.add(self._active_step_index)
         self._select_step(max(0, min(step_index, len(_WIZARD_STEPS) - 1)))
         self.refresh()
-
-    def _open_participant_screens(self) -> None:
-        if self._next_navigation_busy():
-            return
-        target = self._step_index_for_key("conditions")
-        if self._active_step_index != target:
-            self._go_to_step_from_progress(target)
-        if self._active_step_index == target:
-            self.condition_setup_step.task_button.click()
 
     def _condition_image_task_active(self) -> bool:
         return (
@@ -1195,7 +1138,6 @@ class SetupWizardPage(QWidget):
             self._refresh_current_editor_page()
         if step_key == "session":
             self.session_structure_editor.randomization_editor.refresh()
-        self._sync_timing_refresh_hz()
         ab = self._document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
         self.native_timing_summary_label.setVisible(ab)
         if ab and step_key == "experiment":
@@ -1254,7 +1196,21 @@ class SetupWizardPage(QWidget):
         self._ensure_condition_image_prescan_started()
 
     def _sync_guided_panel_height(self) -> None:
-        viewport_height = self.shell.page_container.scroll_area.viewport().height()
+        scroll = self.shell.page_container.scroll_area
+        calibration_expanded = (
+            self._current_step_key() == "session" and self.display_calibration_button.isChecked()
+        )
+        scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded if calibration_expanded
+            else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        scroll.verticalScrollBar().setEnabled(calibration_expanded)
+        if calibration_expanded:
+            for widget in (self.step_workspace, self.step_content_anchor, self.content_stack,
+                           self.guided_panel):
+                widget.setMaximumHeight(16777215)
+            return
+        viewport_height = scroll.viewport().height()
         if viewport_height <= 0:
             return
         maximum = _SETUP_STEP_WORKSPACE_MAX_HEIGHT + 100 + max(0, self.height() - 800)
@@ -1263,6 +1219,13 @@ class SetupWizardPage(QWidget):
         workspace_margins = self.step_workspace_layout.contentsMargins()
         content_height = max(0, viewport_height - workspace_margins.top()
                              - workspace_margins.bottom())
+    def _toggle_display_calibration(self, expanded: bool) -> None:
+        self.display_calibration_button.setArrowType(
+            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow,
+        )
+        self.image_display_size_editor.calibration_card.setVisible(expanded)
+        self._sync_guided_panel_height()
+
         self.step_workspace.setMaximumHeight(viewport_height)
         self.step_content_anchor.setMaximumHeight(content_height)
         self.content_stack.setMaximumHeight(content_height)
@@ -1863,25 +1826,6 @@ class SetupWizardPage(QWidget):
             self._step_jump_enabled and not self._next_navigation_busy()
         )
         self.progress_steps.set_active_index(current, completed_steps=self._completed_steps)
-        self._refresh_screen_shortcut()
-
-    def _refresh_screen_shortcut(self, *_args: object) -> None:
-        shortcut = self.progress_steps.screens
-        here = self._current_step_key() == "conditions"
-        condition_id = self.condition_setup_step.selected_condition_id()
-        condition = self._document.get_condition(condition_id) if condition_id else None
-        if not here and not self._step_jump_enabled:
-            shortcut.setToolTip("Open Conditions to use this shortcut.")
-            shortcut.setEnabled(False)
-        elif self._next_navigation_busy():
-            shortcut.setToolTip("Wait for the current check to finish.")
-            shortcut.setEnabled(False)
-        elif condition is None:
-            shortcut.setToolTip("Select a condition to edit its participant screens.")
-            shortcut.setEnabled(not here)
-        else:
-            shortcut.setToolTip(f"Edit participant screens for {condition.name}")
-            shortcut.setEnabled(True)
 
     def _step_index_for_key(self, step_key: str) -> int:
         aliases = {

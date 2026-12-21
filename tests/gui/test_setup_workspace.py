@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog
 from tests.gui.helpers import open_created_project, prepare_compile_ready_project
 
@@ -48,18 +48,13 @@ def test_workspace_navigation_preserves_gates_and_unchanged_session(
     snapshot = saved.read_bytes()
     baseline = _plan(doc)
     wizard.open_wizard(step_key="project", allow_step_jumps=False)
-    assert not rail.screens.isEnabled()
-    rail.screens.click()
-    assert wizard._current_step_key() == "project"
     wizard.open_wizard(step_key="conditions", allow_step_jumps=False)
-    qtbot.waitUntil(rail.screens.isEnabled)
     assert not rail.step_items[-1].isEnabled()
     wizard.open_wizard(step_key="review", allow_step_jumps=True)
     assert rail.step_items[-1].isEnabled()
     with monkeypatch.context() as patch:
         patch.setattr(wizard.condition_setup_step, "is_busy", lambda: True)
         wizard._refresh_progress_steps()
-        assert not rail.screens.isEnabled()
         assert not rail.step_items[0].isEnabled()
     wizard._refresh_progress_steps()
     opened = []
@@ -71,11 +66,9 @@ def test_workspace_navigation_preserves_gates_and_unchanged_session(
         return execute(dialog)
 
     monkeypatch.setattr(ConditionModifierDialog, "exec", cancel)
-    rail.screens.setFocus()
-    qtbot.keyClick(rail.screens, Qt.Key.Key_Space)
-    assert wizard._current_step_key() == "conditions"
+    wizard.open_wizard(step_key="conditions", allow_step_jumps=True)
     wizard.condition_setup_step.task_button.click()
-    assert opened == [doc.project.conditions[0].condition_id] * 2
+    assert opened == [doc.project.conditions[0].condition_id]
     assert saved.read_bytes() == snapshot
     assert _plan(doc) == baseline
     qtbot.waitUntil(lambda: not wizard.findChildren(ConditionModifierDialog))
@@ -88,7 +81,7 @@ def test_inspecting_setup_and_returning_from_the_stream_keeps_project_clean(
     name = wizard.project_overview_editor.project_name_edit
     name.setFocus()
     qtbot.waitUntil(name.hasFocus)
-    wizard.progress_steps.screens.setFocus()
+    wizard.progress_steps.step_items[2].setFocus()
     qtbot.waitUntil(lambda: not name.hasFocus())
     assert not doc.dirty
 

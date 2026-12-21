@@ -39,7 +39,6 @@ class SetupNavigation(QFrame):
     """Keep step numbers stable when a researcher jumps between settings."""
 
     step_requested = Signal(int)
-    screens_requested = Signal()
 
     def __init__(self, titles: tuple[str, ...], parent: QWidget) -> None:
         super().__init__(parent)
@@ -84,15 +83,9 @@ class SetupNavigation(QFrame):
             self.step_labels.append(label)
             self.step_circles.append(number)
             self._icons.append(image)
-            if icon == "layers":
-                self.screens, _, _, _ = self._row("Participant screens", "screens")
-                self.screens.setAccessibleName("Participant screens for the selected condition")
-                self.screens.clicked.connect(self.screens_requested.emit)
-                layout.addWidget(self.screens)
 
     def _row(self, title: str, icon: str) -> tuple[QPushButton, QLabel, QLabel, QLabel]:
         button = QPushButton(self)
-        button.setObjectName("setup_participant_screens")
         button.setProperty("workspaceRoute", "true")
         button.setToolTip(title)
         button.setAutoDefault(False)

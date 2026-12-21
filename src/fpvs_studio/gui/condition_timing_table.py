@@ -64,7 +64,7 @@ class ConditionTimingTable(QWidget):
 
     def __init__(
         self, document: ProjectDocument, parent: QWidget | None = None,
-        *, cadence_controls: QWidget | None = None, refresh_controls: QWidget | None = None,
+        *, cadence_controls: QWidget | None = None,
         defer_hidden_refresh: bool = False,
     ) -> None:
         super().__init__(parent)
@@ -94,8 +94,6 @@ class ConditionTimingTable(QWidget):
         shared = QHBoxLayout(toolbar)
         shared.setContentsMargins(14, 12, 14, 14)
         shared.setSpacing(14)
-        if refresh_controls is not None:
-            shared.addWidget(refresh_controls, 0, Qt.AlignmentFlag.AlignBottom)
         heading = QLabel("Shared stimulus frequency", self)
         heading.setProperty("setupMetricValue", "true")
         self.shared_frequency_spin = self._frequency_spin("shared_stimulus_frequency_spin")
@@ -537,7 +535,7 @@ class ConditionTimingTable(QWidget):
             duration.setToolTip(detail)
             label.setText("Unresolved" if seconds is None else f"{count * seconds:g} s")
             label.setToolTip(
-                "Choose a monitor refresh rate and check stream timing to see the total."
+                "Set the refresh rate in Display & Session to calculate the total."
                 if seconds is None else
                 f"{count} × {seconds:.12g} s of stimulation. "
                 "Excludes lead-in, tasks, waiting and feedback.",

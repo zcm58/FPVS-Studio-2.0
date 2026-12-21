@@ -110,12 +110,20 @@ def test_mac_failed_probe_preserves_rate_and_can_be_retried(
     assert "macOS System Settings > Displays" in editor.timing_status_label.text()
     assert "timed out" in editor.timing_status_label.toolTip()
     _assert_visible_children_within_parent(editor)
+    window.setup_wizard_page.display_calibration_button.click()
+    QApplication.processEvents()
+    _assert_visible_children_within_parent(editor)
+    calibration = window.setup_wizard_page.image_display_size_editor.calibration_card
+    assert calibration.isVisible()
+    _assert_visible_children_within_parent(calibration)
     label = editor.timing_status_label
     required = label.fontMetrics().boundingRect(
         QRect(0, 0, max(1, label.contentsRect().width()), 1000),
         Qt.TextFlag.TextWordWrap, label.text(),
     )
     assert label.contentsRect().height() >= required.height()
+    window.setup_wizard_page.display_calibration_button.click()
+    QApplication.processEvents()
     _assert_setup_wizard_vertical_scrolling_disabled(window.setup_wizard_page)
     fail[0] = False
     editor.detect_refresh_button.click()
@@ -556,7 +564,6 @@ def test_setup_wizard_fpvs_rates_persist_and_report_exact_or_approximate_timing(
     assert editor.current_refresh_hz() == 60.02
     assert editor.refresh_hz_combo.currentText() == "60.02 Hz"
     assert window.document.project.settings.display.preferred_refresh_hz == 60.02
-    assert guide.timing_refresh_hz_combo.currentData() == 60.02
     assert window.run_page.refresh_hz_combo.currentData() == 60.02
     status = editor.timing_status_label.text()
     assert "Display 1 verified at 60.02 Hz (measured 60.018 Hz)" in status
@@ -665,9 +672,11 @@ def test_image_size_groups_stimulus_and_display_calibration_without_clipping(
     QApplication.processEvents()
     assert editor.calibration_card.isVisible()
     assert editor.use_current_resolution_checkbox.isVisible()
-    dialog = editor.calibration_card.window()
-    _assert_visible_children_within_parent(dialog)
-    dialog.close()
+    assert guide.display_settings_card.isAncestorOf(editor.calibration_card)
+    _assert_visible_children_within_parent(editor.calibration_card)
+    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
+    guide.display_calibration_button.click()
+    assert not editor.calibration_card.isVisible()
     window.show_setup_wizard(step_key="image_size")
     QApplication.processEvents()
     for control in (editor.width_degrees_spin, editor.height_degrees_spin):

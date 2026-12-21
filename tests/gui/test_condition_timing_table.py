@@ -13,7 +13,6 @@ from fpvs_studio.core.enums import StimulusModality
 from fpvs_studio.core.paths import project_json_path
 from fpvs_studio.core.serialization import save_project_file
 from fpvs_studio.core.session_ordering import effective_condition_presentation_count
-from fpvs_studio.core.validation import APPROVED_MONITOR_REFRESH_RATES_HZ
 from fpvs_studio.gui.condition_timing_table import FREQUENCY_OVERRIDE_WARNING, ConditionTimingTable
 from fpvs_studio.gui.document import DocumentError, ProjectDocument
 from fpvs_studio.gui.experiment_designer_dialog import ExperimentDesignerWidget
@@ -110,7 +109,7 @@ def test_guided_timing_refreshes_on_entry_and_preserves_hidden_drafts(
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
 @pytest.mark.parametrize("initial_refresh", [None, 60.0, 75.0])
-def test_timing_can_select_shared_display_rate_and_resolve_legacy_durations(
+def test_display_rate_resolves_legacy_durations_and_preserves_timing_drafts(
     qtbot, monkeypatch, tmp_path, qapp, background, initial_refresh,
 ):
     previous_palette = qapp.palette()
@@ -126,16 +125,15 @@ def test_timing_can_select_shared_display_rate_and_resolve_legacy_durations(
         wizard.show()
         wizard.open_wizard(step_key="timing", allow_step_jumps=True)
         QApplication.processEvents()
-        combo = wizard.timing_refresh_hz_combo
         table = wizard.condition_timing_table
         display = wizard.runtime_settings_editor
-        assert combo.isVisible()
+        combo = display.refresh_hz_combo
+        assert not combo.isVisible()
         assert combo.currentData() == initial_refresh
         assert document.project.settings.display.preferred_refresh_hz == initial_refresh
         assert not display.isVisible()
         if initial_refresh is None:
             assert combo.currentIndex() == -1
-            assert combo.placeholderText() == "Select display rate"
             assert display.refresh_hz_combo.currentIndex() == -1
             assert display.refresh_hz_combo.placeholderText() == "60 Hz (default)"
             assert display.current_refresh_hz() == 60.0
@@ -144,21 +142,18 @@ def test_timing_can_select_shared_display_rate_and_resolve_legacy_durations(
         elif initial_refresh == 75.0:
             assert "not approved" in combo.currentText()
 
-        # Selecting 60 Hz persists an explicit target even when the fallback is 60 Hz.
+        # Unresolved timing can advance to Display, where the rate is set.
+        wizard._go_next()
+        assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+        assert combo.isVisible()
+        assert display.detect_refresh_button.isVisible()
         combo.setCurrentIndex(combo.findData(60.0))
+        wizard._go_back()
         QApplication.processEvents()
         assert document.project.settings.display.preferred_refresh_hz == 60.0
         assert display.refresh_hz_combo.currentData() == 60.0
         assert table.duration_labels[first].isEnabled()
         assert table.total_stimulation_labels[first].text() != "Unresolved"
-        for refresh_combo in (combo, display.refresh_hz_combo):
-            assert tuple(
-                refresh_combo.itemData(index) for index in range(refresh_combo.count())
-            ) == APPROVED_MONITOR_REFRESH_RATES_HZ
-        combo.setFocus()
-        qtbot.keyClick(combo, Qt.Key.Key_Tab)
-        assert table.shared_frequency_spin.hasFocus()
-
         table.presentation_count_spins[first].setValue(3)
         table.shared_frequency_spin.setValue(5.0)
         display._refresh_measurement_error = "Previous check failed"
@@ -190,11 +185,6 @@ def test_timing_can_select_shared_display_rate_and_resolve_legacy_durations(
         reopened = ProjectDocument.open_existing(document.project_root)
         assert reopened.project.settings.display.preferred_refresh_hz == 240.0
 
-        monkeypatch.setattr(display, "is_verifying_display", lambda: True)
-        wizard.refresh()
-        assert not combo.isEnabled()
-        monkeypatch.setattr(display, "is_verifying_display", lambda: False)
-        wizard.refresh()
         errors = []
         monkeypatch.setattr(
             "fpvs_studio.gui.runtime_settings_page._show_error_dialog",

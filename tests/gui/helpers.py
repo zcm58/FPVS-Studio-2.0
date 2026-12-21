@@ -133,9 +133,6 @@ def assert_balanced_setup_stepper(wizard: Any) -> None:
         assert abs(label_center.y() - number_center.y()) <= 2
         assert label_center.x() < number_center.x()
     assert previous_bottom <= rail.height()
-    screens = rail.screens
-    assert rail.step_items[2].geometry().bottom() < screens.y()
-    assert screens.geometry().bottom() < rail.step_items[3].y()
 
 
 def assert_setup_wizard_vertical_scrolling_disabled(wizard: Any) -> None:
