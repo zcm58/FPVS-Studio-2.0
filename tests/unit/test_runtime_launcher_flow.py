@@ -1461,8 +1461,9 @@ def test_session_runtime_metadata_aggregates_two_conditions_conservatively() -> 
     assert metadata.fixation_rt_scoring_source == "mixed"
 
 
+@pytest.mark.parametrize("images", [False, True])
 def test_custom_tutorial_rounds_repeat_and_frozen_plan(
-    multi_condition_project, multi_condition_project_root,
+    multi_condition_project, multi_condition_project_root, images,
 ):
     from fpvs_studio.core.models import TutorialCross, TutorialSettings
     from fpvs_studio.engines.base import TaskEngineInput
@@ -1474,6 +1475,7 @@ def test_custom_tutorial_rounds_repeat_and_frozen_plan(
     assert "tutorial" not in before.ordered_entries()[0].run_spec.fixation.model_dump()
     fixation.tutorial = TutorialSettings(
         rounds=2, allow_repeat=True, instructions="Watch closely.",
+        use_condition_images=images,
         cross=TutorialCross(default_color="#112233", target_color="#ABCDEF",
                             cross_size_px=41, line_width_px=5),
     )
@@ -1494,6 +1496,7 @@ def test_custom_tutorial_rounds_repeat_and_frozen_plan(
 
         def run_fixation_tutorial_attempt(self, spec, **kwargs):
             assert spec.fixation.cross_size_px == 41
+            assert kwargs.pop("project_root", None) == (root if images else None)
             return super().run_fixation_tutorial_attempt(spec, **kwargs)
 
     register_engine("custom-tutorial", lambda: Engine(outputs))

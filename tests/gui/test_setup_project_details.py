@@ -659,6 +659,8 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
     qtbot.addWidget(dialog)
     assert dialog.inherit.isChecked()
     assert dialog.count.text() == "0 / 600"
+    assert not dialog.practice_images.isChecked()
+    dialog.practice_images.click()
     dialog.inherit.setChecked(False)
     dialog.size_px.setValue(70)
     dialog.rounds.setValue(2)
@@ -671,7 +673,7 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
         dialog.resize(*size)
         QApplication.processEvents()
         assert_visible_children_within_parent(dialog)
-        for control in [dialog.repeat, dialog.inherit]:
+        for control in [dialog.repeat, dialog.inherit, dialog.practice_images]:
             assert control.width() >= control.sizeHint().width()
         assert dialog.preview.cross_size_px == 70
     field = dialog.instructions.palette()
@@ -692,6 +694,8 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
     assert fixation.tutorial.allow_repeat and fixation.tutorial.rounds == 2
     again = TutorialDialog(reopened, parent)
     qtbot.addWidget(again)
+    assert fixation.tutorial.use_condition_images and again.practice_images.isChecked()
+    again.practice_images.click()
     again.width_px.setValue(9)
     again.base.setCurrentIndex(1)
     again.base.activated.emit(again.base.currentIndex())

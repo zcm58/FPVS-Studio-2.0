@@ -282,10 +282,12 @@ class ParticipantEngine(PsychoPyEngine):
     def run_fixation_tutorial_attempt(
         self, run_spec: RunSpec, *, target_delay_seconds: float,
         practice_cue: FixationCue | None = None,
+        project_root: Path | None = None,
     ) -> FixationTutorialAttemptResult:
         self._enter_playback(run_spec.display.background_color)
         return super().run_fixation_tutorial_attempt(
             run_spec, target_delay_seconds=target_delay_seconds, practice_cue=practice_cue,
+            project_root=project_root,
         )
 
     def render_task_step(self, step: ResolvedTaskStep, project_root: Path) -> TaskEngineInput:

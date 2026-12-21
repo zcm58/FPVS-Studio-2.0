@@ -597,11 +597,23 @@ class TutorialSettings(FPVSBaseModel):
     rounds: StrictInt = Field(default=1, ge=1, le=10)
     allow_repeat: bool = False
     cross: TutorialCross | None = None
+    use_condition_images: bool = False
+
+    @model_serializer(mode="wrap")
+    def serialize_practice_options(
+        self, handler: SerializerFunctionWrapHandler,
+    ) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.use_condition_images:
+            data.pop("use_condition_images", None)
+        return data
 
     def summary(self, *, include_cross: bool = True) -> str:
         parts = [f"{self.rounds} rounds" if self.rounds > 1 else "1 round"]
         if self.allow_repeat:
             parts.append("repeat with R")
+        if self.use_condition_images:
+            parts.append("condition images")
         if self.cross and include_cross:
             parts.append(f"custom cross {self.cross.cross_size_px} px")
         if self.instructions:

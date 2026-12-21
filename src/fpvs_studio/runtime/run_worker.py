@@ -1297,6 +1297,9 @@ class RuntimeWorker:
         if aborted:
             return _TutorialOutcome(aborted=True)
 
+        run_attempt = self._engine.run_fixation_tutorial_attempt
+        if settings and settings.use_condition_images and run_spec.supports_tutorial_images:
+            run_attempt = partial(run_attempt, project_root=project_root)
         attempt_count = 0
         total_hit_count = 0
         miss_count = 0
@@ -1304,11 +1307,11 @@ class RuntimeWorker:
         while total_hit_count < _TUTORIAL_REQUIRED_SUCCESSES:
             cue = practice[total_hit_count] if practice else None
             if cue is None:
-                result = self._engine.run_fixation_tutorial_attempt(
+                result = run_attempt(
                     run_spec, target_delay_seconds=_TUTORIAL_TARGET_DELAY_SECONDS,
                 )
             else:
-                result = self._engine.run_fixation_tutorial_attempt(
+                result = run_attempt(
                     run_spec, target_delay_seconds=_TUTORIAL_TARGET_DELAY_SECONDS, practice_cue=cue,
                 )
             attempt_count += 1

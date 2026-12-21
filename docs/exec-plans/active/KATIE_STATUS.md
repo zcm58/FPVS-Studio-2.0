@@ -37,6 +37,7 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8E · Review missing visit versions | Use **Review visits** in Experiment version history. Assign or clear a saved version with a reason. Toolbox labels the assignment during cohort review. |
 | 8F · Version archiving and bulk assignment | Archive older saved versions from history. In **Review visits**, select unassigned visits at once or choose a range, then apply one version and reason. |
 | 8H · Fixation lead-in marker | In **Event markers**, enable **Fixation lead-in** and choose an unused code. The first base image keeps the condition code. Synthetic BrainVision checks produced identical Toolbox analysis with shared oddball codes 55 and 100. Qualify marker receipt and optical onset on the lab setup. |
+| 8I · Manual-test follow-up | Tutorial can use the starting FPVS image condition’s base and oddball images during short fixation practice. Image Resizer accepts a new folder name and offers New Folder in the picker. Windows source regression passed. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

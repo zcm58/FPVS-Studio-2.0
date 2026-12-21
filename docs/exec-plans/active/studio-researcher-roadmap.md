@@ -1302,6 +1302,27 @@ no study or participant fields.
   Windows type checks, the Darwin adapter type pass, documentation hygiene
   and the 15-scope verification configuration passed.
 
+### 4.0 manual testing follow-up
+
+- [x] Add short fixation practice with the starting FPVS condition’s base and
+  oddball images. Preserve the recorded run, response rules and marker schedule.
+- [x] Create a typed Image Resizer output folder when resizing starts. Verify
+  the folder picker’s New Folder action, cancellation and selection.
+- [x] Complete the Windows source regression and focused visible checks.
+- [ ] Qualify the Windows Preview installer and recorder and display timing in
+  the lab.
+
+**December 21 source regression** · The pushed Explicit Detection marker commit
+`24cda1b` passed 7,743 tests in a clean checkout. The local integration
+worktree with the tutorial and resizer follow-ups passed 7,777 tests.
+Both runs passed 24 subtests with 43 platform or permission skips.
+Visible Windows verification passed 24 focused follow-up tests at native
+scaling and 47 integration tests at 125%. The Windows packaging source suite
+passed 259 checks. Thirty prior compiled fingerprints matched byte for byte
+at 60 and 120 Hz with image practice off. The new 6 Hz practice cases drew a
+full base-and-oddball cycle with the expected blank or contrast frames and
+left the acquisition plan byte-identical.
+
 ### Lab acceptance
 
 Run the actual Windows fullscreen check on each acquisition output. Repeat

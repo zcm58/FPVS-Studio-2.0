@@ -507,6 +507,20 @@ class RunSpec(FPVSBaseModel):
         return payload
 
     @property
+    def supports_tutorial_images(self) -> bool:
+        """Whether the first FPVS cycle has base and oddball images for practice."""
+        cycle = self.condition.oddball_every_n
+        return (
+            self.condition.stimulus_modality == StimulusModality.IMAGE
+            and self.detection is None
+            and self.attentional_blink is None
+            and self.scene_stream is None
+            and 1 < cycle <= len(self.stimulus_sequence)
+            and self.stimulus_sequence[0].role == "base"
+            and self.stimulus_sequence[cycle - 1].role == "oddball"
+        )
+
+    @property
     def has_fixation_lead_in(self) -> bool:
         """Whether this run shows the ordinary FPVS fixation before the stream."""
         return (

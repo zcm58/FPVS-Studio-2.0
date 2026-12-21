@@ -1293,6 +1293,63 @@ def test_psychopy_engine_fixation_tutorial_attempt_returns_hit_with_rt(
     assert result.aborted is False
 
 
+@pytest.mark.parametrize("mode", [DutyCycleMode.BLANK_50, DutyCycleMode.SINUSOIDAL])
+def test_fixation_tutorial_renders_one_real_cycle_without_sending_markers(
+    monkeypatch, sample_project, sample_project_root, mode,
+):
+    condition = sample_project.conditions[0]
+    condition.oddball_cycle_repeats_per_sequence = 12
+    condition.duty_cycle_mode = mode
+    sample_project.settings.protocol.base_hz = 6
+    oddball = next(
+        item for item in sample_project.stimulus_sets
+        if item.set_id == condition.oddball_stimulus_set_id
+    )
+    for index, path in enumerate(sorted((sample_project_root / oddball.source_dir).glob("*.png"))):
+        Image.new("RGB", (256, 256), (0, 20 * (index + 1), 0)).save(path)
+    run_spec = compile_run_spec(sample_project, refresh_hz=60, project_root=sample_project_root)
+    assert run_spec.supports_tutorial_images
+    original_run = run_spec.model_dump_json()
+    cycle = run_spec.stimulus_sequence[:run_spec.condition.oddball_every_n]
+    cycle_frames = len(cycle) * run_spec.display.frames_per_stimulus
+    captures = {}
+    fake = _build_fake_psychopy(
+        captures, flip_times=[],
+        key_batches=[[] for _ in range(cycle_frames)] + [
+            [SimpleNamespace(name=run_spec.fixation.response_key, rt=0.1)]
+        ],
+    )
+    engine = PsychoPyEngine()
+    _patch_fake_psychopy(monkeypatch, engine, fake)
+
+    try:
+        result = engine.run_fixation_tutorial_attempt(
+            run_spec, target_delay_seconds=0, project_root=sample_project_root,
+        )
+    finally:
+        engine.close_session()
+
+    assert result.hit and not result.aborted
+    assert result.reaction_time_s == pytest.approx(0.1)
+    events = captures["events"]
+    window = captures["window"]
+    assert window._flip_index == cycle_frames + 1
+    assert window.callback_names == []
+    assert run_spec.model_dump_json() == original_run
+    draws = [value[0].image.getpixel((0, 0)) for kind, value in events if kind == "image_draw"]
+
+    def source_pixel(event):
+        with Image.open(sample_project_root / event.image_path) as image:
+            return image.getpixel((0, 0))
+
+    # GPU priming draws each resource once before the first measured tutorial frame.
+    expected = [source_pixel(event) for event in cycle for _ in range(event.on_frames)]
+    expected.append(source_pixel(run_spec.stimulus_sequence[len(cycle)]))
+    assert expected[-2][1] > 0
+    assert draws[-len(expected):] == expected
+    assert all(stim.clear_textures_count == 1 for stim in captures["image_stims"])
+
+
 def test_psychopy_engine_fixation_tutorial_attempt_returns_miss(
     monkeypatch,
     sample_project,

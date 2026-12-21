@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Slot
+from PySide6.QtCore import QDir, Slot
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -39,6 +40,31 @@ from fpvs_studio.preprocessing.normalization import (
     ImageFolderOptimizationResult,
     optimize_image_folder_for_fpvs,
 )
+
+
+class _OutputFolderDialog(QFileDialog):
+    """Choose an existing destination or stage the name of a new one."""
+
+    def __init__(self, parent: QWidget, initial: Path) -> None:
+        super().__init__(parent, "Choose Output Folder")
+        self.setOption(QFileDialog.Option.DontUseNativeDialog)
+        # Existing-folder mode disables the action for a new name. Keep the
+        # standard folder view and New Folder actions and accept typed names.
+        self.setFileMode(QFileDialog.FileMode.AnyFile)
+        self.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
+        self.setFilter(
+            QDir.Filter.AllDirs | QDir.Filter.Dirs | QDir.Filter.Drives | QDir.Filter.NoDotAndDotDot
+        )
+        self.setNameFilter("Folders (*)")
+        self.setLabelText(QFileDialog.DialogLabel.FileType, "Show:")
+        self.setLabelText(QFileDialog.DialogLabel.FileName, "Folder name:")
+        self.setLabelText(QFileDialog.DialogLabel.Accept, "Choose Folder")
+        self.setDirectory(str(initial.parent))
+        self.selectFile(str(initial))
+
+    def accept(self) -> None:
+        # Names are only staged here. The resize worker owns folder creation.
+        QDialog.accept(self)
 
 
 class ImageResizerPage(QWidget):
@@ -259,14 +285,12 @@ class ImageResizerPage(QWidget):
     @Slot()
     def _choose_output_folder(self) -> None:
         start_dir = self._output_dir or self._suggested_output_dir() or Path.home()
-        directory = QFileDialog.getExistingDirectory(
-            self,
-            "Choose Output Folder",
-            str(start_dir),
-        )
-        if not directory:
-            return
-        self._set_output_dir(Path(directory), user_selected=True)
+        picker = _OutputFolderDialog(self, start_dir)
+        try:
+            if picker.exec() and (paths := picker.selectedFiles()):
+                self._set_output_dir(Path(paths[0]), user_selected=True)
+        finally:
+            picker.deleteLater()
 
     def _set_source_dir(self, source_dir: Path) -> None:
         self._source_dir = source_dir
@@ -334,6 +358,8 @@ class ImageResizerPage(QWidget):
             return "The selected source path is not a folder."
         if self._source_dir.resolve() == self._output_dir.resolve(strict=False):
             return "The output folder must be different from the source folder."
+        if self._output_dir.exists() and not self._output_dir.is_dir():
+            return "A file already uses the output folder name."
         return None
 
     def _refresh_output_actions(self) -> None:

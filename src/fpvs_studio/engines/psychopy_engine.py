@@ -358,6 +358,7 @@ class PsychoPyEngine(PresentationEngine):
         *,
         target_delay_seconds: float,
         practice_cue: FixationCue | None = None,
+        project_root: Path | None = None,
     ) -> FixationTutorialAttemptResult:
         self.open_session(runtime_options=self._runtime_options)
         visual = self._require_visual()
@@ -385,13 +386,34 @@ class PsychoPyEngine(PresentationEngine):
         window.recordFrameIntervals = False
         if hasattr(window, "frameIntervals"):
             window.frameIntervals = []
+        prepared = None
+
+        def draw_practice_image(frame: int) -> None:
+            if prepared is not None:
+                frames = prepared.playback_plan
+                draw = frames[frame % len(frames)][0]
+                if draw is not None:
+                    draw()
+
         try:
+            if project_root is not None:
+                if not run_spec.supports_tutorial_images:
+                    raise ValueError("Image practice requires a standard FPVS image condition.")
+                cycle_frames = (
+                    run_spec.condition.oddball_every_n * run_spec.display.frames_per_stimulus
+                )
+                target_delay_frames = max(target_delay_frames, cycle_frames)
+                prepared = self._prepare_tutorial_images(
+                    run_spec, project_root, target_delay_frames + response_window_frames,
+                    cycle_frames,
+                )
             keyboard.clearEvents()
             if practice_cue is None:
                 fixation_stim.lineColor = run_spec.fixation.default_color
-            for _frame_index in range(target_delay_frames):
+            for frame_index in range(target_delay_frames):
                 if self._aborted:
                     return FixationTutorialAttemptResult(hit=False, aborted=True)
+                draw_practice_image(frame_index)
                 fixation_stim.draw()
                 window.flip()
                 if self._tutorial_escape_pressed(keyboard, key_list=key_list):
@@ -404,6 +426,7 @@ class PsychoPyEngine(PresentationEngine):
             for frame_index in range(response_window_frames):
                 if self._aborted:
                     return FixationTutorialAttemptResult(hit=False, aborted=True)
+                draw_practice_image(target_delay_frames + frame_index)
                 if practice_cue is None or frame_index < run_spec.fixation.target_duration_frames:
                     changed_stim.draw()
                 else:
@@ -432,9 +455,33 @@ class PsychoPyEngine(PresentationEngine):
                         )
             return FixationTutorialAttemptResult(hit=False)
         finally:
+            if prepared is not None:
+                prepared.playback_plan.clear()
+                prepared.resources.release()
             window.recordFrameIntervals = previous_record_frame_intervals
             if hasattr(window, "frameIntervals"):
                 window.frameIntervals = []
+
+    def _prepare_tutorial_images(
+        self, run_spec: RunSpec, project_root: Path, frames_needed: int, cycle_frames: int,
+    ) -> _PreparedPlayback:
+        # Reuse the experiment renderer with a short, whole-cycle prefix.
+        # This display-only copy never enters acquisition, scoring, or export.
+        cycles = (frames_needed + cycle_frames - 1) // cycle_frames
+        count = cycles * run_spec.condition.oddball_every_n
+        sequence = run_spec.stimulus_sequence[:count]
+        display = run_spec.display.model_copy(update={
+            "total_frames": len(sequence) * run_spec.display.frames_per_stimulus,
+            "gray_levels": run_spec.display.gray_levels[:count],
+        })
+        sample = run_spec.model_copy(update={
+            "display": display,
+            "fixation": run_spec.fixation.model_copy(update={"show_cross": False}),
+            "stimulus_sequence": sequence,
+            "trigger_events": [],
+            "fixation_events": [],
+        })
+        return self._prepare_condition_playback(sample, project_root)
 
     def prepare_condition(
         self,

@@ -7,9 +7,18 @@ from types import SimpleNamespace
 
 import pytest
 from PIL import Image
-from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
-from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QWidget
+from PySide6.QtCore import QAbstractAnimation, QPoint, Qt, QTimer
+from PySide6.QtGui import QColor, QContextMenuEvent, QPalette
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QTreeView,
+    QWidget,
+)
 from tests.gui.helpers import (
     _assert_visible_children_within_parent,
     _ImmediateProgressTask,
@@ -20,7 +29,7 @@ from tests.gui.helpers import (
 from fpvs_studio.gui.components import image_resizer_stylesheet
 from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.design_system import resolve_studio_theme
-from fpvs_studio.gui.image_resizer_page import ImageResizerPage
+from fpvs_studio.gui.image_resizer_page import ImageResizerPage, _OutputFolderDialog
 
 
 @pytest.mark.parametrize("dark", [False, True])
@@ -201,6 +210,93 @@ def test_image_resizer_source_selection_suggests_output_folder(
     assert page._source_dir == source_dir
     assert page._output_dir == expected_output
     assert page.optimize_button.isEnabled()
+
+
+def test_output_picker_stages_typed_name_and_creates_folder_on_resize(
+    qtbot, tmp_path, monkeypatch,
+):
+    monkeypatch.setattr("fpvs_studio.gui.image_resizer_page.ProgressTask", _ImmediateProgressTask)
+    page = ImageResizerPage()
+    qtbot.addWidget(page)
+    page.show()
+    source = tmp_path / "Source images"
+    _write_image_directory(source)
+    page._set_source_dir(source)
+    original = page._output_dir
+    new_folder = tmp_path / "Participant-ready images"
+
+    def pick(dialog):
+        qtbot.addWidget(dialog)
+        dialog.show()
+        field = dialog.findChild(QLineEdit, "fileNameEdit")
+        field.setText(new_folder.name)
+        if cancel:
+            dialog.reject()
+        else:
+            box = dialog.findChild(QDialogButtonBox)
+            choose = next(
+                button for button in box.buttons()
+                if box.buttonRole(button) == QDialogButtonBox.ButtonRole.AcceptRole
+            )
+            assert choose.isEnabled()
+            qtbot.mouseClick(choose, Qt.MouseButton.LeftButton)
+        return dialog.result()
+
+    monkeypatch.setattr(_OutputFolderDialog, "exec", pick)
+    cancel = True
+    page.output_button.click()
+    assert page._output_dir == original and not new_folder.exists()
+
+    cancel = False
+    page.output_button.click()
+    assert page._output_dir == new_folder and not new_folder.exists()
+    assert page.optimize_button.isEnabled()
+
+    page.optimize_button.click()
+    assert list(new_folder.glob("*.png"))
+    assert page._successful_output_dir == new_folder
+
+
+def test_output_picker_right_click_creates_and_selects_folder(qtbot, tmp_path):
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = _OutputFolderDialog(parent, tmp_path / "Suggested")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    view = dialog.findChild(QTreeView, "treeView")
+    viewport = view.viewport()
+    point = viewport.rect().center()
+    new = tmp_path / "New Folder"
+
+    def create_from_menu():
+        menu = QApplication.activePopupWidget()
+        if isinstance(menu, QMenu):
+            action = next(
+                (action for action in menu.actions()
+                 if action.text().replace("&", "") == "New Folder"),
+                None,
+            )
+            if action is not None:
+                qtbot.mouseClick(
+                    menu, Qt.MouseButton.LeftButton, pos=menu.actionGeometry(action).center(),
+                )
+            else:
+                menu.close()
+
+    QTimer.singleShot(0, create_from_menu)
+    QApplication.sendEvent(viewport, QContextMenuEvent(
+        QContextMenuEvent.Reason.Mouse, point, viewport.mapToGlobal(point),
+    ))
+    qtbot.waitUntil(new.is_dir)
+    dialog.selectFile(new.name)
+    box = dialog.findChild(QDialogButtonBox)
+    choose = next(
+        button for button in box.buttons()
+        if box.buttonRole(button) == QDialogButtonBox.ButtonRole.AcceptRole
+    )
+    qtbot.mouseClick(choose, Qt.MouseButton.LeftButton)
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    assert Path(dialog.selectedFiles()[0]) == new
 
 
 @pytest.mark.parametrize("size", [(960, 640), (1120, 720)])

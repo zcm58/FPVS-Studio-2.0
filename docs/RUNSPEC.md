@@ -378,6 +378,9 @@ fixation task without consulting editable project models:
   line width. Missing values at the tutorial or cross level preserve the original
   single round and inherited style respectively. The compiler omits unused
   tutorial settings from the run. Practice uses a separate copy of the style.
+  Optional `use_condition_images` prepares a short display-only prefix for
+  fixation practice. Older projects and their compiled plans omit this option
+  and retain fixation-only behavior.
   Its controls never enter the frame, stimulus, fixation-event or marker schedule.
 - optional `peripheral` holds `layout` (`vertical_bars`, `horizontal_bars`, or
   `border`), `thickness_px`, `rule` (`both`, `single`, or `any`) and

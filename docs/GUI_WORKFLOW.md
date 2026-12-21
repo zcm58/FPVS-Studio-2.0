@@ -189,6 +189,12 @@ In **Setup > Project**, choose **Edit…** beside **Enable participant tutorial*
 Leave the introduction blank for standard instructions or enter up to
 600 characters. Studio always gives the configured response key.
 Choose 1–10 practice rounds, each requiring three correct attempts.
+Select **Use condition images during practice** to show a short sample of
+the starting FPVS image condition while the participant practices fixation.
+They see real base and oddball images at the condition’s pace. Each attempt
+shows at least one oddball cycle before the fixation cue. Practice sends no
+EEG markers. Conditions without a standard FPVS image stream use fixation
+practice alone.
 **Allow R to repeat practice** offers another round on the last
 results page. Space or the mapped Continue button starts the experiment.
 For a cross task, clear **Use experiment settings** under **Fixation cross** to change
@@ -1744,8 +1750,11 @@ The authoring window is organized around two user-facing modes:
     into a new folder. Lost shades cannot be recovered from a clipped copy.
   - automatically creates the displayed sibling folder named
     `<source-folder>-fpvs-optimized` on resize. Custom dimensions append
-    `-<width>x<height>`. An explicitly chosen destination takes precedence.
-    Existing files are skipped. Changing dimensions clears stale results.
+    `-<width>x<height>`. Under **Choose Output Folder**, navigate to the parent
+    and type a **Folder name**. Studio creates that folder when you click
+    **Resize Images**. You can also right-click the folder list and choose
+    **New Folder**, then select it. Existing output files are skipped.
+    Changing dimensions clears stale results.
   - explains why optimization is unavailable when required folders are missing or
     invalid
   - after a successful batch, exposes `Open Folder` and `Copy Folder Path`. A short

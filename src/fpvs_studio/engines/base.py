@@ -247,8 +247,9 @@ class PresentationEngine(ABC):
         *,
         target_delay_seconds: float,
         practice_cue: FixationCue | None = None,
+        project_root: Path | None = None,
     ) -> FixationTutorialAttemptResult:
-        """Return whether the practice key was pressed. Runtime applies the cue rule."""
+        """Render a practice attempt, optionally with images from a short condition sample."""
 
     def render_task_step(
         self,

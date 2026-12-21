@@ -330,7 +330,7 @@ The PsychoPy implementation:
   thanks screen after every condition has completed; transition headings always use
   generic `Condition X of Y` numbers while authored condition names stay in runtime
   artifacts
-- runs fixation-only participant tutorial attempts when runtime asks for practice
+- runs participant tutorial attempts, with optional FPVS condition images behind fixation
 - shows a dedicated manual inter-block break screen between non-final blocks
 - renders runtime-resolved modular instruction, study, image/text choice-grid,
   questionnaire, raw-key, and fixed-duration feedback screens outside FPVS timing
@@ -1271,6 +1271,11 @@ Scoring semantics for the fixation accuracy task:
   one round. Configured rounds and optional R repeats reset hits, misses and
   reaction times per round. A researcher override exits the whole tutorial.
   The configured response key, window and accessibility override still apply
+- opt-in image practice uses whole cycles from the starting eligible image
+  condition. The display uses its compiled image onset, blank or contrast
+  frames, transforms and background. The first oddball cycle finishes before
+  the practice cue. The practice renderer sends no markers or trial rows, and
+  the run that follows retains its original schedule
 - each tutorial round requires three correct attempts. Bar practice checks one
   simultaneous and two single changes. Correctly withholding counts toward
   practice completion. Only target presses contribute to practice reaction time.

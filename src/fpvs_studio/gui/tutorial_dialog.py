@@ -89,6 +89,14 @@ class TutorialDialog(QDialog):
         practice.addStretch()
         practice.addWidget(self.repeat)
         root.addLayout(practice)
+        self.practice_images = QCheckBox("Use condition images during practice", self)
+        self.practice_images.setObjectName("tutorial_use_condition_images")
+        self.practice_images.setChecked(draft.use_condition_images)
+        self.practice_images.setToolTip(
+            "Shows the starting condition’s base and oddball images before the experiment. "
+            "Available for standard FPVS image conditions."
+        )
+        root.addWidget(self.practice_images)
         cross = QHBoxLayout()
         heading = QLabel(fixation_name(fixation), self)
         mark_text_role(heading, "sectionTitle")
@@ -235,6 +243,7 @@ class TutorialDialog(QDialog):
             draft = TutorialSettings(
                 instructions=text, rounds=self.rounds.value(),
                 allow_repeat=self.repeat.isChecked(), cross=cross,
+                use_condition_images=self.practice_images.isChecked(),
             )
             self.document.update_fixation_settings(
                 tutorial=None if draft == TutorialSettings() else draft,
