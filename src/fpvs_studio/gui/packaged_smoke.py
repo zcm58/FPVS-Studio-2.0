@@ -320,15 +320,25 @@ def _wait_for_positive_scroll_value(read_value: Callable[[], int]) -> bool:
 
 def _settings_layout_report(app: Any, settings: Any, smoke_root: Path) -> dict[str, Any]:
     """Exercise compiled Settings pages and native wheel scrolling with isolated data."""
-    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRectF, Qt
     from PySide6.QtGui import QWheelEvent
     from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel
 
     categories = [
-        "General", "Recording", "Appearance", "Workspace", "Advanced", "Diagnostics",
-        "Experimental", "Account",
+        "General", "Recording", "Appearance", "Workspace",
         *(["Gamepad & Input"] if sys.platform == "win32" else []),
+        "Diagnostics", "Advanced", "Experimental", "Account",
     ]
+
+    def select_category(index: int) -> None:
+        settings.navigation.setCurrentRow(index)
+        # Capture a settled selection even when the smoke runner visits every
+        # page faster than the sidebar transition.
+        marker = settings.navigation._indicator_animation
+        if marker.state() == QAbstractAnimation.State.Running:
+            marker.setCurrentTime(marker.duration())
+        app.processEvents()
+
     actual_categories = [settings.navigation.item(index).text()
                          for index in range(settings.navigation.count())]
     screenshots = smoke_root / "settings-layout"
@@ -347,13 +357,16 @@ def _settings_layout_report(app: Any, settings: Any, smoke_root: Path) -> dict[s
             for size in ((860, 560), (1000, 680)):
                 settings.resize(*size)
                 for index, category in enumerate(actual_categories):
-                    settings.navigation.setCurrentRow(index)
-                    app.processEvents()
+                    select_category(index)
+                    row = settings.navigation.visualItemRect(settings.navigation.currentItem())
                     page = settings.pages.currentWidget()
                     checks = {
                         "size_matches": settings.size().toTuple() == size,
                         "selected_page_matches": settings.pages.currentIndex() == index,
                         "heading_matches": settings.page_title.text() == category,
+                        "marker_aligned": QRectF(row).contains(
+                            settings.navigation._indicator_rect(),
+                        ),
                         "page_visible": page.isVisible(),
                         "no_horizontal_scroll": page.horizontalScrollBar().maximum() == 0,
                     }
@@ -367,7 +380,7 @@ def _settings_layout_report(app: Any, settings: Any, smoke_root: Path) -> dict[s
                     })
 
             settings.resize(860, 560)
-            settings.navigation.setCurrentRow(categories.index("General"))
+            select_category(categories.index("General"))
             long_note.show()
             app.processEvents()
             page = settings.pages.currentWidget()
@@ -407,8 +420,8 @@ def _settings_layout_report(app: Any, settings: Any, smoke_root: Path) -> dict[s
                     for widget in fixed_widgets
                 ),
             }
-            settings.navigation.setCurrentRow(categories.index("Diagnostics"))
-            settings.navigation.setCurrentRow(categories.index("General"))
+            select_category(categories.index("Diagnostics"))
+            select_category(categories.index("General"))
             app.processEvents()
             checks["scroll_position_retained"] = scrollbar.value() == scrollbar.maximum()
             screenshot = screenshots / f"{theme}-general-scrolled-860x560.png"

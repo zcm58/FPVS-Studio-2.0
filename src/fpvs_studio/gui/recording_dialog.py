@@ -73,7 +73,9 @@ RECORDING_HARDWARE_CHOICES = (
 )
 
 
-def _add_trigger_support(form: QFormLayout, device: QComboBox) -> QLabel:
+def _add_trigger_support(
+    form: QFormLayout, device: QComboBox, *, compact: bool = False,
+) -> QLabel:
     status = QLabel(device.parentWidget())
     status.setWordWrap(True)
     mark_text_role(status, "supporting")
@@ -86,9 +88,12 @@ def _add_trigger_support(form: QFormLayout, device: QComboBox) -> QLabel:
             "serial", "biosemi_active_three", "brainproducts_triggerbox",
             "brainproducts_parallel", "unicorn_udp",
         ):
-            text = "Verified Trigger Support"
+            text = "Verified" if compact else "Verified Trigger Support"
         elif backend in ("egi_din", "ant_mylab_ttl"):
-            text = "Software Verified; Hardware Verification Pending"
+            text = (
+                "Software verified. Hardware verification pending."
+                if compact else "Software Verified; Hardware Verification Pending"
+            )
         else:
             text = ""
         status.setText(text)
@@ -438,7 +443,9 @@ class RecordingSetupEditor(QWidget):
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
         form.setSpacing(10)
         form.addRow("Recording device", self.backend_combo)
-        self.trigger_support_label = _add_trigger_support(form, self.backend_combo)
+        self.trigger_support_label = _add_trigger_support(
+            form, self.backend_combo, compact=self._in_settings,
+        )
         form.addRow("Electrode montage", self.montage_combo)
         self.unicorn_port_label = QLabel("Unicorn UDP port", self)
         form.addRow(self.unicorn_port_label, self.port_edit)
@@ -860,6 +867,10 @@ class RecordingSetupEditor(QWidget):
         self.backend_combo.setToolTip("" if known else f"Unknown recording device: {selected}")
         if unicorn:
             guidance = (
+                "Before launch, start Unicorn Recorder with real electrodes, raw BDF or BDF+ "
+                "logging and matching UDP input. Studio checks that recording is active. "
+                f"{UNICORN_VALIDATION_NOTE} Test and Pilot modes never send markers."
+                if self._in_settings else
                 "Launch checks that Unicorn Recorder is open and recording before the "
                 "experiment starts. Start recording in Recorder first.\n\n"
                 "Select real electrodes and raw BDF or BDF+ logging in Recorder, with "

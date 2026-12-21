@@ -23,11 +23,12 @@ from fpvs_studio.runtime.gamepad import (
     button_name,
     is_xinput,
     load_continue,
+    load_responses,
     optional_mapping,
 )
 
 
-def assigned_buttons(device: Gamepad) -> dict[str, int]:
+def assigned_buttons(device: Gamepad, *, detection: bool = True) -> dict[str, int]:
     """Only assignments on this exact device. The launch gate validates separately."""
     assigned: dict[str, int] = {}
     try:
@@ -36,6 +37,17 @@ def assigned_buttons(device: Gamepad) -> dict[str, int]:
             assigned["Continue"] = nav.button
     except (ControllerError, OSError):
         pass
+    if not detection:
+        try:
+            responses = load_responses()
+            if responses and (responses.slot, responses.device) == (device.slot, device.identity):
+                if responses.fixation:
+                    assigned["Fixation"] = responses.fixation
+                for key, number in responses.tasks.items():
+                    assigned[f"Key {key.upper()}"] = number
+        except (ControllerError, OSError):
+            pass
+        return assigned
     try:
         pair = optional_mapping()
         if pair and (pair.slot, pair.device) == (device.slot, device.identity):
@@ -545,7 +557,7 @@ class ControllerMap(QWidget):
                 "Button numbers vary by driver."
             )
 
-    def attach(self, device: Gamepad | None) -> None:
+    def attach(self, device: Gamepad | None, *, detection: bool = True) -> None:
         self.device = device
         self.clear_press()
         self.face.expected = None
@@ -565,7 +577,7 @@ class ControllerMap(QWidget):
         self.layout_choice.setMinimumWidth(max(metrics.horizontalAdvance(s) for s in choices) + 44)
         self.layout_choice.setVisible(len(choices) > 1)
         self._orient(device, model)
-        self.bind(assigned_buttons(device))
+        self.bind(assigned_buttons(device, detection=detection))
 
     def bind(self, assignments: dict[str, int], expected: int | None = None) -> None:
         self.assignments = dict(assignments)

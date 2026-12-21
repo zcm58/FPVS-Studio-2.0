@@ -1459,7 +1459,7 @@ def test_settings_dialog_sophia_mode_checkbox_triggers_callback(
     ticker_checkbox = dialog.findChild(QCheckBox, "sophia_mode_ticker_checkbox")
     assert checkbox is not None
     assert ticker_checkbox is not None
-    assert checkbox.text() == "Enable Recording Reminder"
+    assert checkbox.text() == "Require recording confirmation before launch"
     assert checkbox.toolTip() == "Start EEG recording, then type “Confirmed” to continue."
     assert checkbox.isChecked() is True
     assert ticker_checkbox.isEnabled() is True
@@ -1490,7 +1490,7 @@ def test_settings_dialog_sophia_mode_ticker_checkbox_triggers_callback(
 
     checkbox = dialog.findChild(QCheckBox, "sophia_mode_ticker_checkbox")
     assert checkbox is not None
-    assert checkbox.text() == "Show recording reminder ticker on Home"
+    assert checkbox.text() == "Show the reminder on Home"
     assert "Hiding the ticker keeps the recording reminder at launch" in checkbox.toolTip()
     assert checkbox.isChecked() is True
 
@@ -1535,7 +1535,7 @@ def test_settings_dialog_experiment_test_mode_is_explicit_and_fits(
 
     checkbox = dialog.findChild(QCheckBox, "experiment_test_mode_checkbox")
     assert checkbox is not None
-    assert checkbox.text() == "Enable experiment test mode"
+    assert checkbox.text() == "Experiment test mode"
     assert "Resets when Studio closes" in checkbox.toolTip()
     assert "logs triggers without sending them" in checkbox.toolTip()
     refresh_policy = (

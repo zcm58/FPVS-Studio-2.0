@@ -198,9 +198,9 @@ def test_settings_categories_fit_minimum_and_default_sizes(
     QApplication.processEvents()
 
     assert [dialog.navigation.item(index).text() for index in range(dialog.navigation.count())] == [
-        "General", "Recording", "Appearance", "Workspace", "Advanced", "Diagnostics",
-        "Experimental", "Account",
+        "General", "Recording", "Appearance", "Workspace",
         *(["Gamepad & Input"] if sys.platform == "win32" else []),
+        "Diagnostics", "Advanced", "Experimental", "Account",
     ]
     assert dialog.navigation.currentRow() == dialog.pages.currentIndex() == 0
     assert dialog.page_title.text() == "General"
@@ -250,14 +250,23 @@ def test_settings_categories_fit_minimum_and_default_sizes(
         for label in page.findChildren(QLabel):
             if label.isVisible() and label.property("studioTextRole") == "subsectionTitle":
                 assert label.font().pixelSize() < titles[0].font().pixelSize()
+        if category == "General":
+            reminder = dialog.sophia_mode_checkbox
+            ticker = dialog.sophia_mode_ticker_checkbox
+            offset = ticker.mapTo(page, QPoint()).x() - reminder.mapTo(page, QPoint()).x()
+            assert 16 <= offset <= 32
         if category == "Workspace":
-            assert [label.text() for label in titles] == ["FPVS Studio Root Folder"]
+            assert [label.text() for label in titles] == ["Studio root folder"]
             assert dialog.root_folder_value.isVisible()
             assert dialog.library_button.isVisible() is library
             assert dialog.library_button.text() == "Manage Library Access…"
             assert page.findChild(QPushButton, "manage_condition_templates_button") is None
         if category == "Diagnostics":
             assert dialog.crash_reports_checkbox.isVisible()
+            assert not dialog.report_disclosure.isChecked()
+            dialog.report_disclosure.click()
+            QApplication.processEvents()
+            _assert_visible_settings_text_fits(dialog)
             assert page.findChild(QLabel, "automatic_crash_reports_details").isVisible()
         title_left_edges = {label.mapTo(page, label.rect().topLeft()).x() for label in titles}
         assert len(title_left_edges) <= 1, category
@@ -467,6 +476,137 @@ def test_settings_navigation_supports_mouse_keyboard_and_keeps_saved_choices(qtb
     assert not dialog.isVisible()
     assert export_changes == [True]
     assert theme_changes == ["dark"]
+
+
+def test_settings_tab_order_keeps_close_after_controls_and_reloaded_editor(qtbot, tmp_path):
+    dialog = AppSettingsDialog(
+        fpvs_root_dir=tmp_path,
+        on_show_root_folder_setup=lambda _: None,
+        on_show_library=lambda: None,
+        on_automatic_crash_reports_changed=lambda _: None,
+        on_recording_configuration_changed=lambda _: None,
+        default_recording_configuration={"recording_backend": "unicorn_udp"},
+        on_use_default_recording_configuration=lambda: None,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+
+    def sequence(name, controls):
+        select_settings_category(dialog, name)
+        dialog.navigation.setFocus()
+        for control in controls:
+            qtbot.keyClick(dialog.focusWidget(), Qt.Key.Key_Tab)
+            assert dialog.focusWidget() is control
+
+    sequence("Workspace", [
+        dialog.root_folder_setup_button, dialog.library_button, dialog._close_button,
+    ])
+    sequence("Diagnostics", [
+        dialog.crash_reports_checkbox, dialog.report_disclosure, dialog._close_button,
+    ])
+    select_settings_category(dialog, "Recording")
+    dialog.use_default_recording_button.click()
+    editor = dialog.recording_editor
+    sequence("Recording", [editor.backend_combo, editor.port_edit, dialog.apply_recording_button])
+    sequence("Workspace", [
+        dialog.root_folder_setup_button, dialog.library_button, dialog._close_button,
+    ])
+
+
+def test_account_stays_at_bottom_with_one_keyboard_list(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "fpvs_studio.gui.settings_dialog.widget_animation_duration", lambda _widget, _limit: 0,
+    )
+    dialog = AppSettingsDialog(fpvs_root_dir=tmp_path, initial_category="Experimental")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    nav = dialog.navigation
+    nav.setFocus()
+    account = nav.item(nav.count() - 1)
+    experimental = nav.item(nav.count() - 2)
+    assert account.textAlignment() == Qt.AlignmentFlag.AlignCenter
+    assert dialog.version_value.alignment() & Qt.AlignmentFlag.AlignHCenter
+    for size in ((860, 560), (1000, 680), (860, 560)):
+        dialog.resize(*size)
+        qtbot.waitUntil(
+            lambda: nav.visualItemRect(account).bottom() == nav.viewport().rect().bottom(),
+        )
+        rect = nav.visualItemRect(account)
+        previous = nav.visualItemRect(experimental)
+        assert rect.height() == previous.height()
+        assert rect.top() - previous.bottom() >= 16
+        assert nav.verticalScrollBar().maximum() == 0
+        gap = QPoint(rect.center().x(), rect.top() - 8)
+        assert nav.itemAt(gap) is None
+        qtbot.mouseClick(nav.viewport(), Qt.MouseButton.LeftButton, pos=gap)
+        assert nav.currentItem() is experimental
+        qtbot.keyClick(nav, Qt.Key.Key_Down)
+        assert nav.currentItem() is account
+        assert dialog.page_title.text() == "Account"
+        _assert_category_indicator_aligned(dialog)
+        qtbot.keyClick(nav, Qt.Key.Key_Up)
+        assert nav.currentItem() is experimental
+        qtbot.mouseClick(nav.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+        assert dialog.page_title.text() == "Account"
+        qtbot.keyClick(nav, Qt.Key.Key_Up)
+
+
+def test_report_disclosure_reverses_and_honors_motion_preferences(
+    qtbot, tmp_path, monkeypatch, qapp,
+):
+    monkeypatch.setattr("fpvs_studio.gui.components._system_motion_enabled", lambda: True)
+    previous = qapp.property("studioReduceMotion")
+    apply_studio_reduce_motion(qapp, False)
+    changes = []
+    dialog = AppSettingsDialog(
+        fpvs_root_dir=tmp_path, initial_category="Diagnostics",
+        on_automatic_crash_reports_changed=changes.append,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    QApplication.processEvents()
+    button = dialog.report_disclosure
+    animation = button._animation
+    fixed = [dialog.crash_reports_checkbox, button, dialog._close_button]
+    geometry = [control.geometry() for control in fixed]
+    try:
+        button.setFocus()
+        button.click()
+        assert animation.state() == QAbstractAnimation.State.Running
+        assert 0 < animation.duration() <= 160
+        animation.pause()
+        animation.setCurrentTime(animation.duration() // 4)
+        opacity = button._fade.opacity()
+        assert 0 < opacity < 1
+        button.click()
+        assert animation.startValue() == pytest.approx(opacity)
+        assert button._fade.opacity() == pytest.approx(opacity)
+        apply_studio_reduce_motion(qapp, True)
+        assert animation.state() == QAbstractAnimation.State.Stopped
+        assert not button._details.isVisible()
+        button.click()
+        QApplication.processEvents()
+        assert animation.state() == QAbstractAnimation.State.Stopped
+        assert button._details.isVisible() and button._fade.opacity() == 1
+        assert dialog.focusWidget() is button
+        assert [control.geometry() for control in fixed] == geometry
+        for _ in range(2):
+            button.click()
+            QApplication.processEvents()
+            assert [control.geometry() for control in fixed] == geometry
+        apply_studio_reduce_motion(qapp, False)
+        button.click()
+        select_settings_category(dialog, "General")
+        assert animation.state() == QAbstractAnimation.State.Stopped
+        select_settings_category(dialog, "Diagnostics")
+        assert not button.isChecked() and not button._details.isVisible()
+        monkeypatch.setattr("fpvs_studio.gui.components._system_motion_enabled", lambda: False)
+        button.click()
+        assert animation.state() == QAbstractAnimation.State.Stopped
+        assert button._details.isVisible()
+        assert not changes
+    finally:
+        qapp.setProperty("studioReduceMotion", previous)
 
 
 def test_settings_category_indicator_can_reverse_and_stops_on_close(

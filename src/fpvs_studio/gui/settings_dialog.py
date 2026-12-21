@@ -9,6 +9,10 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QEasingCurve,
+    QModelIndex,
+    QPersistentModelIndex,
+    QPoint,
+    QRect,
     QRectF,
     QSignalBlocker,
     QSize,
@@ -24,15 +28,19 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFrame,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListView,
     QListWidget,
     QPushButton,
     QScrollArea,
     QSizePolicy,
     QStackedWidget,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QVBoxLayout,
     QWidget,
 )
@@ -52,7 +60,6 @@ from fpvs_studio.gui.components import (
     widget_animation_duration,
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
-from fpvs_studio.gui.gamepad_dialog import GamepadDialog
 from fpvs_studio.gui.gamepad_panel import GamepadPanel
 from fpvs_studio.gui.recording_companion_dialog import ExperimentalRecordingCheckbox
 from fpvs_studio.gui.recording_dialog import (
@@ -67,7 +74,7 @@ from fpvs_studio.recording_companion import recorder_family
 
 _LOGGER = logging.getLogger(__name__)
 _RECORDING_ACTION_HEIGHT = 36
-_TRIGGERBOX_DETECT_HEIGHT = 32
+_PORT_ACTION_HEIGHT = 32
 
 
 def _section_title(text: str, parent: QWidget, *, subsection: bool = False) -> QLabel:
@@ -100,6 +107,75 @@ def _account_action_row(
     return row
 
 
+class _ReportDisclosure(QPushButton):
+    """Reveal the report inventory in place, keeping consent and focus stationary."""
+
+    def __init__(self, details: QWidget, parent: QWidget) -> None:
+        super().__init__("Show report details", parent)
+        self.setCheckable(True)
+        self.setAutoDefault(False)
+        # Reserve room for both captions including the keyboard focus outline.
+        self.setMinimumWidth(160)
+        mark_secondary_action(self)
+        mark_compact_action(self)
+        self._details = details
+        details.hide()
+        self._fade = QGraphicsOpacityEffect(details)
+        self._fade.setOpacity(0.0)
+        details.setGraphicsEffect(self._fade)
+        self._animation = QVariantAnimation(self)
+        self._animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._animation.valueChanged.connect(self._fade.setOpacity)
+        self._animation.finished.connect(self._settle)
+        self.toggled.connect(self._reveal)
+
+    def _reveal(self, expanded: bool) -> None:
+        self._animation.stop()
+        self.setText("Hide report details" if expanded else "Show report details")
+        duration = widget_animation_duration(self, 160) if self.isVisible() else 0
+        if not duration or self._fade.opacity() == float(expanded):
+            self._settle()
+            return
+        self._details.show()
+        self._animation.setDuration(duration)
+        self._animation.setStartValue(self._fade.opacity())
+        self._animation.setEndValue(float(expanded))
+        self._animation.start()
+
+    def _settle(self) -> None:
+        self._animation.stop()
+        self._fade.setOpacity(float(self.isChecked()))
+        self._details.setVisible(self.isChecked())
+
+    def hideEvent(self, event: QHideEvent) -> None:  # noqa: N802
+        self._settle()
+        super().hideEvent(event)
+
+
+class _AccountDelegate(QStyledItemDelegate):
+    """Give the last item the spare space without adding a keyboard stop."""
+
+    def __init__(self, view: QListWidget) -> None:
+        super().__init__(view)
+        self._view = view
+
+    def sizeHint(  # noqa: N802
+        self, option: QStyleOptionViewItem, index: QModelIndex | QPersistentModelIndex,
+    ) -> QSize:
+        size = super().sizeHint(option, index)
+        remaining = self._view.viewport().height() - index.row() * size.height()
+        size.setHeight(max(size.height() + 16, remaining))
+        return size
+
+    def paint(  # noqa: N802
+        self, painter: QPainter, option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+    ) -> None:
+        row = QStyleOptionViewItem(option)
+        row.rect = self._view.visualRect(index)
+        super().paint(painter, row, index)
+
+
 class _SettingsNavigation(QListWidget):
     """Animate the category marker while Qt handles selection and keyboard focus."""
 
@@ -110,11 +186,22 @@ class _SettingsNavigation(QListWidget):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
+        self.setResizeMode(QListView.ResizeMode.Adjust)
         self._indicator_row = -1.0
         self._indicator_animation = QVariantAnimation(self)
         self._indicator_animation.setEasingCurve(QEasingCurve.Type.OutExpo)
         self._indicator_animation.valueChanged.connect(self._set_indicator_row)
         self.currentRowChanged.connect(self._animate_indicator)
+
+    def visualRect(self, index: QModelIndex | QPersistentModelIndex) -> QRect:  # noqa: N802
+        rect = super().visualRect(index)
+        if index.isValid() and index.row() == self.count() - 1 and self.count() > 1:
+            rect.setTop(rect.bottom() + 1 - self.sizeHintForRow(0))
+        return rect
+
+    def indexAt(self, point: QPoint) -> QModelIndex:  # noqa: N802
+        index = super().indexAt(point)
+        return index if self.visualRect(index).contains(point) else QModelIndex()
 
     def _animate_indicator(self, index: int) -> None:
         start, target = self._indicator_row, float(index)
@@ -161,6 +248,10 @@ class _SettingsNavigation(QListWidget):
         theme = resolve_studio_theme(self.window().palette())
         radius = self._INDICATOR_WIDTH / 2
         with QPainter(self.viewport()) as painter:
+            account = self.visualItemRect(self.item(self.count() - 1))
+            painter.fillRect(
+                account.left(), account.top() - 9, account.width(), 1, QColor(theme.border),
+            )
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(theme.primary))
@@ -365,7 +456,7 @@ class AppSettingsDialog(QDialog):
         self.theme_status.hide()
         appearance_layout.addWidget(self.theme_status)
         appearance_layout.addSpacing(12)
-        appearance_layout.addWidget(_section_title("Motion", appearance))
+        appearance_layout.addWidget(_section_title("Accessibility", appearance))
         self.reduce_motion_checkbox = QCheckBox("Reduce motion", appearance)
         self.reduce_motion_checkbox.setObjectName("settings_reduce_motion")
         self.reduce_motion_checkbox.setChecked(reduce_motion)
@@ -374,7 +465,7 @@ class AppSettingsDialog(QDialog):
         appearance_layout.addWidget(self.reduce_motion_checkbox)
         motion_help = "Turn off interface animations throughout Studio."
         self.reduce_motion_checkbox.setAccessibleDescription(motion_help)
-        appearance_layout.addWidget(_supporting_text(motion_help, appearance))
+        self.reduce_motion_checkbox.setToolTip(motion_help)
         self.motion_status = _supporting_text("", appearance)
         self.motion_status.setObjectName("settings_motion_status")
         mark_error_text(self.motion_status)
@@ -387,20 +478,19 @@ class AppSettingsDialog(QDialog):
         workspace_layout = QVBoxLayout(workspace)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
         workspace_layout.setSpacing(8)
+        workspace_layout.addWidget(_section_title("Studio root folder", workspace))
+        self.root_folder_value = PathValueLabel(workspace)
+        self.root_folder_value.setObjectName("settings_root_folder_value")
+        self._set_workspace_root(fpvs_root_dir)
+        workspace_layout.addWidget(self.root_folder_value)
+        workspace_layout.addSpacing(4)
         root_row = QHBoxLayout()
-        root_row.addWidget(_section_title("FPVS Studio Root Folder", workspace))
-        root_row.addStretch(1)
-        self.root_folder_setup_button = QPushButton("Root Folder Setup...", workspace)
+        self.root_folder_setup_button = QPushButton("Change folder…", workspace)
         self.root_folder_setup_button.setObjectName("root_folder_setup_button")
         mark_secondary_action(self.root_folder_setup_button)
         self.root_folder_setup_button.setEnabled(self._on_show_root_folder_setup is not None)
         self.root_folder_setup_button.clicked.connect(self._show_root_folder_setup)
         root_row.addWidget(self.root_folder_setup_button)
-        workspace_layout.addLayout(root_row)
-        self.root_folder_value = PathValueLabel(workspace)
-        self.root_folder_value.setObjectName("settings_root_folder_value")
-        self._set_workspace_root(fpvs_root_dir)
-        workspace_layout.addWidget(self.root_folder_value)
 
         self.library_button = QPushButton("Manage Library Access…", workspace)
         self.library_button.setObjectName("settings_experiment_library")
@@ -408,25 +498,25 @@ class AppSettingsDialog(QDialog):
         mark_secondary_action(self.library_button)
         self.library_button.setVisible(on_show_library is not None)
         self.library_button.clicked.connect(self._show_library)
-        workspace_layout.addWidget(self.library_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        root_row.addWidget(self.library_button)
+        root_row.addStretch(1)
+        workspace_layout.addLayout(root_row)
+
         participant = QWidget(self)
         participant.setObjectName("settings_participant_section")
         participant.setProperty("settingsSection", "true")
         participant_layout = QVBoxLayout(participant)
         participant_layout.setContentsMargins(0, 0, 0, 0)
         participant_layout.setSpacing(8)
-        participant_layout.addWidget(_section_title("Participant runs", participant))
-        participant_layout.addWidget(_section_title("Run exports", participant, subsection=True))
+        participant_layout.addWidget(_section_title("Run exports", participant))
         self.detailed_run_exports_checkbox = run_export_checkbox(
             self, detailed_run_exports_enabled, on_detailed_run_exports_changed,
         )
         participant_layout.addWidget(self.detailed_run_exports_checkbox)
-        participant_layout.addSpacing(4)
-        participant_layout.addWidget(
-            _section_title("Recording reminders", participant, subsection=True),
-        )
+        participant_layout.addSpacing(12)
+        participant_layout.addWidget(_section_title("Recording reminders", participant))
         self.sophia_mode_checkbox = QCheckBox(
-            "Enable Recording Reminder",
+            "Require recording confirmation before launch",
             self,
         )
         self.sophia_mode_checkbox.setObjectName("sophia_mode_checkbox")
@@ -442,7 +532,7 @@ class AppSettingsDialog(QDialog):
         self.biosemi_recording_confirmation_checkbox = self.sophia_mode_checkbox
         participant_layout.addWidget(self.sophia_mode_checkbox)
         self.sophia_mode_ticker_checkbox = QCheckBox(
-            "Show recording reminder ticker on Home",
+            "Show the reminder on Home",
             self,
         )
         self.sophia_mode_ticker_checkbox.setObjectName("sophia_mode_ticker_checkbox")
@@ -456,13 +546,11 @@ class AppSettingsDialog(QDialog):
         self.sophia_mode_ticker_checkbox.toggled.connect(
             self._set_sophia_mode_ticker_enabled
         )
-        participant_layout.addWidget(self.sophia_mode_ticker_checkbox)
-        if sys.platform == "win32":
-            self.continue_setup = QPushButton("Set Continue button…", participant)
-            mark_secondary_action(self.continue_setup)
-            self.continue_setup.clicked.connect(self._edit_continue)
-            participant_layout.addWidget(self.continue_setup, alignment=Qt.AlignmentFlag.AlignLeft)
-            self._refresh_continue()
+        ticker_row = QHBoxLayout()
+        ticker_row.setContentsMargins(24, 0, 0, 0)
+        ticker_row.addWidget(self.sophia_mode_ticker_checkbox)
+        ticker_row.addStretch(1)
+        participant_layout.addLayout(ticker_row)
 
         self.experiment_test_mode_checkbox: QCheckBox | None = None
         self.attentional_blink_pilot_mode_checkbox: QCheckBox | None = None
@@ -474,9 +562,9 @@ class AppSettingsDialog(QDialog):
             developer_layout = QVBoxLayout(developer)
             developer_layout.setContentsMargins(0, 0, 0, 0)
             developer_layout.setSpacing(8)
-            developer_layout.addWidget(_section_title("Local experiment testing", developer))
+            developer_layout.addWidget(_section_title("Local testing", developer))
             self.experiment_test_mode_checkbox = QCheckBox(
-                "Enable experiment test mode",
+                "Experiment test mode",
                 self,
             )
             self.experiment_test_mode_checkbox.setObjectName("experiment_test_mode_checkbox")
@@ -498,7 +586,7 @@ class AppSettingsDialog(QDialog):
             developer_layout.addWidget(self.experiment_test_mode_checkbox)
             if attentional_blink_pilot_mode_available:
                 self.attentional_blink_pilot_mode_checkbox = QCheckBox(
-                    "Enable Pilot Study Mode (Attentional Blink)", self,
+                    "Pilot mode for Attentional Blink", self,
                 )
                 pilot = self.attentional_blink_pilot_mode_checkbox
                 pilot.setObjectName("attentional_blink_pilot_mode_checkbox")
@@ -511,24 +599,18 @@ class AppSettingsDialog(QDialog):
                 pilot.toggled.connect(self._set_attentional_blink_pilot_mode_enabled)
                 developer_layout.addWidget(pilot)
                 pilot_help = QLabel(
-                    "Pilot runs collect demographics and T1/T2 accuracy without EEG hardware. "
-                    "For this study, Pilot Mode takes precedence over Test Mode.", developer,
+                    "Pilot mode overrides test mode and saves demographics and task accuracy "
+                    "without EEG.", developer,
                 )
                 pilot_help.setWordWrap(True)
                 pilot_help.setProperty("dialogHelp", "true")
                 developer_layout.addWidget(pilot_help)
 
-        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
-        self.button_box.setObjectName("settings_button_box")
-        self._close_button = self.button_box.button(QDialogButtonBox.StandardButton.Close)
-        self._close_maximum_height = self._close_button.maximumHeight()
-        mark_secondary_action(self._close_button)
-        self.button_box.rejected.connect(self.reject)
-
         self.version_value = QLabel(f"FPVS Studio version {__version__}", sidebar)
         self.version_value.setObjectName("app_version_value")
         self.version_value.setProperty("dialogHelp", "true")
         self.version_value.setWordWrap(True)
+        self.version_value.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
         general = QWidget(self)
         general.setObjectName("settings_general_page")
@@ -546,7 +628,7 @@ class AppSettingsDialog(QDialog):
         recording_layout.setSpacing(20)
         saved_recording = QVBoxLayout()
         saved_recording.setSpacing(6)
-        saved_recording.addWidget(_section_title("Saved recording settings", recording))
+        saved_recording.addWidget(_section_title("Saved setup", recording))
         self.recording_summary = QLabel(recording)
         self.recording_summary.setObjectName("settings_recording_summary")
         self.recording_summary.setWordWrap(True)
@@ -562,7 +644,7 @@ class AppSettingsDialog(QDialog):
         self._recording_editor_layout = QVBoxLayout(self._recording_editor_host)
         self._recording_editor_layout.setContentsMargins(0, 0, 0, 0)
         self._recording_editor_layout.setSpacing(8)
-        self._recording_editor_layout.addWidget(_section_title("Device setup", recording))
+        self._recording_editor_layout.addWidget(_section_title("Hardware", recording))
         self.recording_editor = self._create_recording_editor()
         self._recording_editor_layout.addWidget(self.recording_editor)
         recording_layout.addWidget(self._recording_editor_host)
@@ -614,30 +696,46 @@ class AppSettingsDialog(QDialog):
         experimental = QWidget(self)
         experimental.setObjectName("settings_experimental_page")
         companion_layout = QVBoxLayout(experimental)
+        companion_layout.setContentsMargins(0, 0, 0, 0)
+        companion_layout.setSpacing(8)
         companion_layout.addWidget(
             _section_title("BioSemi ActiveTwo Recording Companion", experimental)
         )
         companion_enabled = ExperimentalRecordingCheckbox(experimental)
+        companion_enabled.setText("Verify recording before launch")
         companion_enabled.setObjectName("recording_companion_enabled")
         companion_enabled.setChecked(companion_settings[0])
         companion_layout.addWidget(companion_enabled)
-        address = QLineEdit(companion_settings[1], experimental)
-        key = QLineEdit(companion_settings[2], experimental)
+        requirement = _supporting_text(
+            "Select BioSemi ActiveTwo in Recording to use this feature.", experimental,
+        )
+        companion_layout.addWidget(requirement)
+        connection = QWidget(experimental)
+        connection_layout = QVBoxLayout(connection)
+        connection_layout.setContentsMargins(0, 8, 0, 0)
+        connection_layout.setSpacing(8)
+        companion_layout.addWidget(connection)
+
+        def show_connection(enabled: bool) -> None:
+            connection.setEnabled(enabled)
+            connection.setVisible(enabled)
+
+        companion_enabled.toggled.connect(show_connection)
+        address = QLineEdit(companion_settings[1], connection)
+        key = QLineEdit(companion_settings[2], connection)
         address.setObjectName("recording_companion_address")
         key.setObjectName("recording_companion_key")
         key.setEchoMode(QLineEdit.EchoMode.Password)
         for label, field in (("Shared folder or recording PC IPv4 address", address),
                              ("Pairing key", key)):
-            caption = QLabel(label, experimental)
+            caption = QLabel(label, connection)
             caption.setBuddy(field)
-            companion_layout.addWidget(caption)
-            companion_layout.addWidget(field)
-            field.setEnabled(companion_enabled.isChecked())
-            companion_enabled.toggled.connect(field.setEnabled)
+            connection_layout.addWidget(caption)
+            connection_layout.addWidget(field)
 
         def save_companion() -> None:
             nonlocal companion_settings
-            if not experimental.isEnabled():
+            if not companion_enabled.isEnabled():
                 return
             values = companion_enabled.isChecked(), address.text().strip(), key.text().strip()
             if values != companion_settings and on_companion_changed is not None:
@@ -647,12 +745,11 @@ class AppSettingsDialog(QDialog):
         def refresh_companion() -> None:
             backend = self._recording_configuration.get("recording_backend")
             supported = recorder_family(backend) is not None
-            experimental.setEnabled(supported)
-            experimental.setToolTip("" if supported else "Available only for BioSemi ActiveTwo.")
+            companion_enabled.setEnabled(supported)
+            requirement.setVisible(not supported)
             with QSignalBlocker(companion_enabled):
                 companion_enabled.setChecked(supported and companion_settings[0])
-            for field in (address, key):
-                field.setEnabled(companion_enabled.isChecked())
+            show_connection(companion_enabled.isChecked())
 
         self._refresh_companion = refresh_companion
         self.finished.connect(save_companion)
@@ -666,20 +763,18 @@ class AppSettingsDialog(QDialog):
         advanced.setObjectName("settings_advanced_page")
         advanced_layout = QVBoxLayout(advanced)
         advanced_layout.setContentsMargins(0, 0, 0, 0)
-        advanced_layout.setSpacing(12)
+        advanced_layout.setSpacing(8)
         advanced_layout.addWidget(_section_title("Developer tools", advanced))
         self.developer_mode_checkbox = QCheckBox("Enable developer mode", advanced)
         self.developer_mode_checkbox.setObjectName("developer_mode_checkbox")
-        self.developer_mode_checkbox.setToolTip("Restart Studio to apply this change.")
+        self.developer_mode_checkbox.setToolTip(
+            "Restart Studio to apply this change. Publishing to the Experiment Library "
+            "also requires GitHub write access."
+        )
         self.developer_mode_checkbox.setChecked(developer_mode_requested)
         self.developer_mode_checkbox.setEnabled(on_developer_mode_changed is not None)
         self.developer_mode_checkbox.toggled.connect(self._toggle_developer_mode)
         advanced_layout.addWidget(self.developer_mode_checkbox)
-        help_label = QLabel(
-            "Publishing to the Experiment Library requires GitHub write access.", advanced,
-        )
-        help_label.setWordWrap(True)
-        advanced_layout.addWidget(help_label)
         self.developer_password_row = QWidget(advanced)
         password_layout = QHBoxLayout(self.developer_password_row)
         password_layout.setContentsMargins(0, 0, 0, 0)
@@ -707,6 +802,7 @@ class AppSettingsDialog(QDialog):
         advanced_layout.addWidget(self.developer_status)
         self.maintenance_busy = False
         if sys.platform == "win32" and getattr(sys, "frozen", False):
+            advanced_layout.addSpacing(12)
             advanced_layout.addWidget(_section_title("Maintenance", advanced))
             review = QLabel("Studio closes before you review and confirm the changes.", advanced)
             mark_text_role(review, "supporting")
@@ -736,27 +832,46 @@ class AppSettingsDialog(QDialog):
         if update_reminders is not None:
             diagnostics_layout.addWidget(UpdateStatus(update_reminders, diagnostics))
         self.crash_reports_checkbox = QCheckBox(
-            "Automatically send error and crash reports", diagnostics,
+            "Send error and crash reports automatically", diagnostics,
         )
         self.crash_reports_checkbox.setObjectName("automatic_crash_reports_checkbox")
-        self.crash_reports_checkbox.setChecked(automatic_crash_reports_enabled)
-        self.crash_reports_checkbox.setEnabled(on_automatic_crash_reports_changed is not None)
-        self.crash_reports_checkbox.setToolTip(automatic_crash_reports_status)
-        self.crash_reports_checkbox.setAccessibleDescription(automatic_crash_reports_status)
-        self.crash_reports_checkbox.toggled.connect(self._configure_crash_reports)
         diagnostics_layout.addWidget(self.crash_reports_checkbox)
-        report_details = _supporting_text(
-            "Reports go to Studio’s maintainer and may include app and operating system versions, "
-            "hardware model, CPU, GPU, memory, selected software versions, the failed operation, "
-            "and sanitized stack locations. For a matching Windows Application Error event, "
-            "reports may include the faulting module name and version, exception code, fault "
-            "offset, and time of the incident. Reports exclude raw error messages, full logs, "
-            "project data, stimuli, and participant records. "
-            "Clear the checkbox to turn off automatic reporting.",
+        privacy = _supporting_text(
+            "Studio’s maintainer receives technical details only. Reports exclude project data, "
+            "stimuli, participant records, raw error messages and full logs.",
             diagnostics,
         )
-        report_details.setObjectName("automatic_crash_reports_details")
-        diagnostics_layout.addWidget(report_details)
+        privacy.setObjectName("automatic_crash_reports_details")
+        diagnostics_layout.addWidget(privacy)
+        self.crash_reports_status = _supporting_text("", diagnostics)
+        self.crash_reports_status.setTextFormat(Qt.TextFormat.PlainText)
+        diagnostics_layout.addWidget(self.crash_reports_status)
+        self.set_crash_reporting_state(
+            automatic_crash_reports_enabled, automatic_crash_reports_status, False,
+        )
+        self.crash_reports_checkbox.toggled.connect(self._configure_crash_reports)
+        inventory = QWidget(diagnostics)
+        inventory.setObjectName("automatic_crash_reports_inventory")
+        fields = QGridLayout(inventory)
+        fields.setContentsMargins(0, 6, 0, 0)
+        fields.setHorizontalSpacing(20)
+        fields.setVerticalSpacing(12)
+        fields.setColumnStretch(1, 1)
+        for row, (category, description) in enumerate((
+            ("System", "Hardware model, CPU, GPU, memory and versions of Studio, the operating "
+             "system and selected software."),
+            ("Error", "The operation that failed and sanitized locations in the code."),
+            ("Windows crash", "A matching Windows Application Error may add the faulting module "
+             "name and version, exception code, fault offset and time of the incident."),
+        )):
+            fields.addWidget(
+                _section_title(category, inventory, subsection=True), row, 0,
+                Qt.AlignmentFlag.AlignTop,
+            )
+            fields.addWidget(_supporting_text(description, inventory), row, 1)
+        self.report_disclosure = _ReportDisclosure(inventory, diagnostics)
+        diagnostics_layout.addWidget(self.report_disclosure, alignment=Qt.AlignmentFlag.AlignLeft)
+        diagnostics_layout.addWidget(inventory)
         diagnostics_layout.addStretch(1)
         self._refresh_developer_status()
 
@@ -807,38 +922,32 @@ class AppSettingsDialog(QDialog):
         account_layout.addWidget(connection_row)
         account_layout.addStretch(1)
 
-        self._category_focus_controls = [
-            self.detailed_run_exports_checkbox,
-            self.recording_editor.backend_combo,
-            self.theme_buttons["light"],
-            self.root_folder_setup_button,
-            self.developer_mode_checkbox,
-            self.crash_reports_checkbox,
-            companion_enabled,
-            self.manage_account_button,
-        ]
-        categories = [
-            ("General", general),
-            ("Recording", recording),
-            ("Appearance", appearance),
-            ("Workspace", workspace),
-            ("Advanced", advanced),
-            ("Diagnostics", diagnostics),
-            ("Experimental", experimental),
-            ("Account", account),
+        categories: list[tuple[str, QWidget, QWidget]] = [
+            ("General", general, self.detailed_run_exports_checkbox),
+            ("Recording", recording, self.recording_editor.backend_combo),
+            ("Appearance", appearance, self.theme_buttons["light"]),
+            ("Workspace", workspace, self.root_folder_setup_button),
         ]
         if sys.platform == "win32":
             self.gamepad_panel = GamepadPanel(self)
-            self.gamepad_panel.mapping_changed.connect(self._refresh_continue)
-            categories.append(("Gamepad & Input", self.gamepad_panel))
-            self._category_focus_controls.append(self.gamepad_panel.selector.source)
-        for name, page in categories:
+            categories.append(
+                ("Gamepad & Input", self.gamepad_panel, self.gamepad_panel.selector.source),
+            )
+        categories.extend([
+            ("Diagnostics", diagnostics, self.crash_reports_checkbox),
+            ("Advanced", advanced, self.developer_mode_checkbox),
+            ("Experimental", experimental, companion_enabled),
+            ("Account", account, self.manage_account_button),
+        ])
+        self._category_focus_controls = [control for _, _, control in categories]
+        for name, page, _ in categories:
             # A page keeps its controls and scroll position when categories change.
             scroll = QScrollArea(self.pages)
             scroll.setObjectName(f"settings_{name.lower()}_scroll")
             scroll.setProperty("settingsPageScroll", "true")
             scroll.viewport().setObjectName("settings_page_viewport")
             scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             scroll.setWidgetResizable(True)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll.setWidget(page)
@@ -847,6 +956,12 @@ class AppSettingsDialog(QDialog):
             scroll.setAlignment(Qt.AlignmentFlag.AlignTop)
             self.pages.addWidget(scroll)
             self.navigation.addItem(name)
+        self.navigation.item(self.navigation.count() - 1).setTextAlignment(
+            Qt.AlignmentFlag.AlignCenter,
+        )
+        self.navigation.setItemDelegateForRow(
+            self.navigation.count() - 1, _AccountDelegate(self.navigation),
+        )
         # These compact sections remain anchored below their page heading.
         appearance_layout.addStretch(1)
         workspace_layout.addStretch(1)
@@ -863,6 +978,13 @@ class AppSettingsDialog(QDialog):
         content_layout.setSpacing(20)
         content_layout.addWidget(self.page_title)
         content_layout.addWidget(self.pages, 1)
+        # Create the footer after the pages so Tab reaches it last.
+        self.button_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
+        self.button_box.setObjectName("settings_button_box")
+        self._close_button = self.button_box.button(QDialogButtonBox.StandardButton.Close)
+        mark_secondary_action(self._close_button)
+        self.button_box.rejected.connect(self.reject)
+
         content_layout.addWidget(self.button_box)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -872,8 +994,6 @@ class AppSettingsDialog(QDialog):
         for checkbox in self.findChildren(QCheckBox):
             checkbox.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
         apply_dialog_theme(self)
-        self._close_default_height = self._close_button.sizeHint().height()
-        self._recording_action_size = QSize()
         self._size_recording_actions()
         self.manage_account_button.ensurePolished()
         self.account_connection_button.ensurePolished()
@@ -894,17 +1014,12 @@ class AppSettingsDialog(QDialog):
         self.pages.setCurrentIndex(index)
         category = self.navigation.item(index).text()
         self.page_title.setText(category)
-        recording = category == "Recording"
-        mark_compact_action(self._close_button, enabled=recording)
-        if recording:
-            self._close_button.setMinimumWidth(self._recording_action_size.width())
-            self._close_button.setFixedHeight(_RECORDING_ACTION_HEIGHT)
-        else:
-            self._close_button.setMaximumHeight(self._close_maximum_height)
-            self._close_button.setMinimumSize(0, self._close_default_height)
-        self.button_box.setMinimumHeight(self._close_button.minimumHeight())
         first_control = self._category_focus_controls[index]
         QWidget.setTabOrder(self.navigation, first_control)
+        if category == "Diagnostics":
+            QWidget.setTabOrder(self.crash_reports_checkbox, self.report_disclosure)
+        if category == "Gamepad & Input":
+            self.gamepad_panel.order_controls()
         if first_control is self.manage_account_button:
             QWidget.setTabOrder(self.manage_account_button, self.account_status)
             QWidget.setTabOrder(self.account_status, self.account_connection_button)
@@ -958,6 +1073,8 @@ class AppSettingsDialog(QDialog):
         )
         self.crash_reports_checkbox.setToolTip(status)
         self.crash_reports_checkbox.setAccessibleDescription(status)
+        self.crash_reports_status.setText(status)
+        self.crash_reports_status.setVisible(bool(status))
 
     def _create_recording_editor(self) -> RecordingSetupEditor:
         project_open = self._on_recording_configuration_changed is not None
@@ -982,30 +1099,21 @@ class AppSettingsDialog(QDialog):
             editor.biosemi_port_selector.check_button,
             *(selector.detect_button for selector in parallel_selectors),
         )
-        if not self._recording_action_size.isValid():
-            # Capture the existing row height and shared width before compact styling.
-            for button in (
-                *self._recording_save_buttons, *port_buttons,
-                editor.detect_ports_button, self._close_button,
-            ):
-                button.ensurePolished()
-                self._recording_action_size = self._recording_action_size.expandedTo(
-                    button.sizeHint(),
-                )
-        size = self._recording_action_size
-        for button in port_buttons:
-            button.setFixedSize(size)
+        for button in (*port_buttons, editor.detect_ports_button):
+            mark_compact_action(button, inline=True)
+            button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            button.setFixedHeight(_PORT_ACTION_HEIGHT)
+        for port_row in (
+            editor.biosemi_port_selector, editor.brainproducts_port_row, *parallel_selectors,
+        ):
+            port_row.setMinimumHeight(_PORT_ACTION_HEIGHT)
+
         for button in self._recording_save_buttons:
             mark_compact_action(button)
-            button.setFixedSize(size.width(), _RECORDING_ACTION_HEIGHT)
-        mark_compact_action(editor.detect_ports_button, inline=True)
-        editor.detect_ports_button.setFixedSize(size.width(), _TRIGGERBOX_DETECT_HEIGHT)
-        for port_row in (
-            editor.biosemi_port_selector,
-            editor.brainproducts_port_row,
-            *parallel_selectors,
-        ):
-            port_row.setMinimumHeight(size.height())
+            button.ensurePolished()
+        width = max(button.sizeHint().width() for button in self._recording_save_buttons)
+        for button in self._recording_save_buttons:
+            button.setFixedSize(width, _RECORDING_ACTION_HEIGHT)
 
     def _reload_recording_editor(self) -> None:
         self.save_default_recording_button.reset_confirmation()
@@ -1020,6 +1128,16 @@ class AppSettingsDialog(QDialog):
         )
         self._recording_editor_layout.addWidget(self.recording_editor)
         self._size_recording_actions()
+        # Qt appends the replacement editor to the focus chain. Move the actions
+        # behind its fields again, including fields hidden for the current device.
+        last = self.previousInFocusChain()
+        while last is not None and last is not self:
+            if last.focusPolicy() & Qt.FocusPolicy.TabFocus:
+                for action in (*self._recording_save_buttons, self._close_button):
+                    QWidget.setTabOrder(last, action)
+                    last = action
+                break
+            last = last.previousInFocusChain()
         self._category_focus_controls[1] = self.recording_editor.backend_combo
         if self.navigation.currentRow() == 1:
             QWidget.setTabOrder(self.navigation, self.recording_editor.backend_combo)
@@ -1115,21 +1233,16 @@ class AppSettingsDialog(QDialog):
         self._refresh_recording_summaries()
 
     def _refresh_developer_status(self) -> None:
-        if self._developer_mode_requested != self._developer_mode_active:
-            state = "enable" if self._developer_mode_requested else "disable"
-            self.developer_status.setText(
-                f"Restart required. Close and reopen FPVS Studio to {state} developer mode."
-            )
-        else:
-            state = "enabled" if self._developer_mode_active else "disabled"
-            self.developer_status.setText(f"Developer mode is {state} for this session.")
+        pending = self._developer_mode_requested != self._developer_mode_active
+        self.developer_status.setText("Restart required to apply this change." if pending else "")
+        self.developer_status.setVisible(pending)
 
     def _toggle_developer_mode(self, enabled: bool) -> None:
         self.developer_password.clear()
         self.developer_password_row.setVisible(enabled and not self._developer_mode_requested)
         self.developer_enable_button.setDefault(enabled and not self._developer_mode_requested)
         if enabled and not self._developer_mode_requested:
-            self.developer_status.setText("Enter the developer password to enable this setting.")
+            self.developer_status.hide()
             self.developer_password.setFocus()
         elif not enabled:
             if self._on_developer_mode_changed is not None:
@@ -1145,7 +1258,8 @@ class AppSettingsDialog(QDialog):
         if self._on_developer_mode_changed is None or not self._on_developer_mode_changed(
             True, password
         ):
-            self.developer_status.setText("Incorrect developer password. Try again or cancel.")
+            self.developer_status.setText("Incorrect password. Try again or cancel.")
+            self.developer_status.show()
             self.developer_password.setFocus()
             return
         self._developer_mode_requested = True
@@ -1187,30 +1301,6 @@ class AppSettingsDialog(QDialog):
     def _set_attentional_blink_pilot_mode_enabled(self, checked: bool) -> None:
         if self._on_attentional_blink_pilot_mode_changed is not None:
             self._on_attentional_blink_pilot_mode_changed(bool(checked))
-
-    def _edit_continue(self) -> None:
-        if GamepadDialog(self, navigation=True).exec():
-            self._refresh_continue()
-
-    def _refresh_continue(self) -> None:
-        from fpvs_studio.runtime.gamepad import (
-            ControllerError,
-            button_name,
-            is_xinput,
-            load_continue,
-        )
-
-        try:
-            binding = load_continue()
-            if binding:
-                key = (button_name(binding.device, binding.button) if is_xinput(binding.device)
-                       else f"button {binding.button}")
-                label = f"Continue · Device {binding.slot + 1}, {key}…"
-            else:
-                label = "Set gamepad Continue button…"
-        except (OSError, ControllerError):
-            label = "Reset gamepad Continue button…"
-        self.continue_setup.setText(label)
 
     def _set_experiment_test_mode_enabled(self, checked: bool) -> None:
         if self._on_experiment_test_mode_changed is None:

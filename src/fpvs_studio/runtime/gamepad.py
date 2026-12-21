@@ -5,6 +5,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import re
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -56,6 +57,9 @@ def save_mapping(binding: GamepadMapping | None) -> None:
     navigation = load_continue()
     if navigation:
         navigation.check_answers(binding)
+    responses = load_responses()
+    if responses:
+        responses.check_other(binding)
     atomic_text_write(_path(), binding.model_dump_json(indent=2))
 
 
@@ -66,7 +70,7 @@ def optional_mapping() -> GamepadMapping | None:
         return None
     except (OSError, ValueError) as exc:
         raise ControllerError(
-            "Reset the Yes and No buttons in Settings > Gamepad & Input."
+            "Reset Yes and No in Specialized Paradigms > Explicit Detection."
         ) from exc
 
 
@@ -74,7 +78,7 @@ def load_mapping() -> GamepadMapping:
     binding = optional_mapping()
     if binding is None:
         raise ControllerError(
-            "Set up the gamepad in Settings > Gamepad & Input. Assign and verify Yes and No."
+            "Set up the gamepad for Yes and No in Specialized Paradigms > Explicit Detection."
         )
     return binding
 
@@ -169,17 +173,25 @@ def connected_gamepads(*, check_slot: int | None = None) -> list[Gamepad]:
     return devices
 
 
-def matching_device(binding: GamepadMapping | ContinueMapping) -> Gamepad:
+def matching_device(binding: GamepadMapping | ContinueMapping | ResponseBindings) -> Gamepad:
     devices = xinput_gamepads() if is_xinput(binding.device) else connected_gamepads()
-    highest = (binding.button if isinstance(binding, ContinueMapping)
-               else max(binding.yes, binding.no))
+    if isinstance(binding, ResponseBindings):
+        highest = max(binding.buttons())
+    elif isinstance(binding, ContinueMapping):
+        highest = binding.button
+    else:
+        highest = max(binding.yes, binding.no)
     for device in devices:
         if (device.slot == binding.slot and device.identity == binding.device
                 and device.buttons >= highest):
             return device
+    location = (
+        "Specialized Paradigms > Explicit Detection"
+        if isinstance(binding, GamepadMapping) else "Settings > Gamepad & Input"
+    )
     raise ControllerError(
         "The configured gamepad is unavailable. Reconnect it and select Refresh "
-        "or reassign its buttons in Settings > Gamepad & Input."
+        f"or reassign its buttons in {location}."
     )
 
 
@@ -217,7 +229,7 @@ class ContinueMapping(BaseModel):
         if is_xinput(self.device) != is_xinput(answers.device):
             raise ControllerError(
                 "Windows can list one pad twice. Use the same input source for all buttons "
-                "or clear the other mapping in Settings > Gamepad & Input first."
+                "or clear the old assignments first."
             )
         if (self.slot == answers.slot and self.device == answers.device
                 and self.button in (answers.yes, answers.no)):
@@ -244,7 +256,116 @@ def save_continue(binding: ContinueMapping | None) -> None:
         return
     if _path().exists():
         binding.check_answers(load_mapping())
+    responses = load_responses()
+    if responses:
+        responses.check_other(binding)
     atomic_text_write(path, binding.model_dump_json(indent=2))
+
+
+class ResponseBindings(BaseModel):
+    """One controller for fixation and keyed task answers on this workstation."""
+
+    model_config = ConfigDict(strict=True, frozen=True, extra="forbid")
+    slot: int = Field(ge=0, lt=16)
+    device: str = Field(min_length=1)
+    fixation: int | None = Field(default=None, ge=1, le=32)
+    tasks: dict[str, int] = Field(default_factory=dict, max_length=32)
+
+    def buttons(self) -> list[int]:
+        return ([self.fixation] if self.fixation else []) + list(self.tasks.values())
+
+    @model_validator(mode="after")
+    def validate_buttons(self) -> ResponseBindings:
+        if not self.buttons() or len(self.buttons()) != len(set(self.buttons())):
+            raise ValueError("Use a separate button for each response.")
+        for key, number in self.tasks.items():
+            if not valid_task_key(key) or not 1 <= number <= 32:
+                raise ValueError("Choose a task key and a valid button.")
+        return self
+
+    def check_other(self, other: ContinueMapping | GamepadMapping) -> None:
+        if is_xinput(self.device) != is_xinput(other.device):
+            raise ControllerError(
+                "Windows can list one controller twice. Use the same input source for "
+                "all assignments or clear the previous assignments first."
+            )
+        if (self.slot, self.device) != (other.slot, other.device):
+            return
+        if isinstance(other, ContinueMapping):
+            if other.button in self.buttons():
+                raise ControllerError("Choose a button separate from Continue.")
+        elif other.yes in self.buttons() or other.no in self.buttons():
+            raise ControllerError(
+                "That button is used for Explicit Detection. Choose a different button "
+                "or change Yes and No in Specialized Paradigms."
+            )
+
+
+def valid_task_key(key: str) -> bool:
+    return key not in {"escape", "esc"} and bool(re.fullmatch("[a-z0-9_]{1,24}", key))
+
+
+def load_responses() -> ResponseBindings | None:
+    if sys.platform != "win32":
+        return None
+    try:
+        return ResponseBindings.model_validate_json(
+            _path().with_name("responses.json").read_bytes()
+        )
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError) as exc:
+        raise ControllerError("Reset response buttons in Settings > Gamepad & Input.") from exc
+
+
+def save_responses(binding: ResponseBindings | None) -> None:
+    path = _path().with_name("responses.json")
+    if binding is None:
+        path.unlink(missing_ok=True)
+        return
+    for other in (load_continue(), optional_mapping()):
+        if other:
+            binding.check_other(other)
+    atomic_text_write(path, binding.model_dump_json(indent=2))
+
+
+def set_response_button(
+    *, task_key: str | None, device: Gamepad | None = None, button: int | None = None,
+) -> None:
+    """Edit one assignment. A missing button clears only that action."""
+    saved = load_responses()
+    tasks = dict(saved.tasks) if saved else {}
+    fixation = saved.fixation if saved else None
+    if task_key is not None:
+        tasks.pop(task_key, None)
+    else:
+        fixation = None
+    if button is not None:
+        if device is None or not 1 <= button <= device.buttons:
+            raise ControllerError("Choose an available controller button.")
+        if (saved and (tasks or fixation)
+                and (saved.device, saved.slot) != (device.identity, device.slot)):
+            raise ControllerError(
+                "Select the controller used for your other responses or clear them first."
+            )
+        if task_key is not None:
+            tasks[task_key] = button
+        else:
+            fixation = button
+        slot, identity = device.slot, device.identity
+    elif saved:
+        slot, identity = saved.slot, saved.device
+    else:
+        return
+    save_responses(ResponseBindings(
+        slot=slot, device=identity, fixation=fixation, tasks=tasks,
+    ) if tasks or fixation else None)
+
+
+RESPONSE_WARNING = (
+    "The response controller disconnected. Keyboard responses stayed available. "
+    "Check the controller in Settings > Gamepad & Input."
+)
 
 
 CONTINUE_WARNING = (
@@ -260,6 +381,9 @@ class GamepadVisit:
     answers: GamepadMapping | None = None
     navigation: ContinueMapping | None = None
     lost_navigation: bool = False
+    responses: ResponseBindings | None = None
+    response_device: Gamepad | None = None
+    lost_responses: bool = False
 
     @contextmanager
     def activate(self) -> Iterator[None]:

@@ -185,9 +185,10 @@ have separate routes and installation capabilities.
 
 ### Studio capture and recovery
 
-Settings > Diagnostics offers **Automatically send error and crash reports**, on by
-default. A saved off choice remains off across upgrades and restarts. The Diagnostics
-tab describes the fields and destination. Studio captures, registers and delivers in
+Settings > Diagnostics offers **Send error and crash reports automatically**, on by
+default. A saved off choice remains off across upgrades and restarts. The recipient,
+exclusions and any delivery issue stay visible. **Show report details** lists the
+fields without changing consent. Studio captures, registers and delivers in
 the background without opening a prompt or requiring administrator rights.
 The switch remains usable during network work. Local preference writes run independently
 of blocked HTTP, serialize repeated changes and finish during ordinary shutdown.

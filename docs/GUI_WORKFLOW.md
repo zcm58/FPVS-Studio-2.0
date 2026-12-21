@@ -13,9 +13,11 @@ The [project document recipes](agent/task-recipes.md#project-document-workflows)
 
 Settings > Diagnostics exposes default-on automatic error and crash reporting at the shared
 `860x560` minimum and `1000x680` default sizes. The checkbox shows the preference
-and carries the current status in its tooltip and accessible description. The
-wrapped text below it explains what Studio sends, including matched Windows crash
-evidence. Reporting runs in the background on the first eligible launch. In a
+and remains available while the service connects. The recipient and exclusions
+stay visible. Nonempty status messages also appear here and in the checkbox
+tooltip and accessible description. **Show report details** reveals the system,
+error and matching Windows crash fields without changing consent.
+Reporting runs in the background on the first eligible launch. In a
 visible smoke test with a fresh Windows profile, check that no crash-reporting
 prompt or browser appears. Open Diagnostics in both themes at both sizes, read the
 explanation and tab to the checkbox. Simulate a delivery failure, clear the checkbox
@@ -704,8 +706,8 @@ Existing projects carry their saved condition defaults and timing in the project
 The desktop workflow leaves historical condition template libraries in place.
 The Settings dialog can reopen the root-folder setup guide and choose whether launched
 sessions write full `runs/` folders or compact summary logs
-only. It also exposes the default-on `Enable Recording Reminder` launch gate used
-before runtime launch, plus `Show recording reminder ticker on Home` to hide/show the
+only. It also exposes the default-on `Require recording confirmation before launch` launch gate used
+before runtime launch, plus `Show the reminder on Home` to hide/show the
 Home ticker without disabling launch confirmation. Windows/Linux and macOS source
 expose Experiment Test Mode for explicit
 no-hardware launches. Mac authoring skips first-run EEG setup; launch requires Test
@@ -733,9 +735,11 @@ pull changes from the remote repository and rerun the source setup helper.
 
 ## Settings appearance and layout
 
-Settings uses a left navigation column with General, Recording, Appearance, Workspace,
-Advanced, Diagnostics and Account selections. A native `QListWidget` supports mouse and keyboard
-selection, and the current category heading appears above its controls on the right.
+Settings lists General, Recording, Appearance, Workspace, Gamepad & Input
+(Windows), Diagnostics, Advanced and Experimental. Account sits below a divider
+at the bottom, above the version. One native `QListWidget` supports mouse and
+keyboard selection across the divider. The gap cannot select Account. The
+current category heading appears above the controls on the right.
 If Studio cannot save a recording default, appearance preference or root folder,
 it keeps the previous value. After write access returns, retry the change in
 the same session. The active root switches only after the new location is saved.
@@ -746,22 +750,23 @@ background, page and keyboard navigation update immediately. Rapid selections
 retarget the marker from its current position. The marker snaps into place when
 Windows Animation effects are off or macOS Reduce motion is on.
 
-General contains Participant runs and eligible Local experiment testing controls.
-Appearance owns the exclusive `Light` / `Dark` / `Auto` button toggle and **Reduce motion**.
-Workspace shows the active root folder and offers root-folder setup and eligible
-Experiment Library access. The root path remains available in full through its tooltip
-and accessible name. Recording
-contains the hardware editor with project and computer-default save actions on one page.
-Saved project and computer settings are grouped above the editable controls. Port
-and save actions share a width with Close. TriggerBox **Detect** is 32 logical pixels
-high. The save actions and **Close** are 36 pixels high on Recording.
-The first-run hardware picker and Recording settings show the selected device's
-trigger support. BioSemi, Unicorn and BrainVision show **Verified Trigger Support**.
-EGI and ANT show **Software Verified; Hardware Verification Pending**. Each
-recording still needs its own marker-receipt and timing checks.
-For a visible smoke check at both Settings sizes, open Recording with a project and
-without one, switch devices, and check that the trigger support changes and the
-saved summaries and port feedback wrap.
+General groups run exports, recording reminders and eligible local testing
+options. The Home reminder depends on launch confirmation. Appearance owns
+the exclusive **Light** / **Dark** / **Auto** toggle and **Reduce motion**.
+Workspace groups **Change folder…** and eligible Library access below the
+active root path. Its tooltip and accessible name retain the full path.
+
+Recording groups saved project and computer settings above the hardware editor.
+Inline port actions are 32 logical pixels high. The 36-pixel project and default
+actions share a width. Close stays the same size on every page. In Settings,
+**Trigger support** reads **Verified** for BioSemi, Unicorn and BrainVision.
+EGI and ANT indicate software verification with hardware verification pending.
+The first-run picker keeps the full labels. Each recording still needs its own
+marker receipt and timing checks. For a visible smoke check at both Settings
+sizes, open Recording with and without a project, switch devices and check
+the trigger support, saved summaries and port feedback. Tab through the
+controls after restoring the computer default, ending at Close.
+
 Account is available from Welcome and an open project. In **OpenFPVS account**,
 **Manage Account** opens `https://openfpvs.com/account` in the default browser.
 If the browser fails to open, the page shows a selectable address. The separate
@@ -771,10 +776,18 @@ the size of **Manage Account**. In a visible smoke
 test, check both rows and their Tab order at `860x560` and `1000x680` in light and
 dark themes. Follow the computer-code prompt, then try **Continue offline** from
 the startup dialog.
-Advanced contains `Developer tools`. Existing control identities, eligibility,
-callbacks and immediate-save behavior carry through category changes. Page selection
-preserves entered values and inline error or status information.
-Diagnostics shows only the automatic reporting checkbox below its category title.
+
+Diagnostics keeps automatic reporting, its privacy summary and any delivery
+problem visible. Expand and collapse **Show report details** with Space.
+Only the field list fades, in up to 160 ms. Focus stays on the button. A second
+press reverses the transition. Studio or system reduced motion makes it immediate.
+See [startup crash reporting](#startup-crash-reporting).
+
+Advanced shows the password field when enabling developer mode, with inline
+errors or a pending restart when applicable. Installed Windows builds also
+offer maintenance. Experimental shows Recording Companion connection fields
+only while BioSemi ActiveTwo verification is enabled. Changing pages preserves
+drafts and inline errors. Keep the existing enable confirmation and masked key.
 
 The content uses a stacked page area with vertical scrolling when its content needs
 additional space. Navigation and Close stay reachable while the selected page scrolls.
@@ -2274,9 +2287,9 @@ bundled installs, and exposes the app-level run export mode. Compact mode is the
 for fresh GUI preferences, skips detailed run folders and writes the participant results
 workbook plus canonical project research logs. Existing saved mode choices remain in
 effect. Opting into Full writes detailed `runs/` folders after launch. Settings also exposes default-on
-`Enable Recording Reminder`, which reminds operators to start recording EEG data
+`Require recording confirmation before launch`, which reminds operators to start recording EEG data
 before eligible launches and requires trimmed, case-insensitive `Confirmed` before
-continuing. `Show recording reminder ticker on Home` controls the
+continuing. `Show the reminder on Home` controls the
 `RECORDING REMINDER ENABLED` ticker independently of the launch gate. In source and
 installed builds on Windows
 and Linux, Settings also exposes Experiment Test Mode with a detailed tooltip that
@@ -2873,8 +2886,8 @@ this manual review and is not run by ordinary local verification.
 
 ### Attentional Blink Pilot Study Mode
 
-For an open AB study on Windows/Linux, Settings > General > Enable Pilot Study Mode
-(Attentional Blink) enables local pilots with participant number and the project's
+For an open AB study on Windows/Linux, Settings > General > Pilot mode for
+Attentional Blink enables local pilots with participant number and the project's
 demographics questionnaire. It defaults off, persists for this computer,
 and takes precedence over Test Mode only in AB. Other categories retain Test Mode's
 existing behavior. The participant dialog identifies a pilot without EEG hardware.

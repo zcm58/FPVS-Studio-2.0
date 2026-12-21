@@ -718,8 +718,9 @@ def test_recording_settings_fit_sidebar_sizes(
     assert_visible_children_within_parent(dialog, allow_scroll_content=True)
     buttons = [button for button in dialog.findChildren(QPushButton) if button.isVisible()]
     assert len(buttons) == 6
-    assert len({button.width() for button in buttons}) == 1
-    for button in (*dialog._recording_save_buttons, dialog._close_button):
+    assert dialog._close_button.size() == general_close_size
+    assert len({button.width() for button in dialog._recording_save_buttons}) == 1
+    for button in dialog._recording_save_buttons:
         assert button.height() == 36
     for button in buttons:
         assert button.width() >= button.sizeHint().width()
@@ -752,12 +753,12 @@ def test_recording_settings_fit_sidebar_sizes(
         support = editor.trigger_support_label
         assert support.isVisible()
         assert support.text() == (
-            "Software Verified; Hardware Verification Pending"
-            if backend in ("egi_din", "ant_mylab_ttl") else "Verified Trigger Support"
+            "Software verified. Hardware verification pending."
+            if backend in ("egi_din", "ant_mylab_ttl") else "Verified"
         )
         assert support.height() >= support.heightForWidth(support.width())
         assert action.isVisible()
-        assert action.width() == dialog.apply_recording_button.width()
+        assert action.sizeHint().width() <= action.width() < dialog.apply_recording_button.width()
         assert action.height() == expected_height
         assert action.height() >= action.sizeHint().height()
         assert_visible_children_within_parent(dialog, allow_scroll_content=True)
@@ -767,7 +768,7 @@ def test_recording_settings_fit_sidebar_sizes(
         assert not dialog.use_default_recording_button.isEnabled()
         assert dialog.recording_summary.text().startswith("Using computer default:")
         assert dialog.recording_editor.detect_ports_button.height() == 32
-        assert dialog._close_button.height() == 36
+        assert dialog._close_button.size() == general_close_size
 
     select_settings_category(dialog, "General")
     assert dialog._close_button.maximumHeight() == general_close_maximum_height

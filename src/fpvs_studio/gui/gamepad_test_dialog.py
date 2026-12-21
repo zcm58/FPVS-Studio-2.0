@@ -85,10 +85,14 @@ class ControllerTestDialog(QDialog):
         self.pending = None
         self.edge = ButtonPress()
         self.reconnect.setEnabled(False)
-        self.diagram.attach(self.device)
-        self.legend.setText(self.diagram.device_legend())
+        self.diagram.attach(self.device, detection=False)
         self.targets = list(self.diagram.assignments.items())
-        self.total = min(3, self.device.buttons)
+        legend = self.diagram.device_legend()
+        self.legend.setToolTip(legend)
+        if len(self.targets) > 6:
+            legend = f"{len(self.targets)} assigned buttons"
+        self.legend.setText(legend)
+        self.total = min(max(3, len(self.targets)), self.device.buttons)
         try:
             if not self._present():
                 self._lost()

@@ -112,20 +112,31 @@ def test_settings_diagnostics_fit_and_bind(
 
     page = dialog.pages.currentWidget()
     assert page.findChildren(QCheckBox) == [dialog.crash_reports_checkbox]
-    details, = page.findChildren(QLabel)
-    assert details.objectName() == "automatic_crash_reports_details"
+    details = page.findChild(QLabel, "automatic_crash_reports_details")
     assert details.isVisible() and details.wordWrap()
     assert details.height() >= details.heightForWidth(details.width())
-    for term in (
-        "maintainer", "CPU", "GPU", "memory", "Windows Application Error",
-        "faulting module name and version", "exception code", "fault offset",
-        "time of the incident", "participant records", "turn off",
-    ):
+    assert dialog.crash_reports_status.isVisible() is bool(message)
+    assert dialog.crash_reports_status.text() == message
+    for term in ("maintainer", "project data", "stimuli", "participant records",
+                 "raw error messages", "full logs"):
         assert term in details.text()
+    inventory = dialog.report_disclosure._details
+    assert not inventory.isVisible()
     assert dialog.crash_reports_checkbox.width() >= dialog.crash_reports_checkbox.sizeHint().width()
     dialog.navigation.setFocus()
     qtbot.keyClick(dialog.navigation, Qt.Key.Key_Tab)
     assert dialog.focusWidget() is dialog.crash_reports_checkbox
+    qtbot.keyClick(dialog.crash_reports_checkbox, Qt.Key.Key_Tab)
+    assert dialog.focusWidget() is dialog.report_disclosure
+    qtbot.keyClick(dialog.report_disclosure, Qt.Key.Key_Space)
+    QApplication.processEvents()
+    assert inventory.isVisible() and dialog.focusWidget() is dialog.report_disclosure
+    text = " ".join(label.text() for label in inventory.findChildren(QLabel))
+    for term in ("CPU", "GPU", "memory", "operating system", "software", "operation",
+                 "Windows Application Error", "faulting module name and version",
+                 "exception code", "fault offset", "time of the incident"):
+        assert term in text
+    assert not changes
     assert_visible_children_within_parent(dialog)
     assert page.verticalScrollBar().maximum() == 0
     dialog.crash_reports_checkbox.click()
