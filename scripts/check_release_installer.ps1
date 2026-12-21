@@ -321,6 +321,13 @@ Test-Target 'fresh'
 Invoke-Uninstall 'fresh' ''
 Test-Preservation 'fresh uninstall' $projectSentinels $projectHashes
 foreach ($patch in $receipt.patches) {
+    # Exercise the fallback too when an older update series receives a direct patch.
+    if (([version]$patch.baseline_version).Minor -ne ([version]$receipt.target_version).Minor -and
+        $patch.baseline_version -cne $receipt.baseline_version) {
+        Test-Upgrade -Executable $receipt.target_installer -Phase "full-upgrade-from-$($patch.baseline_version)" `
+            -BaselineInstaller $patch.baseline_installer -BaselineVersion $patch.baseline_version `
+            -BaselineInventoryHash $patch.baseline_inventory_sha256
+    }
     Test-Upgrade -Executable $patch.patch_installer -Phase "patch-upgrade-from-$($patch.baseline_version)" `
         -BaselineInstaller $patch.baseline_installer -BaselineVersion $patch.baseline_version `
         -BaselineInventoryHash $patch.baseline_inventory_sha256

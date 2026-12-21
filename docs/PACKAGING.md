@@ -496,6 +496,12 @@ versions were never published. Each baseline must be a previously published immu
 stable Windows x64 release with an authenticated ownership inventory. Offer a patch
 only when its compiled installer is strictly smaller than setup.
 
+One release-specific exception allows 3.1.8 to update directly to 3.2.2.
+The draft check pins the exact immutable 3.1.8 file inventory in
+`scripts/release_patch_policy.ps1`. Hosted Windows acceptance exercises
+both the full installer and the patch from separate 3.1.8 installations.
+The normal five-asset limit for patches and all file checks still apply.
+
 For 3.1.5, versions 3.1.0 through 3.1.4 are eligible when they meet those conditions.
 Updating from 3.1.0 to 3.2.0 crosses a minor version and uses full setup. Updating
 from 3.1.0 to 3.1.6 exceeds the cutoff and also uses full setup. Same-version repair

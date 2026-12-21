@@ -25,6 +25,33 @@ inventory = sys.modules["build_installer_inventory"]
 origins = sys.modules["check_build_dll_origins"]
 
 
+def test_release_patch_routes_require_exact_cross_series_baseline() -> None:
+    shell = shutil.which("pwsh") or shutil.which("powershell.exe")
+    if not shell:
+        pytest.skip("Release policy requires PowerShell")
+    script = """
+    $ErrorActionPreference = 'Stop'
+    . ./release_patch_policy.ps1
+    $inventory = '1309d1d56c9c0989025e7ae06ecfc549c060a557861e568cfc6dbabb05f20472'
+    Test-StudioPatchRoute '3.1.8' '3.2.2' $inventory
+    Test-StudioPatchRoute '3.1.8' '3.2.2' ('0' * 64)
+    Test-StudioPatchRoute '3.1.9' '3.2.2' $inventory
+    Test-StudioPatchRoute '3.1.8' '3.2.3' $inventory
+    Test-StudioPatchRoute '3.2.1' '3.2.2' ('a' * 64)
+    Test-StudioPatchRoute '3.2.0' '3.2.5' ('a' * 64)
+    Test-StudioPatchRoute '3.2.0' '3.2.6' ('a' * 64)
+    Test-StudioPatchRoute '3.2.1' '3.2.1' ('a' * 64)
+    Test-StudioPatchRoute '3.2.2' '3.2.1' ('a' * 64)
+    Test-StudioPatchRoute '3.2.1' '4.2.2' ('a' * 64)
+    """
+    result = subprocess.check_output(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", script], cwd=SCRIPTS, text=True,
+    )
+    assert result.split() == [
+        "True", "False", "False", "False", "True", "True", "False", "False", "False", "False",
+    ]
+
+
 def _write_tree(root: Path, files: dict[str, bytes]) -> None:
     for relative, content in files.items():
         path = root / relative

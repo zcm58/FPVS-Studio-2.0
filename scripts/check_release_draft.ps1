@@ -14,7 +14,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $stableTag = '^v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$'
 $sha256 = '^[0-9a-f]{64}$'
-$maxPatchDistance = 5
+. (Join-Path $PSScriptRoot 'release_patch_policy.ps1')
+$maxPatchCount = 5
 if ($Repository -cne 'zcm58/FPVS-Studio-2.0' -or
     $Tag -cnotmatch $stableTag -or $SourceCommit -notmatch '^[0-9a-f]{40}$' -or
     $SetupSha256 -notmatch $sha256 -or $UpdateSha256 -notmatch $sha256 -or
@@ -123,8 +124,8 @@ Assert-JsonKeys $update @('schema_version', 'target_version', 'platform', 'patch
 if ($update.schema_version -isnot [long] -or $update.schema_version -ne 1 -or
     $update.target_version -isnot [string] -or $update.target_version -cne $targetVersion -or
     $update.platform -isnot [string] -or $update.platform -cne 'windows-x64' -or
-    $update.patches -isnot [array] -or $update.patches.Count -gt $maxPatchDistance) {
-    throw "The update manifest must identify this Windows release and contain at most $maxPatchDistance patches."
+    $update.patches -isnot [array] -or $update.patches.Count -gt $maxPatchCount) {
+    throw "The update manifest must identify this Windows release and contain at most $maxPatchCount patches."
 }
 
 $seenSources = [System.Collections.Generic.HashSet[string]]::new()
@@ -135,11 +136,8 @@ $patches = @(
         if ($fromVersion -isnot [string] -or "v$fromVersion" -cnotmatch $stableTag) {
             throw 'A patch requires a stable X.Y.Z source version.'
         }
-        $fromNumber = [version]$fromVersion
-        $distance = $targetNumber.Build - $fromNumber.Build
-        if ($fromNumber.Major -ne $targetNumber.Major -or $fromNumber.Minor -ne $targetNumber.Minor -or
-            $distance -lt 1 -or $distance -gt $maxPatchDistance) {
-            throw "Patch source $fromVersion must be 1 to $maxPatchDistance patch revisions behind $targetVersion within the same major and minor version."
+        if (-not (Test-StudioPatchRoute $fromVersion $targetNumber $patch.source_inventory_sha256)) {
+            throw "Unsupported patch from $fromVersion to $targetVersion. Check the version range and source inventory."
         }
         if (-not $seenSources.Add($fromVersion)) { throw "Duplicate patch baseline $fromVersion." }
         $patchName = "FPVS-Studio-Patch-$fromVersion-to-$targetVersion.exe"
