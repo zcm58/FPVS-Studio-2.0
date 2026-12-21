@@ -2759,7 +2759,7 @@ styles follow application palette changes in place. Settings hierarchy, theme be
 size budgets and acceptance are defined in
 [Settings appearance and layout](#settings-appearance-and-layout).
 Presentation (`900x600` minimum) and Participant Screens retain staged Apply/Cancel behavior.
-Native dropdown/spinner affordances and system file pickers remain available.
+Numeric fields omit step buttons. Native dropdowns and system file pickers remain available.
 
 For an integrated smoke pass, first check that a new project cannot skip to Timing.
 Open a prepared copy via Edit Setup. Use the sidebar and the Conditions action to

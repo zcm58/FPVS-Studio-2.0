@@ -893,7 +893,6 @@ class TaskStepEditor(QWidget):
         spin.setRange(minimum, 1_000_000.0)
         spin.setDecimals(6)
         spin.setSingleStep(0.25)
-        spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
         spin.setMinimumWidth(0)
         spin.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         return spin

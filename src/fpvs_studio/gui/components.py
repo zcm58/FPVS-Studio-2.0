@@ -1466,7 +1466,7 @@ _FORM_CONTROL_CORNER_RADIUS = 6
 
 
 def form_controls_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
-    """Shared compact fields; native dropdown and spinner affordances stay intact."""
+    """Shared compact fields with native dropdowns and buttonless numeric inputs."""
 
     theme = _resolved_theme(theme)
     return f"""
@@ -1482,6 +1482,11 @@ def form_controls_stylesheet(theme: StudioTheme | QPalette | None = None) -> str
     }}
     QLineEdit, QComboBox, QAbstractSpinBox {{
         min-height: 22px;
+    }}
+    QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{
+        width: 0px;
+        height: 0px;
+        border: none;
     }}
     QLineEdit:hover, QComboBox:hover, QAbstractSpinBox:hover,
     QTextEdit:hover, QPlainTextEdit:hover {{

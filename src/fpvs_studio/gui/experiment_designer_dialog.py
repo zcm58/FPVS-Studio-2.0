@@ -374,7 +374,6 @@ class ExperimentDesignerWidget(QWidget):
 
     def _spin(self, minimum: float, maximum: float, value: float, suffix: str) -> QDoubleSpinBox:
         spin = _DesignerSpinBox(self)
-        spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
         spin.setDecimals(3)
         spin.setRange(minimum, maximum)
         spin.setValue(value)

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QDoubleSpinBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -504,12 +505,12 @@ def test_fixation_preview_heading_uses_its_local_theme(qtbot) -> None:
     )
 
 
-def test_form_styles_preserve_native_arrow_subcontrols(qapp) -> None:
+def test_form_styles_preserve_native_dropdown_arrows(qapp) -> None:
     stylesheet = form_controls_stylesheet()
     assert "QComboBox:focus" in stylesheet
     assert "QAbstractSpinBox:disabled" in stylesheet
     assert "QAbstractSpinBox QLineEdit" in stylesheet
-    for subcontrol in ("::down-arrow", "::up-arrow", "::up-button", "::down-button"):
+    for subcontrol in ("::down-arrow", "::up-arrow", "QComboBox::drop-down"):
         assert subcontrol not in stylesheet
 
 
@@ -524,9 +525,12 @@ def test_shared_fields_keep_keyboard_editing_and_selection(qtbot, theme) -> None
     combo.addItems(["Continuous images", "Contrast modulation"])
     repeats = QSpinBox(dialog)
     repeats.setValue(3)
+    frequency = QDoubleSpinBox(dialog)
+    frequency.setSuffix(" Hz")
     layout.addRow("Name", name)
     layout.addRow("Presentation", combo)
     layout.addRow("Repeats", repeats)
+    layout.addRow("Frequency", frequency)
     apply_dialog_theme(dialog)
     dialog.resize(420, 200)
     dialog.show()
@@ -547,6 +551,20 @@ def test_shared_fields_keep_keyboard_editing_and_selection(qtbot, theme) -> None
     assert name.text() == "Renamed condition"
     assert combo.currentText() == "Contrast modulation"
     assert repeats.value() == 4
+    for field, text in ((repeats, "61"), (frequency, "10")):
+        field.setFocus()
+        field.selectAll()
+        qtbot.keyClicks(field, text)
+        qtbot.keyClick(field, Qt.Key.Key_Tab)
+        assert field.value() == int(text)
+        # Qt's NoButtons mode can collapse the styled editor to a single pixel.
+        # Both former button positions must be part of the text editor.
+        editor = field.lineEdit()
+        for offset in (10, 35):
+            point = field.rect().center()
+            point.setX(field.width() - offset)
+            assert field.childAt(point) is editor
+        assert editor.text().startswith(text) and editor.text().endswith(field.suffix())
     assert_visible_children_within_parent(dialog)
 
 
