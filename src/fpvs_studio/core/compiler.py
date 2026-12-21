@@ -102,6 +102,7 @@ from fpvs_studio.core.run_spec import (
     FixationStyleSpec,
     RunRandomizationSpec,
     RunSpec,
+    TriggerEvent,
 )
 from fpvs_studio.core.session_ordering import (
     active_saved_condition_order,
@@ -116,7 +117,9 @@ from fpvs_studio.core.session_ordering import (
 from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskPhase, task_requires_text_alignment_schema
 from fpvs_studio.core.trigger_codes import (
+    FIXATION_LEAD_IN,
     require_available_codes,
+    supports_every_image_markers,
     validate_oddball_trigger_code_policy,
 )
 from fpvs_studio.preprocessing.models import StimulusManifest
@@ -402,8 +405,33 @@ def _compile_prepared_run(
             for event, cue in zip(fixation_events, cues, strict=True)
         ]
 
+    every_image = (project.settings.triggers.marker_mode == "every_image"
+                   and supports_every_image_markers(project, condition))
+    lead_in_frames = seconds_to_frames(
+        resolve_pre_stream_fixation_seconds(project.settings.presentation, condition.presentation),
+        refresh_hz,
+    )
+    trigger_events = build_trigger_events(
+        stimulus_sequence=stimulus_sequence,
+        detection=recipe is not None,
+        condition_trigger_code=condition.trigger_code,
+        oddball_trigger_code=_project_oddball_trigger_code(project),
+        base_trigger_code=condition.base_trigger_code if every_image else None,
+        t2_trigger_code=attentional_blink.t2_trigger_code if attentional_blink else None,
+        distractor_trigger_code=(
+            attentional_blink.distractor_trigger_code
+            if isinstance(attentional_blink, AttentionalBlinkStreamRunSpec) else None
+        ),
+    )
+    lead_in_code = project.settings.triggers.fixation_lead_in_code
+    if (lead_in_code is not None and lead_in_frames and fixation_settings.show_cross
+            and recipe is None and attentional_blink is None):
+        trigger_events.insert(0, TriggerEvent(
+            frame_index=-lead_in_frames, code=lead_in_code, label=FIXATION_LEAD_IN,
+        ))
     return RunSpec(
         detection=recipe, detection_image_seed=detection_image_seed,
+        marker_mode="every_image" if every_image else "standard",
         schema_version=(
             "1.8.0" if recipe is not None else
             "1.7.0" if randomization is not None else
@@ -485,26 +513,10 @@ def _compile_prepared_run(
         ),
         presentation=presentation,
         attentional_blink=attentional_blink,
-        pre_stream_fixation_frames=seconds_to_frames(
-            resolve_pre_stream_fixation_seconds(
-                project.settings.presentation,
-                condition.presentation,
-            ),
-            refresh_hz,
-        ),
+        pre_stream_fixation_frames=lead_in_frames,
         stimulus_sequence=stimulus_sequence,
         fixation_events=fixation_events,
-        trigger_events=build_trigger_events(
-            stimulus_sequence=stimulus_sequence,
-            detection=recipe is not None,
-            condition_trigger_code=condition.trigger_code,
-            oddball_trigger_code=_project_oddball_trigger_code(project),
-            t2_trigger_code=(attentional_blink.t2_trigger_code if attentional_blink else None),
-            distractor_trigger_code=(
-                attentional_blink.distractor_trigger_code
-                if isinstance(attentional_blink, AttentionalBlinkStreamRunSpec) else None
-            ),
-        ),
+        trigger_events=trigger_events,
     )
 
 

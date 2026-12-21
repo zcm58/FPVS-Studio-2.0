@@ -61,6 +61,7 @@ from fpvs_studio.core.task_models import (
 )
 from fpvs_studio.core.trigger_codes import (
     LOCKED_ODDBALL_TRIGGER_CODE,
+    MarkerMode,
     validate_oddball_trigger_code_policy,
 )
 
@@ -792,9 +793,20 @@ class TriggerSettings(FPVSBaseModel):
     baudrate: int = Field(default=115200, gt=0)
     oddball_trigger_code: StrictInt = Field(default=LOCKED_ODDBALL_TRIGGER_CODE, ge=1, le=255)
     allow_nonstandard_oddball_trigger_code: bool = False
+    marker_mode: MarkerMode = "standard"
+    fixation_lead_in_code: StrictInt | None = Field(default=None, ge=1, le=255)
     pulse_width_ms: int = Field(default=10, ge=0)
     reset_code: StrictInt | None = Field(default=None, ge=0, le=0)
     reset_delay_ms: int = Field(default=5, ge=0)
+
+    @model_serializer(mode="wrap")
+    def serialize_marker_mode(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.marker_mode == "standard":
+            payload.pop("marker_mode", None)
+        if self.fixation_lead_in_code is None:
+            payload.pop("fixation_lead_in_code", None)
+        return payload
 
     @model_validator(mode="after")
     def validate_locked_oddball_trigger_code(self) -> TriggerSettings:
@@ -1140,6 +1152,7 @@ class Condition(FPVSBaseModel):
     stream_duration_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     presentation_count: StrictInt | None = Field(default=None, gt=0)
     trigger_code: StrictInt = Field(default=1, ge=1, le=255)
+    base_trigger_code: StrictInt | None = Field(default=None, ge=1, le=255)
     duty_cycle_mode: DutyCycleMode = DutyCycleMode.CONTINUOUS
     order_index: int = Field(default=0, ge=0)
     presentation: ConditionPresentationSettings = Field(
@@ -1157,6 +1170,8 @@ class Condition(FPVSBaseModel):
         payload: dict[str, Any] = handler(self)
         if self.special_condition is None:
             payload.pop("special_condition", None)
+        if self.base_trigger_code is None:
+            payload.pop("base_trigger_code", None)
         if not self.masking_catch:
             payload.pop("masking_catch", None)
         if self.base_hz is None:

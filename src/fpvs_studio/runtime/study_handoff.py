@@ -13,6 +13,7 @@ from uuid import UUID
 
 from fpvs_studio import __version__
 from fpvs_studio.core.execution import AcquisitionEvidence
+from fpvs_studio.core.marker_handoff import project_cohort_run_markers
 from fpvs_studio.core.paths import project_json_path, resolve_project_relative_path
 from fpvs_studio.core.project_config_models import ProjectConfigFile
 from fpvs_studio.core.project_config_storage import (
@@ -72,6 +73,7 @@ def _setup(config: ProjectConfigFile) -> dict[str, Any]:
             "toolbox": {
                 "event_map",
                 "oddball_trigger_code",
+                "image_markers",
                 "experiment_id",
                 "experiment_version",
                 "protocol_sha256",
@@ -420,6 +422,8 @@ def _build_study_evidence(project_root: Path) -> dict[str, Any]:
                 )
                 if len(refresh) == 1:
                     visit["compiled_refresh_hz"] = refresh.pop()
+            for run in visit["runs"]:
+                project_cohort_run_markers(run)
             if setup is not None:
                 visit["setup_id"] = _digest(setup)
                 setups[visit["setup_id"]] = setup

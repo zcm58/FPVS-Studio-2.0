@@ -1715,6 +1715,48 @@ def _participant_stylesheet(palette: QPalette) -> str:
     return dialog_stylesheet(theme) + participant_styles(theme) + _designer_controls(theme)
 
 
+def _event_markers_dialog_stylesheet(palette: QPalette) -> str:
+    theme = _resolved_theme(palette)
+    return dialog_stylesheet(theme) + f"""
+    QTableWidget#event_markers_code_table {{
+        background: {theme.surface};
+        alternate-background-color: {theme.page_background};
+        border: 1px solid {theme.border_soft};
+        gridline-color: {theme.border_soft};
+        outline: 0;
+    }}
+    QTableWidget#event_markers_code_table::item:selected {{
+        background: {theme.surface_alt};
+        color: {theme.text_primary};
+    }}
+    QTableWidget#event_markers_code_table QHeaderView::section {{
+        background: {theme.page_background};
+        color: {theme.text_primary};
+        padding: 5px 7px;
+        border: 0;
+        border-bottom: 1px solid {theme.border_soft};
+        font-weight: 600;
+    }}
+    QDialog#event_markers_dialog QRadioButton:checked {{
+        color: {theme.primary};
+        font-weight: 600;
+    }}
+    QDialog#event_markers_dialog QRadioButton:disabled {{ color: {theme.disabled_text}; }}
+    QFrame#event_markers_preview {{
+        background: {theme.page_background};
+        border: 1px solid {theme.border_soft};
+        border-radius: 6px;
+    }}
+    QLabel[eventMarkerCode="true"] {{
+        background: {theme.surface};
+        color: {theme.primary};
+        border: 1px solid {theme.border_soft};
+        border-radius: 4px;
+        font-weight: 600;
+    }}
+    """
+
+
 def apply_dialog_theme(widget: QWidget) -> None:
     widget.setProperty("studioDialog", "true")
     participant = widget.objectName() in {
@@ -1727,7 +1769,13 @@ def apply_dialog_theme(widget: QWidget) -> None:
             and parent.property("conditionModifiersDialog")):
         # The sequence already supplies both the dialog and participant styles.
         return
-    builder = _participant_stylesheet if participant else dialog_stylesheet
+    builder: Callable[[QPalette], str]
+    if participant:
+        builder = _participant_stylesheet
+    elif widget.objectName() == "event_markers_dialog":
+        builder = _event_markers_dialog_stylesheet
+    else:
+        builder = dialog_stylesheet
     _apply_palette_stylesheet(widget, builder)
 
 

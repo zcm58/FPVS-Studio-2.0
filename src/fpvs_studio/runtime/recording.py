@@ -193,6 +193,12 @@ def validate_recording_trigger_schedule(
 ) -> None:
     """Reject ambiguous markers and impossible pulse spacing before playback."""
 
+    if run_spec.marker_mode == "every_image":
+        try:
+            run_spec.validate_marker_schedule()
+        except ValueError as error:
+            raise RecordingConfigurationError(str(error)) from error
+
     # A repeated presentation keeps its start code. Automatic catch trials can
     # sample a different source condition in each block but share a catch marker.
     owners = {} if session_codes is None else session_codes
@@ -218,6 +224,8 @@ def validate_recording_trigger_schedule(
                     f"Trigger code {event.code} does not match the condition start ({start})."
                 )
             role = owner
+        elif event.label == "base_onset":
+            role = f"base images in {owner}"
         else:
             role = "oddball onset" if oddball else event.label
         if owners.setdefault(event.code, role) != role:

@@ -56,7 +56,7 @@ from fpvs_studio.core.task_models import (
     TaskModule,
     task_requires_text_alignment_schema,
 )
-from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES
+from fpvs_studio.core.trigger_codes import assigned_event_marker_codes
 from fpvs_studio.core.validation import validate_attentional_blink_condition
 from fpvs_studio.gui.document_support import (
     ConditionStimulusRow,
@@ -259,26 +259,7 @@ class DocumentConditionMixin:
 
     def unavailable_start_codes(self) -> set[int]:
         """Numbers to skip when adding a condition or stepping its start code."""
-        used = {c.trigger_code for c in self._project.conditions}
-        used.update(RESERVED_TRIGGER_CODES)
-        used.add(self._project.settings.triggers.oddball_trigger_code)
-        for modifier in self._project.condition_modifiers:
-            masking = modifier.masking
-            if masking is not None and masking.catch_trial is not None:
-                used.add(masking.catch_trial.trigger_code)
-            if masking is not None and masking.event_triggers is not None:
-                used.update((masking.event_triggers.mask_onset_code,
-                             masking.event_triggers.catch_slot_onset_code))
-        used.update(
-            c.attentional_blink.t2_trigger_code for c in self._project.conditions
-            if c.attentional_blink is not None
-        )
-        used.update(
-            c.attentional_blink.distractor_trigger_code for c in self._project.conditions
-            if isinstance(c.attentional_blink, AttentionalBlinkStreamSettings)
-            and c.attentional_blink.distractor_trigger_code is not None
-        )
-        return used
+        return assigned_event_marker_codes(self._project)
 
     def _next_condition_trigger(self, *, preferred: int = 1) -> int:
         used = self.unavailable_start_codes()
@@ -384,6 +365,7 @@ class DocumentConditionMixin:
                 "t2_stimulus_set_id": t2_set_id,
                 "isi_stimulus_set_id": isi_set_id,
                 "trigger_code": self._next_condition_trigger(preferred=len(ordered_conditions) + 1),
+                "base_trigger_code": None,
                 "order_index": len(ordered_conditions),
             }
         )

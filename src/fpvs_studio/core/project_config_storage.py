@@ -13,6 +13,7 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from fpvs_studio.core.execution import SessionExecutionSummary
+from fpvs_studio.core.marker_handoff import SUPPLEMENTAL_ONSETS, project_completed_marker_evidence
 from fpvs_studio.core.paths import (
     project_json_path,
     resolve_project_relative_path,
@@ -67,13 +68,17 @@ def write_project_config(path: Path, config: ProjectConfigFile) -> None:
             completed.manual_removed_electrodes
         )
     path.parent.mkdir(parents=True, exist_ok=True)
-    atomic_text_write(
-        path,
-        config.model_dump_json(
-            indent=2, exclude_none=True,
-            exclude={"condition_modifiers"} if not config.condition_modifiers else set(),
-        ),
-    )
+    exclude = {"condition_modifiers"} if not config.condition_modifiers else set()
+    if completed and any(
+        event.label in SUPPLEMENTAL_ONSETS
+        for run in completed.ordered_runs for event in run.trigger_events
+    ):
+        payload = config.model_dump(mode="json", exclude_none=True, exclude=exclude)
+        project_completed_marker_evidence(payload)
+        text = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+    else:
+        text = config.model_dump_json(indent=2, exclude_none=True, exclude=exclude)
+    atomic_text_write(path, text)
 
 
 def _unique_handoff_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

@@ -6,7 +6,7 @@ coordination, not widget layout and not runtime playback or engine implementatio
 from __future__ import annotations
 
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import Future
 from pathlib import Path
 
@@ -61,7 +61,13 @@ from fpvs_studio.core.study_versions import (
     commit_setup_change,
     prepare_setup_change,
 )
-from fpvs_studio.core.trigger_codes import require_available_codes
+from fpvs_studio.core.trigger_codes import (
+    LOCKED_ODDBALL_TRIGGER_CODE,
+    assigned_event_marker_codes,
+    event_marker_assignment_error,
+    require_available_codes,
+    supports_every_image_markers,
+)
 from fpvs_studio.core.validation import validate_condition_repeat_cycle_consistency
 from fpvs_studio.engines.registry import create_engine
 from fpvs_studio.gui.companion_gate import CompanionGate
@@ -822,6 +828,84 @@ class ProjectDocument(
         settings = _validated_copy(self._project.settings, triggers=triggers)
         self._apply_project_update(settings=settings)
 
+    def set_event_markers(
+        self,
+        marker_mode: str,
+        oddball_code: int,
+        condition_codes: Mapping[str, tuple[int, int | None]],
+        *,
+        fixation_lead_in_code: int | None = None,
+    ) -> None:
+        """Stage a complete marker-map edit through the normal setup save workflow."""
+        known = {condition.condition_id for condition in self._project.conditions}
+        if condition_codes.keys() - known:
+            raise DocumentError("The condition list changed. Reopen Event markers to refresh it.")
+        conditions = []
+        for condition in self._project.conditions:
+            if condition.condition_id in condition_codes:
+                start_code, base_code = condition_codes[condition.condition_id]
+                condition = _validated_copy(
+                    condition, trigger_code=start_code, base_trigger_code=base_code,
+                )
+            conditions.append(condition)
+        triggers = _validated_copy(
+            self._project.settings.triggers,
+            marker_mode=marker_mode,
+            oddball_trigger_code=oddball_code,
+            fixation_lead_in_code=fixation_lead_in_code,
+            allow_nonstandard_oddball_trigger_code=oddball_code != LOCKED_ODDBALL_TRIGGER_CODE,
+        )
+        settings = _validated_copy(self._project.settings, triggers=triggers)
+        project = _validated_copy(self._project, settings=settings, conditions=conditions)
+        if error := event_marker_assignment_error(project):
+            raise DocumentError(error)
+        if project != self._project:
+            self._replace_project(project)
+
+    def _with_new_image_marker_codes(self, project: ProjectFile) -> ProjectFile:
+        """Give newly eligible image conditions unused base codes in an active map."""
+        previously_eligible = {
+            condition.condition_id for condition in self._project.conditions
+            if supports_every_image_markers(self._project, condition)
+        }
+        activated = {
+            condition.condition_id: condition.base_trigger_code for condition in project.conditions
+            if condition.condition_id not in previously_eligible
+            and supports_every_image_markers(project, condition)
+        }
+        if not activated:
+            return project
+        without_activated_codes = project.model_copy(update={
+            "conditions": [
+                condition.model_copy(update={"base_trigger_code": None})
+                if condition.condition_id in activated else condition
+                for condition in project.conditions
+            ],
+        })
+        used = assigned_event_marker_codes(without_activated_codes)
+        codes: dict[str, int] = {}
+        for condition_id, code in activated.items():
+            if code is not None and code not in used:
+                codes[condition_id] = code
+                used.add(code)
+        available = (
+            code for code in (*range(31, 100), *range(10, 31), *range(1, 10), *range(100, 256))
+            if code not in used
+        )
+        for condition_id in activated:
+            if condition_id in codes:
+                continue
+            code = next(available, None)
+            if code is None:
+                raise DocumentError("No EEG marker codes are available for new image conditions.")
+            codes[condition_id] = code
+        conditions = [
+            _validated_copy(condition, base_trigger_code=codes[condition.condition_id])
+            if condition.condition_id in codes else condition
+            for condition in project.conditions
+        ]
+        return _validated_copy(project, conditions=conditions)
+
     def save(self, *, completed_setup: bool = False) -> None:
         """Persist the working project. Only Setup's final Save offers a rollback point."""
 
@@ -838,6 +922,12 @@ class ProjectDocument(
         """Use the normal atomic save workflow before adopting a validated draft."""
 
         project = cycle_based_project(project)
+        if project.settings.triggers.marker_mode == "every_image":
+            project = self._with_new_image_marker_codes(project)
+        try:
+            require_available_codes(project, self._project)
+        except ValueError as error:
+            raise DocumentError(str(error)) from error
         consistency_issues = validate_condition_repeat_cycle_consistency(project)
         if consistency_issues:
             raise DocumentError(
@@ -976,6 +1066,8 @@ class ProjectDocument(
         self._replace_project(project)
 
     def _replace_project(self, project: ProjectFile) -> None:
+        if project.settings.triggers.marker_mode == "every_image":
+            project = self._with_new_image_marker_codes(project)
         if project.experiment_category != self._project.experiment_category:
             raise DocumentError("Experiment type is locked. Create a new experiment to change it.")
         try:

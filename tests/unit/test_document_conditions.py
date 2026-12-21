@@ -20,6 +20,58 @@ def _document_for_project(tmp_path, project: ProjectFile) -> ProjectDocument:
     return ProjectDocument(project_root=tmp_path, project=project.model_copy(deep=True))
 
 
+def test_event_markers_apply_atomically_and_keep_condition_allocations_distinct(
+    tmp_path, sample_project: ProjectFile,
+) -> None:
+    document = _document_for_project(tmp_path, sample_project)
+    assert document.project.settings.triggers.marker_mode == "standard"
+    document.set_event_markers("every_image", 56, {"faces": (11, 31)})
+    initial = document.project.model_copy(deep=True)
+
+    with pytest.raises(DocumentError, match="Trigger code 11 is shared"):
+        document.set_event_markers("every_image", 56, {"faces": (11, 11)})
+    with pytest.raises(DocumentError, match="Trigger code 31 is shared"):
+        document.update_condition("faces", trigger_code=31)
+    with pytest.raises(DocumentError, match="reserves 58"):
+        document.set_event_markers("every_image", 58, {"faces": (11, 31)})
+    assert document.project == initial
+
+    created_id = document.create_condition(name="New images")
+    duplicate_id = document.duplicate_condition("faces")
+    conditions = {item.condition_id: item for item in document.project.conditions}
+    starts = {item.trigger_code for item in conditions.values()}
+    bases = {item.base_trigger_code for item in conditions.values()}
+    assert conditions[created_id].base_trigger_code is not None
+    assert conditions[duplicate_id].base_trigger_code is not None
+    assert len(starts) == len(bases) == 3
+    assert not starts & bases and 56 not in starts | bases
+
+    document.save()
+    loaded = load_project_file(document.project_file_path)
+    assert loaded.settings.triggers.marker_mode == "every_image"
+    assert loaded.settings.triggers.oddball_trigger_code == 56
+    assert loaded.settings.triggers.allow_nonstandard_oddball_trigger_code
+    assert {item.base_trigger_code for item in loaded.conditions} == bases
+
+
+def test_event_markers_reactivating_image_condition_updates_a_taken_dormant_code(
+    tmp_path, sample_project: ProjectFile,
+) -> None:
+    document = _document_for_project(tmp_path, sample_project)
+    document.set_event_markers("every_image", 55, {"faces": (11, 31)})
+    added_id = document.create_condition(name="Empty condition")
+    added = document.get_condition(added_id)
+    assert added is not None
+    assert added.base_trigger_code == 32
+
+    document.set_condition_stimulus_modality(added_id, modality=StimulusModality.WORD)
+    document.set_event_markers("every_image", 55, {"faces": (11, 32)})
+    document.set_condition_stimulus_modality(added_id, modality=StimulusModality.IMAGE)
+    reactivated = document.get_condition(added_id)
+    assert reactivated is not None
+    assert reactivated.base_trigger_code == 31
+
+
 def test_manual_removed_electrodes_update_saves_participant_map(
     tmp_path,
     sample_project: ProjectFile,

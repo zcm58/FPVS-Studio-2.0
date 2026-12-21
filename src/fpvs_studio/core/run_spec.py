@@ -47,6 +47,12 @@ from fpvs_studio.core.models import (
 )
 from fpvs_studio.core.scene_models import SceneStreamSpec
 from fpvs_studio.core.special_conditions import ExplicitDetection
+from fpvs_studio.core.trigger_codes import (
+    FIXATION_LEAD_IN,
+    MarkerMode,
+    is_reserved_assignment,
+    validate_trigger_frame_index,
+)
 
 StimulusRole = Literal["base", "oddball"]
 AttentionalBlinkPhase = Literal["base", "t1", "separator", "t2"]
@@ -356,14 +362,13 @@ class FixationEvent(FPVSBaseModel):
 class TriggerEvent(FPVSBaseModel):
     """One trigger pulse scheduled relative to the frame clock."""
 
-    frame_index: int = Field(ge=-1)
+    frame_index: int
     code: StrictInt = Field(ge=1, le=255)
     label: str
 
     @model_validator(mode="after")
     def validate_pre_stream_marker(self) -> TriggerEvent:
-        if self.frame_index == -1 and self.label != "condition_start":
-            raise ValueError("Only condition_start may use pre-stream marker frame -1.")
+        validate_trigger_frame_index(self.frame_index, self.label)
         return self
 
 
@@ -479,6 +484,7 @@ class RunSpec(FPVSBaseModel):
     stimulus_sequence: list[StimulusEvent] = Field(default_factory=list)
     fixation_events: list[FixationEvent] = Field(default_factory=list)
     trigger_events: list[TriggerEvent] = Field(default_factory=list)
+    marker_mode: MarkerMode = "standard"
 
     @model_serializer(mode="wrap")
     def serialize_optional_scene(
@@ -493,7 +499,79 @@ class RunSpec(FPVSBaseModel):
             payload.pop("scene_stream", None)
         if self.randomization is None:
             payload.pop("randomization", None)
+        if self.marker_mode == "standard":
+            payload.pop("marker_mode", None)
         return payload
+
+    @property
+    def has_fixation_lead_in(self) -> bool:
+        """Whether this run shows the ordinary FPVS fixation before the stream."""
+        return (
+            self.pre_stream_fixation_frames > 0
+            and self.fixation.show_cross
+            and self.condition.stimulus_modality in (StimulusModality.IMAGE, StimulusModality.WORD)
+            and self.attentional_blink is None
+            and self.detection is None
+            and self.scene_stream is None
+        )
+
+    @property
+    def fixation_lead_in_marker(self) -> TriggerEvent | None:
+        if self.trigger_events and self.trigger_events[0].label == FIXATION_LEAD_IN:
+            return self.trigger_events[0]
+        return None
+
+    def validate_fixation_lead_in_marker(self, marker: TriggerEvent) -> None:
+        if (not self.has_fixation_lead_in or marker.frame_index != -self.pre_stream_fixation_frames
+                or len(self.trigger_events) < 2):
+            raise ValueError("The fixation lead-in marker must start a visible FPVS lead-in.")
+        start = self.trigger_events[1]
+        if (start.label != "condition_start" or start.frame_index != 0
+                or start.code != self.condition.trigger_code):
+            raise ValueError("The condition start must mark the first stimulus after the lead-in.")
+        if (is_reserved_assignment(marker.code)
+                or any(event.code == marker.code for event in self.trigger_events[1:])):
+            raise ValueError("Choose a distinct code for the fixation lead-in marker.")
+
+    def validate_marker_schedule(self) -> None:
+        markers = self.trigger_events
+        if lead_in := self.fixation_lead_in_marker:
+            self.validate_fixation_lead_in_marker(lead_in)
+            markers = markers[1:]
+        if self.marker_mode == "standard":
+            for marker in markers:
+                if marker.label == "base_onset":
+                    raise ValueError("Base-onset codes require Every image event markers.")
+                if marker.label == FIXATION_LEAD_IN:
+                    raise ValueError("A fixation lead-in marker must precede the stimulus markers.")
+            return
+
+        stimuli = self.stimulus_sequence
+        if (self.condition.stimulus_modality != StimulusModality.IMAGE
+                or self.detection is not None or self.attentional_blink is not None
+                or self.scene_stream is not None or not stimuli or stimuli[0].role != "base"):
+            raise ValueError("Every image requires a standard FPVS image condition.")
+        if len(markers) != len(stimuli):
+            raise ValueError("Every image requires one marker at each image onset.")
+        if markers[0].code != self.condition.trigger_code:
+            raise ValueError("The first image marker must use the condition start code.")
+        assignments: dict[str, int] = {}
+        previous_frame = -1
+        for index, (stimulus, marker) in enumerate(zip(stimuli, markers, strict=True)):
+            expected_label = "condition_start" if index == 0 else f"{stimulus.role}_onset"
+            if (stimulus.stimulus_modality != StimulusModality.IMAGE
+                    or stimulus.phase is not None or stimulus.is_blank
+                    or marker.frame_index != stimulus.on_start_frame
+                    or marker.frame_index <= previous_frame
+                    or marker.label != expected_label):
+                raise ValueError("Each image marker must match its scheduled onset and role.")
+            if is_reserved_assignment(marker.code, oddball=expected_label == "oddball_onset"):
+                raise ValueError("An image marker uses a code reserved for another role.")
+            if assignments.setdefault(expected_label, marker.code) != marker.code:
+                raise ValueError("Every image requires a consistent code for each marker role.")
+            previous_frame = marker.frame_index
+        if len(set(assignments.values())) != len(assignments):
+            raise ValueError("Condition start, base and oddball marker codes must be distinct.")
 
     def validate_fixation_cues(self) -> None:
         task = self.fixation.peripheral
@@ -519,6 +597,7 @@ class RunSpec(FPVSBaseModel):
     @model_validator(mode="after")
     def validate_stream_schema(self) -> RunSpec:
         self.validate_fixation_cues()
+        self.validate_marker_schedule()
         background = self.display.gaussian_background
         if self.display.aperture is not None and (
             self.condition.stimulus_modality != StimulusModality.IMAGE
@@ -640,8 +719,10 @@ class RunSpec(FPVSBaseModel):
         timing = self.attentional_blink
         if (not isinstance(timing, AttentionalBlinkStreamRunSpec)
                 or timing.distractor_trigger_code is None):
-            if any(marker.frame_index == -1 or marker.label == "distractor_onset"
-                   for marker in self.trigger_events):
+            if any(
+                (marker.frame_index == -1 and marker.label == "condition_start")
+                or marker.label == "distractor_onset" for marker in self.trigger_events
+            ):
                 raise ValueError(
                     "Pre-stream and distractor markers require an opted-in letter stream."
                 )

@@ -360,8 +360,9 @@ The PsychoPy implementation:
 - performs `cover` cropping centrally in memory during preparation without creating
   derived files
 - renders the selected fixation layout in its default color for the exact pre-stream lead-in
-  frame count, emits no trigger or task response during that phase, then resets the run
-  clock before stream frame zero
+  frame count. When enabled, one fixation marker is submitted on the first visible flip
+  of that phase. The engine resets the run clock before stream frame zero. The fixation
+  marker records its negative frame offset and leaves the stream-clock timestamp empty.
 - compiles stimulus/fixation draw calls and trigger/onset lookup before frame zero, then
   executes that immutable frame plan without per-frame result-model construction
 - derives the core-defined sinusoidal contrast samples once from the compiled frame
@@ -421,7 +422,13 @@ uses saved recording settings. Digit `0` is a manual idle write.
   a write failure aborts before the stream. Legacy marker timing is unchanged.
 - BioSemi's project serial port defaults to `COM3`. Condition starts use the configured
   condition code, and oddball onsets use project trigger code `55`
-- the `oddball_onset` marker code is locked to `55`; a nonstandard oddball marker code
+- for standard FPVS image conditions in **Every image** mode, the compiled
+  schedule also has one base-image marker per subsequent base image. The first
+  image still sends the condition start code. Recording preflight validates
+  that codes identify distinct roles across the session and applies the selected
+  hardware's existing pulse-gap checks to the denser schedule. The flip callback
+  sends the single marker already compiled for the frame.
+- the `oddball_onset` marker code defaults to `55`; a nonstandard oddball marker code
   is only valid when the project or `.fpvsconfig` explicitly records
   `allow_nonstandard_oddball_trigger_code=true` in response to user direction
 - Session preflight and the runtime worker check the frozen marker assignments

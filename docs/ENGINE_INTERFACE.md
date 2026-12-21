@@ -121,10 +121,11 @@ as PsychoPy. Runtime owns flow and calls engines through
   no extra swap, marker, file read or sampling in the timed loop. Questions,
   instructions and practice screens keep their existing backgrounds.
 - A compiled pre-stream fixation phase is rendered after the participant gate and
-  before the stream clock starts. Frame-zero stimuli and condition triggers retain
-  their existing alignment by default. Opted-in AB distractor marking uses one
-  neutral condition-marker flip at compiled frame `-1`, followed immediately by
-  stream frame zero and its distractor marker. See [RunSpec](RUNSPEC.md#triggerevent).
+  before the stream clock starts. The optional fixation lead-in marker is queued
+  on the first flip that draws visible fixation. The condition start and first
+  base stimulus share the stream frame zero flip. Opted-in AB distractor marking
+  uses one neutral flip at compiled frame `-1` for its condition start. Stream
+  frame zero follows with its distractor marker. See [RunSpec](RUNSPEC.md#triggerevent).
 - A PsychoPy condition may not begin until every unique render variant and both
   immutable fixation colors have been created, drawn once to force deferred upload or
   glyph work, the back buffer has been cleared, and queued GPU work has completed.

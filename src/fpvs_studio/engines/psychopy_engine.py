@@ -651,8 +651,16 @@ class PsychoPyEngine(PresentationEngine):
                     visual=self._require_visual(), event=self._event, aborted=lambda: self._aborted,
                     pointer_fade_ms=self._pointer_fade_ms,
                 )
-            pre_stream_trigger = next(
-                (event for event in run_spec.trigger_events if event.frame_index == -1), None,
+            pre_stream_trigger = next((
+                event for event in run_spec.trigger_events
+                if event.frame_index == -1 and event.label == "condition_start"
+            ), None)
+            lead_in = run_spec.fixation_lead_in_marker
+            lead_in_callback = (
+                partial(
+                    emit_trigger, trigger_backend=trigger_backend, active_run_clock=None,
+                    code=lead_in.code, label=lead_in.label, frame_index=lead_in.frame_index,
+                ) if lead_in is not None else None
             )
             response_keys = list(dict.fromkeys((*run_spec.fixation.response_keys, "escape")))
             escape_keys = ["escape"]
@@ -717,6 +725,11 @@ class PsychoPyEngine(PresentationEngine):
                         and default_fixation_stim is not None
                     ):
                         default_fixation_stim.draw()
+                        if (
+                            lead_in_callback is not None
+                            and warmup_frame_index == blank_warmup_frames
+                        ):
+                            call_on_flip(lead_in_callback)
                     flip_time = flip()
                     pre_stream_qc_frames += 1
                     current_time_s = (

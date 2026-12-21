@@ -23,6 +23,7 @@ tests/gui/test_designer_layout.py
 tests/gui/test_designer_templates.py
 tests/gui/test_display_timing_dialog.py
 tests/gui/test_error_dialogs.py
+tests/gui/test_event_markers_dialog.py
 tests/gui/test_experiment_categories_gui.py
 tests/gui/test_experiment_designer.py
 tests/gui/test_fixation_cross_data_dialog.py

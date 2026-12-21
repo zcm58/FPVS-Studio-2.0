@@ -20,7 +20,7 @@ from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.run_spec import StimulusEvent, StimulusRole, TriggerEvent
 from fpvs_studio.core.session_plan import InterConditionTransitionSpec
 from fpvs_studio.core.special_conditions import ExplicitDetection, detection_trials
-from fpvs_studio.core.trigger_codes import validate_event_trigger_code
+from fpvs_studio.core.trigger_codes import is_reserved_assignment, validate_event_trigger_code
 
 ItemT = TypeVar("ItemT")
 KeyT = TypeVar("KeyT", bound=Hashable)
@@ -1033,9 +1033,17 @@ def build_trigger_events(
     t2_trigger_code: int | None = None,
     distractor_trigger_code: int | None = None,
     detection: bool = False,
+    base_trigger_code: int | None = None,
 ) -> list[TriggerEvent]:
-    """Build frame-accurate condition and oddball trigger events."""
+    """Build frame-accurate condition and stimulus trigger events."""
 
+    if base_trigger_code is not None:
+        if detection or t2_trigger_code is not None or distractor_trigger_code is not None:
+            raise CompileError("Every image requires a standard FPVS image condition.")
+        return _build_every_image_trigger_events(
+            stimulus_sequence, start_code=condition_trigger_code,
+            base_code=base_trigger_code, oddball_code=oddball_trigger_code,
+        )
     if not stimulus_sequence:
         return []
 
@@ -1093,6 +1101,39 @@ def build_trigger_events(
             if event.role == "base"
         )
     return _validate_and_sort_trigger_events(trigger_events)
+
+
+def _build_every_image_trigger_events(
+    stimuli: list[StimulusEvent], *, start_code: int, base_code: int, oddball_code: int,
+) -> list[TriggerEvent]:
+    if not stimuli or stimuli[0].role != "base":
+        raise CompileError("Every image requires a base image at the condition start.")
+    assignments = {
+        "condition_start": start_code,
+        "base_onset": base_code,
+        "oddball_onset": oddball_code,
+    }
+    for label, code in assignments.items():
+        validate_event_trigger_code(code, label=label)
+        if is_reserved_assignment(code, oddball=label == "oddball_onset"):
+            raise CompileError(f"Code {code} is reserved and unavailable for {label}.")
+    if len(set(assignments.values())) != len(assignments):
+        raise CompileError("Condition start, base and oddball marker codes must be distinct.")
+
+    schedule: list[TriggerEvent] = []
+    previous_frame = -1
+    for index, stimulus in enumerate(stimuli):
+        check_compilation_cancelled(index)
+        if (stimulus.stimulus_modality != StimulusModality.IMAGE
+                or stimulus.phase is not None or stimulus.is_blank):
+            raise CompileError("Every image requires a standard FPVS image condition.")
+        frame = stimulus.on_start_frame
+        if frame <= previous_frame:
+            raise CompileError("Every image requires distinct chronological image-onset frames.")
+        previous_frame = frame
+        label = "condition_start" if index == 0 else f"{stimulus.role}_onset"
+        schedule.append(TriggerEvent(frame_index=frame, code=assignments[label], label=label))
+    return schedule
 
 
 def _validate_and_sort_trigger_events(trigger_events: list[TriggerEvent]) -> list[TriggerEvent]:

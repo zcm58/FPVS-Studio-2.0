@@ -41,6 +41,7 @@ from fpvs_studio.core.execution import (
     RecordingSnapshot,
 )
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
+from fpvs_studio.core.marker_handoff import restore_completed_marker_evidence
 from fpvs_studio.core.models import (
     AttentionalBlinkSettings,
     AttentionalBlinkStreamSettings,
@@ -73,7 +74,13 @@ from fpvs_studio.core.recording_hardware import (
 from fpvs_studio.core.run_spec import RunRandomizationSpec
 from fpvs_studio.core.session_ordering import validate_saved_condition_order
 from fpvs_studio.core.task_assets import owned_image_references
-from fpvs_studio.core.trigger_codes import validate_oddball_trigger_code_policy
+from fpvs_studio.core.trigger_codes import (
+    FIXATION_LEAD_IN,
+    MarkerMode,
+    is_reserved_assignment,
+    validate_oddball_trigger_code_policy,
+    validate_trigger_frame_index,
+)
 from fpvs_studio.preprocessing.models import StimulusSetManifest
 
 HANDOFF_FORMAT: Literal["fpvs-handoff"] = "fpvs-handoff"
@@ -290,6 +297,22 @@ class ProjectConfigTriggers(FPVSBaseModel):
         return self
 
 
+class ProjectConfigImageMarkers(FPVSBaseModel):
+    """Studio's editable map, separate from the Toolbox analysis anchors."""
+
+    schema_version: Literal[1] = 1
+    mode: MarkerMode
+    base_codes: dict[str, StrictInt] = Field(default_factory=dict)
+    fixation_lead_in_code: StrictInt | None = Field(default=None, ge=1, le=255)
+
+    @model_serializer(mode="wrap")
+    def serialize_optional_lead_in(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.fixation_lead_in_code is None:
+            payload.pop("fixation_lead_in_code", None)
+        return payload
+
+
 class ProjectConfigToolbox(FPVSBaseModel):
     """Toolbox-oriented setup fields kept simple for future import."""
 
@@ -302,19 +325,26 @@ class ProjectConfigToolbox(FPVSBaseModel):
     experiment_version: str | None = None
     protocol_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     study_id: str | None = None
+    image_markers: ProjectConfigImageMarkers | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_image_markers(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.image_markers is None:
+            payload.pop("image_markers", None)
+        return payload
 
 
 class ProjectConfigTriggerEvent(FPVSBaseModel):
     """One compiled trigger event included in a completed config."""
 
-    frame_index: StrictInt = Field(ge=-1)
+    frame_index: StrictInt
     code: StrictInt = Field(ge=1, le=255)
     label: str
 
     @model_validator(mode="after")
     def validate_pre_stream_marker(self) -> ProjectConfigTriggerEvent:
-        if self.frame_index == -1 and self.label != "condition_start":
-            raise ValueError("Only condition_start may use pre-stream marker frame -1.")
+        validate_trigger_frame_index(self.frame_index, self.label)
         return self
 
 
@@ -333,7 +363,7 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
 
     def check_marker_evidence(
         self, run: AcquisitionRunEvidence, *, start_codes: set[int], oddball_code: int,
-        allow_lead: bool,
+        allow_lead: bool, base_code: int | None = None, fixation_lead_in_code: int | None = None,
     ) -> None:
         """Check the sender receipt against this run without inferring EEG delivery."""
         limit = run.completed_frames
@@ -343,6 +373,9 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
             raise ValueError(f"Invalid completed frame count for run {self.run_id}.")
         attempts = run.attempted_events
         if not attempts and not run.planned_event_count and not run.code_map:
+            if any(event.label in ("base_onset", FIXATION_LEAD_IN)
+                   for event in self.trigger_events):
+                raise ValueError(f"Incomplete image marker attempts for run {self.run_id}.")
             return  # Historical summary without a marker log.
         if not attempts or len(attempts) != run.planned_event_count or (
             self.trigger_events and len(attempts) != len(self.trigger_events)
@@ -357,8 +390,14 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
             raise ValueError(f"Duplicate marker role for run {self.run_id}.")
         # Trigger numbers can start above zero in a multi-run session. The
         # callback clock restarts per run and can be absent for individual sends.
+        lead_in = self.trigger_events[0] if self.trigger_events else None
+        if lead_in is not None and lead_in.label != FIXATION_LEAD_IN:
+            lead_in = None
+        if lead_in is not None and (lead_in.code != fixation_lead_in_code or len(attempts) < 2):
+            raise ValueError(f"Invalid recorded fixation lead-in for run {self.run_id}.")
+        start_position = 1 if lead_in is not None else 0
         last_time = 0.0
-        last_frame = -2 if allow_lead else -1
+        last_frame = lead_in.frame_index - 1 if lead_in is not None else (-2 if allow_lead else -1)
         for position, event in enumerate(attempts):
             if event.time_s is not None:
                 if event.time_s < last_time:
@@ -368,9 +407,12 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
                 event.status != "sent"
                 or event.frame_index <= last_frame
                 or declared.get(event.label) != event.code
-                or (event.label == "condition_start") != (position == 0)
-                or (position == 0 and event.code not in start_codes)
+                or (event.label == FIXATION_LEAD_IN) != (start_position == 1 and position == 0)
+                or (event.label == "condition_start") != (position == start_position)
+                or (position == start_position and event.code not in start_codes)
+                or (start_position == 1 and position == 1 and event.frame_index != 0)
                 or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball_code)
+                or (event.label == "base_onset" and event.code != base_code)
                 or event.trigger_index != attempts[0].trigger_index + position
                 or (limit is not None and event.frame_index >= limit)
             ):
@@ -566,7 +608,9 @@ class ProjectConfigFile(FPVSBaseModel):
     def normalize_legacy(
         cls, value: Any, handler: ModelWrapValidatorHandler[ProjectConfigFile],
     ) -> ProjectConfigFile:
-        payload, legacy_version = normalize_legacy_config_payload(value)
+        payload, legacy_version = normalize_legacy_config_payload(
+            restore_completed_marker_evidence(value),
+        )
         config = handler(with_inferred_experiment_category(payload))
         if legacy_version is not None:
             validate_legacy_config_revision(config, legacy_version)
@@ -586,8 +630,30 @@ class ProjectConfigFile(FPVSBaseModel):
         expected = "completed_session" if self.completed_session is not None else "setup"
         if self.kind != expected:
             raise ValueError(f"Handoff kind must be {expected!r} for its completion content.")
-        if len({c.condition_id for c in self.conditions}) != len(self.conditions):
+        condition_ids = {condition.condition_id for condition in self.conditions}
+        if len(condition_ids) != len(self.conditions):
             raise ValueError("The handoff contains duplicate condition IDs.")
+        markers = self.toolbox.image_markers
+        if markers is not None:
+            if not markers.base_codes.keys() <= condition_ids:
+                raise ValueError("The handoff image marker map references an unknown condition.")
+            codes = list(markers.base_codes.values())
+            if any(not 1 <= code <= 255 for code in codes):
+                raise ValueError("A base image marker code must be an integer from 1 to 255.")
+            taken = {condition.trigger_code for condition in self.conditions}
+            taken.add(self.triggers.oddball_trigger_code)
+            if markers.mode == "every_image" and (
+                len(set(codes)) != len(codes) or taken.intersection(codes)
+                or any(is_reserved_assignment(code) for code in codes)
+            ):
+                raise ValueError("The handoff image marker map has shared or reserved codes.")
+            lead_in = markers.fixation_lead_in_code
+            if lead_in is not None and (
+                is_reserved_assignment(lead_in) or lead_in in taken
+                or lead_in in self.toolbox.event_map.values()
+                or markers.mode == "every_image" and lead_in in codes
+            ):
+                raise ValueError("The handoff fixation lead-in marker code is shared or reserved.")
         return self
 
     def matches_recording(self, snapshot: RecordingSnapshot) -> bool:
@@ -675,10 +741,15 @@ class ProjectConfigFile(FPVSBaseModel):
                 starts.update(catch[b.task_id] for b in condition.pre_task_bindings
                               if b.task_id in catch)
             stream = condition.attentional_blink
+            markers = self.toolbox.image_markers
+            base_code = (markers.base_codes.get(run.condition_id)
+                         if markers is not None and markers.mode == "every_image" else None)
             run.check_marker_evidence(
                 actual, start_codes=starts, oddball_code=self.triggers.oddball_trigger_code,
                 allow_lead=(isinstance(stream, AttentionalBlinkStreamSettings)
                             and stream.distractor_trigger_code is not None),
+                base_code=base_code,
+                fixation_lead_in_code=markers.fixation_lead_in_code if markers else None,
             )
         return self
 

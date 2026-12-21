@@ -59,6 +59,7 @@ from fpvs_studio.core.project_config_models import (
     ProjectConfigDisplay,
     ProjectConfigError,
     ProjectConfigFile,
+    ProjectConfigImageMarkers,
     ProjectConfigProducer,
     ProjectConfigProject,
     ProjectConfigProtocol,
@@ -94,8 +95,10 @@ from fpvs_studio.core.serialization import (
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.task_assets import owned_image_references
 from fpvs_studio.core.trigger_codes import (
+    MarkerMode,
     require_available_codes,
     start_code_conflicts,
+    supports_every_image_markers,
     validate_oddball_trigger_code_policy,
 )
 from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
@@ -324,6 +327,8 @@ def create_project_from_config(parent_dir: Path, config: ProjectConfigFile) -> P
         folder.mkdir(parents=True, exist_ok=True)
 
     stimulus_sets = _placeholder_stimulus_sets(config)
+    image_markers = config.toolbox.image_markers
+    base_codes = image_markers.base_codes if image_markers is not None else {}
     for stimulus_set in stimulus_sets:
         if stimulus_set.modality == StimulusModality.IMAGE:
             stimulus_originals_dir(target_dir, stimulus_set.set_id).mkdir(
@@ -363,12 +368,19 @@ def create_project_from_config(parent_dir: Path, config: ProjectConfigFile) -> P
                 config.condition_defaults.model_copy(deep=True)
                 if config.condition_defaults is not None else ConditionDefaults()
             ),
-            triggers=_trigger_settings(config.triggers),
+            triggers=_trigger_settings(
+                config.triggers, marker_mode=image_markers.mode if image_markers else "standard",
+                fixation_lead_in_code=(
+                    image_markers.fixation_lead_in_code if image_markers else None
+                ),
+            ),
             session=_copy_session(SessionSettings, config.session),
         ),
         stimulus_sets=stimulus_sets,
         conditions=[
-            _copy_condition(Condition, condition, order_index=index)
+            _copy_condition(Condition, condition, order_index=index).model_copy(
+                update={"base_trigger_code": base_codes.get(condition.condition_id)},
+            )
             for index, condition in enumerate(config.conditions)
         ],
         task_modules=[task.model_copy(deep=True) for task in config.task_modules],
@@ -595,8 +607,21 @@ def _toolbox_config(
         load_library_origin(project_root)
         if project_root is not None and project_root.is_dir() else None
     )
+    mode = project.settings.triggers.marker_mode
+    lead_in_code = project.settings.triggers.fixation_lead_in_code
+    base_codes = {
+        condition.condition_id: condition.base_trigger_code
+        for condition in project.conditions
+        if condition.base_trigger_code is not None
+        and (mode == "standard" or supports_every_image_markers(project, condition))
+    }
     return ProjectConfigToolbox(
         project_title=project.meta.name,
+        image_markers=(
+            ProjectConfigImageMarkers(
+                mode=mode, base_codes=base_codes, fixation_lead_in_code=lead_in_code,
+            ) if mode != "standard" or base_codes or lead_in_code is not None else None
+        ),
         event_map=event_map,
         oddball_trigger_code=oddball_trigger_code,
         acquisition_profile=acquisition_profile_for_recording(recording_backend),
@@ -647,11 +672,20 @@ def _check_recorded_markers(project: ProjectFile, session_plan: SessionPlan) -> 
             if masking is None or masking.catch_trial is None:
                 raise ProjectConfigError("The original catch trigger code is missing.")
             start = masking.catch_trial.trigger_code
-        if spec.condition.trigger_code not in (None, start) or any(
-            (event.label == "condition_start" and event.code != start)
-            or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball)
-            for event in spec.trigger_events
-        ):
+        requested_mode = (project.settings.triggers.marker_mode
+                          if supports_every_image_markers(project, condition) else "standard")
+        lead_in = spec.fixation_lead_in_marker
+        expected_lead_in = (
+            project.settings.triggers.fixation_lead_in_code if spec.has_fixation_lead_in else None
+        )
+        if (spec.marker_mode != requested_mode or spec.condition.trigger_code not in (None, start)
+                or (lead_in.code if lead_in is not None else None) != expected_lead_in
+                or any(
+                    (event.label == "condition_start" and event.code != start)
+                    or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball)
+                    or (event.label == "base_onset" and event.code != condition.base_trigger_code)
+                    for event in spec.trigger_events
+                )):
             raise ProjectConfigError(
                 f"Trigger codes for {entry.condition_name!r} differ from the recorded session. "
                 "Export from the study version used for recording."
@@ -781,8 +815,13 @@ def _protocol_settings(config: ProjectConfigProtocol) -> ProtocolSettings:
     )
 
 
-def _trigger_settings(config: ProjectConfigTriggers) -> TriggerSettings:
+def _trigger_settings(
+    config: ProjectConfigTriggers, *, marker_mode: MarkerMode = "standard",
+    fixation_lead_in_code: int | None = None,
+) -> TriggerSettings:
     return TriggerSettings(
+        marker_mode=marker_mode,
+        fixation_lead_in_code=fixation_lead_in_code,
         backend=config.backend,
         enabled=config.enabled,
         serial_port=config.serial_port,

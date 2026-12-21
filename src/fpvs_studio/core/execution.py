@@ -54,6 +54,7 @@ from fpvs_studio.core.recording_hardware import (
 )
 from fpvs_studio.core.run_spec import RunRandomizationSpec
 from fpvs_studio.core.task_models import TaskResponseRecord
+from fpvs_studio.core.trigger_codes import validate_trigger_frame_index
 
 FixationOutcome = Literal["hit", "miss", "false_alarm", "correct_rejection", "unscored"]
 ResponseOutcome = Literal["hit", "false_alarm"]
@@ -428,7 +429,7 @@ class TriggerRecord(FPVSBaseModel):
     """One attempted trigger emission observed during execution."""
 
     trigger_index: StrictInt = Field(ge=0)
-    frame_index: StrictInt = Field(ge=-1)
+    frame_index: StrictInt
     time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     code: StrictInt = Field(ge=1, le=255)
     label: str
@@ -446,8 +447,7 @@ class TriggerRecord(FPVSBaseModel):
 
     @model_validator(mode="after")
     def validate_pre_stream_marker(self) -> TriggerRecord:
-        if self.frame_index == -1 and self.label != "condition_start":
-            raise ValueError("Only condition_start may use pre-stream marker frame -1.")
+        validate_trigger_frame_index(self.frame_index, self.label)
         return self
 
 

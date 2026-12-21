@@ -492,7 +492,15 @@ def _validate_fixation_timing(run_spec: RunSpec) -> None:
 def _validate_trigger_timing(run_spec: RunSpec) -> None:
     if not run_spec.trigger_events:
         raise PreflightError("Run preflight failed because the compiled trigger schedule is empty.")
+    lead_in = run_spec.fixation_lead_in_marker
+    if lead_in is not None:
+        try:
+            run_spec.validate_fixation_lead_in_marker(lead_in)
+        except ValueError as exc:
+            raise PreflightError(str(exc)) from exc
     for trigger_event in run_spec.trigger_events:
+        if trigger_event is lead_in:
+            continue
         pre_stream_start = (
             trigger_event.frame_index == -1
             and trigger_event.label == "condition_start"

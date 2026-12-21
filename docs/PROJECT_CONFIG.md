@@ -18,6 +18,20 @@ condition and each automatic catch variant needs a distinct start code,
 separate from the configured oddball. Repeated presentations share the
 same assignment. Resolve conflicts in the study before recording.
 
+When Every image is enabled, `toolbox.image_markers` stores the mode and the
+base-image codes by condition ID. Enabling the fixation lead-in adds
+`toolbox.image_markers.fixation_lead_in_code` in either mode. This metadata
+restores the marker option on Setup import.
+
+Completed-session and whole-study exports keep the full planned schedule and
+original sender indices in `image_marker_evidence` whenever there are
+supplemental markers. Revision 1 covers base-image events. Revision 2 also
+covers a fixation lead-in event with a negative frame offset. The standard
+analysis fields carry the condition-start and shared oddball anchors. Studio
+verifies that its completed-session analysis view agrees with the full evidence
+when reopening the handoff. Receiver timing and optical onset require separate
+measurements.
+
 When only a historical plan remains, Studio compares its start and
 oddball markers with the current study before generating a new config.
 Use the recorded version if the map has changed. Editing today's project

@@ -105,6 +105,91 @@ def test_multiblock_din_markers_match_saved_project_session_and_study(
         completed_toolbox_config(setup, root, plan, saved.acquisition_evidence)
 
 
+@pytest.mark.parametrize("marker_mode,oddball_code", [("standard", 55), ("every_image", 100)])
+def test_brainvision_fixation_receipt_preserves_toolbox_analysis_anchors(
+    sample_project, sample_project_root, tmp_path, monkeypatch, marker_mode, oddball_code,
+):
+    project, root = sample_project, sample_project_root
+    project.settings.recording = ProjectRecordingSettings(
+        recording_backend="brainproducts_triggerbox", brainproducts_amplifier="actichamp",
+        brainproducts_serial_port="COM3", brainproducts_sampling_rate_hz=500,
+    )
+    project.settings.fixation_task.enabled = False
+    project.settings.presentation.pre_stream_fixation_seconds = 2
+    project.settings.session.block_count = 2
+    triggers = project.settings.triggers
+    triggers.marker_mode = marker_mode
+    triggers.fixation_lead_in_code = 101
+    triggers.oddball_trigger_code = oddball_code
+    triggers.allow_nonstandard_oddball_trigger_code = oddball_code != 55
+    condition = project.conditions[0]
+    condition.trigger_code = 3
+    condition.oddball_cycle_repeats_per_sequence = 42
+    if marker_mode == "every_image":
+        condition.base_trigger_code = 20
+    save_project_file(project, root / "project.json")
+
+    setup = export_project_config(project, root)
+    setup_path = tmp_path / "setup.fpvsconfig"
+    write_project_config(setup_path, setup)
+    imported = read_project_config(setup_path)
+    assert setup.toolbox.image_markers.fixation_lead_in_code == 101
+    imported_project = create_project_from_config(tmp_path / "imported", imported).project
+    assert imported_project.settings.triggers.fixation_lead_in_code == 101
+
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    transport = Mock(backend_name="brainproducts_triggerbox", emits_external_markers=True)
+    monkeypatch.setattr(
+        "fpvs_studio.runtime.triggers.BrainProductsTriggerBoxBackend", Mock(return_value=transport),
+    )
+    summary = RuntimeWorker(StubEngine({})).execute_session(
+        root, plan, root / "runs/P007_session01", participant_number="007",
+        participant_session_number=1, relative_output_dir="runs/P007_session01",
+        runtime_options={
+            **project.settings.recording.model_dump(), "export_mode": "compact",
+            "toolbox_handoff_config": setup.model_dump(mode="json"),
+            "studio_protocol_version_id": str(uuid4()),
+        },
+    )
+    assert not summary.aborted
+
+    completed = find_latest_completed_toolbox_config(root)
+    completed_path = tmp_path / "completed.fpvsconfig"
+    write_project_config(completed_path, completed)
+    assert read_project_config(completed_path) == completed
+    saved = json.loads(completed_path.read_text(encoding="utf-8"))["completed_session"]
+    set_collection_complete(root, True)
+    study_path = export_study_handoff(root, tmp_path / "study.fpvsconfig")
+    visit, = json.loads(study_path.read_text(encoding="utf-8"))["visits"]
+    assert not visit["issues"]
+    assert len(visit["runs"]) == 2
+    full_attempt_count = 0
+    for spec, entry, run in zip(
+        (item.run_spec for item in plan.ordered_entries()),
+        saved["ordered_runs"], visit["runs"], strict=True,
+    ):
+        full = [[event.frame_index, event.code, event.label] for event in spec.trigger_events]
+        assert full[0] == [-120, 101, "fixation_lead_in"]
+        assert full[1] == [0, 3, "condition_start"]
+        anchors = [item for item in full if item[2] in ("condition_start", "oddball_onset")]
+        assert [item[1] for item in anchors] == [3] + [oddball_code] * 42
+
+        assert run["planned_markers"] == anchors
+        assert [item[1:4] for item in run["attempted_markers"]] == anchors
+        cohort_receipt = run["image_marker_evidence"]
+        assert cohort_receipt["format_version"] == 2
+        assert cohort_receipt["planned_markers"] == full
+        assert cohort_receipt["attempted_markers"][0] == [
+            full_attempt_count, -120, 101, "fixation_lead_in", None, "sent",
+        ]
+        full_attempt_count += len(full)
+
+        assert entry["image_marker_evidence"]["format_version"] == 2
+        assert [[item["frame_index"], item["code"], item["label"]]
+                for item in entry["trigger_events"]] == anchors
+    assert transport.send_prevalidated_trigger.call_count == full_attempt_count
+
+
 def test_pilot_with_same_visit_identity_cannot_hide_an_actual_recording(tmp_path):
     config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
     scaffold = create_project_from_config(tmp_path, config)
@@ -520,3 +605,147 @@ def test_website_destination_requires_verified_as_run_and_current_scope(tmp_path
     scaffold.project.settings.protocol.base_hz = 5
     save_project_file(scaffold.project, root / "project.json")
     assert "website_study" not in build_study_handoff(root)
+
+@pytest.mark.parametrize("oddball_code", [55, 201])
+def test_per_image_markers_keep_full_receipts_and_toolbox_analysis_anchors(
+    sample_project, sample_project_root, tmp_path, oddball_code,
+):
+    from datetime import datetime, timezone
+
+    from fpvs_studio.core.execution import (
+        AcquisitionCodeMapEntry,
+        AcquisitionEvidence,
+        AcquisitionRunEvidence,
+        RecordingSnapshot,
+        TriggerRecord,
+    )
+
+    project, root = sample_project, sample_project_root
+    backend = "brainproducts_triggerbox"
+    project.settings.recording = ProjectRecordingSettings(
+        recording_backend=backend, brainproducts_serial_port="COM3",
+    )
+    project.settings.session.block_count = 2
+    project.settings.fixation_task.enabled = False
+    project.settings.triggers.marker_mode = "every_image"
+    project.settings.triggers.oddball_trigger_code = oddball_code
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = oddball_code != 55
+    condition, = project.conditions
+    condition.base_trigger_code = 31
+    oddball_cycles = 6
+    image_count = oddball_cycles * 5
+    anchor_count = 1 + oddball_cycles
+    condition.oddball_cycle_repeats_per_sequence = oddball_cycles
+    save_project_file(project, root / "project.json")
+
+    setup = export_project_config(project, root)
+    setup_path = tmp_path / "setup.fpvsconfig"
+    write_project_config(setup_path, setup)
+    imported = create_project_from_config(tmp_path / "imported", read_project_config(setup_path))
+    assert imported.project.settings.triggers.marker_mode == "every_image"
+    assert imported.project.conditions[0].base_trigger_code == 31
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=42)
+    now = datetime.now(timezone.utc)
+    offset = 0
+    runs = []
+    specs = [entry.run_spec for entry in plan.ordered_entries()]
+    for spec in specs:
+        events = spec.trigger_events
+        assert len(events) == image_count
+        assert [event.code for event in events[:5]] == [
+            condition.trigger_code, 31, 31, 31, oddball_code,
+        ]
+        runs.append(AcquisitionRunEvidence(
+            run_id=spec.run_id, condition_id=spec.condition.condition_id,
+            condition_name=spec.condition.name, planned_event_count=len(events),
+            completed_frames=spec.display.total_frames, state="completed",
+            code_map=[
+                AcquisitionCodeMapEntry(code=code, label=label)
+                for code, label in dict.fromkeys((e.code, e.label) for e in events)
+            ],
+            attempted_events=[
+                TriggerRecord(trigger_index=offset + index, frame_index=event.frame_index,
+                              code=event.code, label=event.label, time_s=event.frame_index / 60,
+                              backend_name=backend)
+                for index, event in enumerate(events)
+            ],
+        ))
+        offset += len(events)
+    evidence = AcquisitionEvidence(
+        studio_version="test", execution_id="synthetic-image-markers", project_id=plan.project_id,
+        participant_number="007", participant_session_number=1, session_id=plan.session_id,
+        recording=RecordingSnapshot(
+            selected_backend=backend, effective_backend=backend,
+            selection_source="project_settings", receiver_validation="pending",
+            acquisition_profile=setup.toolbox.acquisition_profile,
+        ),
+        acquisition_profile=setup.toolbox.acquisition_profile,
+        state="completed", created_at_utc=now, updated_at_utc=now, runs=runs,
+    )
+    capture_study_run(
+        root, evidence, specs, setup, {"studio_protocol_version_id": str(uuid4())}, None,
+    )
+    write_json_file(
+        root / "logs" / "acquisition" / f"{evidence.execution_id}.acquisition-v1.json", evidence,
+    )
+    completed = completed_toolbox_config(setup, root, plan, evidence)
+    retain_session_snapshot(root, completed)
+    completed_path = tmp_path / "completed.fpvsconfig"
+    write_project_config(completed_path, completed)
+    restored = read_project_config(completed_path).completed_session
+    assert restored is not None
+    assert restored.acquisition_evidence == evidence
+    assert restored.ordered_runs == completed.completed_session.ordered_runs
+
+    completed_wire = json.loads(completed_path.read_text(encoding="utf-8"))["completed_session"]
+    set_collection_complete(root, True)
+    study_path = export_study_handoff(root, tmp_path / "study.fpvsconfig")
+    study = json.loads(study_path.read_text(encoding="utf-8"))
+    visit, = study["visits"]
+    assert not visit["issues"]
+    assert study["setups"][visit["setup_id"]]["toolbox"]["image_markers"]["mode"] == "every_image"
+    for index, (wire, legacy, cohort) in enumerate(zip(
+        completed_wire["ordered_runs"], completed_wire["acquisition_evidence"]["runs"],
+        visit["runs"], strict=True,
+    )):
+        assert [event["code"] for event in wire["trigger_events"]] == [condition.trigger_code] + [
+            oddball_code,
+        ] * oddball_cycles
+        assert legacy["planned_event_count"] == cohort["planned_event_count"] == anchor_count
+        assert [row["trigger_index"] for row in legacy["attempted_events"]] == list(
+            range(index * image_count, index * image_count + anchor_count),
+        )
+        complete_run = wire["image_marker_evidence"]["acquisition_run"]
+        assert complete_run["planned_event_count"] == image_count
+        assert [event["trigger_index"] for event in complete_run["attempted_events"]] == list(
+            range(index * image_count, (index + 1) * image_count),
+        )
+        assert cohort["image_marker_evidence"]["attempted_markers"][4][0] == index * image_count + 4
+        assert cohort["attempted_markers"][1][0] == index * image_count + 1
+
+    tampered = json.loads(completed_path.read_text(encoding="utf-8"))
+    tampered["completed_session"]["ordered_runs"][0]["trigger_events"][1]["code"] = 32
+    invalid = tmp_path / "invalid.fpvsconfig"
+    invalid.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(ProjectConfigError, match="image marker schedule conflicts"):
+        read_project_config(invalid)
+
+
+
+
+def test_missing_image_marker_plan_keeps_unknown_analysis_count_explicit():
+    from fpvs_studio.core.marker_handoff import project_cohort_run_markers
+
+    run = {
+        "code_map": [{"code": 11, "label": "condition_start"}, {"code": 31, "label": "base_onset"}],
+        "planned_event_count": 30,
+        "attempted_markers": [[0, 0, 11, "condition_start", 0, "sent"],
+                              [1, 10, 31, "base_onset", 0.167, "error"]],
+        "sent_events": 1,
+        "error_events": 1,
+    }
+    project_cohort_run_markers(run)
+    assert "planned_event_count" not in run
+    assert run["image_marker_evidence"]["planned_event_count"] == 30
+    assert run["image_marker_evidence"]["error_events"] == 1
+    assert run["attempted_markers"] == [[0, 0, 11, "condition_start", 0, "sent"]]

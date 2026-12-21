@@ -17,6 +17,7 @@ from fpvs_studio.core.execution import (
     RuntimeMetadata,
 )
 from fpvs_studio.core.run_spec import RunSpec
+from fpvs_studio.core.trigger_codes import FIXATION_LEAD_IN
 from fpvs_studio.engines.base import FixationTutorialAttemptResult, PresentationEngine
 from fpvs_studio.triggers.base import TriggerBackend
 
@@ -198,7 +199,7 @@ class StubEngine(PresentationEngine):
                     trigger_event.code,
                     frame_index=trigger_event.frame_index,
                     label=trigger_event.label,
-                    time_s=0.0,
+                    time_s=None if trigger_event.label == FIXATION_LEAD_IN else 0.0,
                 )
 
         response_log = []

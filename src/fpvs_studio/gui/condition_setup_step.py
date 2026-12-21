@@ -54,7 +54,11 @@ from fpvs_studio.core.paths import stimuli_dir
 from fpvs_studio.core.project_separation import SeparatedProjects, separate_legacy_mixed_project
 from fpvs_studio.core.randomization import effective_randomization_modes
 from fpvs_studio.core.task_models import TaskPhase
-from fpvs_studio.core.trigger_codes import RESERVED_TRIGGER_CODES, start_code_conflicts
+from fpvs_studio.core.trigger_codes import (
+    RESERVED_TRIGGER_CODES,
+    start_code_conflicts,
+    supports_every_image_markers,
+)
 from fpvs_studio.core.validation import (
     StimulusRepeatRoleGuidance,
     condition_stimulus_repeat_guidance,
@@ -84,8 +88,10 @@ from fpvs_studio.gui.condition_workspace import (
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.designer_sources import import_designer_source
+from fpvs_studio.gui.dialog_motion import open_dialog_from
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import StimulusTypeChangeRequiresConfirmation
+from fpvs_studio.gui.event_markers_dialog import EventMarkersDialog
 from fpvs_studio.gui.gaussian_background_dialog import (
     aperture_name,
     aperture_summary,
@@ -467,7 +473,7 @@ class ConditionSetupStep(QWidget):
         identity_layout.setHorizontalSpacing(12)
         identity_layout.setVerticalSpacing(5)
         self.trigger_code_spin.setMaximumWidth(150)
-        self.trigger_label = QLabel("Trigger code", self.identity_row)
+        self.trigger_label = QLabel("Condition start code", self.identity_row)
         self.modality_label = QLabel("Stimulus type", self.identity_row)
         self.modality_label.setObjectName("setup_conditions_modality_label")
         for column, (label, field) in enumerate((
@@ -665,6 +671,21 @@ class ConditionSetupStep(QWidget):
         repeats_row.addWidget(self.target_repeats_spin, 1)
         repeats_row.addWidget(self.repeat_calculator_button)
         all_conditions_layout.addLayout(repeats_row)
+        self.event_markers_row = QWidget(self.all_conditions_section)
+        markers_layout = QHBoxLayout(self.event_markers_row)
+        markers_layout.setContentsMargins(0, 0, 0, 0)
+        markers_layout.setSpacing(8)
+        self.event_markers_button = QPushButton("Event markers…", self.event_markers_row)
+        self.event_markers_button.setObjectName("setup_event_markers_button")
+        mark_secondary_action(self.event_markers_button)
+        self.event_markers_button.clicked.connect(self.open_event_markers)
+        markers_layout.addWidget(self.event_markers_button)
+        self.event_markers_summary = QLabel(self.event_markers_row)
+        self.event_markers_summary.setObjectName("setup_event_markers_summary")
+        self.event_markers_summary.setProperty("setupMetricLabel", "true")
+        self.event_markers_summary.setWordWrap(True)
+        markers_layout.addWidget(self.event_markers_summary, 1)
+        all_conditions_layout.addWidget(self.event_markers_row)
         self.repeats_rule = condition_rule(list_panel)
         list_layout.addWidget(self.repeats_rule)
         list_layout.addWidget(self.all_conditions_section)
@@ -1183,7 +1204,10 @@ class ConditionSetupStep(QWidget):
         self.ab_stream_summary.hide()
         self.appearance_row.setVisible(not stream and masking is None)
         self.appearance_label.setVisible(not stream and masking is None)
-        self.trigger_label.setText("T1 trigger code" if stream else "Trigger code")
+        self.trigger_label.setText(
+            "T1 trigger code" if stream else "Trigger code"
+            if ab or masking is not None or recipe is not None else "Condition start code"
+        )
         self.add_catch_condition_button.setVisible(masking is not None)
         self.catch_schedule_title.setVisible(masking is not None)
         self.catch_schedule_summary.setVisible(masking is not None)
@@ -1204,8 +1228,32 @@ class ConditionSetupStep(QWidget):
         self.presentation_mode_row.setVisible(not ab and masking is None)
         self.aperture_label.hide()
         self.aperture_button.hide()
-        self.all_conditions_section.setVisible(not ab and masking is None and recipe is None)
-        self.repeats_rule.setVisible(not ab and masking is None and recipe is None)
+        show_repeats = not ab and masking is None and recipe is None
+        project = self._document.project
+        show_markers = project.settings.triggers.marker_mode == "every_image" or (
+            not ab and bool(project.conditions) and (
+                show_repeats or any(
+                    supports_every_image_markers(project, row) for row in project.conditions
+                )
+            )
+        )
+        self.all_conditions_section.setVisible(show_repeats or show_markers)
+        self.repeats_rule.setVisible(show_repeats or show_markers)
+        self.target_repeats_label.setVisible(show_repeats)
+        self.target_repeats_spin.setVisible(show_repeats)
+        self.repeat_calculator_button.setVisible(show_repeats)
+        self.event_markers_row.setVisible(show_markers)
+        self.event_markers_button.setEnabled(not self.is_busy())
+        triggers = project.settings.triggers
+        marker_summary = (
+            "Every image" if triggers.marker_mode == "every_image" else "Starts + oddballs"
+        )
+        if triggers.fixation_lead_in_code is not None:
+            marker_summary += f" · Fixation {triggers.fixation_lead_in_code}"
+        self.event_markers_summary.setText(marker_summary)
+        self.event_markers_button.setAccessibleDescription(
+            f"{marker_summary}. Oddball code {triggers.oddball_trigger_code}."
+        )
         self.instructions_label.setVisible(masking is None)
         self.instructions_row.setVisible(masking is None)
         self.duplicate_condition_button.setToolTip(
@@ -1639,6 +1687,24 @@ class ConditionSetupStep(QWidget):
         except Exception as error:
             _show_error_dialog(self, "Condition Error", error)
             self.refresh()
+
+    def open_event_markers(self) -> None:
+        project = self._document.project
+        if self.is_busy() or (
+            not project.conditions and project.settings.triggers.marker_mode != "every_image"
+        ):
+            return
+        if existing := self.findChild(EventMarkersDialog):
+            existing.raise_()
+            existing.activateWindow()
+            return
+        dialog = EventMarkersDialog(
+            self._document,
+            selected_condition_id=self.selected_condition_id(),
+            parent=self,
+        )
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        open_dialog_from(dialog, self.event_markers_button)
 
     def _apply_target_repeats(self) -> None:
         try:

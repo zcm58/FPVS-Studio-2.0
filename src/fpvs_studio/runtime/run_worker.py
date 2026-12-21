@@ -1879,9 +1879,8 @@ def _build_trigger_aborted_summary(
 
 
 def _completed_frames_from_trigger_log(trigger_log: list[TriggerRecord]) -> int:
-    if not trigger_log:
-        return 0
-    return max(getattr(record, "frame_index", 0) for record in trigger_log) + 1
+    last_frame = max((record.frame_index for record in trigger_log), default=-1)
+    return max(0, last_frame + 1)
 
 
 def _latest_fixation_task_summary(

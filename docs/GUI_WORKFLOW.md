@@ -1651,6 +1651,21 @@ The authoring window is organized around two user-facing modes:
   - FPVS Oddball Paradigm Conditions shows project-wide **Target repeats** and per-condition base/oddball
     repeat-balance guidance; repeat-balance issues are warnings and do not block save
     or launch
+  - **All conditions → Event markers…** edits the project's marker mode, the shared
+    oddball code and condition codes together. The standard mode sends condition
+    starts and oddballs. **Every image** adds a base-image code for each standard
+    FPVS image condition. The first image still uses its condition start code,
+    and oddballs use **55** by default or the configured oddball code.
+    **Fixation lead-in** is off by default. Enable it to send an additional code
+    when the timed fixation first appears in an ordinary FPVS condition. Studio
+    suggests an unused code. Select a condition to preview the order and lead-in
+    duration. A blank or zero-duration lead-in skips the pulse. Apply stages the
+    map, and the final Setup save records it in the experiment version.
+    On Windows, compare both modes at 620×475 and 750×530, select a condition with a long
+    name, and enable the fixation marker. Enter an occupied code to check the
+    Apply blocker. Switch to a condition with no lead-in to check its preview.
+    Check link-back focus and opening with Windows animation effects enabled
+    and disabled.
   - raw image-folder import is permissive; folders with mixed or rectangular image
     sizes are not rejected at selection time
   - when users leave Conditions, FPVS Studio checks condition images for mixed

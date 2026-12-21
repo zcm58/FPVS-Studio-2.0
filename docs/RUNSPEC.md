@@ -336,11 +336,12 @@ word-height calculation's intermediate pixel rounding. It is not an authoring un
 is cleared when the user authors a native text-height rule.
 
 `RunSpec.pre_stream_fixation_frames` is a separate fixation-only phase after the
-participant's Space gate and before stream frame zero. It is not part of
-`DisplayRunSpec.total_frames`, and no stimulus, response target, or trigger is scheduled
-inside it. The first image/word and condition-start trigger normally begin together
-at stream frame zero. Native AB streams with distractor markers use the separate
-neutral condition-marker flip described below, after this fixation phase.
+participant's Space gate and before stream frame zero. It is outside
+`DisplayRunSpec.total_frames` and contains no stream stimuli or response targets.
+In ordinary FPVS the first image or word and the condition start marker begin
+together at stream frame zero. The optional fixation lead-in marker uses the
+first visible fixation frame. Native AB streams with distractor markers use
+the neutral condition marker flip described below after the fixation phase.
 
 When `FixationStyleSpec.show_cross` is false, this lead-in is a blank interval of
 the same duration. The engine also omits the cross during stimulus playback and
@@ -420,6 +421,25 @@ marker on the first stimulus onset frame and oddball markers on each oddball
 stimulus onset frame. Runtime and engines observe these frame markers while
 serial-port details stay behind the trigger backend boundary.
 
+Standard FPVS image conditions can opt into `marker_mode = "every_image"`.
+The first image keeps its `condition_start` marker. Each subsequent base image
+uses the condition's `base_onset` code, and every oddball uses the configured
+`oddball_onset` code. One event is compiled on each image's `on_start_frame`;
+for 50% Blank, the blank half has no separate event. For sinusoidal presentation,
+the marker denotes the contrast-cycle boundary. Within a recording, each code
+identifies one event role, and repeating the same role can reuse its code.
+Linked continuations reuse the saved schedule for the same condition occurrence.
+The standard mode is the default and omits the optional mode field from saved
+runs. Words, Explicit Detection, Masking and Attentional Blink use their
+paradigm-specific marker schedules.
+
+Ordinary FPVS conditions can use a shared `fixation_lead_in_code` in either
+marker mode. The compiler places `fixation_lead_in` at
+`-pre_stream_fixation_frames` relative to the first stimulus. At 60 Hz a
+two-second lead-in gives frame `-120`. A zero-duration or hidden fixation
+skips the marker. The code is off by default and must differ from all
+condition, oddball, base and specialized event codes.
+
 For Masking, the condition marker is stream frame zero, before its first base image.
 Opt-in modifier event settings additionally emit `oddball_onset`, `mask_onset` and
 `catch_slot_onset` through this same contract. The latter identifies an omitted
@@ -436,9 +456,9 @@ It must differ from T1, T2, and every condition code. The compiler then emits
 `distractor_onset` at every base-character onset, including stream frame zero and
 any omitted-T2 replacement letter. To retain one marker byte per flip, the condition
 marker uses frame `-1`: one neutral display flip immediately before stream frame
-zero, after warmup/fixation. Only this opted-in AB condition marker may have a
-negative frame index. It does not count toward `DisplayRunSpec.total_frames` or
-shift character/target onsets. The compiled contract and runtime preflight reject
+zero, after warmup/fixation. For AB, only the opted-in condition start uses a
+negative frame index. The neutral flip falls outside `DisplayRunSpec.total_frames`
+and leaves character and target onsets at their compiled frames. The compiled contract and runtime preflight reject
 missing, additional, conflicting, or misaligned character markers.
 
 Normal event trigger codes must be integers from 1 through 255. Studio

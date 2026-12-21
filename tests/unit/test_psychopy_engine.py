@@ -3366,12 +3366,13 @@ def test_psychopy_engine_omits_mixed_clock_domain_warmup_intervals(
     assert captured_warmup_intervals == []
 
 
-@pytest.mark.parametrize("show_cross", [True, False])
+@pytest.mark.parametrize("show_cross,mark_fixation", [(True, False), (False, False), (True, True)])
 def test_psychopy_engine_uses_final_warmup_frames_for_fixation_lead_in(
     monkeypatch,
     sample_project,
     sample_project_root,
     show_cross,
+    mark_fixation,
 ) -> None:
     run_spec = _two_event_run_spec(sample_project, sample_project_root, duplicate_image=False)
     run_spec = run_spec.model_copy(update={"pre_stream_fixation_frames": 2})
@@ -3380,12 +3381,24 @@ def test_psychopy_engine_uses_final_warmup_frames_for_fixation_lead_in(
         TriggerEvent(frame_index=0, code=1, label="condition_start"),
         TriggerEvent(frame_index=1, code=55, label="oddball_onset"),
     ]
+    if mark_fixation:
+        run_spec.trigger_events.insert(
+            0, TriggerEvent(frame_index=-2, code=101, label="fixation_lead_in"),
+        )
     captures: dict[str, object] = {}
     fake_psychopy = _build_fake_psychopy(
         captures,
         flip_times=[0.1, 0.2, 0.3, 0.4, 0.5, 0.6],
     )
     trigger_backend = _RecordingTriggerBackend()
+    send_trigger = trigger_backend.send_trigger
+    flip_indices = []
+
+    def record_flip(code, **kwargs):
+        flip_indices.append(captures["window"]._flip_index - 1)
+        send_trigger(code, **kwargs)
+
+    monkeypatch.setattr(trigger_backend, "send_trigger", record_flip)
     engine = PsychoPyEngine()
     _patch_fake_psychopy(monkeypatch, engine, fake_psychopy)
 
@@ -3409,9 +3422,16 @@ def test_psychopy_engine_uses_final_warmup_frames_for_fixation_lead_in(
     assert len(shape_stims) == (2 if show_cross else 0)
     assert [stim.draw_count for stim in shape_stims] == ([6, 1] if show_cross else [])
     assert summary.completed_frames == 2
-    assert [record["frame_index"] for record in trigger_backend.records] == [0, 1]
-    assert trigger_backend.records[0]["time_s"] == pytest.approx(0.1)
-    assert trigger_backend.records[1]["time_s"] == pytest.approx(0.2)
+    assert flip_indices == ([2, 4, 5] if mark_fixation else [4, 5])
+    assert [record["frame_index"] for record in trigger_backend.records] == (
+        [-2, 0, 1] if mark_fixation else [0, 1]
+    )
+    if mark_fixation:
+        assert trigger_backend.records[0] == {
+            "code": 101, "frame_index": -2, "label": "fixation_lead_in", "time_s": None,
+        }
+    assert trigger_backend.records[-2]["time_s"] == pytest.approx(0.1)
+    assert trigger_backend.records[-1]["time_s"] == pytest.approx(0.2)
 
 
 def test_two_second_lead_in_uses_final_half_of_explicit_warmup_at_sixty_hz(

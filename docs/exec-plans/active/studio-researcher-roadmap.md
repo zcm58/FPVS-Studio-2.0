@@ -1342,8 +1342,63 @@ EEG loopback and the installed build still need separate qualification.
 ## 8. Follow-up requests after the integration review
 
 December 19, 2026. Keep the release decision open. The latest visual
-comparison led to **8A and the 8B revision** below. The edit lock and
-two-digit emotion coding remain proposals.
+comparison led to **8A and the 8B revision** below. Marker authoring and
+image-onset scheduling are tracked in **8D**.
+
+### 8D. Event markers
+
+Status: Active
+
+- [x] Add **Conditions → All conditions → Event markers** with a shared oddball code, a condition map and a five-image preview.
+- [x] Preserve condition starts and oddballs as the default. In **Every image**, use the condition-start code on the first image, the shared oddball code on oddballs and a dedicated code for subsequent base images.
+- [x] Prevent a code from being assigned to distinct roles. Keep repeat and linked-restart codes stable, and preserve the accepted map through Setup saves and exports.
+- [x] Exercise native layouts, the marker schedule, pulse-spacing validation, exact sender evidence and Toolbox import with synthetic data.
+- [ ] Qualify physical marker receipt and trigger-to-light timing on the lab recorder and display. Confirm the study-specific emotion code map with Katie.
+
+**Source verification** · In Windows Qt, inspected 750×530 light and 620×475
+dark dialogs and the source-anchored entrance. Five visible GUI checks covered
+the preview, editing, collision feedback and the reduced-motion path. Two additional document tests covered save/reopen
+and code allocation when conditions are added, duplicated or switched back to
+images.
+
+Nine successful standard-mode compiler fingerprints matched the pre-feature
+branch byte for byte. Simulated actiCHamp USB and parallel preflight accepted
+6 Hz with 10 ms pulses and rejected a 60 Hz one-frame schedule. A dense schedule
+with an omitted planned marker also failed before output. Linked recovery uses
+the saved run schedule and marker assignments.
+
+Toolbox `experimental/main` at `13b1d0cd` read setup, completed and cohort
+handoffs for synthetic BrainVision recordings with oddball codes 55 and 201.
+Toolbox read 60 per-image events and selected 14 condition/oddball anchors.
+Both runs produced sample-identical FFT crop inputs with the complete marker
+stream and the anchor-only stream. The new Studio handoff retains the full
+sender evidence. These checks used no physical recorder or display.
+
+Repository precommit passed 7,745 tests and 24 subtests with 43 platform
+or permission skips. The final Windows Qt selection covered the marker dialog and Setup layout.
+
+### 8H. Fixation lead-in marker
+
+Status: Implemented in source. Lab qualification pending.
+
+- [x] Add an opt-in code under **Conditions → All conditions → Event markers**.
+- [x] Schedule one pulse on the first visible lead-in frame in an ordinary
+  FPVS condition. Keep the first-stimulus and oddball events at their
+  original frames. Skip a blank or zero-duration lead-in.
+- [x] Retain the full Studio marker record and exercise the normal Toolbox
+  condition and shared oddball path with synthetic BrainVision recordings.
+- [x] Check the Event markers dialog in visible Windows Qt at 620×475 and
+  750×530, including 125% scaling.
+- [ ] Qualify physical TriggerBox and actiCHamp receipt and measure display
+  onset on the installed lab setup.
+
+**December 21 source verification** · At a simulated 6 Hz presentation rate,
+Studio's actiCHamp TriggerBox route retained 88 full attempts in standard
+mode (oddball 55) and 422 attempts in Every image mode (oddball 100). Each
+Toolbox import reviewed two presentations with 86 analysis anchors. Using
+paired BrainVision recordings with identical signal samples, Toolbox chose
+the same crop windows and exported identical FFT tables with the supplemental
+markers present or absent.
 
 ### 8B. Gaussian backgrounds (superseded preview)
 

@@ -15,6 +15,7 @@ from tests.unit.runtime_launcher_helpers import StubEngine
 from tests.unit.test_brainproducts_windows_writes import native_driver as native_driver
 
 from fpvs_studio.core.compiler import compile_session_plan
+from fpvs_studio.core.enums import DutyCycleMode
 from fpvs_studio.core.execution import AcquisitionEvidence, ParticipantMetadata, RunExecutionSummary
 from fpvs_studio.core.models import ProjectRecordingSettings
 from fpvs_studio.core.project_config import (
@@ -436,6 +437,32 @@ def test_failed_send_is_evidence_not_a_success(execution, monkeypatch, backend_n
         attempt.backend_name == backend_name for attempt in evidence.runs[0].attempted_events
     )
     assert all(run.state == "not_started" for run in evidence.runs[1:])
+    assert backend.closed
+
+
+def test_failed_fixation_send_keeps_receipt_with_zero_completed_frames(
+    sample_project, sample_project_root, monkeypatch,
+):
+    sample_project.settings.triggers.fixation_lead_in_code = 101
+    sample_project.settings.presentation.pre_stream_fixation_seconds = 2
+    plan = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60, random_seed=12,
+    )
+    backend = FakeTriggerBox()
+    write = Mock(side_effect=OSError("TriggerBox write failed"))
+    monkeypatch.setattr(backend, "send_trigger", write)
+    monkeypatch.setattr(triggers, "BrainProductsTriggerBoxBackend", lambda **_kwargs: backend)
+
+    summary = _execute(
+        sample_project_root, plan, RuntimeWorker(StubEngine({})),
+        recording_backend="brainproducts_triggerbox", brainproducts_amplifier="actichamp",
+        brainproducts_sampling_rate_hz=500,
+    )
+    run, = _evidence(sample_project_root).runs
+    attempt, = run.attempted_events
+    assert summary.aborted
+    assert run.completed_frames == 0
+    assert (attempt.frame_index, attempt.code, attempt.status) == (-120, 101, "error")
     assert backend.closed
 
 
@@ -1525,6 +1552,48 @@ def test_triggerbox_compiled_six_hz_at_sixty_hz_uses_one_point_two_hz_oddball_ma
     })
 
 
+@pytest.mark.parametrize("backend", ["brainproducts_triggerbox", "brainproducts_parallel"])
+def test_brainproducts_preflights_repeated_base_codes_but_rejects_cross_condition_reuse(
+    sample_project, sample_project_root, backend,
+):
+    settings = sample_project.settings.triggers
+    settings.marker_mode = "every_image"
+    sample_project.conditions[0].base_trigger_code = 31
+    plan = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60, random_seed=12,
+    )
+    spec = plan.ordered_entries()[0].run_spec
+    assert [event.code for event in spec.trigger_events[:5]] == [1, 31, 31, 31, 55]
+    assert [event.frame_index for event in spec.trigger_events[:5]] == [0, 10, 20, 30, 40]
+    options = {
+        "recording_backend": backend, "brainproducts_amplifier": "actichamp",
+        "brainproducts_parallel_address": 0x378,
+        "brainproducts_sampling_rate_hz": 500, "brainproducts_pulse_width_ms": 10,
+    }
+    owners: dict[int, str] = {}
+    validate_recording_trigger_schedule(spec, options, session_codes=owners)
+    validate_recording_trigger_schedule(spec, options, session_codes=owners)
+
+    second_run = spec.model_copy(deep=True)
+    second_run.condition.condition_id = "another"
+    second_run.condition.trigger_code = 2
+    second_run.trigger_events[0].code = 2
+    with pytest.raises(RecordingConfigurationError, match="code 31 is shared"):
+        validate_recording_trigger_schedule(second_run, options, session_codes=owners)
+
+    incomplete = spec.model_copy(update={"trigger_events": spec.trigger_events[:-1]})
+    with pytest.raises(RecordingConfigurationError, match="one marker at each image onset"):
+        validate_recording_trigger_schedule(incomplete, options)
+
+    sample_project.settings.protocol.base_hz = 60
+    sample_project.conditions[0].duty_cycle_mode = DutyCycleMode.CONTINUOUS
+    fast_plan = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60, random_seed=12,
+    )
+    with pytest.raises(RecordingConfigurationError, match="frames 0 and 1"):
+        validate_recording_trigger_schedule(fast_plan.ordered_entries()[0].run_spec, options)
+
+
 def test_triggerbox_schedule_checks_high_and_low_intervals_including_frame_minus_one(execution):
     _, plan = execution
     spec = plan.ordered_entries()[0].run_spec
@@ -1540,6 +1609,27 @@ def test_triggerbox_schedule_checks_high_and_low_intervals_including_frame_minus
         validate_recording_trigger_schedule(spec, options)
     validate_recording_trigger_schedule(spec, {**options, "brainproducts_pulse_width_ms": 2})
     validate_recording_trigger_schedule(spec, {**options, "experiment_test_mode": True})
+
+
+@pytest.mark.parametrize("backend", ["brainproducts_triggerbox", "brainproducts_parallel"])
+def test_brainproducts_checks_gap_from_fixation_marker_to_first_image(
+    sample_project, sample_project_root, backend,
+):
+    sample_project.settings.triggers.fixation_lead_in_code = 101
+    sample_project.conditions[0].presentation.pre_stream_fixation_seconds = 0.01
+    plan = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60, random_seed=12,
+    )
+    spec = plan.ordered_entries()[0].run_spec
+    assert [event.frame_index for event in spec.trigger_events[:2]] == [-1, 0]
+    options = {
+        "recording_backend": backend, "brainproducts_amplifier": "actichamp",
+        "brainproducts_parallel_address": 0x378, "brainproducts_sampling_rate_hz": 500,
+        "brainproducts_pulse_width_ms": 10,
+    }
+    with pytest.raises(RecordingConfigurationError, match="frames -1 and 0"):
+        validate_recording_trigger_schedule(spec, options)
+    validate_recording_trigger_schedule(spec, {**options, "brainproducts_pulse_width_ms": 4})
 
 
 @pytest.mark.parametrize("pulse", [10, 11])

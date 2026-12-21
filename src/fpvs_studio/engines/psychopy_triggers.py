@@ -23,8 +23,13 @@ def build_trigger_lookup(run_spec: RunSpec) -> dict[int, tuple[TriggerEvent, ...
         and bool(run_spec.stimulus_sequence)
         and run_spec.stimulus_sequence[0].role == "oddball"
     )
+    lead_in = run_spec.fixation_lead_in_marker
+    if lead_in is not None:
+        run_spec.validate_fixation_lead_in_marker(lead_in)
     for trigger_event in run_spec.trigger_events:
         validate_event_trigger_code(trigger_event.code, label=trigger_event.label)
+        if trigger_event is lead_in:
+            continue  # The renderer schedules this on the first fixation flip.
         if not trigger_event.label.strip():
             raise ValueError("Trigger labels may not be blank.")
         if trigger_event.frame_index < 0 and (
