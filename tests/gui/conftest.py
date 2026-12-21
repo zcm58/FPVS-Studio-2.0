@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
+from time import monotonic, sleep
 
 import pytest
-from PySide6.QtCore import QObject, QSettings, Signal
+from PySide6.QtCore import QEvent, QObject, QSettings, Signal
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 from tests.platform_adapters import set_module_platform
 
@@ -17,6 +18,7 @@ from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.create_project_dialog import CreateProjectDialog
 from fpvs_studio.gui.recording_dialog import DefaultRecordingHardwareDialog
 from fpvs_studio.gui.run_page import RunPage
+from fpvs_studio.updates.models import UpdateCheckResult
 
 
 class _HeldSerialPortJob(QObject):
@@ -24,6 +26,39 @@ class _HeldSerialPortJob(QObject):
 
     def cancel(self) -> None:
         pass
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _close_studio_qt_session(qapp):
+    """Drain Studio's workers and pytest-qt's deferred widget deletes before native exit."""
+    yield
+    lifecycle = getattr(qapp, "_fpvs_update_lifecycle", None)
+    if lifecycle is not None and lifecycle.has_active_jobs:
+        lifecycle.request_shutdown()
+        if lifecycle.has_active_jobs:
+            lifecycle.run_event_loop()
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+
+
+@pytest.fixture(autouse=True)
+def _drain_closed_widgets(qapp):
+    """Finish deleting widgets closed by pytest-qt before another test starts."""
+    yield
+    # Deleting a whole window while a short-lived native worker is still
+    # returning can deadlock Shiboken. Drain callbacks first without entering
+    # a nested event loop (which would also dispatch the deferred deletes).
+    lifecycle = getattr(qapp, "_fpvs_update_lifecycle", None)
+    if lifecycle is not None:
+        cutoff = monotonic() + 10
+        while lifecycle._jobs or any(
+            thread.objectName() != "fpvs-studio-presentation-thread"
+            for thread in lifecycle._threads
+        ):
+            if monotonic() >= cutoff:
+                pytest.fail("Studio background work did not drain before Qt test cleanup.")
+            qapp.processEvents()
+            sleep(0.002)
+    qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
 @pytest.fixture(autouse=True)
@@ -77,6 +112,20 @@ def controller(qtbot, qapp, tmp_path: Path) -> StudioController:
 
 
 @pytest.fixture(autouse=True)
+def _isolate_release_checks(monkeypatch) -> None:
+    """Even a controller created outside the fixture must never contact GitHub."""
+    def current_release(current_version, **_kwargs):
+        return UpdateCheckResult(
+            current_version=current_version, latest_version=current_version,
+            update_available=False, release_url=None, release_notes_summary="",
+            installer_asset=None, is_prerelease=False,
+        )
+
+    monkeypatch.setattr(controller_module, "check_app_updates", current_release)
+    monkeypatch.setattr("fpvs_studio.gui.update_dialog.check_app_updates", current_release)
+
+
+@pytest.fixture(autouse=True)
 def _disable_unmocked_reporting_service(monkeypatch) -> None:
     """Default-on diagnostics must never register a real installation from a GUI test."""
     monkeypatch.setenv("FPVS_REPORT_SERVICE_URL", "")
@@ -98,6 +147,7 @@ def _clear_fpvs_root_setting() -> None:
         "FPVS Studio",
     )
     settings.remove("developer/enabled")
+    settings.remove("studioUpdates")
     settings.remove("paths/fpvs_root_dir")
     settings.remove(controller_module._DEFAULT_RECORDING_CONFIGURATION_KEY)
     settings.remove(controller_module._BIOSEMI_RECORDING_CONFIRMATION_KEY)
@@ -111,6 +161,7 @@ def _clear_fpvs_root_setting() -> None:
     settings.sync()
     yield
     settings.remove("developer/enabled")
+    settings.remove("studioUpdates")
     settings.remove("paths/fpvs_root_dir")
     settings.remove(controller_module._DEFAULT_RECORDING_CONFIGURATION_KEY)
     settings.remove(controller_module._BIOSEMI_RECORDING_CONFIRMATION_KEY)

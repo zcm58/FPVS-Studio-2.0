@@ -123,6 +123,7 @@ class UpdateDialog(QDialog):
         self._close_pending = False
         self._close_result = int(QDialog.DialogCode.Rejected)
         self._result: UpdateCheckResult | None = None
+        self._reminder_version = ""
         self._idle_title = "Studio updates"
         self._downloaded_installer: DownloadedInstaller | None = None
         self._preparing_install = False
@@ -209,7 +210,8 @@ class UpdateDialog(QDialog):
         self.release_notes_button.setObjectName("update_dialog_release_notes_button")
         self.check_button = QPushButton("Check Again", self.button_box)
         self.check_button.setObjectName("update_dialog_check_button")
-        self.download_button = QPushButton("Download and Install", self.button_box)
+        self.download_button = QPushButton("Update Now", self.button_box)
+        self.download_button.setToolTip("Download and verify the update, then run the installer.")
         self.download_button.setObjectName("update_dialog_download_button")
         self.close_button = QPushButton("Close", self.button_box)
         self.close_button.setObjectName("update_dialog_close_button")
@@ -364,6 +366,8 @@ class UpdateDialog(QDialog):
         kind = self._task_kind
         self._job = None
         self._task_kind = None
+        if kind == "check" and not self._close_pending and not self._lifecycle.is_shutting_down:
+            self._lifecycle.manual_check_finished.emit(outcome)
         if not isinstance(outcome, UpdateTaskResult) and (
             self._close_pending or self._lifecycle.is_shutting_down
         ):
@@ -424,7 +428,10 @@ class UpdateDialog(QDialog):
         else:
             self._set_status("")
         self.download_button.setEnabled(can_install)
-        self.close_button.setText("Later" if result.update_available else "Close")
+        self._reminder_version = result.latest_version if result.update_available else ""
+        self.close_button.setText("Remind Me Later" if result.update_available else "Close")
+        if result.update_available:
+            self.close_button.setToolTip("Pause reminders for this version for 24 hours.")
         self.check_button.setEnabled(True)
         self.close_button.setEnabled(True)
 
@@ -542,10 +549,14 @@ class UpdateDialog(QDialog):
         self.check_button.setEnabled(False)
         self.download_button.setEnabled(False)
         self.close_button.setEnabled(True)
+        self._reminder_version = ""
+        self.close_button.setToolTip("")
         self.close_button.setText("Cancel and Close")
 
     @Slot()
     def _dismiss_dialog(self) -> None:
+        if self._job is None and self._reminder_version:
+            self._lifecycle.reminder_requested.emit(self._reminder_version)
         self.reject()
 
     def reject(self) -> None:

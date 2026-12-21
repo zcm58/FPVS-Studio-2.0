@@ -1158,6 +1158,8 @@ class StudioMainWindow(QMainWindow):
         return False
 
     def show_update_dialog(self) -> None:
+        if self.update_blocked_by_session():
+            return
         dialog = UpdateDialog(parent=self, on_before_install=self.maybe_save_changes)
         dialog.exec()
 
@@ -2193,6 +2195,10 @@ class StudioMainWindow(QMainWindow):
         if result == QMessageBox.StandardButton.Cancel:
             return False
         return True
+
+    def update_blocked_by_session(self) -> bool:
+        """Keep checks and prompts out of participant preparation and playback."""
+        return self._launch_after_session_seed_ready or self.is_launch_busy()
 
     def is_launch_busy(self) -> bool:
         """Inspect existing launch surfaces without constructing Setup or Run."""

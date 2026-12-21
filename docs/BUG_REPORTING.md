@@ -205,9 +205,19 @@ started with reporting enabled in the active preference generation are eligible.
 Studio begins capture on the first eligible launch.
 Sessions started while off and pre-v2 historical sessions stay local.
 Python failures and native trace evidence
-have separate categories; without native evidence the report says **unclean shutdown**,
-which can also mean forced termination or power loss. Healthy active processes and
-clean exits are excluded. Windows can emit a traceback for the recoverable COM
+have separate categories. **Unclean shutdown** means the last session record
+was still active and no stronger failure evidence survived. Possible causes
+include forced termination, power loss or an interrupted final write. A recovery
+timestamp identifies the later detection. It cannot date the original exit.
+
+At ordinary application exit the logger prioritizes the clean or failed session
+record over queued log messages. If a log write stalls, a separate worker can
+finish that record within the same two-second shutdown budget. Both writers
+serialize the final update and retain Python failures. The final write retries
+once after an I/O error and rechecks reporting consent. Persistent storage
+failure can still prevent an update.
+
+Windows can emit a traceback for the recoverable COM
 diagnostic `0x8001010d`. Recovery excludes that diagnostic and its thread frames
 when assessing a complete trace. Other fault records in the same file remain eligible.
 On Windows the recovery worker queries local Application Error event 1000. It matches
@@ -242,8 +252,12 @@ without separate encryption. No service credentials are included in Studio. Loca
 queued reports expire 30 days after being queued. Inactive session snapshots age
 from the latest recorded activity or known Python failure and have a 30-day
 recovery window. The background logger refreshes an active session snapshot every
-five minutes and when it records new incident or inventory data. A fresh failure
-can be recovered even if the process ran for weeks. Pruning keeps the newest 100
+five minutes, on changes in activity and when it records new incident or inventory
+data. Last activity describes the last saved category, such as startup, application,
+project or presentation. Presentation includes refresh checks and participant runs.
+Short transitions can be coalesced. No project, participant or stimulus identifiers
+are added. Earlier versions can show unknown activity. A fresh failure can be
+recovered even if the process ran for weeks. Pruning keeps the newest 100
 session snapshots and any still-active sessions, and the outbox retains up to ten
 reports. Local application logs and native trace files retain the seven-day cleanup
 policy below. The outbox reuses the same

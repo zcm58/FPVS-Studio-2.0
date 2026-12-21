@@ -1922,16 +1922,19 @@ refresh of the manage list after each attempt. In packaged Windows builds,
 `Check for Updates` delegates to the independent updater through `HelperClient`, without
 blocking the GUI. It shows the current and latest versions and the selected download's
 size. **Release Notes** opens the published release page.
-Download and Install verifies the package with progress and continues to installation
-from that one explicit click. There is no separate install button or redundant install
-confirmation. **Later** dismisses the update for this launch.
+**Update Now** starts the verified download and installation. **Remind Me Later**
+pauses prompts for that version for 24 hours across restarts. Welcome and the
+Help menu still show the available version. Selecting either checks again.
+`Settings > Diagnostics` shows the last successful check in local time and
+the latest unresolved failure, with a manual check action.
 Discovery and download do not scan installed payload files; final patch compatibility
 belongs to the native installer. A newer release without a trusted installer SHA-256
 digest is still shown as available, with an explanation that in-app installation is
 unavailable and a release-page link; it is not reported as up to date. Manual
-update-check failures show a clear try-again-later message. A silent startup metadata
-check runs once after the Welcome window is shown; it stays silent unless an update is
-available. Independently, normal application startup schedules offline update-cache
+update-check failures show a clear try-again-later message. Background checks start
+at Welcome and repeat daily. Failures retry after 5 minutes, then 30 minutes, then
+every 2 hours. Automatic checks and prompts wait through participant sessions.
+Independently, normal application startup schedules offline update-cache
 housekeeping before root-folder onboarding, even with no configured project root or
 network connection. Source checkouts and non-Windows platforms use metadata-only release
 checks for both startup and manual notices. Their dialog links to release notes and asks the
@@ -1947,7 +1950,7 @@ downloads are discarded and retries start from zero. Application quit and last-w
 closure also cancel outstanding jobs and defer final exit without a GUI-thread wait;
 parent-window destruction cannot destroy a running updater thread. Cache checks run in
 workers; helper subprocesses own release/download work and installation coordination.
-After a verified download worker finishes and is cleaned up, Download and Install
+After a verified download worker finishes and is cleaned up, **Update Now**
 continues directly through the existing project Save callback, once, before starting
 the handoff worker. Canceling Save stops the chain with the cached installer ready
 for retry through the same button. Closing/disposal, application shutdown, cancellation
@@ -2266,10 +2269,12 @@ Updater visible/manual smoke (run only in an approved visible Windows session):
    default sizes with long versions, a known or missing download size, and error
    details. Check that progress and actions stay in view, Tab reaches the enabled
    actions in order, the error tooltip exposes technical details, and **Release Notes**
-   opens the release page.
+   opens the release page. Check Welcome at 760×520 and 1120×720 in both themes.
+   Simulate a failure, a successful retry and **Remind Me Later**. Reopen Studio,
+   confirm the version is still visible, then check again from Diagnostics.
 2. Using controlled offline callbacks (as in `tests/gui/test_update_dialog.py`), exercise
    current, newer/trusted, newer/missing-digest, busy, canceled, and failed states. A
-   missing digest must disable Download and Install while preserving the newer-version copy.
+   missing digest must disable **Update Now** while preserving the newer-version copy.
    Use synthetic byte counts beyond 2 GiB to check the percentage and moving highlight
    in both themes. Disable Windows animation effects and confirm the percentage still
    updates and work without a percentage shows a stationary segment.
@@ -2278,8 +2283,8 @@ Updater visible/manual smoke (run only in an approved visible Windows session):
    only after worker completion. Repeat with application quit, last-window closure,
    parent destruction, and first-run root-picker cancellation. No running-thread warning
    or hidden updater job may remain; temporary root-picker transitions must not quit.
-4. Stub installer launch and the project Save prompt. Click Download and Install once;
-   verify a successful download continues only after its worker is cleaned up, without
+4. Stub installer launch and the project Save prompt. Click **Update Now** once.
+   Verify a successful download continues only after its worker is cleaned up, without
    a second button or install confirmation. Confirm hashing and launching stay off the
    GUI thread, Save is called once, canceling Save retains the cached installer for
    the same-button retry, and an accepted fake handoff quits only after its worker

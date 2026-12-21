@@ -15,10 +15,11 @@ import threading
 import time
 import traceback
 from collections import deque
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import TracebackType
-from typing import BinaryIO
+from typing import BinaryIO, get_args
 from uuid import UUID, uuid4
 
 from fpvs_studio.support.crash_inventory import collect_inventory, os_identity
@@ -39,6 +40,8 @@ from fpvs_studio.support.windows_crash_events import get_process_identity
 
 _LOG_NAME = re.compile(r"session-[0-9a-f]{32}(?:-native)?\.log(?:\.[12])?\Z")
 _SESSION_HEARTBEAT_SECONDS = 300
+_CLOSE_TIMEOUT_SECONDS = 2.0
+_OPERATIONS = get_args(Operation)
 _CREDENTIAL = re.compile(
     r"""(?P<label>(?<!\w)(?P<key_quote>["']?)(?:password|token|secret|api[_-]?key)
     (?P=key_quote)\s*[:=]\s*)
@@ -61,6 +64,29 @@ def refresh_automatic_capture(*, enabled: bool) -> None:
         else:
             active._capture_can_start = False
             active.capture_enabled.clear()
+
+
+def record_activity(operation: Operation) -> None:
+    """Hand off only a known category. The logger coalesces changes off the GUI thread."""
+    active = _active_logging
+    if active is not None and operation in _OPERATIONS:
+        active.activity = operation
+
+
+@contextmanager
+def presentation_activity() -> Iterator[None]:
+    """Bracket one serialized display job, restoring the prior activity on failure too."""
+    active = _active_logging
+    if active is None:
+        yield
+        return
+    previous = active.activity
+    active.activity = "presentation"
+    try:
+        yield
+    finally:
+        if active.activity == "presentation":
+            active.activity = previous
 
 
 def record_internal_error(error: BaseException, operation: Operation) -> None:
@@ -279,6 +305,9 @@ class DiagnosticLogging:
         self._crash_store: CrashStore | None = None
         self._crash_session: CrashSession | None = None
         self._next_session_heartbeat = 0.0
+        self.activity: Operation = "startup"
+        self._capture_lock = threading.Lock()
+        self._capture_finalized = threading.Event()
         self._failure: tuple[str, Operation, list[StackFrame]] | None = None
         self._handled: queue.Queue[HandledIncident] = queue.Queue(maxsize=10)
         self._inventory: queue.Queue[CrashContext] = queue.Queue(maxsize=1)
@@ -347,10 +376,10 @@ class DiagnosticLogging:
         )
         self.previous_thread_hook(args)
 
-    def record_failure(self, error: BaseException, operation: Operation = "startup") -> None:
+    def record_failure(self, error: BaseException, operation: Operation | None = None) -> None:
         """Remember only source locations; persistence remains on the logging thread."""
         if self.capture_enabled.is_set():
-            self._failure = (utc_now(), operation, self._safe_stack(error))
+            self._failure = (utc_now(), operation or self.activity, self._safe_stack(error))
 
     @staticmethod
     def _safe_stack(error: BaseException) -> list[StackFrame]:
@@ -398,6 +427,16 @@ class DiagnosticLogging:
         error._fpvs_automatic_incident = True  # type: ignore[attr-defined]
 
     def _update_crash_capture(self, *, closing: bool = False) -> None:
+        # A stalled log sink can leave the closing write to a separate worker.
+        # Serialize only session updates, never formatting or ordinary log I/O.
+        with self._capture_lock:
+            if self._capture_finalized.is_set():
+                return
+            self._sync_crash_capture(closing=closing)
+            if closing:
+                self._capture_finalized.set()
+
+    def _sync_crash_capture(self, *, closing: bool) -> None:
         global _logging_notice
         store = self._crash_store
         if store is None:
@@ -417,7 +456,7 @@ class DiagnosticLogging:
                     identity = get_process_identity(pid) if family == "Windows" else None
                     self._crash_session = CrashSession(
                         session_id=UUID(self.session_id), pid=pid,
-                        os_version=version, os_family=family,
+                        os_version=version, os_family=family, operation=self.activity,
                         last_seen_epoch=time.time(),
                         windows_process=WindowsProcess(
                             creation_filetime=identity.creation_filetime,
@@ -445,6 +484,11 @@ class DiagnosticLogging:
             if session is None:
                 return
             changed = closing
+            activity = self.activity
+            if (self.capture_enabled.is_set() and session.state == "active"
+                    and session.operation != activity):
+                session.operation = activity
+                changed = True
             if not self._inventory.empty():
                 session.context = self._inventory.get_nowait()
                 changed = True
@@ -464,7 +508,16 @@ class DiagnosticLogging:
             if changed or (self.capture_enabled.is_set() and now >= self._next_session_heartbeat):
                 session.last_seen_epoch = time.time()
                 self._next_session_heartbeat = now + _SESSION_HEARTBEAT_SECONDS
-                if not store.update_session(session):
+                try:
+                    saved = store.update_session(session)
+                except OSError:
+                    if not closing:
+                        raise
+                    # A short-lived file lock can affect the read/merge as well as
+                    # replacement. Retry once, checking consent again in the store.
+                    time.sleep(0.1)
+                    saved = store.update_session(session)
+                if not saved:
                     self.capture_enabled.clear()
         except (OSError, ValueError):
             self.capture_enabled.clear()
@@ -514,7 +567,8 @@ class DiagnosticLogging:
                 _native_diagnostic_fd = self._native_file.fileno()
             self.ready.set()
             while not self.stop_event.is_set() or not self.records.empty():
-                self._update_crash_capture()
+                # Commit the outcome before draining a potentially slow queue.
+                self._update_crash_capture(closing=self.stop_event.is_set())
                 # Windows can report recoverable native exceptions too. Stop capture
                 # at the budget rather than accumulating unlimited raw tracebacks.
                 if self._native_file is not None and self._native_file.tell() >= 1024 * 1024:
@@ -571,8 +625,25 @@ class DiagnosticLogging:
             sys.excepthook = self.previous_hook
         if threading.excepthook == self._thread_exception:
             threading.excepthook = self.previous_thread_hook
+        # Called after the GUI event loop. Share the existing time budget between
+        # the log worker and a last-resort session write if even one record stalls.
+        deadline = time.monotonic() + _CLOSE_TIMEOUT_SECONDS
         self.stop_event.set()
-        self.thread.join(timeout=2)  # Called only after the GUI event loop has exited.
+        self.thread.join(timeout=0.25)
+        if (self._crash_session is not None and not self._capture_finalized.is_set()
+                and self.thread.is_alive()):
+            finalizer = threading.Thread(
+                target=self._update_crash_capture, kwargs={"closing": True},
+                name="fpvs-session-close", daemon=True,
+            )
+            try:
+                finalizer.start()
+            except RuntimeError:
+                pass  # The log worker still owns its normal finalization path.
+            else:
+                finalizer.join(timeout=max(0, deadline - time.monotonic()))
+        if self.thread.is_alive():
+            self.thread.join(timeout=max(0, deadline - time.monotonic()))
         if _active_logging is self:
             _active_logging = None
 

@@ -168,6 +168,8 @@ class UpdateLifecycle(QObject):
 
     shutdown_started = Signal()
     manual_check_requested = Signal()
+    manual_check_finished = Signal(object)
+    reminder_requested = Signal(str)
     idle = Signal()
 
     def __init__(

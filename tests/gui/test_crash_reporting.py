@@ -15,6 +15,7 @@ from tests.gui.helpers import assert_visible_children_within_parent, select_sett
 from fpvs_studio.gui import crash_report_controller as module
 from fpvs_studio.gui.settings_dialog import AppSettingsDialog
 from fpvs_studio.gui.update_lifecycle import UpdateTaskResult
+from fpvs_studio.support import diagnostics
 from fpvs_studio.support.client import (
     SERVICE_ORIGIN,
     ReportCancelled,
@@ -22,6 +23,16 @@ from fpvs_studio.support.client import (
     ReportServiceError,
 )
 from fpvs_studio.support.crash_reporting import CrashConsent, CrashSession, CrashStore
+
+
+def test_welcome_and_project_activity_are_categorical(controller, qtbot, tmp_path, monkeypatch):
+    log = diagnostics.DiagnosticLogging(tmp_path)
+    monkeypatch.setattr(diagnostics, "_active_logging", log)
+    controller.show_welcome()
+    assert log.activity == "application"
+    assert controller.create_project("Synthetic project", tmp_path) is not None
+    qtbot.addWidget(controller.main_window)
+    assert log.activity == "project"
 
 
 class FakeJob(QObject):

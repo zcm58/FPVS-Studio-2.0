@@ -646,11 +646,23 @@ through their existing routes.
 
 ## In-App Update Flow
 
-Users can use `Help > Check for Updates`. FPVS Studio also runs one silent
-startup check after the Welcome window appears. Packaged Windows builds call `HelperClient`
+Studio checks for published releases when Welcome appears. A successful check
+schedules another in 24 hours. Failures retry after 5 minutes, then 30 minutes,
+then every 2 hours. Each restart gets a fresh check. Automatic checks and
+delivery of pending notices wait for participant preparation, playback, modal
+dialogs and project transitions to finish. Manual checks supersede automatic
+work. Shutdown stops the timer and discards deferred prompts.
+
+**Remind Me Later** pauses automatic prompts for that release for 24 hours,
+including across restarts. A different release can prompt sooner. Welcome,
+`Help > Check for Updates` and `Settings > Diagnostics` allow a fresh check.
+Version-specific local preferences store the last successful check time,
+the latest unresolved failure time and category, the available version and
+reminder expiry. Cached notices
+cannot authorize downloads. Packaged Windows builds call `HelperClient`
 from the existing app-owned worker lifecycle. A private helper process checks GitHub Releases
 and returns current/latest versions, notes, and a candidate package type/size without a
-full installation scan. The user chooses `Download and Install` to authorize the
+full installation scan. The user chooses **Update Now** to authorize the
 selected package's verified download and ensuing installation in one action. The
 helper verifies its GitHub SHA-256 and size as part of transfer/reuse.
 Packaged Windows Studio requires the bundled helper. Source checkouts, including Windows
@@ -707,7 +719,7 @@ After a successful verified download and worker cleanup, the same action continu
 directly to installation; there is no separate Install and Restart button or second
 install-confirmation prompt. Studio calls its existing GUI Save callback once before
 handoff. Canceling Save stops the chain and retains the verified cached installer;
-the same Download and Install button retries installation. Closing or destroying the
+the same **Update Now** button retries installation. Closing or destroying the
 dialog, application shutdown, cancellation or download failure prevents that continuation.
 The staged helper reacquires the official GitHub asset identity, verifies
 cached bytes, and pins a Windows process handle for the exact registered Studio executable.
@@ -797,7 +809,7 @@ remaining real-install acceptance and the read-only installed-file parity checke
 Before release, use a disposable Windows VM or separate test account to verify:
 
 - fresh install and visible updater layout in ready, busy, cancellation, error, and
-  downloaded states; the single Download and Install action, Save cancellation and
+  downloaded states, the **Update Now** action, Save cancellation and
   cached retry, plus Close, Escape, the window close control, and app quit during work
 - fresh 1.3.0 to the new version, plus an earlier published release to 1.3.0 to the new
   version; compare owned payload files/hashes against a fresh new-version installation

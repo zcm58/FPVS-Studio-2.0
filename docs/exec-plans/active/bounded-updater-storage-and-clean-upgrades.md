@@ -2,6 +2,43 @@
 
 Status: Active
 
+## Studio update reminders (2026-12-21)
+
+- Share reliable session shutdown and coarse crash activity across stable 3.x
+  and Studio 4.0. Keep installer verification and the Preview channel isolated.
+- Add background retries and daily discovery, per-release deferral, Welcome and
+  Help actions and last-check details under Diagnostics. Keep checks and prompts
+  away from participant work. Leave installation and any project save explicit.
+- Verify both versions with isolated settings, simulated failures, delayed
+  callbacks, clock changes, startup, manual checks, busy states and shutdown.
+  Check installed-channel and source UI at minimum/default sizes in both
+  themes. Run focused and repository-wide checks before pushing.
+
+The Windows checks used local test profiles, simulated releases and a virtual
+clock for the long intervals. Failure backoff was 5 minutes, 30 minutes, then
+2 hours. A successful check restored daily discovery. The tests covered
+deferral through a participant launch, a late result, manual supersession,
+dismissal, restart, expiry, a new version, disabled updates and shutdown.
+The Preview build keeps stable discovery and installation disabled.
+
+On Python 3.10, Studio 3.2.2 passed 6,975 precommit tests with 42 skips
+and 351 visible Qt tests. On Python 3.11, Studio 4.0.0 passed 7,696
+precommit tests with 43 skips, 24 subtests and 363 visible Qt tests.
+The focused updater suite passed 377 tests on each version. Windows
+link permissions and platform requirements account for skips. At 100%
+scaling, Welcome fit 760×520 and 1120×720, and Diagnostics fit 860×560 and
+1000×680, each in light and dark. The checks exercised the source UI and
+simulated packaged behavior. No installer or production update was run.
+
+During repeated test sessions, a deleted Welcome button received a late
+result. The controller now checks Qt object validity. Deferred job doubles
+only replace workers they own. An early 4.0 test run hit a native fault
+during collection while a release worker was active. A 3.x test runner
+stalled in window deletion while a project worker was reading settings.
+GUI fixtures now isolate release lookups and drain short-lived work before
+dispatching deferred window deletions. Both suites passed on rerun. Neither
+symptom establishes the cause of a reported field shutdown.
+
 ## Current baseline (Studio 3.1.0)
 
 Bounded cache handling, digest verification, download locking, and installer

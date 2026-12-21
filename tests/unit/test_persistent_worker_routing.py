@@ -10,6 +10,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from fpvs_studio.support.diagnostics import presentation_activity
+
 
 class _Signal:
     def __init__(self, loop, owner=None):
@@ -112,6 +114,7 @@ class _Harness:
             ),
             "update_lifecycle": lambda: self.lifecycle, "isValid": lambda _worker: True,
             "UpdateProgressBar": lambda _dialog: object(),
+            "presentation_activity": presentation_activity,
             "record_internal_error": (
                 lambda error, operation: self.reported_errors.append((str(error), operation))
             ),

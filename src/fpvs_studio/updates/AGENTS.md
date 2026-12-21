@@ -53,8 +53,9 @@ Keep patch application, complete baseline/target verification, and recovery in I
 - Keep update downloads in user-writable cache or temp folders, never in the install
   directory or project folders.
 - Use HTTPS release and asset URLs only.
-- Keep installer launch explicit: the user's Download and Install click supplies
-  consent for verified download and the ensuing installation. Do not add a second
+- Keep installer launch explicit. Update Now in Studio or Download and Install
+  in the standalone updater authorizes the verified download and installation.
+  Do not add a second
   install button or redundant install confirmation. Preserve any project Save gate,
   cancellation and the helper's matching nonce acceptance before execution.
 - Startup cache maintenance is best-effort and logged. Only recognized direct
