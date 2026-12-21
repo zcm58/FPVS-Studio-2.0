@@ -100,7 +100,7 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     assert not hasattr(dashboard.condition_setup_step, "variant_combo")
     assert dashboard.assets_page is window.assets_page
     assert dashboard.run_page is window.run_page
-    assert len(dashboard.progress_steps.step_items) == 9
+    assert len(dashboard.progress_steps.step_items) == 8
     step_metadata_text = "\n".join(item.toolTip() for item in dashboard.progress_steps.step_items)
     assert "Project" in step_metadata_text
     assert "Demographics" in step_metadata_text
@@ -109,7 +109,7 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     assert "Image Size" in step_metadata_text
     assert "Session" in step_metadata_text
     assert "Fixation" in step_metadata_text
-    assert "Response" in step_metadata_text
+    assert "Response" not in step_metadata_text
     assert "Review" in step_metadata_text
 
 
@@ -348,13 +348,11 @@ def test_setup_wizard_navigation_has_no_conditions_advanced_editor(
     assert guide.step_stack.currentWidget() is guide.image_size_step_surface
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.fixation_step_surface
-    assert guide.fixation_step_surface.content is guide.fixation_schedule_editor
+    assert guide.fixation_step_surface.content is guide.fixation_settings_editor
     assert guide.shell.title_label.text() == "Fixation"
+    assert guide.fixation_settings_editor.preview_widget is not None
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
-    assert guide.step_stack.currentWidget() is guide.response_step_surface
-    assert guide.response_step_surface.content is guide.fixation_response_editor
-    assert guide.shell.title_label.text() == "Response and Appearance"
-    assert guide.fixation_response_editor.preview_widget is not None
+    assert guide.step_stack.currentWidget() is guide.review_step_surface
 
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.fixation_step_surface

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
@@ -452,6 +453,7 @@ class FixationSettingsEditor(QWidget):
         compact: bool = False,
         framed: bool = True,
         show_preview: bool = False,
+        preview_dialog: bool = False,
         section_mode: str = "all",
         parent: QWidget | None = None,
     ) -> None:
@@ -468,8 +470,8 @@ class FixationSettingsEditor(QWidget):
         self._section_mode = section_mode
         card_margin_y = 6 if compact else 10
         card_spacing = 5 if compact else 8
-        form_spacing = 8 if compact else 7
-        section_spacing = 12 if compact else 8
+        form_spacing = 8 if compact and not preview_dialog else 7
+        section_spacing = 12 if compact and not preview_dialog else 8
 
         self.task_combo = QComboBox(self)
         self.task_combo.setObjectName("fixation_task_combo")
@@ -798,7 +800,7 @@ class FixationSettingsEditor(QWidget):
         feasibility_layout.addWidget(self.fixation_feasibility_label)
         self.condition_limits: QComboBox | None = None
         self._shown_limits: tuple[tuple[str, str], ...] = ()
-        if compact and not framed and section_mode == "fixation":
+        if compact and not framed and (section_mode == "fixation" or preview_dialog):
             # Keep the selected comparison local. It never changes the active condition.
             self.condition_limits = QComboBox(feasibility_card)
             self.condition_limits.setObjectName("fixation_condition_limits")
@@ -838,7 +840,9 @@ class FixationSettingsEditor(QWidget):
         settings_column_layout.setContentsMargins(0, 0, 0, 0)
         settings_column_layout.setSpacing(section_spacing)
         settings_column_layout.addLayout(enablement_layout)
-        guidance_after_sections = compact and not framed and section_mode == "fixation"
+        guidance_after_sections = compact and not framed and (
+            section_mode == "fixation" or preview_dialog
+        )
         if section_mode in {"all", "fixation"}:
             if not guidance_after_sections:
                 settings_column_layout.addWidget(feasibility_card)
@@ -883,18 +887,35 @@ class FixationSettingsEditor(QWidget):
                 self.fixation_appearance_panel,
             )
         split_preview = compact and not framed and section_mode == "response" and show_preview
-        if split_preview:
+        if split_preview or preview_dialog:
             appearance_layout.setHorizontalSpacing(response_layout.horizontalSpacing())
             labels = []
             for form in (response_layout, appearance_layout):
                 for row in range(form.rowCount()):
                     item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
-                    if item is not None and (label := item.widget()) is not None:
-                        labels.append(label)
+                    if item is not None and (field_label := item.widget()) is not None:
+                        labels.append(field_label)
             label_width = max(label.sizeHint().width() for label in labels)
-            for label in labels:
-                label.setFixedWidth(label_width + 12)
-        if self._layout_mode == "single_column":
+            for field_label in labels:
+                field_label.setFixedWidth(label_width + 12)
+        if preview_dialog:
+            columns = QHBoxLayout()
+            columns.setSpacing(PAGE_SECTION_GAP)
+            preview_actions = QHBoxLayout()
+            for panels in (
+                (self.fixation_behavior_panel, self.fixation_timing_panel),
+                (self.fixation_response_panel, self.fixation_appearance_panel),
+            ):
+                column = QVBoxLayout()
+                column.setSpacing(section_spacing)
+                for panel in panels:
+                    column.addWidget(panel)
+                if self.fixation_appearance_panel in panels:
+                    column.addLayout(preview_actions)
+                column.addStretch(1)
+                columns.addLayout(column, 1)
+            settings_column_layout.addLayout(columns)
+        elif self._layout_mode == "single_column":
             settings_layout = QVBoxLayout()
             settings_layout.setContentsMargins(0, 0, 0, 0)
             settings_layout.setSpacing(section_spacing)
@@ -937,7 +958,26 @@ class FixationSettingsEditor(QWidget):
         self.preview_card: SectionCard | None = None
         self.preview_panel: QFrame | None = None
         self.preview_widget: FixationCrossPreview | None = None
-        if show_preview:
+        if preview_dialog:
+            dialog = QDialog(self)
+            dialog.setWindowTitle("Fixation preview")
+            dialog.setMinimumSize(420, 300)
+            dialog.resize(560, 380)
+            dialog_layout = QVBoxLayout(dialog)
+            self.preview_widget = FixationCrossPreview(dialog)
+            dialog_layout.addWidget(self.preview_widget, 1)
+            close = QPushButton("Close", dialog)
+            close.clicked.connect(dialog.accept)
+            dialog_layout.addWidget(close, alignment=Qt.AlignmentFlag.AlignRight)
+            self.preview_button = QPushButton("Preview fixation…", self)
+            self.preview_button.setObjectName("fixation_preview_button")
+            mark_secondary_action(self.preview_button)
+            self.preview_button.clicked.connect(dialog.open)
+            preview_actions.addWidget(self.preview_button)
+            preview_actions.addStretch(1)
+            fixation_panel_layout.addWidget(settings_column)
+            layout.addWidget(self.fixation_panel)
+        elif show_preview:
             self.preview_panel = QFrame(self)
             self.preview_panel.setObjectName("fixation_cross_preview_panel")
             self.preview_panel.setProperty("fixationPreviewPanel", "true")

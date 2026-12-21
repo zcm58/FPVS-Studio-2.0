@@ -130,7 +130,7 @@ def test_fixation_count_choices_preserve_participant_timing_policy(
 
     wizard.open_wizard(step_key="fixation", allow_step_jumps=True)
     QApplication.processEvents()
-    editor = wizard.fixation_schedule_editor
+    editor = wizard.fixation_settings_editor
     combo = editor.target_count_mode_combo
     label = editor.fixation_behavior_layout.labelForField(combo)
     assert label.text() == "Number of color changes"

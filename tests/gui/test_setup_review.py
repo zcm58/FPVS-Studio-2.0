@@ -66,7 +66,7 @@ def test_review_actions_share_bottom_navigation_and_switch_with_steps(
 
         qtbot.mouseClick(guide.setup_wizard_back_button, Qt.MouseButton.LeftButton)
         QApplication.processEvents()
-        assert guide.step_stack.currentWidget() is guide.response_step_surface
+        assert guide.step_stack.currentWidget() is guide.fixation_step_surface
         assert not guide.review_save_button.isVisible()
         assert not guide.review_return_home_button.isVisible()
         assert guide.setup_wizard_next_button.isVisible()
@@ -153,7 +153,6 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
         if label.property("reviewCheckIcon") == "true"
     ]
     assert any(item.edit_button.isVisible() for item in guide._review_summary_widgets)
-    assert any(item.fixation_edit_button.isVisible() for item in guide._review_summary_widgets)
     assert_visible_children_within_parent(review_card)
 
     window.document.update_display_settings(preferred_refresh_hz=120)
@@ -169,9 +168,9 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
         if label.isVisible() and label.wordWrap():
             assert label.height() >= label.heightForWidth(label.width()), label.text()
     fixation_edit = next(
-        item.fixation_edit_button
+        item.edit_button
         for item in guide._review_summary_widgets
-        if item.fixation_edit_button.isVisible()
+        if item.edit_button.property("reviewStepKey") == "fixation"
     )
     qtbot.mouseClick(fixation_edit, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.fixation_step_surface
@@ -279,7 +278,7 @@ def test_review_aligns_summary_rows_with_session_spanning_size_and_response_at_s
     sections = {str(widgets.edit_button.property("reviewStepKey")): widgets.section
                 for widgets in guide._review_summary_widgets}
     assert set(sections) == {
-        "project", "conditions", "experiment", "display", "session", "image_size", "response",
+        "project", "conditions", "experiment", "display", "session", "image_size", "fixation",
     }
     for section in sections.values():
         assert section.parentWidget() is guide.review_checklist_container
@@ -291,13 +290,13 @@ def test_review_aligns_summary_rows_with_session_spanning_size_and_response_at_s
         assert left.bottom() == right.bottom()
         assert left.right() < right.left()
     session, image_size, response = (sections[key].geometry()
-                                     for key in ("session", "image_size", "response"))
+                                     for key in ("session", "image_size", "fixation"))
     assert session.top() == image_size.top()
     assert session.bottom() == response.bottom()
     assert image_size.bottom() < response.top()
     assert session.right() < image_size.left() == response.left()
     for keys in (("project", "experiment", "session"),
-                 ("conditions", "display", "image_size", "response")):
+                 ("conditions", "display", "image_size", "fixation")):
         assert len({sections[key].geometry().left() for key in keys}) == 1
         assert len({sections[key].width() for key in keys}) == 1
     assert sections["project"].geometry().bottom() < sections["experiment"].geometry().top()
@@ -356,10 +355,10 @@ def test_setup_review_reports_effective_tutorial_and_response_state(
     response_edit = next(
         item.edit_button
         for item in guide._review_summary_widgets
-        if item.edit_button.property("reviewStepKey") == "response"
+        if item.edit_button.property("reviewStepKey") == "fixation"
     )
     qtbot.mouseClick(response_edit, Qt.MouseButton.LeftButton)
-    assert guide.step_stack.currentWidget() is guide.response_step_surface
+    assert guide.step_stack.currentWidget() is guide.fixation_step_surface
 
 
 def test_setup_wizard_review_save_failure_stays_on_review(

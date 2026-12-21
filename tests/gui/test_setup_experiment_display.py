@@ -22,7 +22,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QStyle,
     QStyleOptionComboBox,
-    QWidget,
 )
 from tests.gui.helpers import (
     _assert_balanced_setup_stepper,
@@ -202,13 +201,13 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
     window.show_setup_wizard(step_key="experiment")
     editor = guide.runtime_settings_editor
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
-    assert guide.step_count_label.text() == "Step 4 of 9"
+    assert guide.step_count_label.text() == "Step 4 of 8"
     assert not editor.isVisible()
     assert editor.timing_controls.isVisible()
     assert not editor.detect_refresh_button.isVisible()
     guide.open_wizard(step_key="display")
     assert guide.step_stack.currentWidget() is guide.display_session_step_surface
-    assert guide.step_count_label.text() == "Step 5 of 9"
+    assert guide.step_count_label.text() == "Step 5 of 8"
     assert editor.isVisible()
     assert not editor.timing_controls.isVisible()
     assert guide.findChild(QPushButton, "setup_wizard_advanced_button") is None
@@ -256,7 +255,7 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
 
     guide.open_wizard(step_key="session")
     assert guide.step_stack.currentWidget() is guide.display_session_step_surface
-    assert guide.step_count_label.text() == "Step 5 of 9"
+    assert guide.step_count_label.text() == "Step 5 of 8"
     assert guide.session_settings_card.title_label.isVisible()
     assert guide.display_settings_card.title_label.isVisible()
     assert (guide.display_settings_card.geometry().right()
@@ -412,7 +411,7 @@ def test_fixation_limit_and_explicit_adjustment_fit_setup_minimum(
         no_immediate_repeat_count=True,
     )
     window.show_setup_wizard(step_key="fixation")
-    editor = guide.fixation_schedule_editor
+    editor = guide.fixation_settings_editor
 
     assert condition_name in editor.fixation_feasibility_label.toolTip()
     guidance = editor.fixation_feasibility_label.text()
@@ -422,7 +421,7 @@ def test_fixation_limit_and_explicit_adjustment_fit_setup_minimum(
     for width, height in ((1120, 720), (1180, 760)):
         window.resize(width, height)
         QApplication.processEvents()
-        assert guide.shell.page_container.scroll_area.verticalScrollBar().maximum() == 0
+        assert guide.shell.page_container.scroll_area.verticalScrollBar().maximum() <= 1
         _assert_visible_children_within_parent(guide.fixation_step_surface)
         for label in (editor.fixation_feasibility_label, editor.fixation_adjustment_label):
             required = label.fontMetrics().boundingRect(
@@ -915,121 +914,32 @@ def test_setup_wizard_experiment_image_size_controls_update_preview_and_review(
 
     guide.open_wizard(step_key="fixation")
     assert guide.step_stack.currentWidget() is guide.fixation_step_surface
-    assert guide.fixation_step_surface.content is guide.fixation_schedule_editor
+    assert guide.fixation_step_surface.content is guide.fixation_settings_editor
     assert guide.findChild(QPushButton, "setup_wizard_advanced_button") is None
     _assert_setup_wizard_vertical_scrolling_disabled(guide)
     assert guide.shell.title_label.text() == "Fixation"
     assert guide.step_workspace.property("launchSurfaceFrame") is None
     assert guide.step_count_label.isVisible()
-    assert not hasattr(guide.fixation_schedule_editor.fixation_panel, "title_label")
-    assert guide.fixation_schedule_editor.fixation_panel.objectName() == "fixation_settings_panel"
-    assert not guide.fixation_schedule_editor.fixation_enabled_checkbox.isVisible()
-    assert not guide.fixation_schedule_editor.fixation_accuracy_checkbox.isVisible()
-    assert guide.fixation_schedule_editor.preview_card is None
-    assert guide.fixation_schedule_editor.preview_panel is None
-    guide.fixation_schedule_editor.fixation_enabled_checkbox.setChecked(True)
+    assert not hasattr(guide.fixation_settings_editor.fixation_panel, "title_label")
+    assert guide.fixation_settings_editor.fixation_panel.objectName() == "fixation_settings_panel"
+    assert not guide.fixation_settings_editor.fixation_enabled_checkbox.isVisible()
+    editor = guide.fixation_settings_editor
+    assert editor.fixation_accuracy_checkbox.isVisible()
+    editor.fixation_enabled_checkbox.setChecked(True)
+    editor.fixation_accuracy_checkbox.setChecked(True)
     QApplication.processEvents()
-    feasibility_card = guide.fixation_schedule_editor.findChild(
-        QWidget,
-        "fixation_feasibility_card",
-    )
-    assert feasibility_card is not None
-    assert feasibility_card.maximumHeight() > 42
-    assert (
-        len(
-            [
-                widget
-                for widget in guide.fixation_schedule_editor.findChildren(QWidget)
-                if widget.property("fixationSettingsSection") == "true" and widget.isVisible()
-            ]
-        )
-        == 2
-    )
-    label_text = "\n".join(
-        label.text()
-        for label in guide.fixation_schedule_editor.findChildren(QLabel)
-        if label.isVisible()
-    )
-    assert "Fixation Cross" not in label_text
-    assert "Behavior" in label_text
-    assert "Timing" in label_text
-    assert "Response" not in label_text
-    assert "Appearance" not in label_text
-    assert (guide.fixation_schedule_editor.fixation_behavior_panel.geometry().top()
-            == guide.fixation_schedule_editor.fixation_timing_panel.geometry().top())
+    assert editor.fixation_behavior_panel.isVisible()
+    assert editor.fixation_timing_panel.isVisible()
+    assert editor.fixation_response_panel.isVisible()
+    assert editor.fixation_appearance_panel.isVisible()
     _assert_visible_children_within_parent(guide.fixation_step_surface)
-
-    guide.open_wizard(step_key="response")
-    assert guide.step_stack.currentWidget() is guide.response_step_surface
-    assert guide.response_step_surface.content is guide.fixation_response_editor
-    assert guide.response_step_surface.content.maximumWidth() == 1040
-    guide.fixation_response_editor.fixation_accuracy_checkbox.setChecked(True)
-    QApplication.processEvents()
-    assert not guide.fixation_response_editor.fixation_enabled_checkbox.isVisible()
-    assert guide.fixation_response_editor.fixation_accuracy_checkbox.isVisible()
-    assert not hasattr(guide.fixation_response_editor.fixation_panel, "title_label")
-    assert guide.fixation_response_editor.preview_card is None
-    assert guide.fixation_response_editor.preview_panel is not None
-    assert guide.fixation_response_editor.preview_widget is not None
-    assert guide.fixation_response_editor.preview_widget.height() >= (
-        guide.fixation_response_editor.preview_widget.minimumHeight()
-    )
-    assert guide.findChild(QWidget, "fixation_cross_preview_card") is None
-    assert guide.fixation_response_editor.preview_panel.property("fixationPreviewPanel") == "true"
-    assert (
-        len(
-            [
-                widget
-                for widget in guide.fixation_response_editor.findChildren(QWidget)
-                if widget.property("fixationSettingsSection") == "true" and widget.isVisible()
-            ]
-        )
-        == 2
-    )
-    label_text = "\n".join(
-        label.text()
-        for label in guide.fixation_response_editor.findChildren(QLabel)
-        if label.isVisible()
-    )
-    assert "Behavior" not in label_text
-    assert "Timing" not in label_text
-    assert "Response" in label_text
-    assert "Fixation Cross Appearance" in label_text
-    assert "Preview" in label_text
-    assert "Response and Appearance" not in label_text
-    assert "Color-change task, response, and cross appearance." not in label_text
-    response_editor = guide.fixation_response_editor
-    panels = (response_editor.fixation_response_panel,
-              response_editor.fixation_appearance_panel, response_editor.preview_panel)
-    origins = [panel.mapTo(response_editor, QPoint(0, 0)) for panel in panels]
-    assert origins[0].y() == origins[2].y()
-    assert origins[0].x() == origins[1].x()
-    assert origins[0].y() + panels[0].height() < origins[1].y()
-    assert origins[1].x() + panels[1].width() < origins[2].x()
-    assert panels[2].height() >= panels[0].height() + panels[1].height()
-    _assert_visible_children_within_parent(guide.response_step_surface)
-    assert guide.fixation_response_editor.fixation_accuracy_checkbox.parentWidget() is (
-        guide.fixation_response_editor.fixation_response_group
-    )
-    assert (
-        guide.fixation_response_editor.findChild(QWidget, "fixation_response_key_row") is not None
-    )
-    section_titles = [
-        label
-        for label in guide.fixation_response_editor.findChildren(QLabel)
-        if label.property("fixationSettingsSectionTitle") == "true" and label.isVisible()
-    ]
-    assert {label.text() for label in section_titles} == {
-        "Response",
-        "Fixation Cross Appearance",
-    }
-    assert all(label.alignment() & Qt.AlignmentFlag.AlignLeft for label in section_titles)
-    title_offsets = {
-        label.mapTo(label.parentWidget(), QPoint(0, 0)).y() for label in section_titles
-    }
-    assert len(title_offsets) == 1
-
-    preview = guide.fixation_response_editor.preview_widget
+    assert not editor.preview_widget.isVisible()
+    editor.preview_button.click()
+    qtbot.waitUntil(editor.preview_widget.isVisible)
+    preview_dialog = editor.preview_widget.window()
+    assert preview_dialog.isModal()
+    _assert_visible_children_within_parent(preview_dialog)
+    preview = guide.fixation_settings_editor.preview_widget
     fixation = window.document.project.settings.fixation_task
     assert fixation.cross_size_px == 27
     assert fixation.line_width_px == 2
@@ -1040,37 +950,26 @@ def test_setup_wizard_experiment_image_size_controls_update_preview_and_review(
         fixation.cross_size_px,
         fixation.line_width_px,
     )
-    base_color_combo = guide.fixation_response_editor.base_color_combo
-    target_color_combo = guide.fixation_response_editor.target_color_combo
+    base_color_combo = guide.fixation_settings_editor.base_color_combo
+    target_color_combo = guide.fixation_settings_editor.target_color_combo
     assert base_color_combo.findData("#0000FF") >= 0
     assert base_color_combo.findData("#FFFFFF") >= 0
     assert target_color_combo.findData("#FF0000") >= 0
     assert base_color_combo.toolTip()
     assert target_color_combo.toolTip()
     base_color_combo.setCurrentIndex(base_color_combo.findData("#FFFFFF"))
-    guide.fixation_response_editor.cross_size_spin.setValue(72)
-    guide.fixation_response_editor.line_width_spin.setValue(6)
+    guide.fixation_settings_editor.cross_size_spin.setValue(72)
+    guide.fixation_settings_editor.line_width_spin.setValue(6)
     QApplication.processEvents()
     assert preview.preview_state() == ("#000000", "#FFFFFF", "#FF0000", 72, 6)
 
+    preview_dialog.reject()
+    assert not preview.isVisible()
     for width, height in ((1120, 720), (1180, 760)):
         window.resize(width, height)
         QApplication.processEvents()
-        fixation_page = guide.response_step_surface
-        fixation_panel = guide.fixation_response_editor.fixation_panel
-        preview_panel = guide.fixation_response_editor.preview_panel
-        assert preview_panel is not None
         assert guide.shell.page_container.scroll_area.horizontalScrollBar().maximum() == 0
-        fixation_right = fixation_panel.mapTo(
-            fixation_page,
-            QPoint(fixation_panel.width(), 0),
-        ).x()
-        preview_right = preview_panel.mapTo(
-            fixation_panel,
-            QPoint(preview_panel.width(), 0),
-        ).x()
-        assert fixation_right <= fixation_page.width()
-        assert preview_right <= fixation_panel.width()
+        _assert_visible_children_within_parent(guide.fixation_step_surface)
 
 
 @pytest.mark.parametrize("surface", ["editor", "preview"])

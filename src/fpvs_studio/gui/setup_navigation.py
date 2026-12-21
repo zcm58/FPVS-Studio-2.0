@@ -29,7 +29,6 @@ _ICONS = (
     "display",
     "size",
     "fixation",
-    "response",
     "review",
 )
 _GROUPS = {0: "Experiment", 2: "Design", 4: "Presentation"}

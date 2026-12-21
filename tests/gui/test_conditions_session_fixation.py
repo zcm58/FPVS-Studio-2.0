@@ -143,8 +143,8 @@ def test_contrast_modulation_and_background_round_trip(
     reopened_editor = reopened.setup_wizard_page.runtime_settings_editor
     assert reopened_editor.runtime_background_color_combo.currentData() == background
     assert reopened_editor.contrast_background_note_label.isVisible()
-    reopened.show_setup_wizard(step_key="response")
-    fixation = reopened.setup_wizard_page.fixation_response_editor
+    reopened.show_setup_wizard(step_key="fixation")
+    fixation = reopened.setup_wizard_page.fixation_settings_editor
     assert fixation.preview_widget.preview_state()[0] == background
     assert reopened.run_page.runtime_background_color_combo.currentData() == background
 
@@ -248,9 +248,9 @@ def test_custom_fixation_colors_preview_cancel_and_reopen(
     qtbot, controller, tmp_path, monkeypatch, size,
 ):
     _, window = _open_created_project(controller, qtbot, tmp_path, "Custom fixation")
-    window.show_setup_wizard(step_key="response")
+    window.show_setup_wizard(step_key="fixation")
     window.resize(*size)
-    page = window.setup_wizard_page.fixation_response_editor
+    page = window.setup_wizard_page.fixation_settings_editor
     window.document.update_fixation_settings(base_color=(13, 39, 80), target_color="#F0C23F")
     page.refresh()
     page.line_width_spin.setValue(4)
@@ -278,8 +278,8 @@ def test_custom_fixation_colors_preview_cancel_and_reopen(
     controller.open_project(window.document.project_root)
     reopened = controller.main_window
     qtbot.addWidget(reopened)
-    reopened.show_setup_wizard(step_key="response")
-    after = reopened.setup_wizard_page.fixation_response_editor
+    reopened.show_setup_wizard(step_key="fixation")
+    after = reopened.setup_wizard_page.fixation_settings_editor
     assert after.preview_widget.preview_state()[1:3] == ("#008675", "#B42F90")
 
 
@@ -291,7 +291,7 @@ def test_fixation_cross_settings_page_maps_fixed_target_count_mode_to_backend(
     _, window = _open_created_project(controller, qtbot, tmp_path, "Fixed Target Count")
 
     window.main_stack.setCurrentWidget(window.setup_wizard_page)
-    page = window.setup_dashboard_page.fixation_schedule_editor
+    page = window.setup_dashboard_page.fixation_settings_editor
     page.target_count_mode_combo.setCurrentIndex(page.target_count_mode_combo.findData("fixed"))
     page.changes_per_sequence_spin.setValue(7)
 
@@ -308,7 +308,7 @@ def test_fixation_cross_settings_page_exposes_accuracy_task_controls(
     _, window = _open_created_project(controller, qtbot, tmp_path, "Fixation Controls")
 
     window.main_stack.setCurrentWidget(window.setup_wizard_page)
-    page = window.setup_dashboard_page.fixation_response_editor
+    page = window.setup_dashboard_page.fixation_settings_editor
     assert (
         page.findChild(type(page.fixation_accuracy_checkbox), "fixation_accuracy_checkbox")
         is not None
@@ -464,7 +464,7 @@ def test_fixation_color_change_mode_toggles_relevant_controls(
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Fixation Mode Visibility")
 
-    page = window.setup_dashboard_page.fixation_schedule_editor
+    page = window.setup_dashboard_page.fixation_settings_editor
     window.setup_wizard_page.open_wizard(step_key="fixation")
     window.main_stack.setCurrentWidget(window.setup_wizard_page)
     page.fixation_enabled_checkbox.setChecked(True)
@@ -496,8 +496,8 @@ def test_fixation_response_key_picker_updates_model_with_keyboard_buttons(
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Response Key Picker")
 
-    page = window.setup_dashboard_page.fixation_response_editor
-    window.show_setup_wizard(step_key="response")
+    page = window.setup_dashboard_page.fixation_settings_editor
+    window.show_setup_wizard(step_key="fixation")
     page.fixation_enabled_checkbox.setChecked(True)
     page.fixation_accuracy_checkbox.setChecked(True)
     QApplication.processEvents()
@@ -538,7 +538,7 @@ def test_fixation_randomized_min_above_max_shows_plain_language_error(
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Fixation Range Error")
 
-    page = window.setup_dashboard_page.fixation_schedule_editor
+    page = window.setup_dashboard_page.fixation_settings_editor
     window.setup_wizard_page.open_wizard(step_key="fixation")
     window.main_stack.setCurrentWidget(window.setup_wizard_page)
     page.target_count_mode_combo.setCurrentIndex(
@@ -562,8 +562,8 @@ def test_fixation_accuracy_toggle_disables_response_controls_without_reflow(
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Fixation Accuracy Visibility")
 
-    page = window.setup_dashboard_page.fixation_response_editor
-    window.show_setup_wizard(step_key="response")
+    page = window.setup_dashboard_page.fixation_settings_editor
+    window.show_setup_wizard(step_key="fixation")
     page.fixation_enabled_checkbox.setChecked(True)
     page.fixation_accuracy_checkbox.setChecked(True)
     QApplication.processEvents()
@@ -597,8 +597,8 @@ def test_fixation_color_changes_are_always_enabled(
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Fixation Enablement Visibility")
 
-    schedule_page = window.setup_dashboard_page.fixation_schedule_editor
-    response_page = window.setup_dashboard_page.fixation_response_editor
+    schedule_page = window.setup_dashboard_page.fixation_settings_editor
+    response_page = window.setup_dashboard_page.fixation_settings_editor
     window.setup_wizard_page.open_wizard(step_key="fixation")
     window.main_stack.setCurrentWidget(window.setup_wizard_page)
     response_page.fixation_accuracy_checkbox.setChecked(True)
@@ -606,7 +606,7 @@ def test_fixation_color_changes_are_always_enabled(
     assert not schedule_page.fixation_enabled_checkbox.isVisible()
     assert schedule_page.target_count_mode_combo.isVisible()
     assert schedule_page.target_duration_spin.isVisible()
-    window.setup_wizard_page.open_wizard(step_key="response")
+    window.setup_wizard_page.open_wizard(step_key="fixation")
     QApplication.processEvents()
     assert response_page.base_color_combo.isVisible()
     assert response_page.response_key_edit.isVisible()
@@ -620,7 +620,7 @@ def test_fixation_color_changes_are_always_enabled(
     QApplication.processEvents()
     assert schedule_page.target_count_mode_combo.isVisible()
     assert schedule_page.target_duration_spin.isVisible()
-    window.setup_wizard_page.open_wizard(step_key="response")
+    window.setup_wizard_page.open_wizard(step_key="fixation")
     QApplication.processEvents()
     assert response_page.base_color_combo.isVisible()
     assert response_page.response_key_edit.isVisible()
@@ -645,7 +645,7 @@ def test_cycle_tooltips_and_fixation_feasibility_render_and_update(
         == "One cycle includes the base presentations and one oddball."
     )
 
-    page = window.setup_dashboard_page.fixation_schedule_editor
+    page = window.setup_dashboard_page.fixation_settings_editor
     window.main_stack.setCurrentWidget(window.setup_wizard_page)
     page.target_count_mode_combo.setCurrentIndex(page.target_count_mode_combo.findData("fixed"))
     page.changes_per_sequence_spin.setValue(4)
@@ -724,7 +724,7 @@ def test_fixation_feasibility_shows_single_value_for_uniform_condition_lengths(
     qtbot.mouseClick(window.conditions_page.add_condition_button, Qt.MouseButton.LeftButton)
     qtbot.mouseClick(window.conditions_page.add_condition_button, Qt.MouseButton.LeftButton)
 
-    page = window.setup_dashboard_page.fixation_schedule_editor
+    page = window.setup_dashboard_page.fixation_settings_editor
     window.main_stack.setCurrentWidget(window.setup_wizard_page)
     QApplication.processEvents()
 
@@ -873,7 +873,7 @@ def test_short_condition_offers_explicit_fixation_reduction_before_launch(
     )
 
     window.show_setup_wizard(step_key="fixation")
-    page = window.setup_wizard_page.fixation_schedule_editor
+    page = window.setup_wizard_page.fixation_settings_editor
     page.target_count_mode_combo.setCurrentIndex(page.target_count_mode_combo.findData("fixed"))
     page.changes_per_sequence_spin.setValue(4)
     page.target_duration_spin.setValue(230)
@@ -923,10 +923,9 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
         window.resize(1120, 820)
         window.show_setup_wizard(step_key="fixation")
         QApplication.processEvents()
-        page = wizard.fixation_schedule_editor
-        panels = (page.fixation_behavior_panel, page.fixation_timing_panel)
+        page = wizard.fixation_settings_editor
+        panels = (page.fixation_behavior_panel, page.fixation_response_panel)
         assert panels[0].geometry().top() == panels[1].geometry().top()
-        assert panels[0].geometry().bottom() == panels[1].geometry().bottom()
         assert panels[0].geometry().right() < panels[1].geometry().left()
         guidance = page.findChild(QWidget, "fixation_feasibility_card")
         assert guidance.geometry().top() > max(panel.geometry().bottom() for panel in panels)
@@ -949,24 +948,19 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
                         page.pre_stream_fixation_spin):
             assert control.width() <= 160
 
-        window.show_setup_wizard(step_key="response")
-        QApplication.processEvents()
-        page = wizard.fixation_response_editor
-        panels = (page.fixation_response_panel, page.fixation_appearance_panel, page.preview_panel)
-        assert all(panel is not None and panel.isVisible() for panel in panels)
-        response, appearance, preview = (panel.geometry() for panel in panels)
-        assert response.top() == preview.top()
-        assert appearance.bottom() == preview.bottom()
-        assert response.bottom() < appearance.top()
-        assert response.left() == appearance.left()
-        assert response.right() == appearance.right() < preview.left()
-        assert page.preview_panel.width() < wizard.response_step_surface.width() // 2
+        assert page.fixation_appearance_panel.isVisible()
+        assert page.response_window_spin.isVisible()
+        assert not page.preview_widget.isVisible()
+        saved = document.project.model_dump_json()
+        page.preview_button.click()
+        qtbot.waitUntil(page.preview_widget.isVisible)
+        dialog = page.preview_widget.window()
+        assert dialog.isModal()
         assert page.preview_widget.show_cross == show_cross
-        assert page.response_key_edit.width() <= 120
-        assert page.cross_size_spin.width() <= 160
-        assert page.response_window_spin.width() <= 160
-        assert page.response_window_spin.x() == page.base_color_combo.x()
-        assert_visible_children_within_parent(wizard.response_step_surface)
+        assert_visible_children_within_parent(dialog)
+        dialog.reject()
+        assert document.project.model_dump_json() == saved
+        assert_visible_children_within_parent(wizard.fixation_step_surface)
         for label in page.findChildren(QLabel):
             if label.isVisible() and label.text():
                 if label.wordWrap():
@@ -1020,7 +1014,7 @@ def test_edit_setup_and_review_preserve_compiled_fixation_schedule(
             doc.update_condition(first, oddball_cycle_repeats_per_sequence=cycles)
     window.show_setup_wizard(step_key="review")
     wizard = window.setup_wizard_page
-    lines = next(rows for key, _, rows in wizard._review_checklist_sections() if key == "response")
+    lines = next(rows for key, _, rows in wizard._review_checklist_sections() if key == "fixation")
     assert "2 per condition" in lines[0]
     doc.save(completed_setup=True)
     assert schedules() == original

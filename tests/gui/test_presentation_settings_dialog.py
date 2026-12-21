@@ -390,7 +390,7 @@ def test_presentation_dialog_no_op_preserves_schema_valid_values_beyond_old_limi
     dialog.accept()
 
     assert document.project.settings.presentation == presentation
-    fixation_editor = window.setup_wizard_page.fixation_schedule_editor
+    fixation_editor = window.setup_wizard_page.fixation_settings_editor
     assert fixation_editor.pre_stream_fixation_spin.value() == 75.5
 
 
@@ -724,7 +724,7 @@ def test_fixation_step_authors_pre_stream_gaze_lead_in(
     guide = window.setup_wizard_page
     window.resize(1120, 720)
     window.show_setup_wizard(step_key="fixation")
-    editor = guide.fixation_schedule_editor
+    editor = guide.fixation_settings_editor
     QApplication.processEvents()
 
     assert editor.pre_stream_fixation_spin.value() == 2.0

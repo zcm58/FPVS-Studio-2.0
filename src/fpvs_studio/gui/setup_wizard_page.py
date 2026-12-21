@@ -114,7 +114,6 @@ _WIZARD_STEPS: tuple[tuple[str, str], ...] = (
     ("session", "Display & Session"),
     ("image_size", "Image Size"),
     ("fixation", "Fixation"),
-    ("response", "Response"),
     ("review", "Review"),
 )
 _ESTIMATED_INTER_CONDITION_BREAK_SECONDS = 30
@@ -132,7 +131,6 @@ class _ReviewSummaryWidgets:
     body_layout: QVBoxLayout
     rows: list[tuple[QFrame, QLabel]]
     edit_button: QPushButton
-    fixation_edit_button: QPushButton
 
 
 def _image_size_rows(
@@ -331,32 +329,19 @@ class SetupWizardPage(QWidget):
         self.session_structure_editor.randomization_editor.draft_changed.connect(
             self.pending_edits_changed,
         )
-        self.fixation_schedule_editor = FixationSettingsEditor(
+        self.fixation_settings_editor = FixationSettingsEditor(
             document,
             schedule_row_behavior="disable",
             layout_mode="grid",
-            title="Fixation Cross",
+            title="Fixation",
             subtitle=None,
             compact=True,
             framed=False,
-            section_mode="fixation",
-            show_preview=False,
-            parent=self,
-        )
-        self.fixation_response_editor = FixationSettingsEditor(
-            document,
-            schedule_row_behavior="disable",
-            layout_mode="grid",
-            title="Response and Appearance",
-            subtitle=None,
-            compact=True,
-            framed=False,
-            section_mode="response",
             show_preview=True,
+            preview_dialog=True,
             parent=self,
         )
-        mark_form_field_action(self.fixation_response_editor.response_key_button)
-        self.fixation_settings_editor = self.fixation_response_editor
+        mark_form_field_action(self.fixation_settings_editor.response_key_button)
         self.fixation_cross_settings_page = self.fixation_settings_editor
         self.shell = NonHomePageShell(
             title="Setup Wizard",
@@ -757,14 +742,8 @@ class SetupWizardPage(QWidget):
             parent=self,
         )
         self.fixation_step_surface = _SetupStepSurface(
-            self.fixation_schedule_editor,
+            self.fixation_settings_editor,
             object_name="setup_wizard_fixation_surface",
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
-            parent=self,
-        )
-        self.response_step_surface = _SetupStepSurface(
-            self.fixation_response_editor,
-            object_name="setup_wizard_response_surface",
             max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             parent=self,
         )
@@ -782,7 +761,6 @@ class SetupWizardPage(QWidget):
         self.step_stack.addWidget(self.display_session_step_surface)
         self.step_stack.addWidget(self.image_size_step_surface)
         self.step_stack.addWidget(self.fixation_step_surface)
-        self.step_stack.addWidget(self.response_step_surface)
         self.step_stack.addWidget(self.review_step_surface)
 
     def _settings_step_card(
@@ -1151,8 +1129,6 @@ class SetupWizardPage(QWidget):
                 title = "Display Geometry"
             elif is_letter_stream_project(self._document):
                 title = "Character Size"
-        elif step_key == "response":
-            title = "Response and Appearance"
         name = self._document.project.meta.name
         self.project_context.setToolTip(str(self._document.project_root))
         self.project_context.setText(
@@ -1195,6 +1171,13 @@ class SetupWizardPage(QWidget):
         QTimer.singleShot(0, self, self._sync_guided_panel_height)
         self._ensure_condition_image_prescan_started()
 
+    def _toggle_display_calibration(self, expanded: bool) -> None:
+        self.display_calibration_button.setArrowType(
+            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow,
+        )
+        self.image_display_size_editor.calibration_card.setVisible(expanded)
+        self._sync_guided_panel_height()
+
     def _sync_guided_panel_height(self) -> None:
         scroll = self.shell.page_container.scroll_area
         calibration_expanded = (
@@ -1219,13 +1202,6 @@ class SetupWizardPage(QWidget):
         workspace_margins = self.step_workspace_layout.contentsMargins()
         content_height = max(0, viewport_height - workspace_margins.top()
                              - workspace_margins.bottom())
-    def _toggle_display_calibration(self, expanded: bool) -> None:
-        self.display_calibration_button.setArrowType(
-            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow,
-        )
-        self.image_display_size_editor.calibration_card.setVisible(expanded)
-        self._sync_guided_panel_height()
-
         self.step_workspace.setMaximumHeight(viewport_height)
         self.step_content_anchor.setMaximumHeight(content_height)
         self.content_stack.setMaximumHeight(content_height)
@@ -1261,7 +1237,7 @@ class SetupWizardPage(QWidget):
                 "project": (0, 0, 1), "conditions": (0, 1, 1),
                 "experiment": (1, 0, 1), "display": (1, 1, 1),
                 "session": (2, 0, 2), "image_size": (2, 1, 1),
-                "response": (3, 1, 1),
+                "fixation": (3, 1, 1),
             }[step_key]
             self.review_checklist_layout.addWidget(widgets.section, row, column, row_span, 1)
 
@@ -1276,17 +1252,9 @@ class SetupWizardPage(QWidget):
             widgets.edit_button.setProperty("reviewStepKey", step_key)
             widgets.edit_button.setToolTip(f"Edit {section_title}")
             widgets.edit_button.setIcon(edit_icon)
-            widgets.fixation_edit_button.setIcon(edit_icon)
-            widgets.edit_button.setText("Response" if step_key == "response" else "Edit")
-            widgets.edit_button.setAccessibleName(
-                "Edit Response" if step_key == "response" else f"Edit {section_title}"
-            )
+            widgets.edit_button.setAccessibleName(f"Edit {section_title}")
             widgets.edit_button.setVisible(self._step_jump_enabled)
             widgets.edit_button.setEnabled(not self._condition_image_task_active())
-            widgets.fixation_edit_button.setVisible(
-                self._step_jump_enabled and step_key == "response"
-            )
-            widgets.fixation_edit_button.setEnabled(not self._condition_image_task_active())
             while len(widgets.rows) < len(lines):
                 row_widgets = self._review_checklist_row(parent=widgets.body)
                 widgets.rows.append(row_widgets)
@@ -1316,17 +1284,8 @@ class SetupWizardPage(QWidget):
         header = QHBoxLayout()
         header.setSpacing(8)
         header.addWidget(title_label, 1)
-        fixation_edit_button = QPushButton("Fixation", section)
-        fixation_edit_button.setAccessibleName("Edit Fixation")
-        mark_secondary_action(fixation_edit_button)
-        mark_compact_action(fixation_edit_button, inline=True)
-        fixation_edit_button.clicked.connect(
-            lambda: self._go_to_step_from_progress(self._step_index_for_key("fixation"))
-        )
-        header.addWidget(fixation_edit_button)
         edit_button = QPushButton("Edit", section)
-        for action in (edit_button, fixation_edit_button):
-            action.setProperty("reviewAction", "true")
+        edit_button.setProperty("reviewAction", "true")
         mark_secondary_action(edit_button)
         mark_compact_action(edit_button, inline=True)
         edit_button.clicked.connect(
@@ -1350,7 +1309,6 @@ class SetupWizardPage(QWidget):
             body_layout=body_layout,
             rows=[],
             edit_button=edit_button,
-            fixation_edit_button=fixation_edit_button,
         )
 
     def _review_checklist_row(self, *, parent: QWidget) -> tuple[QFrame, QLabel]:
@@ -1611,7 +1569,7 @@ class SetupWizardPage(QWidget):
                 ),
             ),
             (
-                "response",
+                "fixation",
                 "Fixation and Response",
                 (
                     (
@@ -1703,7 +1661,7 @@ class SetupWizardPage(QWidget):
             self.image_display_size_editor, AttentionalBlinkCharacterSizeEditor,
         ):
             return not self.image_display_size_editor.validation_message()
-        if step_key in {"demographics", "image_size", "fixation", "response"}:
+        if step_key in {"demographics", "image_size", "fixation"}:
             return True
         if step_key == "review":
             return self.is_launch_ready()
@@ -1839,8 +1797,9 @@ class SetupWizardPage(QWidget):
             "stimuli": "conditions",
             "assets": "conditions",
             "fixation_cross": "fixation",
-            "accuracy": "response",
-            "appearance": "response",
+            "response": "fixation",
+            "accuracy": "fixation",
+            "appearance": "fixation",
         }
         step_key = aliases.get(step_key, step_key)
         for index, (candidate, _title) in enumerate(_WIZARD_STEPS):

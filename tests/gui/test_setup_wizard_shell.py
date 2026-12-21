@@ -164,8 +164,7 @@ def test_setup_cards_follow_application_theme_after_creation(
             theme = resolve_studio_theme(qapp.palette())
             expected = theme.surface_elevated
             for step, panel in (
-                ("fixation", wizard.fixation_schedule_editor.fixation_behavior_panel),
-                ("response", wizard.fixation_response_editor.fixation_response_panel),
+                ("fixation", wizard.fixation_settings_editor.fixation_behavior_panel),
             ):
                 wizard.open_wizard(step_key=step, allow_step_jumps=True)
                 QApplication.processEvents()
@@ -288,8 +287,8 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.findChild(QLabel, "setup_wizard_ready_badge") is None
     assert wizard.findChild(QLabel, "setup_wizard_step_title") is None
     assert wizard.findChild(QLabel, "setup_wizard_step_status_label") is None
-    assert len(wizard.progress_steps.step_items) == 9
-    assert wizard.step_stack.count() == 9
+    assert len(wizard.progress_steps.step_items) == 8
+    assert wizard.step_stack.count() == 8
     assert wizard.project_step_surface.property("setupStepSurface") == "true"
     assert wizard.conditions_step_surface.property("setupStepSurface") == "true"
     assert wizard.conditions_step_surface.content.maximumWidth() == 1040
@@ -302,7 +301,7 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.display_session_step_surface.property("setupStepSurface") == "true"
     assert wizard.display_session_step_surface.content.maximumWidth() == 1040
     assert wizard.fixation_step_surface.property("setupStepSurface") == "true"
-    assert wizard.response_step_surface.property("setupStepSurface") == "true"
+    assert wizard.fixation_step_surface.property("setupStepSurface") == "true"
     assert wizard.review_step_surface.property("setupStepSurface") == "true"
     assert wizard.content_stack.currentWidget() is wizard.guided_panel
     assert wizard.advanced_stack.indexOf(wizard.conditions_page) >= 0
@@ -327,7 +326,7 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert "Display Settings" not in step_metadata_text
     assert "Session Design" not in step_metadata_text
     assert "Fixation" in step_metadata_text
-    assert "Response" in step_metadata_text
+    assert "Response" not in step_metadata_text
     assert "Review" in step_metadata_text
     assert wizard.findChild(QWidget, "setup_wizard_step_1_project") is not None
     assert wizard.findChild(QWidget, "setup_wizard_step_2_demographics") is not None
@@ -336,8 +335,7 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.findChild(QWidget, "setup_wizard_step_5_display_session") is not None
     assert wizard.findChild(QWidget, "setup_wizard_step_6_image_size") is not None
     assert wizard.findChild(QWidget, "setup_wizard_step_7_fixation") is not None
-    assert wizard.findChild(QWidget, "setup_wizard_step_8_response") is not None
-    assert wizard.findChild(QWidget, "setup_wizard_step_9_review") is not None
+    assert wizard.findChild(QWidget, "setup_wizard_step_8_review") is not None
     assert wizard.progress_steps.step_circles[0].property("setupProgressState") == "current"
     messages = record_setup_validation_dialogs(monkeypatch)
     assert wizard.findChild(QPushButton, "setup_wizard_fix_button") is None
@@ -389,7 +387,6 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
         ("session", "Display & Session"),
         ("image_size", "Image Size"),
         ("fixation", "Fixation"),
-        ("response", "Response and Appearance"),
         ("review", "Review"),
     ):
         wizard.open_wizard(step_key=step_key)
@@ -422,7 +419,7 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.property("launchSurfaceRoot") == "true"
     assert not isinstance(wizard.step_workspace, QFrame)
     assert wizard.step_workspace.property("launchSurfaceFrame") is None
-    assert wizard.step_count_label.text() == "Step 1 of 9"
+    assert wizard.step_count_label.text() == "Step 1 of 8"
     assert "QFrame#non_home_shell_content_frame" in wizard.styleSheet()
     assert "QWidget#page_container_scroll_content" in wizard.styleSheet()
     assert wizard.progress_steps.parentWidget() is wizard
@@ -492,12 +489,11 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
         "session",
         "image_size",
         "fixation",
-        "response",
         "review",
     ):
         wizard.open_wizard(step_key=step_key)
         QApplication.processEvents()
-        assert wizard.step_count_label.text() == f"Step {wizard._active_step_index + 1} of 9"
+        assert wizard.step_count_label.text() == f"Step {wizard._active_step_index + 1} of 8"
         assert wizard.step_count_label.isVisible()
         assert wizard.shell.title_label.alignment() & Qt.AlignmentFlag.AlignLeft
         assert not isinstance(wizard.step_workspace, QFrame)
@@ -510,7 +506,7 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
         _assert_visible_children_within_parent(wizard.progress_steps)
         for title, label, item in zip(
             ("Project", "Demographics", "Conditions", "Timing", "Display & Session", "Image Size",
-             "Fixation", "Response", "Review"),
+             "Fixation", "Review"),
             wizard.progress_step_labels,
             wizard.progress_steps.step_items,
             strict=True,
@@ -625,22 +621,13 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             assert wizard.image_size_step_surface.content.maximumWidth() == 1040
             size_editor = wizard.image_display_size_editor
             assert size_editor.size_card.isVisible()
-            assert size_editor.calibration_card.isVisible()
-            assert size_editor.size_card.geometry().right() < (
-                size_editor.calibration_card.geometry().left()
-            )
-            assert size_editor.size_card.geometry().top() == (
-                size_editor.calibration_card.geometry().top()
-            )
-            assert size_editor.size_card.geometry().bottom() == (
-                size_editor.calibration_card.geometry().bottom()
-            )
+            assert not size_editor.calibration_card.isVisible()
         elif step_key == "fixation":
-            assert wizard.fixation_schedule_editor.pre_stream_fixation_spin.isVisible()
-            assert wizard.fixation_schedule_editor.pre_stream_fixation_note.isVisible()
+            assert wizard.fixation_settings_editor.pre_stream_fixation_spin.isVisible()
+            assert wizard.fixation_settings_editor.pre_stream_fixation_note.isVisible()
 
-        if step_key == "response":
-            response_action = wizard.fixation_response_editor.response_key_button
+        if step_key == "fixation":
+            response_action = wizard.fixation_settings_editor.response_key_button
             assert response_action.height() < wizard.setup_wizard_next_button.height()
         surface = wizard.step_stack.currentWidget()
         if step_key == "review":
@@ -648,7 +635,7 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             QApplication.processEvents()
             _assert_visible_children_within_parent(wizard.review_step_surface)
             for section in wizard._review_summary_widgets:
-                for button in (section.fixation_edit_button, section.edit_button):
+                for button in (section.edit_button,):
                     if button.isVisible():
                         assert button.height() < wizard.review_save_button.height()
                         assert button.width() >= button.sizeHint().width()
@@ -662,8 +649,7 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
                 "experiment": wizard.condition_timing_table,
                 "session": wizard.display_settings_card,
                 "image_size": wizard.image_display_size_editor.size_card,
-                "fixation": wizard.fixation_schedule_editor.fixation_behavior_panel,
-                "response": wizard.fixation_response_editor.fixation_response_panel,
+                "fixation": wizard.fixation_settings_editor.fixation_behavior_panel,
             }[step_key]
         assert first_panel.isVisible()
         panel_top = first_panel.mapTo(surface, first_panel.rect().topLeft()).y()
@@ -1025,7 +1011,7 @@ def test_first_setup_step_jumps_flush_drafts_and_keep_launch_checks(
     description = guide.project_overview_editor.project_description_edit
     description.setPlainText("Incomplete study draft")
     assert window.document.project.meta.description == ""
-    for key in ("response", "review", "conditions", "project"):
+    for key in ("fixation", "review", "conditions", "project"):
         index = guide._step_index_for_key(key)
         qtbot.mouseClick(guide.progress_steps.step_items[index], Qt.MouseButton.LeftButton)
         assert guide.step_stack.currentIndex() == index
@@ -1065,10 +1051,10 @@ def test_edit_setup_stepper_can_jump_to_any_step(
 
     guide = reopened.setup_wizard_page
     qtbot.mouseClick(
-        guide.progress_steps.step_circles[guide._step_index_for_key("response")],
+        guide.progress_steps.step_circles[guide._step_index_for_key("fixation")],
         Qt.MouseButton.LeftButton,
     )
-    assert guide.step_stack.currentWidget() is guide.response_step_surface
+    assert guide.step_stack.currentWidget() is guide.fixation_step_surface
 
     qtbot.mouseClick(
         guide.progress_steps.step_circles[guide._step_index_for_key("conditions")],
@@ -1230,7 +1216,7 @@ def test_importing_condition_images_blocks_navigation_and_flush(
     "category", [ExperimentCategory.FPVS_ODDBALL, ExperimentCategory.COGNITIVE_LOAD_FPVS,
                  ExperimentCategory.ATTENTIONAL_BLINK],
 )
-def test_all_categories_use_nine_setup_steps_without_constructing_design(
+def test_all_categories_use_eight_setup_steps_without_constructing_design(
     qtbot, tmp_path: Path, category, monkeypatch,
 ) -> None:
     document = ProjectDocument.create_new(
@@ -1252,9 +1238,9 @@ def test_all_categories_use_nine_setup_steps_without_constructing_design(
     guide.open_wizard(step_key="design")
     QApplication.processEvents()
     assert guide.step_stack.currentWidget() is guide.conditions_step_surface
-    assert guide.step_stack.count() == 9
-    assert len(guide.progress_steps.step_items) == 9
-    assert guide.step_count_label.text() == "Step 3 of 9"
+    assert guide.step_stack.count() == 8
+    assert len(guide.progress_steps.step_items) == 8
+    assert guide.step_count_label.text() == "Step 3 of 8"
     assert "Design" not in " ".join(item.toolTip() for item in guide.progress_steps.step_items)
     assert not hasattr(guide, "design_setup_step")
     assert not hasattr(guide, "design_step_surface")
@@ -1274,7 +1260,7 @@ def test_demographics_builder_edits_previews_reorders_and_restores(
     qtbot.mouseClick(wizard.setup_wizard_next_button, click)
     QApplication.processEvents()
     assert wizard.step_stack.currentWidget() is wizard.demographics_step_surface
-    assert wizard.step_count_label.text() == "Step 2 of 9"
+    assert wizard.step_count_label.text() == "Step 2 of 8"
     step = wizard.demographics_setup_step
     editor = step.editor
     confirmed_moves: list[tuple[int, str]] = []

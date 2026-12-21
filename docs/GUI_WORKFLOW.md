@@ -295,10 +295,9 @@ and the HTTP contract. Qt jobs remain app-owned and never block the GUI thread.
 
 ## Frameless Setup layout and copy
 
-Setup uses a persistent sidebar with nine numbered steps and a shortcut to
-**Participant screens** for the selected condition. The sidebar groups Project
-and Demographics under Experiment, Conditions and Timing under Design, and
-display, sizing, fixation and response under Presentation. Review stays at the
+Setup uses a persistent sidebar with eight numbered steps. The sidebar groups
+Project and Demographics under Experiment, Conditions and Timing under Design,
+and display, sizing and fixation under Presentation. Review stays at the
 bottom. The highlighted number identifies the current step. Jumping across steps
 does not imply that intermediate settings have been validated.
 
@@ -310,7 +309,8 @@ bottom, separate from independently scrolling lists and tables. The normal
 client height. When opening or switching between Home and Setup, Studio fits the
 window frame within the current monitor's work area where the minimum size allows.
 Studio preserves maximized windows and restores a custom Home size when it fits.
-The two-column Response layout keeps its preview beside both settings groups.
+The Fixation step groups behavior and timing on the left, with response and
+appearance on the right. **Preview fixation…** opens the live modal preview.
 The Fixation condition comparison shows the same guidance as the project limit
 and cannot change a setting.
 
@@ -341,7 +341,7 @@ share one toolbar above the expanding condition table. **Discard** and **Apply t
 sit beside the fields. The table reserves room for condition names, numeric editors,
 total stimulation and **Use shared**. **Shared** indicates an inherited frequency.
 Long names retain their full text on hover. Duration tooltips show the frame calculation.
-Masking timing and RGB fields use the same compact display, preserving nine
+Masking timing and RGB fields use the same compact display, preserving eight
 decimal places and the system decimal separator.
 Cadence keeps its existing document binding and persists immediately; changing its
 placement does not change stimulus scheduling or pending frequency drafts. AB retains
@@ -356,12 +356,12 @@ headings and 16 px internal padding. Reuse choices use compact semibold field la
 Session owns participant reuse, condition order, totals, managed AB/masking repeats
 and the fixed start key. **Image Size** groups stimulus geometry and its preview actions.
 In **Display & Session**, expand **Display calibration** to set viewing
-distance, physical screen width and resolution. Response
-places the key, accuracy window and appearance controls beside a shared preview. Display’s refresh
-check and Response’s key picker use the same compact height and corner radius as
+distance, physical screen width and resolution. Fixation groups behavior, timing, accuracy responses and appearance.
+**Preview fixation…** opens a modal that renders the current settings. Display’s refresh
+check and Fixation’s key picker use the same compact height and corner radius as
 their neighboring fields. Review opens Experiment flow. Settings summary pairs Project
 with Conditions and Timing with Display; Session spans the two rows beside Image Size
-and Fixation/Response. The shared grid aligns row edges and both column bottoms.
+and Fixation. The shared grid aligns row edges and both column bottoms.
 Experiment/timing aliases open Timing; display/runtime/session aliases open the
 combined step. Separate Review summaries for Display and Session both link there.
 
@@ -919,7 +919,7 @@ Registered coverage: `test_hidden_page_refresh.py`, `test_manage_projects_respon
 Run GUI focused and repo precommit checks without Qt. In an approved visible session:
 
 1. Edit several Setup fields, then return Home and revisit Run; confirm current names,
-   summaries and readiness. Check all nine Setup steps at `1120x820`.
+   summaries and readiness. Check all eight Setup steps at `1120x820`.
 2. Verify that skipping the Attentional Blink editor preserves the study. Open
    it under Specialized Paradigms, change a rate or SOA, then check Cancel and Apply.
 3. Open Manage Projects at `860x520` in both themes with many projects. Check that
@@ -1327,7 +1327,7 @@ For image experiments, Setup > **Conditions** shows **Choose base images…** an
 count and resolution. The information button opens full-path details with Copy path. There are no image
 thumbnails, cycle canvas or image-preview controls in this Setup step.
 The native AB character and SOA editor opens from [Specialized Paradigms](#specialized-paradigms)
-in Conditions. Setup keeps the same nine steps. Image pairs and the ISI
+in Conditions. Setup keeps the same eight steps. Image pairs and the ISI
 editor are no longer available. See [Experiment Categories](EXPERIMENT_CATEGORIES.md).
 
 Folder imports run on workers and immediately update only the selected condition
@@ -1358,7 +1358,7 @@ Visible acceptance must cover both categories and themes, realistic long names/p
 folder-picker cancellation, replacement and per-condition source isolation, import
 failure/retry and busy navigation. AB and standalone checks also cover invalid/sub-frame
 timing, draft switching, apply/discard, pending workers and preview stop/close.
-The nine-step wizard must fit
+The eight-step wizard must fit
 `1120x820`. The optional standalone designer retains `1040x760` minimum and
 `1400x920` default dimensions bounded by available screen space.
 
@@ -1400,7 +1400,7 @@ The authoring window is organized around two user-facing modes:
 - `Setup Wizard`
   - in-window setup flow for new/incomplete projects and intentional edits
   - ordered steps are Project, Demographics, Conditions, Timing, Display & Session, Image Size
-    (Character Size for native AB), Fixation, Response, Review
+    (Character Size for native AB), Fixation, Review
   - idle `Next` remains enabled on incomplete steps. Clicking it shows a modal with
     the current blocking requirement and its corrective action, including image/word
     source wording; the step and drafts remain intact. Opening a page or typing does
@@ -1417,7 +1417,7 @@ The authoring window is organized around two user-facing modes:
     condition first.
   - The sidebar, title and footer stay in place while the form changes. Setup
     normally opens at `1120x820` with extra height recovered on short desktops.
-  - all nine setup steps must fit inside the compact `1120x820` setup window
+  - all eight setup steps must fit inside the compact `1120x820` setup window
     without bottom clipping, visible child widgets outside their parent bounds,
     or required vertical scrolling
   - the wizard avoids generic footer/status copy; individual step cards should
@@ -1714,8 +1714,8 @@ The authoring window is organized around two user-facing modes:
   - **Default color** and **Change color** each offer presets and **Custom…**.
     Pick an opaque RGB color or enter a hex value. Cancel keeps the previous
     selection. Compare both swatches against the study background in the preview.
-  - Response exposes accuracy tracking, response key/window, appearance, and a live
-    preview on the current display background; accuracy tracking is enabled by default
+  - Fixation exposes accuracy tracking, response key/window, and appearance.
+    **Preview fixation…** shows the current settings on the display background; accuracy tracking is enabled by default
     for new projects and by the one-time migration of older projects
   - Review opens Experiment flow beside Settings summary. `Save and Return Home` and
     `Return Home Without Saving` stay in the bottom navigation alongside Back.
@@ -1787,7 +1787,7 @@ The authoring window is organized around two user-facing modes:
 
 Detailed Conditions remains available internally for existing document bindings, but it
 is no longer exposed as a wizard advanced step and does not expose duty-cycle editing.
-Timing, Display & Session, Image Size, Fixation, and Response are separate guided setup pages.
+Timing, Display & Session, Image Size, and Fixation are separate guided setup pages.
 Timing retains `experiment`/`timing`; `display`/`runtime`/`session` all open the combined step.
 The internal Run page shows readiness, launch controls, and session details. The
 session details pane shows the preview, validation issues, or launch feedback.
@@ -2420,7 +2420,7 @@ preprocessing services but must not silently mutate the active project.
   state. The main window assembles the wizard before attaching it to the styled
   workflow stack, which takes ownership. The shared setup-theme helper skips unchanged
   stylesheets so parenting and palette events do not repeatedly restyle the entire
-  wizard. Theme changes, all nine pages, and existing navigation gates remain active.
+  wizard. Theme changes, all eight pages, and existing navigation gates remain active.
 - Main-window styles use the palette observer in `gui/components.py` and pass their
   fresh palette to an existing Setup page after handling `ApplicationPaletteChange`
   in `event()`; Qt does not route that application event through `changeEvent()`.
@@ -2583,7 +2583,7 @@ Set the number of changes per condition, duration and minimum gap. Count a
 simultaneous change once. A border always changes as one piece. Detection and
 native masking keep their own fixation settings.
 
-In **Setup → Response**, enable accuracy tracking and choose the response
+In **Setup → Fixation**, enable accuracy tracking and choose the response
 key, time window, colors and thickness. Space and one second are the defaults.
 For paired bars, use **Respond to** to choose the target.
 
@@ -2836,7 +2836,7 @@ The overview does not resolve a participant’s branch choices.
   Undo removal is available until another project change or save.
 
 Settings summary retains project, conditions/task bindings, Timing, Image Size,
-Session, and Fixation/Response, with effective tutorial status in Project. Edit actions
+Session, and Fixation, with effective tutorial status in Project. Edit actions
 are available on first use and when editing a saved project. Review's completion actions use the shared
 bottom navigation below the summaries, with Return Home Without Saving on the left and
 Back and Save and Return Home on the right. Other steps retain Return Home, Back, and
@@ -2865,7 +2865,7 @@ one. Leave the suggestion alone, save from Review and reopen. Confirm the
 two changes remain. On a disposable copy, accept the suggestion and check
 that Review and the reopened project show one change per condition.
 
-For visible acceptance on Windows, walk all nine steps at `1120x820` in both themes,
+For visible acceptance on Windows, walk all eight steps at `1120x820` in both themes,
 then repeat at the normal expanded size and available 125/150% scaling. Include long
 condition names and source paths, image and word conditions, missing-field recovery,
 verification busy/failure/verified states, and unequal condition durations. Inspect
@@ -2873,7 +2873,7 @@ default and one-character names, both image-folder pickers, import failure/retry
 and instruction Save/Cancel/clear at both dialog sizes. Use Next and Back, then jump
 between steps in Edit Setup. Check that the connectors settle at the selected step
 after rapid reversals and update instantly with the OS animation preference off.
-Confirm saved AB settings are unchanged through all nine steps. Inspect
+Confirm saved AB settings are unchanged through all eight steps. Inspect
 Presentation and Participant Screens at their documented sizes; check keyboard
 focus and popup controls. Save/reopen to verify persistence, and confirm Cancel leaves
 staged dialogs unchanged. The implementation's registered Qt coverage is separate from
