@@ -965,6 +965,7 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
         assert page.response_key_edit.width() <= 120
         assert page.cross_size_spin.width() <= 160
         assert page.response_window_spin.width() <= 160
+        assert page.response_window_spin.x() == page.base_color_combo.x()
         assert_visible_children_within_parent(wizard.response_step_surface)
         for label in page.findChildren(QLabel):
             if label.isVisible() and label.text():

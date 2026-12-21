@@ -68,6 +68,13 @@ for OpenFPVS desktop decisions.
 
 ## Verification
 
+Choose visual cases using the [root GUI acceptance rules](../../../AGENTS.md#gui-acceptance).
+Map the diff against `HEAD` to the affected screens and states, including
+consumers of shared changes. Select the smallest matching registered Qt modules
+and cases with [`verify.ps1 -QtFile`](../../../docs/agent/agent-index.md#single-screen-visual-checks).
+For documentation-only or other changes with no effect on rendering or visual
+interaction, skip visible GUI checks.
+
 Register GUI modules in `tests/qt_test_files.txt`. Stub file/message dialogs, network
 and runtime launch; prefer deterministic state assertions. Check child bounds and
 non-elided label widths at minimum/default size with long values and relevant states.

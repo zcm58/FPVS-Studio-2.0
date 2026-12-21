@@ -59,6 +59,20 @@ Audits require PowerShell (`pwsh` on macOS). Non-Qt tiers support `-Workers 4`
 isolation, Windows test paths and `-Durations`.
 
 ## Performance and output parity
+### Single-screen visual checks
+
+Use the registered Qt module for the screen you changed. Add `-Match` to select
+its layout cases and `-List` to preview the selection without opening a window.
+
+```powershell
+./scripts/verify.ps1 -QtFile tests/gui/test_conditions_session_fixation.py -Match aligned_compact
+```
+
+For a screen-local layout change, check the affected states at minimum and
+default sizes. Include consumers when changing a shared widget, stylesheet,
+font or navigation component. Use the normal verification tiers for changes
+to shared behavior.
+
 
 Run [fingerprint_compiler.py](../../scripts/fingerprint_compiler.py) with the same Python
 environment and project roots on both checkouts to compare full plans, selected-condition

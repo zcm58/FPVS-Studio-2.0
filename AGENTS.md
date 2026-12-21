@@ -34,6 +34,14 @@ completed studies to Toolbox. Windows supports acquisition. macOS has experiment
   or `Tools/SourceLocalization/**` requires an explicit user request.
 
 ## GUI Acceptance
+- Scope visual verification to GUI surfaces affected by changes since the last
+  commit. Use `git diff HEAD --` for staged and unstaged changes and
+  `git ls-files --others --exclude-standard` for new files. Follow changes to
+  shared widgets, styles, fonts and navigation to their affected consumers.
+  Skip visual checks for unaffected surfaces. Use the
+  [single-screen Qt route](docs/agent/agent-index.md#single-screen-visual-checks).
+  Apply the existing source verification tiers separately.
+
 
 - Use the [GUI package guide](src/fpvs_studio/gui/AGENTS.md)
   for components, workflow contracts and registered Qt coverage.

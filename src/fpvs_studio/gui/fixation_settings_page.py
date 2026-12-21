@@ -35,7 +35,7 @@ from fpvs_studio.gui.components import (
     apply_fixation_settings_theme,
     mark_secondary_action,
 )
-from fpvs_studio.gui.design_system import elide_middle
+from fpvs_studio.gui.design_system import contrast_ratio, elide_middle
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.window_helpers import (
     _FIXATION_FEASIBILITY_TOOLTIP_TEXT,
@@ -347,9 +347,13 @@ class FixationCrossPreview(QWidget):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.fillRect(self.rect(), _preview_color(self.background_color, fallback="#000000"))
+        background = _preview_color(self.background_color, fallback="#000000")
+        painter.fillRect(self.rect(), background)
+        caption_color = QColor(
+            "#000000" if contrast_ratio("#000000", background.name()) >= 4.5 else "#FFFFFF"
+        )
         if not self.show_cross:
-            painter.setPen(QColor("#94a3b8"))
+            painter.setPen(caption_color)
             text = "Fixation off" if self.peripheral else "Fixation cross off"
             painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, text)
             return
@@ -368,7 +372,7 @@ class FixationCrossPreview(QWidget):
         cross_size = max(4, min(self.cross_size_px, max_cross_size))
         line_width = max(1, min(self.line_width_px, 24))
 
-        painter.setPen(QPen(QColor("#94a3b8")))
+        painter.setPen(caption_color)
         painter.drawText(0, 10, half_width, 20, Qt.AlignmentFlag.AlignCenter, labels[0][0])
         painter.drawText(
             half_width,
@@ -879,6 +883,17 @@ class FixationSettingsEditor(QWidget):
                 self.fixation_appearance_panel,
             )
         split_preview = compact and not framed and section_mode == "response" and show_preview
+        if split_preview:
+            appearance_layout.setHorizontalSpacing(response_layout.horizontalSpacing())
+            labels = []
+            for form in (response_layout, appearance_layout):
+                for row in range(form.rowCount()):
+                    item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                    if item is not None and (label := item.widget()) is not None:
+                        labels.append(label)
+            label_width = max(label.sizeHint().width() for label in labels)
+            for label in labels:
+                label.setFixedWidth(label_width + 12)
         if self._layout_mode == "single_column":
             settings_layout = QVBoxLayout()
             settings_layout.setContentsMargins(0, 0, 0, 0)

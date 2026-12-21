@@ -7,7 +7,9 @@ param(
     [ValidateRange(0, 2147483647)]
     [int]$Durations = 20,
     [switch]$List,
-    [switch]$CheckConfig
+    [switch]$CheckConfig,
+    [string[]]$QtFile,
+    [string]$Match
 )
 
 $ErrorActionPreference = "Stop"
@@ -15,6 +17,36 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot "script_helpers.ps1")
 $Python = Resolve-RepoPython -RepoRoot $RepoRoot
+if ($QtFile) {
+    if ($CheckConfig -or $Scope -or $PSBoundParameters.ContainsKey("Tier") -or
+        $PSBoundParameters.ContainsKey("Workers")) {
+        throw "-QtFile selects a brief visible check. Use it separately from scope and tier checks."
+    }
+    $registry = Get-Content -LiteralPath (Join-Path $RepoRoot "tests/qt_test_files.txt")
+    $files = foreach ($file in $QtFile) {
+        $relative = $file.Replace([char]92, [char]47) -replace '^\./', ''
+        if ($relative -cnotin $registry) {
+            throw "Choose a registered Qt test module from tests/qt_test_files.txt: $file"
+        }
+        $relative
+    }
+    $qtArgs = @("-m", "pytest", "--allow-qt-tests", "-q", "--durations", $Durations.ToString())
+    if ($Match) { $qtArgs += @("-k", $Match) }
+    if ($List) { $qtArgs += "--collect-only" }
+    if ($env:QT_QPA_PLATFORM -in @("offscreen", "minimal")) {
+        throw "Run focused Qt checks on a visible desktop."
+    }
+    Push-Location $RepoRoot
+    try {
+        Invoke-NativeChecked -File $Python -Arguments ($qtArgs + @($files))
+    }
+    finally {
+        Pop-Location
+    }
+    return
+}
+if ($Match) { throw "-Match requires -QtFile." }
+
 $VerifyArgs = @((Join-Path $RepoRoot ".agents/scripts/verify.py"))
 $VerifyArgs += @("--workers", $Workers.ToString(), "--durations", $Durations.ToString())
 
