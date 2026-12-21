@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 from tests.gui.helpers import assert_visible_children_within_parent, select_settings_category
 
 from fpvs_studio.gui.components import SectionCard, apply_studio_reduce_motion
-from fpvs_studio.gui.design_system import resolve_studio_theme
+from fpvs_studio.gui.design_system import contrast_ratio, resolve_studio_theme
 from fpvs_studio.gui.settings_dialog import AppSettingsDialog
 
 
@@ -256,12 +256,26 @@ def test_settings_categories_fit_minimum_and_default_sizes(
             offset = ticker.mapTo(page, QPoint()).x() - reminder.mapTo(page, QPoint()).x()
             assert 16 <= offset <= 32
         if category == "Workspace":
-            assert [label.text() for label in titles] == ["Studio root folder"]
+            expected = ["Studio root folder"]
+            if library:
+                expected.append("Experiment Library")
+            assert [label.text() for label in titles] == expected
             assert dialog.root_folder_value.isVisible()
             assert dialog.library_button.isVisible() is library
             assert dialog.library_button.text() == "Manage Library Access…"
             assert page.findChild(QPushButton, "manage_condition_templates_button") is None
+        if category == "Gamepad & Input":
+            assert [label.text() for label in titles] == ["Controller", "Button assignments"]
+        if category == "Recording":
+            device = next(label for label in page.findChildren(QLabel)
+                          if label.text() == "Recording device")
+            assert device.property("studioTextRole") == "body"
+            theme = resolve_studio_theme(palette)
+            assert contrast_ratio(
+                device.palette().windowText().color().name(), theme.page_background,
+            ) >= 4.5
         if category == "Diagnostics":
+            assert [label.text() for label in titles] == ["Crash reporting"]
             assert dialog.crash_reports_checkbox.isVisible()
             assert not dialog.report_disclosure.isChecked()
             dialog.report_disclosure.click()

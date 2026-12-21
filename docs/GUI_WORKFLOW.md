@@ -749,8 +749,9 @@ Windows Animation effects are off or macOS Reduce motion is on.
 General groups run exports, recording reminders and eligible local testing
 options. The Home reminder depends on launch confirmation. Appearance owns
 the exclusive **Light** / **Dark** / **Auto** toggle and **Reduce motion**.
-Workspace groups **Change folder…** and eligible Library access below the
-active root path. Its tooltip and accessible name retain the full path.
+Workspace keeps **Change folder…** with the active root path. Its tooltip
+and accessible name retain the full path. When available, **Experiment Library**
+has its own subsection for **Manage Library Access…**.
 
 Recording groups saved project and computer settings above the hardware editor.
 Inline port actions are 32 logical pixels high. The 36-pixel project and default
@@ -773,15 +774,16 @@ test, check both rows and their Tab order at `860x560` and `1000x680` in light a
 dark themes. Follow the computer-code prompt, then try **Continue offline** from
 the startup dialog.
 
-Diagnostics keeps automatic reporting, its privacy summary and any delivery
-problem visible. Expand and collapse **Show report details** with Space.
+Diagnostics groups automatic reporting, its privacy summary and any delivery
+problem under **Crash reporting**. The **Updates** subsection appears when update
+status is available. Expand and collapse **Show report details** with Space.
 Only the field list fades, in up to 160 ms. Focus stays on the button. A second
 press reverses the transition. Studio or system reduced motion makes it immediate.
 See [startup crash reporting](#startup-crash-reporting).
 
 Advanced shows the password field when enabling developer mode, with inline
 errors or a pending restart when applicable. Installed Windows builds also
-offer maintenance. Experimental shows Recording Companion connection fields
+offer maintenance. Experimental shows the **Recorder connection** subsection
 only while BioSemi ActiveTwo verification is enabled. Changing pages preserves
 drafts and inline errors. Keep the existing enable confirmation and masked key.
 

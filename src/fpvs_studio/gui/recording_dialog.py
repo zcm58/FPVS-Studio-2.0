@@ -471,6 +471,11 @@ class RecordingSetupEditor(QWidget):
         form.addRow(self.brainproducts_amplifier_label, self.brainproducts_amplifier_combo)
         form.addRow(self.brainproducts_sampling_rate_label, self.brainproducts_sampling_rate_combo)
         form.addRow(self.brainproducts_pulse_label, self.brainproducts_pulse_edit)
+        if in_settings:
+            for row in range(form.rowCount()):
+                item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                if item is not None and isinstance(caption := item.widget(), QLabel):
+                    mark_text_role(caption, "body")
         layout.addLayout(form)
         layout.addWidget(self.endpoint_label)
         self.detection_status_label = QLabel(self)
@@ -486,7 +491,11 @@ class RecordingSetupEditor(QWidget):
         self.guidance_label.setTextFormat(Qt.TextFormat.PlainText)
         self.guidance_label.setObjectName("recording_setup_guidance")
         if in_settings:
-            mark_text_role(self.guidance_label, "supporting")
+            for detail in (
+                self.endpoint_label, self.pulse_requirement_label, self.guidance_label,
+                self.biosemi_port_selector.status_label,
+            ):
+                mark_text_role(detail, "supporting")
         layout.addWidget(self.guidance_label)
         self.backend_combo.currentIndexChanged.connect(self._backend_changed)
         self.montage_combo.currentIndexChanged.connect(self._refresh)
@@ -507,7 +516,8 @@ class RecordingSetupEditor(QWidget):
         self.brainproducts_port_edit.textEdited.connect(self._manual_port_edited)
         self.brainproducts_port_combo.activated.connect(self._port_selected)
         self._refresh()
-        apply_dialog_theme(self)
+        if not in_settings:
+            apply_dialog_theme(self)
         self.brainproducts_port_combo.ensurePolished()
         self.detect_ports_button.setFixedHeight(self.brainproducts_port_combo.sizeHint().height())
 

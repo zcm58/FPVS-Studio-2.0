@@ -75,12 +75,22 @@ from fpvs_studio.recording_companion import recorder_family
 _LOGGER = logging.getLogger(__name__)
 _RECORDING_ACTION_HEIGHT = 36
 _PORT_ACTION_HEIGHT = 32
+_SECTION_GAP = 20
+_SECTION_ITEM_GAP = 8
 
 
 def _section_title(text: str, parent: QWidget, *, subsection: bool = False) -> QLabel:
     title = QLabel(text, parent)
     mark_text_role(title, "subsectionTitle" if subsection else "sectionTitle")
     return title
+
+
+def _section_layout(parent: QWidget, title: str) -> QVBoxLayout:
+    layout = QVBoxLayout()
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(_SECTION_ITEM_GAP)
+    layout.addWidget(_section_title(title, parent))
+    return layout
 
 
 def _supporting_text(text: str, parent: QWidget) -> QLabel:
@@ -419,8 +429,9 @@ class AppSettingsDialog(QDialog):
         appearance.setObjectName("settings_appearance_section")
         appearance_layout = QVBoxLayout(appearance)
         appearance_layout.setContentsMargins(0, 0, 0, 0)
-        appearance_layout.setSpacing(8)
-        appearance_layout.addWidget(_section_title("Color theme", appearance))
+        appearance_layout.setSpacing(_SECTION_GAP)
+        color_theme = _section_layout(appearance, "Color theme")
+        appearance_layout.addLayout(color_theme)
         theme_toggle = _ThemeSelector(appearance)
         self.theme_selector = theme_toggle
         theme_toggle.setAccessibleName("Color theme")
@@ -448,21 +459,21 @@ class AppSettingsDialog(QDialog):
             button.clicked.connect(lambda _checked=False, value=mode: self._set_theme_mode(value))
         self.theme_buttons[self._theme_mode].setChecked(True)
         theme_toggle.select(tuple(self.theme_buttons).index(self._theme_mode))
-        appearance_layout.addWidget(theme_toggle, alignment=Qt.AlignmentFlag.AlignLeft)
+        color_theme.addWidget(theme_toggle, alignment=Qt.AlignmentFlag.AlignLeft)
         self.theme_status = QLabel(appearance)
         self.theme_status.setObjectName("settings_theme_status")
         self.theme_status.setWordWrap(True)
         mark_error_text(self.theme_status)
         self.theme_status.hide()
-        appearance_layout.addWidget(self.theme_status)
-        appearance_layout.addSpacing(12)
-        appearance_layout.addWidget(_section_title("Accessibility", appearance))
+        color_theme.addWidget(self.theme_status)
+        accessibility = _section_layout(appearance, "Accessibility")
+        appearance_layout.addLayout(accessibility)
         self.reduce_motion_checkbox = QCheckBox("Reduce motion", appearance)
         self.reduce_motion_checkbox.setObjectName("settings_reduce_motion")
         self.reduce_motion_checkbox.setChecked(reduce_motion)
         self.reduce_motion_checkbox.setEnabled(on_reduce_motion_changed is not None)
         self.reduce_motion_checkbox.toggled.connect(self._set_reduce_motion)
-        appearance_layout.addWidget(self.reduce_motion_checkbox)
+        accessibility.addWidget(self.reduce_motion_checkbox)
         motion_help = "Turn off interface animations throughout Studio."
         self.reduce_motion_checkbox.setAccessibleDescription(motion_help)
         self.reduce_motion_checkbox.setToolTip(motion_help)
@@ -470,27 +481,26 @@ class AppSettingsDialog(QDialog):
         self.motion_status.setObjectName("settings_motion_status")
         mark_error_text(self.motion_status)
         self.motion_status.hide()
-        appearance_layout.addWidget(self.motion_status)
+        accessibility.addWidget(self.motion_status)
 
         workspace = QWidget(self)
         workspace.setObjectName("settings_workspace_section")
         workspace.setProperty("settingsSection", "true")
         workspace_layout = QVBoxLayout(workspace)
         workspace_layout.setContentsMargins(0, 0, 0, 0)
-        workspace_layout.setSpacing(8)
-        workspace_layout.addWidget(_section_title("Studio root folder", workspace))
+        workspace_layout.setSpacing(_SECTION_GAP)
+        root_folder = _section_layout(workspace, "Studio root folder")
+        workspace_layout.addLayout(root_folder)
         self.root_folder_value = PathValueLabel(workspace)
         self.root_folder_value.setObjectName("settings_root_folder_value")
         self._set_workspace_root(fpvs_root_dir)
-        workspace_layout.addWidget(self.root_folder_value)
-        workspace_layout.addSpacing(4)
-        root_row = QHBoxLayout()
+        root_folder.addWidget(self.root_folder_value)
         self.root_folder_setup_button = QPushButton("Change folder…", workspace)
         self.root_folder_setup_button.setObjectName("root_folder_setup_button")
         mark_secondary_action(self.root_folder_setup_button)
         self.root_folder_setup_button.setEnabled(self._on_show_root_folder_setup is not None)
         self.root_folder_setup_button.clicked.connect(self._show_root_folder_setup)
-        root_row.addWidget(self.root_folder_setup_button)
+        root_folder.addWidget(self.root_folder_setup_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
         self.library_button = QPushButton("Manage Library Access…", workspace)
         self.library_button.setObjectName("settings_experiment_library")
@@ -498,23 +508,25 @@ class AppSettingsDialog(QDialog):
         mark_secondary_action(self.library_button)
         self.library_button.setVisible(on_show_library is not None)
         self.library_button.clicked.connect(self._show_library)
-        root_row.addWidget(self.library_button)
-        root_row.addStretch(1)
-        workspace_layout.addLayout(root_row)
+        if on_show_library is not None:
+            library_access = _section_layout(workspace, "Experiment Library")
+            library_access.addWidget(self.library_button, alignment=Qt.AlignmentFlag.AlignLeft)
+            workspace_layout.addLayout(library_access)
 
         participant = QWidget(self)
         participant.setObjectName("settings_participant_section")
         participant.setProperty("settingsSection", "true")
         participant_layout = QVBoxLayout(participant)
         participant_layout.setContentsMargins(0, 0, 0, 0)
-        participant_layout.setSpacing(8)
-        participant_layout.addWidget(_section_title("Run exports", participant))
+        participant_layout.setSpacing(_SECTION_GAP)
+        run_exports = _section_layout(participant, "Run exports")
+        participant_layout.addLayout(run_exports)
         self.detailed_run_exports_checkbox = run_export_checkbox(
             self, detailed_run_exports_enabled, on_detailed_run_exports_changed,
         )
-        participant_layout.addWidget(self.detailed_run_exports_checkbox)
-        participant_layout.addSpacing(12)
-        participant_layout.addWidget(_section_title("Recording reminders", participant))
+        run_exports.addWidget(self.detailed_run_exports_checkbox)
+        reminders = _section_layout(participant, "Recording reminders")
+        participant_layout.addLayout(reminders)
         self.sophia_mode_checkbox = QCheckBox(
             "Require recording confirmation before launch",
             self,
@@ -530,7 +542,7 @@ class AppSettingsDialog(QDialog):
             self._set_biosemi_recording_confirmation_required
         )
         self.biosemi_recording_confirmation_checkbox = self.sophia_mode_checkbox
-        participant_layout.addWidget(self.sophia_mode_checkbox)
+        reminders.addWidget(self.sophia_mode_checkbox)
         self.sophia_mode_ticker_checkbox = QCheckBox(
             "Show the reminder on Home",
             self,
@@ -550,7 +562,7 @@ class AppSettingsDialog(QDialog):
         ticker_row.setContentsMargins(24, 0, 0, 0)
         ticker_row.addWidget(self.sophia_mode_ticker_checkbox)
         ticker_row.addStretch(1)
-        participant_layout.addLayout(ticker_row)
+        reminders.addLayout(ticker_row)
 
         self.experiment_test_mode_checkbox: QCheckBox | None = None
         self.attentional_blink_pilot_mode_checkbox: QCheckBox | None = None
@@ -559,10 +571,8 @@ class AppSettingsDialog(QDialog):
             developer = QWidget(self)
             developer.setObjectName("settings_developer_section")
             developer.setProperty("settingsSection", "true")
-            developer_layout = QVBoxLayout(developer)
-            developer_layout.setContentsMargins(0, 0, 0, 0)
-            developer_layout.setSpacing(8)
-            developer_layout.addWidget(_section_title("Local testing", developer))
+            developer_layout = _section_layout(developer, "Local testing")
+            developer.setLayout(developer_layout)
             self.experiment_test_mode_checkbox = QCheckBox(
                 "Experiment test mode",
                 self,
@@ -616,7 +626,7 @@ class AppSettingsDialog(QDialog):
         general.setObjectName("settings_general_page")
         general_layout = QVBoxLayout(general)
         general_layout.setContentsMargins(0, 0, 0, 0)
-        general_layout.setSpacing(20)
+        general_layout.setSpacing(_SECTION_GAP)
         general_layout.addWidget(participant)
         if developer is not None:
             general_layout.addWidget(developer)
@@ -625,10 +635,8 @@ class AppSettingsDialog(QDialog):
         recording.setObjectName("settings_recording_page")
         recording_layout = QVBoxLayout(recording)
         recording_layout.setContentsMargins(0, 0, 0, 0)
-        recording_layout.setSpacing(20)
-        saved_recording = QVBoxLayout()
-        saved_recording.setSpacing(6)
-        saved_recording.addWidget(_section_title("Saved setup", recording))
+        recording_layout.setSpacing(_SECTION_GAP)
+        saved_recording = _section_layout(recording, "Saved setup")
         self.recording_summary = QLabel(recording)
         self.recording_summary.setObjectName("settings_recording_summary")
         self.recording_summary.setWordWrap(True)
@@ -641,10 +649,8 @@ class AppSettingsDialog(QDialog):
         saved_recording.addWidget(self.default_recording_summary)
         recording_layout.addLayout(saved_recording)
         self._recording_editor_host = QWidget(recording)
-        self._recording_editor_layout = QVBoxLayout(self._recording_editor_host)
-        self._recording_editor_layout.setContentsMargins(0, 0, 0, 0)
-        self._recording_editor_layout.setSpacing(8)
-        self._recording_editor_layout.addWidget(_section_title("Hardware", recording))
+        self._recording_editor_layout = _section_layout(self._recording_editor_host, "Hardware")
+        self._recording_editor_host.setLayout(self._recording_editor_layout)
         self.recording_editor = self._create_recording_editor()
         self._recording_editor_layout.addWidget(self.recording_editor)
         recording_layout.addWidget(self._recording_editor_host)
@@ -691,30 +697,29 @@ class AppSettingsDialog(QDialog):
         for button in self._recording_save_buttons:
             save_recording_row.addWidget(button)
         save_recording_row.addStretch(1)
-        recording_layout.addLayout(save_recording_row)
+        self._recording_editor_layout.addLayout(save_recording_row)
         self.finished.connect(lambda _result: self.recording_editor.cancel())
         experimental = QWidget(self)
         experimental.setObjectName("settings_experimental_page")
         companion_layout = QVBoxLayout(experimental)
         companion_layout.setContentsMargins(0, 0, 0, 0)
-        companion_layout.setSpacing(8)
-        companion_layout.addWidget(
-            _section_title("BioSemi ActiveTwo Recording Companion", experimental)
-        )
+        companion_layout.setSpacing(_SECTION_GAP)
+        companion = _section_layout(experimental, "BioSemi ActiveTwo Recording Companion")
+        companion_layout.addLayout(companion)
         companion_enabled = ExperimentalRecordingCheckbox(experimental)
         companion_enabled.setText("Verify recording before launch")
         companion_enabled.setObjectName("recording_companion_enabled")
         companion_enabled.setChecked(companion_settings[0])
-        companion_layout.addWidget(companion_enabled)
+        companion.addWidget(companion_enabled)
         requirement = _supporting_text(
             "Select BioSemi ActiveTwo in Recording to use this feature.", experimental,
         )
-        companion_layout.addWidget(requirement)
+        companion.addWidget(requirement)
         connection = QWidget(experimental)
-        connection_layout = QVBoxLayout(connection)
-        connection_layout.setContentsMargins(0, 8, 0, 0)
-        connection_layout.setSpacing(8)
-        companion_layout.addWidget(connection)
+        connection_layout = _section_layout(connection, "Recorder connection")
+        connection.setLayout(connection_layout)
+        connection.setMaximumWidth(440)
+        companion_layout.addWidget(connection, alignment=Qt.AlignmentFlag.AlignLeft)
 
         def show_connection(enabled: bool) -> None:
             connection.setEnabled(enabled)
@@ -729,9 +734,13 @@ class AppSettingsDialog(QDialog):
         for label, field in (("Shared folder or recording PC IPv4 address", address),
                              ("Pairing key", key)):
             caption = QLabel(label, connection)
+            mark_text_role(caption, "body")
             caption.setBuddy(field)
-            connection_layout.addWidget(caption)
-            connection_layout.addWidget(field)
+            pair = QVBoxLayout()
+            pair.setSpacing(4)
+            pair.addWidget(caption)
+            pair.addWidget(field)
+            connection_layout.addLayout(pair)
 
         def save_companion() -> None:
             nonlocal companion_settings
@@ -763,8 +772,9 @@ class AppSettingsDialog(QDialog):
         advanced.setObjectName("settings_advanced_page")
         advanced_layout = QVBoxLayout(advanced)
         advanced_layout.setContentsMargins(0, 0, 0, 0)
-        advanced_layout.setSpacing(8)
-        advanced_layout.addWidget(_section_title("Developer tools", advanced))
+        advanced_layout.setSpacing(_SECTION_GAP)
+        developer_tools = _section_layout(advanced, "Developer tools")
+        advanced_layout.addLayout(developer_tools)
         self.developer_mode_checkbox = QCheckBox("Enable developer mode", advanced)
         self.developer_mode_checkbox.setObjectName("developer_mode_checkbox")
         self.developer_mode_checkbox.setToolTip(
@@ -774,7 +784,7 @@ class AppSettingsDialog(QDialog):
         self.developer_mode_checkbox.setChecked(developer_mode_requested)
         self.developer_mode_checkbox.setEnabled(on_developer_mode_changed is not None)
         self.developer_mode_checkbox.toggled.connect(self._toggle_developer_mode)
-        advanced_layout.addWidget(self.developer_mode_checkbox)
+        developer_tools.addWidget(self.developer_mode_checkbox)
         self.developer_password_row = QWidget(advanced)
         password_layout = QHBoxLayout(self.developer_password_row)
         password_layout.setContentsMargins(0, 0, 0, 0)
@@ -795,19 +805,20 @@ class AppSettingsDialog(QDialog):
         self.developer_cancel_button.clicked.connect(self._cancel_developer_unlock)
         password_layout.addWidget(self.developer_cancel_button)
         self.developer_password_row.hide()
-        advanced_layout.addWidget(self.developer_password_row)
+        developer_tools.addWidget(self.developer_password_row)
         self.developer_status = QLabel(advanced)
         self.developer_status.setObjectName("developer_mode_status")
         self.developer_status.setWordWrap(True)
-        advanced_layout.addWidget(self.developer_status)
+        mark_text_role(self.developer_status, "supporting")
+        developer_tools.addWidget(self.developer_status)
         self.maintenance_busy = False
         if sys.platform == "win32" and getattr(sys, "frozen", False):
-            advanced_layout.addSpacing(12)
-            advanced_layout.addWidget(_section_title("Maintenance", advanced))
+            maintenance = _section_layout(advanced, "Maintenance")
+            advanced_layout.addLayout(maintenance)
             review = QLabel("Studio closes before you review and confirm the changes.", advanced)
             mark_text_role(review, "supporting")
             review.setWordWrap(True)
-            advanced_layout.addWidget(review)
+            maintenance.addWidget(review)
             controls = QGridLayout()
             for column, (action, text) in enumerate((
                 ("repair", "Repair…"), ("uninstall", "Uninstall…"),
@@ -822,30 +833,36 @@ class AppSettingsDialog(QDialog):
                 )
                 controls.addWidget(button, 0, column)
             controls.setColumnStretch(3, 1)
-            advanced_layout.addLayout(controls)
+            maintenance.addLayout(controls)
         advanced_layout.addStretch(1)
         diagnostics = QWidget(self)
         diagnostics.setObjectName("settings_diagnostics_page")
         diagnostics_layout = QVBoxLayout(diagnostics)
         diagnostics_layout.setContentsMargins(0, 0, 0, 0)
-        diagnostics_layout.setSpacing(10)
+        diagnostics_layout.setSpacing(_SECTION_GAP)
         if update_reminders is not None:
-            diagnostics_layout.addWidget(UpdateStatus(update_reminders, diagnostics))
+            updates = _section_layout(diagnostics, "Updates")
+            status = UpdateStatus(update_reminders, diagnostics)
+            mark_text_role(status.details, "supporting")
+            updates.addWidget(status)
+            diagnostics_layout.addLayout(updates)
+        reports = _section_layout(diagnostics, "Crash reporting")
+        diagnostics_layout.addLayout(reports)
         self.crash_reports_checkbox = QCheckBox(
             "Send error and crash reports automatically", diagnostics,
         )
         self.crash_reports_checkbox.setObjectName("automatic_crash_reports_checkbox")
-        diagnostics_layout.addWidget(self.crash_reports_checkbox)
+        reports.addWidget(self.crash_reports_checkbox)
         privacy = _supporting_text(
             "Studio’s maintainer receives technical details only. Reports exclude project data, "
             "stimuli, participant records, raw error messages and full logs.",
             diagnostics,
         )
         privacy.setObjectName("automatic_crash_reports_details")
-        diagnostics_layout.addWidget(privacy)
+        reports.addWidget(privacy)
         self.crash_reports_status = _supporting_text("", diagnostics)
         self.crash_reports_status.setTextFormat(Qt.TextFormat.PlainText)
-        diagnostics_layout.addWidget(self.crash_reports_status)
+        reports.addWidget(self.crash_reports_status)
         self.set_crash_reporting_state(
             automatic_crash_reports_enabled, automatic_crash_reports_status, False,
         )
@@ -870,8 +887,8 @@ class AppSettingsDialog(QDialog):
             )
             fields.addWidget(_supporting_text(description, inventory), row, 1)
         self.report_disclosure = _ReportDisclosure(inventory, diagnostics)
-        diagnostics_layout.addWidget(self.report_disclosure, alignment=Qt.AlignmentFlag.AlignLeft)
-        diagnostics_layout.addWidget(inventory)
+        reports.addWidget(self.report_disclosure, alignment=Qt.AlignmentFlag.AlignLeft)
+        reports.addWidget(inventory)
         diagnostics_layout.addStretch(1)
         self._refresh_developer_status()
 
@@ -1126,7 +1143,7 @@ class AppSettingsDialog(QDialog):
         self.recording_editor.draft_changed.connect(
             self.save_default_recording_button.reset_confirmation,
         )
-        self._recording_editor_layout.addWidget(self.recording_editor)
+        self._recording_editor_layout.insertWidget(1, self.recording_editor)
         self._size_recording_actions()
         # Qt appends the replacement editor to the focus chain. Move the actions
         # behind its fields again, including fields hidden for the current device.
