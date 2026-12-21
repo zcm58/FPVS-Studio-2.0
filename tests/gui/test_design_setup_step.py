@@ -244,9 +244,9 @@ def test_masking_wizard_uses_modifier_sources_and_preserves_display_calibration(
         assert not control.isVisible()
         assert not editor.form_layout.labelForField(control).isVisible()
     assert not editor.configure_presentation_button.isVisible()
-    assert editor.viewing_distance_spin.isVisible()
-    assert editor.screen_width_spin.isVisible()
-    assert "Calibrate" in editor.preview_value_label.text()
+    assert not editor.viewing_distance_spin.isVisible()
+    assert not editor.screen_width_spin.isVisible()
+    assert "Display" in editor.preview_value_label.text()
     document.project.conditions[0].duty_cycle_mode = DutyCycleMode.BLANK_50
     wizard.open_wizard(step_key="conditions")
     assert "continuous" in wizard._condition_setup_blocker()

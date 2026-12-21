@@ -84,7 +84,6 @@ from fpvs_studio.gui.refresh_recommendation_dialog import (
     FRACTIONAL_60_TOOLBOX_NOTICE,
     check_windows_refresh,
 )
-from fpvs_studio.gui.setup_measurements import GeometryGuide
 from fpvs_studio.gui.window_helpers import (
     _RUNTIME_BACKGROUND_COLOR_PRESETS,
     _color_text,
@@ -1281,30 +1280,36 @@ class ImageDisplaySizeEditor(QWidget):
         )
         self.calibration_card = SectionCard(
             title="Display calibration", subtitle=None,
-            object_name="image_size_calibration_card", parent=self,
+            object_name="display_calibration_card", framed=False, parent=self,
         )
         for card in (self.size_card, self.calibration_card):
             card.card_layout.setContentsMargins(16, 16, 16, 16)
             card.card_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
             card.body_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
             card.body_layout.setSpacing(12)
+        self.calibration_card.card_layout.setContentsMargins(0, 4, 0, 0)
+        self.calibration_card.body_layout.setSpacing(6)
         self.form_layout = QFormLayout()
         self.form_layout.setContentsMargins(0, 0, 0, 0)
         self.form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         self.form_layout.addRow("Image sizing", self.geometry_mode_combo)
         self.form_layout.addRow("Image width (deg)", self.width_degrees_spin)
         self.form_layout.addRow("Image height (deg)", self.height_degrees_spin)
-        self.form_layout.addRow("Viewing distance (cm)", self.viewing_distance_spin)
         configure_setup_form(self.form_layout, stacked=True)
-        self.calibration_form_layout = QFormLayout()
-        self.calibration_form_layout.setContentsMargins(0, 0, 0, 0)
-        self.calibration_form_layout.setFieldGrowthPolicy(
-            QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow,
-        )
-        self.calibration_form_layout.addRow("Screen width (cm)", self.screen_width_spin)
-        self.calibration_form_layout.addRow("Resolution width (px)", self.screen_width_px_spin)
-        self.calibration_form_layout.addRow("Resolution height (px)", self.screen_height_px_spin)
-        configure_setup_form(self.calibration_form_layout, stacked=True)
+        calibration_fields = QHBoxLayout()
+        calibration_fields.setSpacing(12)
+        for fields in (
+            (("Viewing distance (cm)", self.viewing_distance_spin),
+             ("Resolution width (px)", self.screen_width_px_spin)),
+            (("Screen width (cm)", self.screen_width_spin),
+             ("Resolution height (px)", self.screen_height_px_spin)),
+        ):
+            form = QFormLayout()
+            form.setContentsMargins(0, 0, 0, 0)
+            for label, control in fields:
+                form.addRow(label, control)
+            configure_setup_form(form, stacked=True)
+            calibration_fields.addLayout(form, 1)
         for control in (
             self.width_degrees_spin, self.height_degrees_spin, self.viewing_distance_spin,
             self.screen_width_spin, self.screen_width_px_spin, self.screen_height_px_spin,
@@ -1323,25 +1328,23 @@ class ImageDisplaySizeEditor(QWidget):
         actions.addWidget(self.configure_presentation_button)
         actions.addStretch(1)
         self.size_card.body_layout.addLayout(actions)
-        self.calibration_card.body_layout.addLayout(self.calibration_form_layout)
         self.calibration_card.body_layout.addWidget(self.use_current_resolution_checkbox)
-        self.geometry_guide = GeometryGuide(self.calibration_card)
-        self.calibration_card.body_layout.addWidget(self.geometry_guide)
+        self.calibration_card.body_layout.addLayout(calibration_fields)
         QWidget.setTabOrder(self.geometry_mode_combo, self.width_degrees_spin)
         QWidget.setTabOrder(self.width_degrees_spin, self.height_degrees_spin)
-        QWidget.setTabOrder(self.height_degrees_spin, self.viewing_distance_spin)
+        QWidget.setTabOrder(self.height_degrees_spin, self.full_screen_preview_button)
+        QWidget.setTabOrder(self.use_current_resolution_checkbox, self.viewing_distance_spin)
         QWidget.setTabOrder(self.viewing_distance_spin, self.screen_width_spin)
         QWidget.setTabOrder(self.screen_width_spin, self.screen_width_px_spin)
         QWidget.setTabOrder(self.screen_width_px_spin, self.screen_height_px_spin)
-        QWidget.setTabOrder(self.screen_height_px_spin, self.use_current_resolution_checkbox)
-        QWidget.setTabOrder(self.use_current_resolution_checkbox, self.full_screen_preview_button)
         QWidget.setTabOrder(self.full_screen_preview_button, self.configure_presentation_button)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(16)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         layout.addWidget(self.size_card, 1)
-        layout.addWidget(self.calibration_card, 1)
+        self.calibration_card.hide()
+        layout.addStretch(1)
 
         self._document.project_changed.connect(self.refresh)
         self.refresh()
@@ -1361,25 +1364,10 @@ class ImageDisplaySizeEditor(QWidget):
             geometry.mode == ImageGeometryMode.NATURAL_ASPECT and geometry.width_degrees is None
         )
         self._image_size_controls.refresh()
-        screen_width_px, screen_height_px = display_pixel_size(display, self)
-
-        def pixels(angle: float | None) -> int | None:
-            if angle is None or masking:
-                return None
-            return visual_angle_width_px(
-                degrees=angle,
-                viewing_distance_cm=display.viewing_distance_cm,
-                screen_width_cm=display.screen_width_cm,
-                screen_width_px=screen_width_px,
-            )
-
-        self.geometry_guide.set_geometry(
-            (screen_width_px, screen_height_px),
-            (pixels(geometry.width_degrees), pixels(geometry.height_degrees)),
-        )
+        screen_width_px = _display_screen_width_px(display, self)
         if masking:
             self.preview_value_label.setText(
-                "Calibrate the display here. Each masking modifier preserves its own "
+                "Set viewing geometry in Display. Each masking modifier preserves its own "
                 "stimulus size, position and colors."
             )
             self.presentation_summary_label.setText(
@@ -1397,7 +1385,12 @@ class ImageDisplaySizeEditor(QWidget):
             degrees=display.stimulus_width_degrees,
             viewing_distance_cm=display.viewing_distance_cm,
         )
-        preview_width_px = pixels(display.stimulus_width_degrees)
+        preview_width_px = visual_angle_width_px(
+            degrees=display.stimulus_width_degrees,
+            viewing_distance_cm=display.viewing_distance_cm,
+            screen_width_cm=display.screen_width_cm,
+            screen_width_px=screen_width_px,
+        )
         if height_driven_natural:
             self.preview_value_label.setText(
                 f"{geometry.height_degrees:g} deg high; width follows each source image. "

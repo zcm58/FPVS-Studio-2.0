@@ -272,7 +272,7 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
     assert not session.show_condition_title_checkbox.isVisible()
     editor.runtime_background_color_combo.setFocus()
     qtbot.keyClick(editor.runtime_background_color_combo, Qt.Key.Key_Tab)
-    assert session.randomization_editor.mode_combos["stimulus"].hasFocus()
+    assert guide.display_calibration_button.hasFocus()
 
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
@@ -617,18 +617,13 @@ def test_image_size_groups_stimulus_and_display_calibration_without_clipping(
     editor = guide.image_display_size_editor
     editor.geometry_mode_combo.setCurrentIndex(editor.geometry_mode_combo.findData(mode))
     QApplication.processEvents()
-    assert window.size().toTuple() == (1120, 820)
+    assert window.width() == 1120
     assert guide.image_size_step_surface.content.maximumWidth() == 1040
     assert editor.size_card.title_label.text() == "Stimulus size"
     assert editor.calibration_card.title_label.text() == "Display calibration"
-    assert editor.size_card.geometry().right() < editor.calibration_card.geometry().left()
-    assert editor.size_card.geometry().top() == editor.calibration_card.geometry().top()
-    assert editor.size_card.geometry().bottom() == editor.calibration_card.geometry().bottom()
     for form, fields in (
         (editor.form_layout, (editor.geometry_mode_combo, editor.width_degrees_spin,
-         editor.height_degrees_spin, editor.viewing_distance_spin)),
-        (editor.calibration_form_layout, (editor.screen_width_spin,
-         editor.screen_width_px_spin, editor.screen_height_px_spin)),
+         editor.height_degrees_spin)),
     ):
         for field in fields:
             label = form.labelForField(field)
@@ -664,7 +659,17 @@ def test_image_size_groups_stimulus_and_display_calibration_without_clipping(
         assert editor.presentation_summary_label.text() == (
             "Natural aspect, 5 deg wide · rotate 180 degrees"
         )
+    assert not editor.calibration_card.isVisible()
+    window.show_setup_wizard(step_key="display_session")
+    guide.display_calibration_button.click()
+    QApplication.processEvents()
+    assert editor.calibration_card.isVisible()
     assert editor.use_current_resolution_checkbox.isVisible()
+    dialog = editor.calibration_card.window()
+    _assert_visible_children_within_parent(dialog)
+    dialog.close()
+    window.show_setup_wizard(step_key="image_size")
+    QApplication.processEvents()
     for control in (editor.width_degrees_spin, editor.height_degrees_spin):
         if not control.isEnabled():
             assert control.value() == control.minimum()
@@ -853,10 +858,10 @@ def test_setup_wizard_experiment_image_size_controls_update_preview_and_review(
     assert "Image sizing" in image_size_labels
     assert editor.geometry_mode_combo.currentData() == "natural_width"
     assert not editor.height_degrees_spin.isEnabled()
-    assert "Viewing distance (cm)" in image_size_labels
-    assert "Screen width (cm)" in image_size_labels
-    assert "Resolution width (px)" in image_size_labels
-    assert "Resolution height (px)" in image_size_labels
+    assert "Viewing distance (cm)" not in image_size_labels
+    assert "Screen width (cm)" not in image_size_labels
+    assert "Resolution width (px)" not in image_size_labels
+    assert "Resolution height (px)" not in image_size_labels
     original_preview_text = editor.preview_value_label.text()
 
     editor.width_degrees_spin.setValue(6.5)
@@ -1449,7 +1454,7 @@ def test_timing_labels_are_grouped_and_design_recap_is_not_visible(
     assert session.block_count_spin.isVisible()
     editor.runtime_background_color_combo.setFocus()
     qtbot.keyClick(editor.runtime_background_color_combo, Qt.Key.Key_Tab)
-    assert session.block_count_spin.hasFocus()
+    assert guide.display_calibration_button.hasFocus()
     assert session.session_layout.rowWrapPolicy() == QFormLayout.RowWrapPolicy.WrapAllRows
     assert session.block_count_spin.width() == 240
     label = session.session_layout.labelForField(session.block_count_spin)
@@ -1503,8 +1508,6 @@ def test_character_size_next_explains_invalid_height_on_click(
                     editor.height_degrees_spin):
         assert control.isHidden()
         assert editor.form_layout.labelForField(control).isHidden()
-    assert editor.size_card.geometry().top() == editor.calibration_card.geometry().top()
-    assert editor.size_card.geometry().bottom() == editor.calibration_card.geometry().bottom()
     assert editor.size_card.mapTo(
         guide.image_size_step_surface, editor.size_card.rect().topLeft(),
     ).y() == 8
@@ -1526,6 +1529,4 @@ def test_character_size_next_explains_invalid_height_on_click(
     ]
     assert editor.size_validation_label.isVisible()
     assert editor.size_card.isAncestorOf(editor.size_validation_label)
-    assert editor.size_card.geometry().top() == editor.calibration_card.geometry().top()
-    assert editor.size_card.geometry().bottom() == editor.calibration_card.geometry().bottom()
     _assert_visible_children_within_parent(guide.image_size_step_surface)

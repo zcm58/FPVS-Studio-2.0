@@ -720,10 +720,31 @@ class SetupWizardPage(QWidget):
         columns.setContentsMargins(0, 0, 0, 0)
         columns.setSpacing(PAGE_SECTION_GAP * 2)
         columns.setAlignment(Qt.AlignmentFlag.AlignTop)
+        calibration_dialog = QDialog(self)
+        calibration_dialog.setWindowTitle("Display calibration")
+        calibration_dialog.setMinimumWidth(420)
+        calibration_layout = QVBoxLayout(calibration_dialog)
+        calibration_layout.setContentsMargins(20, 16, 20, 16)
+        calibration = self.image_display_size_editor.calibration_card
+        calibration_layout.addWidget(calibration)
+        calibration.show()
+        calibration_close = QPushButton("Close", calibration_dialog)
+        calibration_close.clicked.connect(calibration_dialog.accept)
+        calibration_layout.addWidget(calibration_close, alignment=Qt.AlignmentFlag.AlignRight)
+        self.display_calibration_button = QPushButton("Display calibration…", self)
+        mark_secondary_action(self.display_calibration_button)
+        self.display_calibration_button.clicked.connect(calibration_dialog.open)
+        self.display_settings_card.body_layout.addWidget(
+            self.display_calibration_button, alignment=Qt.AlignmentFlag.AlignLeft,
+        )
         columns.addWidget(self.display_settings_card, 2)
         columns.addWidget(self.session_settings_card, 3)
         QWidget.setTabOrder(
             self.runtime_settings_editor.runtime_background_color_combo,
+            self.display_calibration_button,
+        )
+        QWidget.setTabOrder(
+            self.display_calibration_button,
             self.session_structure_editor.block_count_spin,
         )
         self.display_session_step_surface = _SetupStepSurface(

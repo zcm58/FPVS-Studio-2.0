@@ -357,10 +357,9 @@ errors and verification invalidation. The Timing selector is disabled during a c
 Display & Session has soft-framed Display and Session columns with shared section
 headings and 16 px internal padding. Reuse choices use compact semibold field labels.
 Session owns participant reuse, condition order, totals, managed AB/masking repeats
-and the fixed start key. Image geometry pairs **Stimulus size** (or **Viewing geometry**
-for masking) with **Display calibration**. The scaled diagram shows the calibrated
-screen and only the constrained axis for natural sizing. A two-axis box represents
-an authored rectangle. Masking keeps its own geometry per activity. Response
+and the fixed start key. **Image Size** groups stimulus geometry and its preview actions.
+In **Display & Session**, choose **Display calibration…** to set viewing
+distance, physical screen width and resolution. Response
 places the key, accuracy window and appearance controls beside a shared preview. Display’s refresh
 check and Response’s key picker use the same compact height and corner radius as
 their neighboring fields. Review opens Experiment flow. Settings summary pairs Project
