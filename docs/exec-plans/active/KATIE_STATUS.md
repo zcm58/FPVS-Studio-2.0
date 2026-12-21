@@ -2,7 +2,7 @@
 
 Status: Active
 
-Updated December 20, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
+Updated December 21, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
 
 **Candidate** · Studio `codex/studio-4-integration` with Toolbox `experimental/main`.
 Source changes after the preview build still need a fresh installer. No release
@@ -34,6 +34,8 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8B · Image apertures | Setup → Conditions → Image aperture offers Gaussian and Soft edge. Studio stops a run if the aperture erases an image. Pilot the width and radius with the study images. |
 | 8C · Lock a study after piloting | Proposed. Prefer password-protected editing in Studio with run access for research assistants. |
 | 8D · BrainVision emotion markers | Awaiting the emotion map, restart numbering and onset definition. Preserve oddball identity in Toolbox and avoid reserved codes. |
+| 8E · Review missing visit versions | Use **Review visits** in Experiment version history. Assign or clear a saved version with a reason. Toolbox labels the assignment during cohort review. |
+| 8F · Version archiving and bulk assignment | Archive older saved versions from history. In **Review visits**, select unassigned visits at once or choose a range, then apply one version and reason. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

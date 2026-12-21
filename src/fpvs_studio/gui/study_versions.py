@@ -2,27 +2,35 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from html import escape
 from pathlib import Path
 from sqlite3 import Error as DatabaseError
 from typing import TYPE_CHECKING, TypeVar
 
-from PySide6.QtCore import QEventLoop, Qt, QTimer
+from PySide6.QtCore import QEventLoop, QSignalBlocker, Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QStackedWidget,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from fpvs_studio.core.models import ProjectFile
@@ -40,8 +48,15 @@ from fpvs_studio.core.study_versions import (
     read_version_protocol,
     restore_version,
     saved_version_count,
+    set_version_archived,
+)
+from fpvs_studio.core.study_visit_versions import (
+    VisitVersionDecision,
+    read_visit_version_decisions,
+    version_display_name,
 )
 from fpvs_studio.gui.components import (
+    ResultFeedbackLabel,
     apply_dialog_theme,
     mark_compact_action,
     mark_primary_action,
@@ -49,14 +64,111 @@ from fpvs_studio.gui.components import (
     mark_text_role,
 )
 from fpvs_studio.gui.document_support import DocumentError
+from fpvs_studio.gui.visit_version_review_dialog import AssignedVisitsPage, VisitVersionReviewDialog
 from fpvs_studio.gui.workers import BackgroundTask, ProgressTask
 from fpvs_studio.preprocessing.manifest import create_empty_manifest
 from fpvs_studio.runtime.participant_results import research_visits_by_version
+from fpvs_studio.runtime.study_handoff import (
+    ReviewableVisitVersion,
+    decide_visit_versions,
+    reviewable_visit_versions,
+)
 
 if TYPE_CHECKING:
     from fpvs_studio.gui.main_window import StudioMainWindow
 
 _Result = TypeVar("_Result")
+
+
+_FIELD_AREAS = {
+    "conditions": "Conditions",
+    "condition_modifiers": "Conditions",
+    "demographics_questions": "Participant questions",
+    "stimulus_sets": "Stimuli",
+    "task_modules": "Participant tasks",
+}
+_SETTING_AREAS = {
+    "display": "Display",
+    "fixation_task": "Fixation and responses",
+    "presentation": "Participant screens",
+    "protocol": "Timing",
+    "recording": "Recording",
+    "session": "Session setup",
+    "triggers": "Recording",
+}
+
+
+def _format_saved_at(saved_at: str) -> str:
+    try:
+        stamp = datetime.fromisoformat(saved_at.removesuffix(" UTC"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        local = stamp.astimezone()
+    except (ValueError, OverflowError, OSError):
+        return "Save date unavailable"
+    hour = local.hour % 12 or 12
+    period = "am" if local.hour < 12 else "pm"
+    return f"{local:%B} {local.day}, {local.year} at {hour}:{local.minute:02d}{period}"
+
+
+def _history_summary(version: StudyVersion, visit_count: int | None = None) -> str:
+    sections: list[str] = []
+    if reason := version.reason.strip():
+        reason_text = "<br>".join(escape(line) for line in reason.splitlines())
+        sections.append(f"<p><b>Reason for change</b><br>{reason_text}</p>")
+
+    areas: dict[str, None] = {}
+    for change in version.changes:
+        if change == "First saved protocol":
+            continue
+        path = change.partition(":")[0]
+        group, _, field = path.partition(" / ")
+        if group == "settings":
+            area = _SETTING_AREAS.get(field.partition(" / ")[0], "Experiment settings")
+        elif group.startswith("Participant "):
+            area = "Participant screens"
+        elif group.startswith("Stimulus "):
+            area = "Stimuli"
+        else:
+            area = _FIELD_AREAS.get(group.removesuffix(" order"), "Experiment settings")
+        areas[area] = None
+
+    if areas:
+        sections.append(f"<p><b>What changed</b><br>{', '.join(areas)}</p>")
+    elif "First saved protocol" in version.changes:
+        sections.append("<p>First saved setup</p>")
+    if visit_count is not None:
+        visits = f"{visit_count:,} research {'visit' if visit_count == 1 else 'visits'}"
+        sections.append(f"<p>{visits if visit_count else 'No recorded research visits'}</p>")
+    return "".join(sections)
+
+
+@dataclass(frozen=True)
+class _VisitAssignmentSummary:
+    remaining: int | None = None
+    by_version: dict[str, list[ReviewableVisitVersion]] | None = field(default_factory=dict)
+
+    @classmethod
+    def from_visits(cls, visits: Iterable[ReviewableVisitVersion]) -> _VisitAssignmentSummary:
+        remaining = 0
+        by_version: dict[str, list[ReviewableVisitVersion]] = {}
+        for visit in visits:
+            version_id = visit.decision.version_id if visit.decision else None
+            if version_id:
+                by_version.setdefault(version_id, []).append(visit)
+            else:
+                remaining += 1
+        return cls(remaining, by_version)
+
+    @property
+    def assigned(self) -> int:
+        return sum(map(len, self.by_version.values())) if self.by_version else 0
+
+
+class _VersionHistoryLayout(QVBoxLayout):
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        # The history and roster scroll within the dialog's explicit size limits.
+        return False
 
 
 class ProtocolReviewCancelled(DocumentError):
@@ -293,86 +405,309 @@ class StudyVersionController:
         except (OSError, ValueError, RuntimeError, DatabaseError) as error:
             QMessageBox.warning(self.window, "Experiment version history", str(error))
 
+    def _review_visits(self, parent: QDialog) -> _VisitAssignmentSummary | None:
+        try:
+            versions, visits = self._work(
+                "Reading research visits…",
+                lambda: (list_versions(self.root), reviewable_visit_versions(self.root)),
+            )
+        except (DatabaseError, OSError, RuntimeError, ValueError) as error:
+            QMessageBox.warning(parent, "Review visit versions", str(error))
+            return None
+        if not visits:
+            QMessageBox.information(
+                parent, "Review visit versions", "No research visits need a version review.",
+            )
+            return _VisitAssignmentSummary.from_visits(())
+        choices = [
+            (
+                version.version_id,
+                f"{version_display_name(number, version.label)} · "
+                f"{_format_saved_at(version.saved_at)}",
+            )
+            for number, version in reversed(list(enumerate(versions, 1))) if not version.archived
+        ]
+
+        def save(
+            expected: Mapping[str, int | None], version_id: str | None, reason: str,
+        ) -> dict[str, VisitVersionDecision]:
+            return self._work(
+                "Saving version review…",
+                lambda: decide_visit_versions(self.root, expected, version_id, reason),
+            )
+
+        review = VisitVersionReviewDialog(parent, visits, choices, save)
+        review.exec()
+        result = _VisitAssignmentSummary.from_visits(review.reviewed_visits())
+        review.deleteLater()
+        return result
+
+    def _saved_visit_assignments(self) -> _VisitAssignmentSummary:
+        try:
+            if not read_visit_version_decisions(self.root):
+                return _VisitAssignmentSummary()
+            visits = reviewable_visit_versions(self.root)
+        except (DatabaseError, OSError, RuntimeError, ValueError):
+            logging.getLogger(__name__).warning(
+                "visit_assignment_counts_unavailable", exc_info=True,
+            )
+            return _VisitAssignmentSummary(by_version=None)
+        return _VisitAssignmentSummary.from_visits(visits)
+
     def _history(self) -> None:
-        def load() -> tuple[list[StudyVersion], list[StudyVersion], dict[str, set[str]]]:
+        def load() -> tuple[
+            list[StudyVersion], list[StudyVersion], dict[str, set[str]],
+            _VisitAssignmentSummary,
+        ]:
             return (
                 list_versions(self.root)[::-1], list_working_revisions(self.root)[::-1],
                 research_visits_by_version(self.root),
+                self._saved_visit_assignments(),
             )
 
-        versions, revisions, visits = self._work("Reading experiment history…", load)
+        versions, revisions, visits, assignments = self._work(
+            "Reading experiment history…", load,
+        )
         dialog = QDialog(self.window)
         dialog.setWindowTitle("Experiment version history")
         dialog.setMinimumSize(560, 360)
         dialog.resize(660, 460)
-        layout = QVBoxLayout(dialog)
+        root_layout = _VersionHistoryLayout(dialog)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        pages = QStackedWidget(dialog)
+        pages.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        root_layout.addWidget(pages)
+        history_page = QWidget(pages)
+        pages.addWidget(history_page)
+        layout = QVBoxLayout(history_page)
         layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
         lineage = self.window.document.study_lineage()
         if lineage:
             origin = QLabel("Created from " + lineage)
             origin.setTextFormat(Qt.TextFormat.PlainText)
             origin.setWordWrap(True)
             layout.addWidget(origin)
-        if visits.get(""):
-            count = len(visits[""])
-            unknown = QLabel(f"Research visits with an unrecorded protocol version: {count}")
-            unknown.setWordWrap(True)
-            unknown.setToolTip(", ".join(sorted(visits[""])))
-            layout.addWidget(unknown)
+        if versions or visits.get("") or assignments.remaining or assignments.assigned:
+            visit_header = QHBoxLayout()
+            visit_header.setSpacing(8)
+            visit_status = QLabel(dialog)
+            visit_status.setObjectName("history_visit_assignment_status")
+            visit_status.setWordWrap(True)
+            visit_header.addWidget(visit_status, 1)
+            review = QPushButton("Review visits…", dialog)
+            mark_secondary_action(review)
+            mark_compact_action(review)
+            review.setAutoDefault(False)
+            visit_header.addWidget(review)
+            layout.addLayout(visit_header)
+
+            def show_assignment_counts(counts: tuple[int, int]) -> None:
+                remaining, assigned = counts
+                labels = []
+                if remaining:
+                    visits_need = "visit needs" if remaining == 1 else "visits need"
+                    labels.append(f"{remaining:,} {visits_need} a version assignment")
+                if assigned and remaining:
+                    labels.append(f"{assigned:,} manually assigned")
+                elif assigned:
+                    noun = "visit" if assigned == 1 else "visits"
+                    labels.append(f"{assigned:,} {noun} manually assigned")
+                visit_status.setText(" · ".join(labels))
+                visit_status.setToolTip("")
+
+            def open_visit_review() -> None:
+                nonlocal assignments
+                result = self._review_visits(dialog)
+                if result is not None:
+                    assignments = result
+                    show_assignment_counts((result.remaining or 0, result.assigned))
+                    scroll = summary.verticalScrollBar()
+                    position = scroll.value()
+                    refresh()
+                    scroll.setValue(position)
+
+            if assignments.remaining is not None:
+                show_assignment_counts((assignments.remaining, assignments.assigned))
+            elif visits.get(""):
+                count = len(visits[""])
+                visit_status.setText(
+                    "1 research visit has no recorded version" if count == 1
+                    else f"{count:,} research visits have no recorded version"
+                )
+                visit_status.setToolTip(", ".join(sorted(visits[""])))
+            review.clicked.connect(open_visit_review)
         items = QListWidget()
-        items.setAccessibleName("Saved protocol versions")
-        details = QPlainTextEdit()
-        details.setReadOnly(True)
-        details.setAccessibleName("Selected version details")
-        for index, version in enumerate(versions):
-            stamp = version.saved_at[:19].replace("T", " ")
-            title = f"Version {len(versions) - index}"
-            if version.label:
-                title += f" — {version.label}"
-            text = f"{title}   ·   {stamp} UTC"
-            items.addItem(text)
-            items.item(items.count() - 1).setToolTip(text)
+        items.setAccessibleName("Saved versions")
+        items.setTextElideMode(Qt.TextElideMode.ElideRight)
+        details = QLabel()
+        details.setObjectName("study_version_summary")
+        details.setAccessibleName("Selected version summary")
+        details.setTextFormat(Qt.TextFormat.RichText)
+        details.setWordWrap(True)
+        details.setAlignment(Qt.AlignmentFlag.AlignTop)
+        details.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        summary = QScrollArea()
+        summary.setFrameShape(QFrame.Shape.NoFrame)
+        summary.setWidgetResizable(True)
+        summary.setWidget(details)
+        summary.setMinimumHeight(64)
+        def update_row(index: int) -> None:
+            version = versions[index]
+            stamp = _format_saved_at(version.saved_at)
+            title = version_display_name(len(versions) - index, version.label)
+            if version.archived:
+                stamp += " · Archived"
+            item = items.item(index)
+            item.setText(f"{title}\n{stamp}")
+            item.setToolTip(f"{escape(title)}<br>{escape(stamp)}")
+
+        for index in range(len(versions)):
+            items.addItem("")
+            update_row(index)
         working_records = [
             version for version in revisions if version.reason or visits.get(version.version_id)
         ]
         if working_records:
-            items.addItem("Working revisions used or reviewed during collection")
-        for title, view, stretch in (("Saved versions", items, 2), ("Version details", details, 3)):
-            heading = QLabel(title, dialog)
-            mark_text_role(heading, "sectionTitle")
-            heading.setBuddy(view)
-            section = QVBoxLayout()
-            section.setSpacing(6)
-            section.addWidget(heading)
-            section.addWidget(view, 1)
-            layout.addLayout(section, stretch)
+            items.addItem("Setups without a saved version")
+        saved_heading = QLabel("Saved versions", dialog)
+        mark_text_role(saved_heading, "sectionTitle")
+        saved_heading.setBuddy(items)
+        archive_feedback = ResultFeedbackLabel("", dialog)
+        archive_feedback.setObjectName("version_archive_feedback")
+        show_archived = QCheckBox("Show archived", dialog)
+        archive_action = QPushButton("Archive", dialog)
+        archive_action.setAutoDefault(False)
+        mark_compact_action(archive_action)
+        mark_secondary_action(archive_action)
+        actions = QHBoxLayout()
+        actions.setSpacing(8)
+        actions.addWidget(saved_heading)
+        actions.addStretch()
+        actions.addWidget(archive_feedback)
+        if versions:
+            actions.addWidget(show_archived)
+            actions.addWidget(archive_action)
+        else:
+            show_archived.hide()
+            archive_action.hide()
+        saved_section = QVBoxLayout()
+        saved_section.setSpacing(6)
+        saved_section.addLayout(actions)
+        saved_section.addWidget(items, 1)
+        layout.addLayout(saved_section, 1)
+
+        details_heading = QLabel("Version details", dialog)
+        mark_text_role(details_heading, "sectionTitle")
+        details_heading.setBuddy(summary)
+        recorded_count = QLabel(history_page)
+        recorded_count.setObjectName("version_recorded_visit_count")
+        mark_text_role(recorded_count, "supporting")
+        manual_count = QLabel(history_page)
+        manual_count.setObjectName("version_manual_visit_count")
+        mark_text_role(manual_count, "supporting")
+        show_manual = QPushButton(history_page)
+        show_manual.setObjectName("show_version_manual_visits")
+        mark_secondary_action(show_manual)
+        mark_compact_action(show_manual)
+        show_manual.setAutoDefault(False)
+        show_manual.setToolTip("Show the participants and visits assigned to this version.")
+        details_header = QHBoxLayout()
+        details_header.setSpacing(10)
+        details_header.addWidget(details_heading)
+        details_header.addStretch()
+        details_header.addWidget(recorded_count)
+        details_header.addWidget(manual_count)
+        details_header.addWidget(show_manual)
+        details_section = QVBoxLayout()
+        details_section.setSpacing(6)
+        details_section.addLayout(details_header)
+        details_section.addWidget(summary, 1)
+        layout.addLayout(details_section, 1)
 
         def selected() -> StudyVersion:
             return versions[items.currentRow()]
 
-        def describe(version: StudyVersion) -> str:
-            lines = list(version.changes)
-            if version.reason:
-                lines.insert(0, f"Author's reason: {version.reason}")
-            recorded = ", ".join(sorted(visits.get(version.version_id, ()))) or "None recorded"
-            lines.append(f"Research visits: {recorded}")
-            return "\n".join(lines)
+        def open_manual_visits() -> None:
+            row = items.currentRow()
+            version = selected()
+            assigned_visits = (assignments.by_version or {}).get(version.version_id, [])
+            if not assigned_visits:
+                return
+            title = version_display_name(len(versions) - row, version.label)
+
+            def back() -> None:
+                pages.setCurrentWidget(history_page)
+                pages.removeWidget(roster)
+                roster.deleteLater()
+                show_manual.setFocus()
+
+            roster = AssignedVisitsPage(title, assigned_visits, back, pages)
+            pages.addWidget(roster)
+            pages.setCurrentWidget(roster)
+            roster.table.setFocus()
+
+        show_manual.clicked.connect(open_manual_visits)
 
         def refresh() -> None:
-            is_snapshot = 0 <= items.currentRow() < len(versions)
+            row = items.currentRow()
+            is_snapshot = 0 <= row < len(versions)
+            version = versions[row] if is_snapshot else None
+            archivable = bool(version and row > 0)
+            archived = bool(version and version.archived)
+            archive_action.setText("Unarchive" if archived else "Archive")
+            archive_action.setAccessibleName("Unarchive version" if archived else "Archive version")
+            archive_action.setEnabled(archivable or archived)
+            if version and not archivable and not archived:
+                archive_action.setToolTip("Save a newer version before archiving this one.")
+            else:
+                archive_action.setToolTip(
+                    "Return this version to the saved list." if archived else
+                    "Hide this version from the saved list and new assignments."
+                )
             for action in (inspect, rename, restore, copy):
                 action.setEnabled(is_snapshot)
-            if is_snapshot:
-                details.setPlainText(describe(selected()))
+            assigned_visits = (
+                (assignments.by_version or {}).get(version.version_id, []) if version else []
+            )
+            recorded_count.setVisible(is_snapshot)
+            manual_count.setVisible(is_snapshot and not assigned_visits)
+            show_manual.setVisible(bool(assigned_visits))
+            show_manual.setEnabled(bool(assigned_visits))
+            if version:
+                recorded = visits.get(version.version_id, set())
+                noun = "visit" if len(recorded) == 1 else "visits"
+                recorded_count.setText(f"{len(recorded):,} recorded {noun}")
+                recorded_count.setToolTip(escape(", ".join(sorted(recorded))))
+                if assigned_visits:
+                    count = len(assigned_visits)
+                    show_manual.setText(f"{count:,} manually assigned…")
+                    noun = "visit" if count == 1 else "visits"
+                    show_manual.setAccessibleName(f"Show {count:,} manually assigned {noun}")
+                else:
+                    manual_count.setText(
+                        "Manual count unavailable" if assignments.by_version is None
+                        else "0 manually assigned"
+                    )
+                details.setText(_history_summary(version))
+                details.setToolTip("")
             elif working_records:
                 sections = [
-                    f"{record.saved_at}  ·  {record.version_id}\n{describe(record)}"
+                    f"<p><b>{escape(_format_saved_at(record.saved_at))}</b></p>"
+                    + _history_summary(record, len(visits.get(record.version_id, ())))
                     for record in working_records
                 ]
-                details.setPlainText("\n\n".join(sections))
+                details.setText("<hr>".join(sections))
+                details.setToolTip("")
             else:
-                details.setPlainText("No saved versions yet. Save the project at the end of Setup.")
+                details.setText("No saved versions yet. Save the project at the end of Setup.")
+                details.setToolTip("")
+            summary.setVisible(bool(details.text()))
+            layout.setStretchFactor(details_section, 1 if details.text() else 0)
+            summary.verticalScrollBar().setValue(0)
 
         inspect = QPushButton("Open read-only…", dialog)
         inspect.clicked.connect(
@@ -409,12 +744,53 @@ class StudyVersionController:
         dialog.setTabOrder(close, inspect)
         layout.addLayout(footer)
 
-        items.currentRowChanged.connect(refresh)
-        if items.count():
-            items.setCurrentRow(0)
-        else:
+        def filter_archived() -> None:
+            archived_count = sum(version.archived for version in versions)
+            caption = f"Show archived ({archived_count:,})" if archived_count else "Show archived"
+            show_archived.setText(caption)
+            show_archived.setEnabled(bool(archived_count))
+            if not archived_count:
+                with QSignalBlocker(show_archived):
+                    show_archived.setChecked(False)
+            row = items.currentRow()
+            with QSignalBlocker(items):
+                for index, version in enumerate(versions):
+                    items.item(index).setHidden(version.archived and not show_archived.isChecked())
+                if items.count() and (row < 0 or items.item(row).isHidden()):
+                    nearest = min(
+                        (i for i in range(items.count()) if not items.item(i).isHidden()),
+                        key=lambda i: abs(i - row),
+                    )
+                    items.setCurrentRow(nearest)
+                    items.scrollToItem(items.item(nearest))
             refresh()
+
+        def archive_selected() -> None:
+            row = items.currentRow()
+            version = selected()
+            archive = not version.archived
+            try:
+                self._work(
+                    "Updating version history…",
+                    lambda: set_version_archived(self.root, version.version_id, archived=archive),
+                )
+            except (OSError, ValueError, RuntimeError, DatabaseError) as error:
+                QMessageBox.warning(dialog, "Experiment version history", str(error))
+                return
+            versions[row] = replace(version, archived=archive)
+            update_row(row)
+            filter_archived()
+            action = "archived" if archive else "unarchived"
+            archive_feedback.setText(f"Version {len(versions) - row} {action}")
+            archive_feedback.show_feedback()
+            items.setFocus()
+
+        archive_action.clicked.connect(archive_selected)
+        show_archived.toggled.connect(filter_archived)
+        items.currentRowChanged.connect(refresh)
+        filter_archived()
         apply_dialog_theme(dialog)
+        items.setFocus()
         result = dialog.exec()
         row = items.currentRow()
         dialog.deleteLater()

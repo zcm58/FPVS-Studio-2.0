@@ -75,6 +75,7 @@ class StudyVersion:
     label: str
     reason: str
     changes: tuple[str, ...]
+    archived: bool = False
 
 
 @dataclass(frozen=True)
@@ -208,13 +209,14 @@ def _latest(db: sqlite3.Connection) -> sqlite3.Row | None:
     )
 
 
-def _version(row: sqlite3.Row) -> StudyVersion:
+def _version(row: sqlite3.Row, *, archived: bool = False) -> StudyVersion:
     return StudyVersion(
         row["version_id"],
         row["saved_at"],
         row["label"],
         row["reason"],
         tuple(json.loads(row["changes"])),
+        archived=archived,
     )
 
 
@@ -270,20 +272,44 @@ def current_version(root: Path) -> StudyVersion | None:
     return _version(row) if row else None
 
 
+def archived_version_ids(db: sqlite3.Connection) -> set[str]:
+    if not _has_table(db, "archived_versions"):
+        return set()
+    return {row[0] for row in db.execute("SELECT version_id FROM archived_versions")}
+
+
 def list_versions(root: Path) -> list[StudyVersion]:
-    path = database_path(root)
-    if not path.is_file():
-        return []
-    with closing(sqlite3.connect(path)) as db:
-        db.row_factory = sqlite3.Row
-        if not _has_table(db, "versions"):
+    with _study_reader(root) as db:
+        if db is None or not _has_table(db, "versions"):
             return []
+        archived = archived_version_ids(db)
         return [
-            _version(row)
+            _version(row, archived=row["version_id"] in archived)
             for row in db.execute(
                 "SELECT version_id,saved_at,label,reason,changes FROM versions ORDER BY rowid"
             )
         ]
+
+
+def set_version_archived(root: Path, version_id: str, *, archived: bool) -> None:
+    """Change history visibility without changing the snapshot or its identity."""
+    with study_transaction(root) as db:
+        if not _has_table(db, "versions") or not db.execute(
+            "SELECT 1 FROM versions WHERE version_id=?", (version_id,)
+        ).fetchone():
+            raise ValueError("Choose a saved version from this study.")
+        if archived:
+            latest = db.execute(
+                "SELECT version_id FROM versions ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()[0]
+            if version_id == latest:
+                raise ValueError("Save a newer version before archiving this one.")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS archived_versions(version_id TEXT PRIMARY KEY)"
+            )
+            db.execute("INSERT OR IGNORE INTO archived_versions VALUES(?)", (version_id,))
+        elif _has_table(db, "archived_versions"):
+            db.execute("DELETE FROM archived_versions WHERE version_id=?", (version_id,))
 
 
 def _saved_version_count(db: sqlite3.Connection) -> int:

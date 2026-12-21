@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -20,6 +21,13 @@ from fpvs_studio.core.project_config_storage import (
 )
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.serialization import atomic_text_write, load_project_file, read_json_file
+from fpvs_studio.core.study_lifecycle import get_study, study_transaction
+from fpvs_studio.core.study_visit_versions import (
+    VisitVersionDecision,
+    latest_visit_version_decisions,
+    read_visit_version_decisions,
+    record_visit_version_decisions,
+)
 from fpvs_studio.runtime.participant_history import _iter_session_history_summaries
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 
@@ -237,9 +245,7 @@ def _add_history(
     identities[identity] += 1
 
 
-def build_study_handoff(project_root: Path) -> dict[str, Any]:
-    """Read the roster and its reproducible fingerprint without exporting a file."""
-    from fpvs_studio.core.study_lifecycle import get_study
+def _build_study_evidence(project_root: Path) -> dict[str, Any]:
     from fpvs_studio.data_sharing.library_scope import verified_handoff_scope
 
     root = Path(project_root)
@@ -493,15 +499,75 @@ def build_study_handoff(project_root: Path) -> dict[str, Any]:
         "collection_complete": study.collection_complete,
         "setups": setups,
         "visits": roster,
-        "roster_revision": _digest(roster),
     }
+
+
+@dataclass(frozen=True)
+class ReviewableVisitVersion:
+    visit_id: str
+    participant_number: str
+    visit_number: int | None
+    session_id: str | None
+    decision: VisitVersionDecision | None
+
+
+def reviewable_visit_versions(project_root: Path) -> list[ReviewableVisitVersion]:
+    evidence = _build_study_evidence(project_root)
+    decisions = read_visit_version_decisions(project_root)
+    return [
+        ReviewableVisitVersion(
+            visit["visit_id"], visit["participant_number"], visit["participant_session_number"],
+            visit["session_id"], decisions.get(visit["visit_id"]),
+        )
+        for visit in evidence["visits"] if not visit["protocol_version_id"]
+    ]
+
+
+def decide_visit_version(
+    project_root: Path, visit_id: str, version_id: str | None, reason: str, *,
+    expected_decision_id: int | None,
+) -> VisitVersionDecision:
+    return decide_visit_versions(
+        project_root, {visit_id: expected_decision_id}, version_id, reason,
+    )[visit_id]
+
+
+def decide_visit_versions(
+    project_root: Path, expected_decisions: Mapping[str, int | None],
+    version_id: str | None, reason: str,
+) -> dict[str, VisitVersionDecision]:
+    if not expected_decisions:
+        raise ValueError("Select at least one visit.")
+    evidence = _build_study_evidence(project_root)
+    eligible = {
+        visit["visit_id"] for visit in evidence["visits"] if not visit["protocol_version_id"]
+    }
+    if not eligible.issuperset(expected_decisions):
+        raise ValueError("A selected visit is no longer eligible. Reopen Review visits.")
+    return record_visit_version_decisions(project_root, expected_decisions, version_id, reason)
+
+
+def _annotate_roster(
+    handoff: dict[str, Any], decisions: Mapping[str, VisitVersionDecision],
+) -> dict[str, Any]:
+    for visit in handoff["visits"]:
+        decision = decisions.get(visit["visit_id"])
+        if not visit["protocol_version_id"] and decision and (annotation := decision.annotation()):
+            visit["manual_version_assignment"] = annotation
+    handoff["roster_revision"] = _digest(handoff["visits"])
+    return handoff
+
+
+def build_study_handoff(project_root: Path) -> dict[str, Any]:
+    """Read the roster and its reproducible fingerprint without exporting a file."""
+    return _annotate_roster(
+        _build_study_evidence(project_root), read_visit_version_decisions(project_root),
+    )
 
 
 def export_study_handoff(project_root: Path, destination: Path) -> Path:
     """Write an atomic, portable cohort document when the operator requests it."""
-    from fpvs_studio.core.study_lifecycle import study_transaction
-
-    handoff = build_study_handoff(project_root)
+    handoff = _build_study_evidence(project_root)
     if not handoff["collection_complete"]:
         raise ValueError("Mark collection complete before exporting the whole study.")
     if not handoff["visits"]:
@@ -512,6 +578,7 @@ def export_study_handoff(project_root: Path, destination: Path) -> Path:
     with study_transaction(project_root) as db:
         if not db.execute("SELECT collection_complete FROM study").fetchone()[0]:
             raise ValueError("Collection reopened during export. Review the updated study.")
+        _annotate_roster(handoff, latest_visit_version_decisions(db))
         db.execute(
             "CREATE TABLE IF NOT EXISTS roster_exports("
             "sequence INTEGER PRIMARY KEY, revision TEXT NOT NULL)"

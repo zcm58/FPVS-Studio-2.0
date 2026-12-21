@@ -1573,6 +1573,28 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         color: {theme.text_primary};
         font-size: {FONT_SIZE_BODY}px;
     }}
+    QListWidget#visit_version_rows::item {{
+        border: 1px solid transparent;
+        border-radius: 4px;
+        padding: 2px 7px;
+    }}
+    QListWidget#visit_version_rows::item:hover {{
+        background-color: {theme.surface_alt};
+    }}
+    QListWidget#visit_version_rows::item:selected {{
+        background-color: {theme.info_bg};
+        border-color: {theme.info_border};
+        color: {theme.text_primary};
+    }}
+    QListWidget#visit_version_rows::item:focus {{
+        border-color: {theme.focus_ring};
+    }}
+    QTableWidget#version_assigned_visits::item {{
+        padding: 2px 8px;
+    }}
+    QTableWidget#version_assigned_visits QHeaderView::section {{
+        padding: 4px 8px;
+    }}
     QTabBar#trigger_code_tabs::tab:selected {{
         border-bottom-color: transparent;
     }}

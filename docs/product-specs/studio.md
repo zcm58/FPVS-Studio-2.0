@@ -113,7 +113,32 @@ Normal Open always opens the latest working setup. **Manage Projects** shows
 which projects have multiple saved versions and offers their history. There
 and under **File > Project > Experiment version history**, authors can open a saved
 version read-only, name it, restore it or create a separate study from it.
-Show the save time, changes and associated visits. History works offline.
+Show save dates in local time beneath each version name. The selected version
+shows the author's reason when available, broad areas that changed, and separate
+counts for recorded visits and manual assignments. Select the manual count to
+see its participants and visits within history. Use **Open read-only** to inspect
+saved settings.
+History works offline.
+
+Use **Review visits** to select a research visit with no recorded version.
+Choose a saved version by name and date, enter a reason, and select **Assign version**.
+To clear it, select **No version assigned**, enter a reason, and select **Clear assignment**.
+Studio keeps the decision history in the study database and identifies current
+decisions as **Manually assigned**. History shows visits awaiting an assignment
+and visits already assigned manually. It refreshes those counts when Review
+visits closes. A visit with a recorded version is ineligible.
+
+**Select unassigned** selects every visit awaiting a manual assignment.
+Use Shift for a range or Ctrl or Command to pick individual visits. The
+selection count shows how many already have assignments. One reason applies
+to the batch. If any target changed since review, Studio leaves the batch
+unchanged. Clearing a mixed selection applies to its assigned visits.
+
+Select **Archive** on an older saved version to hide it from the regular
+history and assignment list. **Show archived** reveals it for inspection
+or **Unarchive**. The newest saved version stays available. Archived versions
+retain their version numbers, snapshots,
+existing assignments, and associated research visits.
 
 Retain the settings and exact stimuli needed to restore a saved version,
 including an image later replaced under the same filename. Reuse unchanged

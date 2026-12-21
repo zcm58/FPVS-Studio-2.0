@@ -494,8 +494,8 @@ def test_manage_saved_versions_keeps_latest_open_and_routes_explicit_choices(
                            for left, right in zip(actions, actions[1:], strict=False))
             assert actions[-1].property("primaryActionRole") == "true"
             rows = dialog.findChild(QListWidget)
-            assert rows.item(0).text().startswith("Version 2 ")
-            assert rows.item(1).text().startswith("Version 1 ")
+            assert rows.item(0).text().splitlines()[0].startswith("Version 2")
+            assert rows.item(1).text().splitlines()[0].startswith("Version 1")
             rows.setCurrentRow(1)
             if action in ("restore", "cancel_restore", "review"):
                 buttons["Restore…"].click()

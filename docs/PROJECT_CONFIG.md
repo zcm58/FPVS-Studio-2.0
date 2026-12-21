@@ -265,6 +265,13 @@ appears in the roster with explicit issues. The file contains recording
 declarations and local marker attempts. EEG, participant answers and stimulus
 assets stay in the lab's source files.
 
+A visit missing an as-run protocol version may carry an optional
+`manual_version_assignment` with `version_id`, `version_label`, `reason`, and
+`assigned_at` (UTC). Only the latest active assignment is included. The
+annotation is part of the roster digest. The visit retains its captured
+`protocol_version_id`, setup, and issues. Toolbox displays the assignment
+during cohort review and continues to flag missing as-run evidence.
+
 After all participants finish, the operator marks **Data Collection Complete**
 in Studio and exports one study handoff. The Toolbox analyst opens
 that file once and selects the study's EEG folder once. Toolbox inventories the

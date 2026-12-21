@@ -1562,3 +1562,44 @@ the selected condition. No saved category, run path or marker policy changed.
   shorter work area at 150% Qt scaling. See [GUI workflow](../../GUI_WORKFLOW.md#specialized-paradigms).
 - GUI focused passed 214 checks and docs focused passed 13. Repository precommit
   passed 7,683 tests and 24 subtests with 43 environment skips. Counts overlap.
+
+### Review visits with no recorded version
+
+Studio adds **Review visits** to Experiment version history. Researchers can
+choose a saved version with a reason or clear an existing manual assignment
+with a reason. The project database retains the decisions, and the whole-study
+handoff carries the current assignment separately from the captured protocol.
+Toolbox **Cohort Review** shows the saved version, **Manually assigned** and the
+reason. Missing acquisition evidence still requires review.
+
+On December 21, a synthetic two-visit handoff verified the recorded and manual
+paths in the integration checkouts, including reopening the Toolbox project
+and importing a cleared assignment. The Studio dialog was checked at minimum
+and default sizes in both Windows themes. See the [execution plan](manual-visit-versions.md)
+for the remaining desktop and installer checks.
+
+### Archive saved versions and assign visits in bulk
+
+In Experiment version history, **Archive** hides an older version from the
+default list and new assignments. **Show archived** reveals it for inspection
+and **Unarchive**. The newest saved version stays available. Archiving retains
+snapshots, version numbers, and visit evidence.
+
+**Review visits** supports **Select unassigned**, Shift ranges, and individual
+selection. The count identifies existing assignments in the selection. Studio
+records the batch with one reason and one transaction. The feedback follows
+Studio's Reduce motion preference.
+
+December 21 source checks covered atomic rollback, reopening and clearing two
+manual annotations in the actual Toolbox importer, and both Studio dialogs at
+default and minimum sizes in Windows light and dark mode.
+
+### Inspect manual assignments by version
+
+Version details displays recorded and manually assigned visits separately.
+The manual count opens a read-only participant and visit roster within history.
+Back or Escape returns to the selected version. The roster includes assignments
+to archived versions and distinguishes repeat visits from the same participant.
+
+Windows source verification covered the saved counts after assignment and
+clearing and the roster at minimum and default dialog sizes.

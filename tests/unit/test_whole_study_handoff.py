@@ -1,5 +1,7 @@
 import csv
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
@@ -314,6 +316,181 @@ def test_older_session_is_readable_and_mismatched_local_evidence_blocks_export(t
     write_json_file(folder / f"{key}.acquisition-v1.json", evidence)
     with pytest.raises(ValueError, match="conflicts"):
         build_study_handoff(root)
+
+
+def test_manual_visit_version_is_a_reversible_annotation_with_audit_history(tmp_path):
+    from fpvs_studio.core.study_lifecycle import database_path
+    from fpvs_studio.core.study_versions import (
+        commit_setup_change,
+        list_versions,
+        name_version,
+        prepare_setup_change,
+    )
+    from fpvs_studio.core.study_visit_versions import read_visit_version_decisions
+    from fpvs_studio.runtime.study_handoff import decide_visit_version, reviewable_visit_versions
+
+    config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
+    scaffold = create_project_from_config(tmp_path, config)
+    root, project = scaffold.project_root, scaffold.project
+    draft = prepare_setup_change(root, project)
+    commit_setup_change(root, project, draft, "", lambda _root: {}, save_version=True)
+    version, = list_versions(root)
+    name_version(root, version.version_id, "Before the pilot")
+    folder = root / "logs" / "acquisition"
+    folder.mkdir()
+    evidence = config.completed_session.acquisition_evidence
+    key = evidence.execution_id
+    receipt = folder / f"{key}-completed.fpvsconfig"
+    write_project_config(receipt, config)
+    original_bytes = receipt.read_bytes()
+    set_collection_complete(root, True)
+    destination = tmp_path / "study.fpvsconfig"
+
+    def export():
+        return json.loads(export_study_handoff(root, destination).read_text(encoding="utf-8"))
+
+    original = export()
+    assert original["visits"][0]["protocol_version_id"] is None
+    candidate, = reviewable_visit_versions(root)
+    assert candidate.visit_id == key and candidate.decision is None
+    with pytest.raises(ValueError, match="Enter a reason"):
+        decide_visit_version(root, key, version.version_id, " ", expected_decision_id=None)
+    with pytest.raises(ValueError, match="saved version"):
+        decide_visit_version(root, key, str(uuid4()), "Lab log", expected_decision_id=None)
+    assigned = decide_visit_version(
+        root, key, version.version_id, "Lab log confirms this version.", expected_decision_id=None,
+    )
+    updated = export()
+    assert updated["roster_sequence"] == original["roster_sequence"] + 1
+    assert updated["roster_revision"] != original["roster_revision"]
+    assert updated["setups"] == original["setups"]
+    exported = updated["visits"][0]
+    assert exported.pop("manual_version_assignment") == {
+        "version_id": version.version_id, "version_label": "Version 1 — Before the pilot",
+        "reason": "Lab log confirms this version.", "assigned_at": assigned.changed_at,
+    }
+    assert exported == original["visits"][0]
+    assert reviewable_visit_versions(root)[0].decision == assigned
+    with pytest.raises(ValueError, match="assignment changed"):
+        decide_visit_version(root, key, None, "An earlier edit", expected_decision_id=None)
+    cleared = decide_visit_version(
+        root, key, None, "Paper log corrected.", expected_decision_id=assigned.decision_id,
+    )
+    assert read_visit_version_decisions(root)[key] == cleared
+    assert cleared.version_id is None and cleared.reason == "Paper log corrected."
+    after_clear = export()
+    assert after_clear["visits"] == original["visits"]
+    assert after_clear["roster_sequence"] == original["roster_sequence"] + 2
+
+    with closing(sqlite3.connect(database_path(root))) as db:
+        assert db.execute(
+            "SELECT reason FROM visit_version_decisions WHERE visit_id=? ORDER BY decision_id",
+            (key,),
+        ).fetchall() == [("Lab log confirms this version.",), ("Paper log corrected.",)]
+
+    reassigned = decide_visit_version(
+        root, key, version.version_id, "Found updated lab log.",
+        expected_decision_id=cleared.decision_id,
+    )
+    records = root / "logs" / ".participant-results"
+    records.mkdir()
+    (records / "record.json").write_text(json.dumps({
+        "schema_version": 1, "project_id": evidence.project_id,
+        "participant_number": evidence.participant_number, "session_id": evidence.session_id,
+        "participant_session_number": evidence.participant_session_number,
+        "execution_id": key, "protocol_version_id": version.version_id,
+    }), encoding="utf-8")
+    assert not reviewable_visit_versions(root)
+    recovered = export()["visits"][0]
+    assert recovered["protocol_version_id"] == version.version_id
+    assert "manual_version_assignment" not in recovered
+    with pytest.raises(ValueError, match="no longer eligible"):
+        decide_visit_version(
+            root, key, None, "Original recording identity restored.",
+            expected_decision_id=reassigned.decision_id,
+        )
+    assert receipt.read_bytes() == original_bytes
+
+
+def test_batch_version_assignments_and_archive_preserve_recorded_evidence(tmp_path):
+    from fpvs_studio.core.study_versions import (
+        commit_setup_change,
+        list_versions,
+        prepare_setup_change,
+        read_version_protocol,
+        set_version_archived,
+    )
+    from fpvs_studio.core.study_visit_versions import read_visit_version_decisions
+    from fpvs_studio.runtime.study_handoff import decide_visit_versions, reviewable_visit_versions
+
+    config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
+    scaffold = create_project_from_config(tmp_path, config)
+    root, project = scaffold.project_root, scaffold.project
+    draft = prepare_setup_change(root, project)
+    commit_setup_change(root, project, draft, "", lambda _: {}, save_version=True)
+    project.settings.protocol.base_hz += 1
+    draft = prepare_setup_change(root, project)
+    commit_setup_change(root, project, draft, "", lambda _: {}, save_version=True)
+    first, latest = list_versions(root)
+    versions_before = [first, latest]
+    protocol = read_version_protocol(root, first.version_id)
+    records = root / "logs" / ".participant-results"
+    records.mkdir()
+    by_execution = {"visit-a": None, "visit-b": None, "recorded": latest.version_id}
+    for index, (key, version_id) in enumerate(by_execution.items(), 10):
+        (records / f"{key}.json").write_text(json.dumps({
+            "schema_version": 1, "project_id": project.meta.project_id,
+            "execution_id": key, "participant_number": str(index), "session_id": key,
+            "participant_session_number": 1, "protocol_version_id": version_id,
+        }), encoding="utf-8")
+    candidates = {candidate.visit_id for candidate in reviewable_visit_versions(root)}
+    assert candidates == {"visit-a", "visit-b"}
+    original = build_study_handoff(root)
+    source_bytes = {p: p.read_bytes() for p in records.iterdir()}
+    with pytest.raises(ValueError, match="Save a newer version"):
+        set_version_archived(root, latest.version_id, archived=True)
+    set_version_archived(root, first.version_id, archived=True)
+    archived, still_current = list_versions(root)
+    assert archived.version_id == first.version_id and archived.archived
+    assert still_current == latest
+    assert read_version_protocol(root, first.version_id) == protocol
+    assert build_study_handoff(root) == original
+    selection = dict.fromkeys(sorted(candidates))
+    with pytest.raises(ValueError, match="Unarchive this version"):
+        decide_visit_versions(root, selection, first.version_id, "Pilot log")
+    with pytest.raises(ValueError, match="no longer eligible"):
+        decide_visit_versions(root, {**selection, "recorded": None}, latest.version_id, "Pilot log")
+    assert not read_visit_version_decisions(root)
+    set_version_archived(root, first.version_id, archived=False)
+    assert list_versions(root) == versions_before
+
+    assignments = decide_visit_versions(root, selection, first.version_id, "Pilot log")
+    assert set(assignments) == candidates
+    assert {d.version_label for d in assignments.values()} == {"Version 1"}
+    assert {d.reason for d in assignments.values()} == {"Pilot log"}
+    assert len({d.changed_at for d in assignments.values()}) == 1
+    assigned = build_study_handoff(root)
+    for visit in assigned["visits"]:
+        if visit["visit_id"] in candidates:
+            assert visit["protocol_version_id"] is None
+            assert visit["manual_version_assignment"] == assignments[visit["visit_id"]].annotation()
+        else:
+            assert "manual_version_assignment" not in visit
+
+    set_version_archived(root, first.version_id, archived=True)
+    assert build_study_handoff(root) == assigned
+    with pytest.raises(ValueError, match="assignment changed"):
+        decide_visit_versions(
+            root, {"visit-a": assignments["visit-a"].decision_id, "visit-b": None},
+            latest.version_id, "Stale review",
+        )
+    assert read_visit_version_decisions(root) == assignments
+    cleared = decide_visit_versions(
+        root, {key: value.decision_id for key, value in assignments.items()}, None, "Updated log",
+    )
+    assert all(not decision.version_id for decision in cleared.values())
+    assert build_study_handoff(root) == original
+    assert {p: p.read_bytes() for p in records.iterdir()} == source_bytes
 
 
 def test_website_destination_requires_verified_as_run_and_current_scope(tmp_path):
