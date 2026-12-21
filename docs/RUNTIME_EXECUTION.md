@@ -1205,6 +1205,17 @@ with empty answer, latency and correctness. Unpresented trials have no row.
 `RunExecutionSummary.detection` stores the relative file, counts and fraction
 correct among answered trials, or null accuracy when none were answered.
 
+The optional per-image EEG map adds a sibling `<mode>_<unique id>_marker_plan.csv`
+before playback in both full and compact runs. The summary references the
+file under `detection.marker_plan_file`. Rows carry the planned code and role,
+stimulus-relative frame, trial and image position, and image name. Position 1
+identifies the trial start even when its pulse also marks the condition,
+target or matched neutral. A separate pre-stream condition pulse has blank
+trial and image fields. The plan covers every scheduled trial, including any
+unplayed suffix. Match it to the run's marker attempt log by participant,
+visit, session, run, and frame to identify which pulses Studio attempted.
+For EEG sample timing, use the markers received by the recorder.
+
 Reaction time measures prompt flip callback to software input detection.
 Device latency and refresh can influence it. The stimulus cadence excludes
 inter-trial pauses. No periodic oddball frequency is inferred across questions.

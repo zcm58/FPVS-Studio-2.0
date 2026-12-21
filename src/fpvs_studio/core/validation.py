@@ -51,6 +51,7 @@ from fpvs_studio.core.template_library import default_template
 from fpvs_studio.core.trigger_codes import (
     RESERVED_TRIGGER_CODES,
     event_marker_assignment_error,
+    has_detection_markers,
     reserved_assignments,
     reserved_code_message,
     start_code_conflicts,
@@ -900,11 +901,16 @@ def validate_project(
         if code not in RESERVED_TRIGGER_CODES:
             issues.append(ValidationIssue(location="conditions.trigger_code", message=message))
     triggers = project.settings.triggers
-    if triggers.marker_mode != "standard" or triggers.fixation_lead_in_code is not None:
+    if (triggers.marker_mode != "standard" or triggers.fixation_lead_in_code is not None
+            or has_detection_markers(project)):
         error = event_marker_assignment_error(project)
         if error and all(issue.message != error for issue in issues):
-            location = ("settings.triggers.fixation_lead_in_code"
-                        if triggers.marker_mode == "standard" else "settings.triggers.marker_mode")
+            if triggers.marker_mode != "standard":
+                location = "settings.triggers.marker_mode"
+            elif triggers.fixation_lead_in_code is not None:
+                location = "settings.triggers.fixation_lead_in_code"
+            else:
+                location = "conditions.special_condition.event_markers"
             issues.append(ValidationIssue(location=location, message=error))
     stimulus_sets = {item.set_id: item for item in project.stimulus_sets}
     task_modules = {item.task_id: item for item in project.task_modules}

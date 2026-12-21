@@ -2969,6 +2969,15 @@ the project on experimental (schema 1.18.0). The simplified Toolbox config
 cannot represent this task. Studio skips that
 handoff for the whole project, including any ordinary conditions in it.
 
+Choose **EEG markers…** in the Detection editor to send a marker for every
+image in that condition. Studio suggests unused codes for trial start, base
+images, and the matched neutral image. The matched neutral image occupies the
+target position in trials without a target. Target images use the project's
+shared oddball code. When the target position is image 1, that image's target
+or matched-neutral code also marks the trial start. Apply the marker map,
+apply the condition, then save Setup. An unchecked map uses the condition start
+and targets.
+
 On Windows, connect the controller before launch. In **Explicit
 detection**, open **Gamepad setup…** and select the device. Press and release
 the button for Yes, then a different button for No. Each indicator fills
@@ -2990,12 +2999,15 @@ participant answers. Moving the pointer over a clickable answer outlines it.
 It clears on exit and resets for each question. The outline gives no accuracy
 feedback. Use a fresh press on an enabled method. Escape interrupts
 the run. A disconnected controller stops collection. Completed answers remain
-in the project under `logs/explicit_detection/`. Each run writes one CSV,
-including in Experiment Test Mode. See [trial results](RUNTIME_EXECUTION.md#explicit-detection)
+in the project under `logs/explicit_detection/`. Each run writes a response CSV,
+including in Experiment Test Mode. Every-image marking adds a planned code
+CSV beside it. See [trial results](RUNTIME_EXECUTION.md#explicit-detection)
 for scoring and timing.
 
 For a visible smoke check in both themes, open Setup at 1120×820. Check the editor
-at 720×520 and 810×610. Try seven oddball trials out of 31. Shuffle, check the
+at 720×520 and 810×610. Open **EEG markers…** at 420×300 and 460×340.
+Try an occupied code, apply an unused map, and reopen to check the values.
+Try seven oddball trials out of 31. Shuffle, check the
 seven filled numbers and confirm the order persists after saving and reopening.
 Change the oddball position twice quickly. Check the final slot, reshuffle,
 then switch pages while the comparison is visible. Repeat with Reduce motion

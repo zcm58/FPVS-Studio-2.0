@@ -11,6 +11,7 @@ from fpvs_studio.core.models import (
     StimulusPresentationOverride,
 )
 from fpvs_studio.core.serialization import load_project_file
+from fpvs_studio.core.special_conditions import DetectionMarkerCodes, ExplicitDetection
 from fpvs_studio.gui.document import DocumentError, ProjectDocument
 
 pytestmark = pytest.mark.qt
@@ -70,6 +71,31 @@ def test_event_markers_reactivating_image_condition_updates_a_taken_dormant_code
     reactivated = document.get_condition(added_id)
     assert reactivated is not None
     assert reactivated.base_trigger_code == 31
+
+
+def test_detection_marker_map_survives_save_and_gets_new_codes_on_duplicate(
+    tmp_path, sample_project,
+):
+    doc = _document_for_project(tmp_path, sample_project)
+    codes = DetectionMarkerCodes(
+        trial_start_code=2, base_image_code=101, matched_neutral_code=102,
+    )
+    detection_id = doc.create_condition(special=ExplicitDetection(event_markers=codes))
+    duplicate_id = doc.duplicate_condition(detection_id)
+    detection = doc.get_condition(detection_id)
+    duplicate = doc.get_condition(duplicate_id)
+    assert detection.trigger_code != 2
+    assert detection.special_condition.event_markers == codes
+    copy_codes = duplicate.special_condition.event_markers.codes
+    assert len({*codes.codes, *copy_codes, detection.trigger_code, duplicate.trigger_code}) == 8
+
+    with pytest.raises(DocumentError, match="matched neutral.*base|is shared"):
+        doc.set_event_markers("every_image", 55, {"faces": (1, 102)})
+    doc.save()
+    reopened = load_project_file(doc.project_file_path)
+    saved = {cond.condition_id: cond.special_condition for cond in reopened.conditions}
+    assert saved[detection_id].event_markers == codes
+    assert saved[duplicate_id].event_markers.codes == copy_codes
 
 
 def test_manual_removed_electrodes_update_saves_participant_map(

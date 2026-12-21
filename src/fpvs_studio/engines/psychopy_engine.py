@@ -655,7 +655,8 @@ class PsychoPyEngine(PresentationEngine):
                 event for event in run_spec.trigger_events
                 if event.frame_index == -1 and event.label == "condition_start"
             ), None)
-            lead_in = run_spec.fixation_lead_in_marker
+            detection_lead_in = run_spec.detection_lead_in_marker
+            lead_in = run_spec.fixation_lead_in_marker or detection_lead_in
             lead_in_callback = (
                 partial(
                     emit_trigger, trigger_backend=trigger_backend, active_run_clock=None,
@@ -725,11 +726,12 @@ class PsychoPyEngine(PresentationEngine):
                         and default_fixation_stim is not None
                     ):
                         default_fixation_stim.draw()
-                        if (
-                            lead_in_callback is not None
-                            and warmup_frame_index == blank_warmup_frames
-                        ):
-                            call_on_flip(lead_in_callback)
+                    if (
+                        lead_in_callback is not None
+                        and warmup_frame_index == blank_warmup_frames
+                        and (detection_lead_in is not None or default_fixation_stim is not None)
+                    ):
+                        call_on_flip(lead_in_callback)
                     flip_time = flip()
                     pre_stream_qc_frames += 1
                     current_time_s = (

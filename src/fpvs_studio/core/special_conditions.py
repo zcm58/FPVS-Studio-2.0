@@ -7,7 +7,62 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictBool,
+    StrictInt,
+    model_serializer,
+    model_validator,
+)
+
+from fpvs_studio.core.trigger_codes import (
+    DETECTION_BASE_ONSET,
+    DETECTION_CONDITION_LEAD_IN,
+    DETECTION_NEUTRAL_ONSET,
+    DETECTION_TRIAL_START,
+    is_reserved_assignment,
+    reserved_code_message,
+)
+
+
+class DetectionMarkerCodes(BaseModel):
+    """Optional marker assignments specific to one Explicit Detection condition."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    schema_version: Literal[1] = 1
+    trial_start_code: StrictInt = Field(ge=1, le=255)
+    base_image_code: StrictInt = Field(ge=1, le=255)
+    matched_neutral_code: StrictInt = Field(ge=1, le=255)
+
+    @property
+    def codes(self) -> tuple[int, int, int]:
+        return self.trial_start_code, self.base_image_code, self.matched_neutral_code
+
+    @model_validator(mode="after")
+    def distinct_codes(self) -> DetectionMarkerCodes:
+        for code in self.codes:
+            if is_reserved_assignment(code):
+                raise ValueError(reserved_code_message(code))
+        if len(set(self.codes)) != len(self.codes):
+            raise ValueError("Use distinct codes for trial start, base image and matched neutral.")
+        return self
+
+
+def suggest_detection_marker_codes(occupied: set[int]) -> DetectionMarkerCodes | None:
+    available = (
+        code for code in (*range(101, 256), *range(1, 101))
+        if code not in occupied and not is_reserved_assignment(code)
+    )
+    start, base, neutral = (next(available, None) for _ in range(3))
+    if start is None or base is None or neutral is None:
+        return None
+    return DetectionMarkerCodes(
+        trial_start_code=start, base_image_code=base, matched_neutral_code=neutral,
+    )
 
 
 class ExplicitDetection(BaseModel):
@@ -30,6 +85,14 @@ class ExplicitDetection(BaseModel):
     keyboard: StrictBool = True
     mouse: StrictBool = True
     gamepad: StrictBool = False
+    event_markers: DetectionMarkerCodes | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize_optional_markers(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.event_markers is None:
+            payload.pop("event_markers", None)
+        return payload
 
     @model_validator(mode="before")
     @classmethod
@@ -99,6 +162,40 @@ class ExplicitDetection(BaseModel):
 
     def is_oddball(self, position: int, *, target_present: bool) -> bool:
         return target_present and position == self.oddball_position
+
+
+def detection_marker_schedule(
+    recipe: ExplicitDetection, *,
+    condition_code: int,
+    oddball_code: int,
+    frames_per_image: int,
+    lead_in_frames: int,
+    order: tuple[bool, ...] | None = None,
+) -> Iterator[tuple[int, int, str]]:
+    """Assign one pulse per image and preserve a distinct condition-start code."""
+    markers = recipe.event_markers
+    assert markers is not None
+    # At slot 1 the target or control byte also anchors the trial. Put the
+    # condition byte on the authored lead-in, or its existing neutral flip.
+    starts_at_comparison_slot = recipe.oddball_position == 1
+    if starts_at_comparison_slot:
+        if lead_in_frames:
+            yield -lead_in_frames, condition_code, DETECTION_CONDITION_LEAD_IN
+        else:
+            yield -1, condition_code, "condition_start"
+    for trial, present in enumerate(recipe.trial_order() if order is None else order):
+        for slot in range(1, recipe.images_per_trial + 1):
+            frame = (trial * recipe.images_per_trial + slot - 1) * frames_per_image
+            if slot == recipe.oddball_position:
+                code, label = ((oddball_code, "oddball_onset") if present
+                               else (markers.matched_neutral_code, DETECTION_NEUTRAL_ONSET))
+            elif frame == 0:
+                code, label = condition_code, "condition_start"
+            elif slot == 1:
+                code, label = markers.trial_start_code, DETECTION_TRIAL_START
+            else:
+                code, label = markers.base_image_code, DETECTION_BASE_ONSET
+            yield frame, code, label
 
 
 def fit_manual_targets(

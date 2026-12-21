@@ -56,6 +56,7 @@ from fpvs_studio.core.randomization import effective_randomization_modes
 from fpvs_studio.core.task_models import TaskPhase
 from fpvs_studio.core.trigger_codes import (
     RESERVED_TRIGGER_CODES,
+    assigned_event_marker_codes,
     start_code_conflicts,
     supports_every_image_markers,
 )
@@ -1606,9 +1607,15 @@ class ConditionSetupStep(QWidget):
         current = None if create else self._current_condition()
         if not create and (current is None or current.special_condition is None):
             return
+        project = self._document.project
         dialog = ExplicitDetectionDialog(
             self, current.special_condition if current else None,
-            project_image_mode=effective_randomization_modes(self._document.project).stimulus,
+            project_image_mode=effective_randomization_modes(project).stimulus,
+            occupied_marker_codes=assigned_event_marker_codes(
+                project, omit_detection_for=current.condition_id if current else None,
+            ),
+            condition_code=current.trigger_code if current else None,
+            target_code=project.settings.triggers.oddball_trigger_code,
         )
         try:
             if not dialog.exec() or dialog.design is None:

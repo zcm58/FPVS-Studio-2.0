@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import os
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from uuid import uuid4
 
@@ -14,6 +14,7 @@ from fpvs_studio.core.paths import resolve_project_relative_path
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.engines.base import DetectionAnswer, DetectionHooks
 from fpvs_studio.runtime.gamepad import ButtonPress, ControllerError, button_name, open_gamepad
+from fpvs_studio.runtime.reporting_csv import write_csv
 
 
 def _cell(text: str) -> str:
@@ -77,6 +78,16 @@ class DetectionRecorder:
         self.relative = f"logs/explicit_detection/{mode}_{uuid4().hex}.csv"
         self.path = resolve_project_relative_path(root, self.relative)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.marker_plan_relative: str | None = None
+        if recipe.event_markers is not None:
+            self.marker_plan_relative = self.relative.removesuffix(".csv") + "_marker_plan.csv"
+            write_csv(
+                resolve_project_relative_path(root, self.marker_plan_relative),
+                ("participant", "visit", "session", "run", "condition", "mode",
+                 "trial", "image_position", "stimulus_frame", "marker_code", "marker_role",
+                 "stimulus_role", "image"),
+                self._marker_plan_rows(),
+            )
         # Fail before the first stimulus if the output location is unavailable.
         with self.path.open("x", newline="", encoding="utf-8-sig") as stream:
             csv.writer(stream).writerow((
@@ -85,6 +96,23 @@ class DetectionRecorder:
                 "oddball_position", "answer", "source", "control", "rt_ms", "correct",
                 "outcome", *(f"image_{i + 1}" for i in range(recipe.images_per_trial)),
             ))
+
+    def _marker_plan_rows(self) -> Iterator[tuple[object, ...]]:
+        for event in self.spec.trigger_events:
+            frame = event.frame_index
+            if frame < 0:
+                trial_number = position = role = image = None
+            else:
+                index = frame // self.spec.display.frames_per_stimulus
+                trial, slot = divmod(index, self.recipe.images_per_trial)
+                trial_number, position = trial + 1, slot + 1
+                stimulus = self.spec.stimulus_sequence[index]
+                role = stimulus.role
+                image = _cell(Path(stimulus.image_path or stimulus.stimulus_id).name)
+            yield (
+                *self.identifiers, trial_number, position, frame, event.code,
+                event.label, role, image,
+            )
 
     def _before_prompt(self) -> None:
         self._drain()
@@ -126,7 +154,8 @@ class DetectionRecorder:
         answered = counts.total() - counts["omission"]
         correct = counts["hit"] + counts["correct_rejection"]
         return DetectionSummary(
-            results_file=self.relative, hits=counts["hit"], misses=counts["miss"],
+            results_file=self.relative, marker_plan_file=self.marker_plan_relative,
+            hits=counts["hit"], misses=counts["miss"],
             correct_rejections=counts["correct_rejection"], false_alarms=counts["false_alarm"],
             omissions=counts["omission"], accuracy=correct / answered if answered else None,
         )

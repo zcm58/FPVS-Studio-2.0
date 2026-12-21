@@ -16,6 +16,11 @@ LOCKED_ODDBALL_TRIGGER_CODE = 55
 EARLY_STOP_CODE = 58
 LINKED_RESTART_CODE = 59
 FIXATION_LEAD_IN = "fixation_lead_in"
+DETECTION_CONDITION_LEAD_IN = "detection_condition_start"
+DETECTION_TRIAL_START = "detection_trial_start"
+DETECTION_BASE_ONSET = "detection_base_onset"
+DETECTION_NEUTRAL_ONSET = "detection_neutral_onset"
+DETECTION_IMAGE_MARKERS = (DETECTION_TRIAL_START, DETECTION_BASE_ONSET, DETECTION_NEUTRAL_ONSET)
 SESSION_MARKERS: dict[int, Literal["early_stop", "linked_restart"]] = {
     EARLY_STOP_CODE: "early_stop", LINKED_RESTART_CODE: "linked_restart",
 }
@@ -141,7 +146,9 @@ def supports_every_image_markers(project: ProjectFile, condition: Condition) -> 
     } == references
 
 
-def _event_marker_owners(project: ProjectFile) -> dict[int, dict[str, str]]:
+def _event_marker_owners(
+    project: ProjectFile, *, omit_detection_for: str | None = None,
+) -> dict[int, dict[str, str]]:
     owners = {
         code: {key: f"the start of “{name}”" for key, name in starts.items()}
         for code, starts in _start_code_owners(project).items()
@@ -159,6 +166,17 @@ def _event_marker_owners(project: ProjectFile) -> dict[int, dict[str, str]]:
                 and supports_every_image_markers(project, condition)):
             claim(condition.base_trigger_code, f"base:{condition.condition_id}",
                   f"base images in “{condition.name}”")
+        recipe = condition.special_condition
+        markers = (
+            recipe.event_markers
+            if recipe and condition.condition_id != omit_detection_for else None
+        )
+        if markers is not None:
+            for role, code, label in zip(
+                DETECTION_IMAGE_MARKERS, markers.codes,
+                ("trial start", "base image", "matched neutral image"), strict=True,
+            ):
+                claim(code, f"{role}:{condition.condition_id}", f'{label} in “{condition.name}”')
         if blink := condition.attentional_blink:
             claim(blink.t2_trigger_code, "t2", "T2 onset")
             claim(getattr(blink, "distractor_trigger_code", None), "distractor", "distractor onset")
@@ -169,14 +187,17 @@ def _event_marker_owners(project: ProjectFile) -> dict[int, dict[str, str]]:
     return owners
 
 
-def assigned_event_marker_codes(project: ProjectFile) -> set[int]:
-    """Return bytes unavailable when suggesting an ordinary marker assignment."""
+def assigned_event_marker_codes(
+    project: ProjectFile, *, omit_detection_for: str | None = None,
+) -> set[int]:
+    """Return bytes unavailable for a new or edited role in this project."""
     unbound_catch_codes = {
         modifier.masking.catch_trial.trigger_code
         for modifier in project.condition_modifiers
         if modifier.masking is not None and modifier.masking.catch_trial is not None
     }
-    return set(RESERVED_TRIGGER_CODES) | _event_marker_owners(project).keys() | unbound_catch_codes
+    owners = _event_marker_owners(project, omit_detection_for=omit_detection_for)
+    return set(RESERVED_TRIGGER_CODES) | owners.keys() | unbound_catch_codes
 
 
 def event_marker_assignment_error(
@@ -231,6 +252,14 @@ def event_marker_assignment_error(
     return ""
 
 
+def has_detection_markers(project: ProjectFile) -> bool:
+    return any(
+        condition.special_condition is not None
+        and condition.special_condition.event_markers is not None
+        for condition in project.conditions
+    )
+
+
 def require_available_codes(project: ProjectFile, previous: ProjectFile | None = None) -> None:
     conflicts = reserved_assignments(project)
     if conflicts and previous is not None:
@@ -244,8 +273,9 @@ def require_available_codes(project: ProjectFile, previous: ProjectFile | None =
         raise ValueError(f"{RESERVED_CODE_MESSAGE} Change these assignments: {fields}.")
     if shared := start_code_conflicts(project, previous):
         raise ValueError(next(iter(shared.values())))
-    if (project.settings.triggers.marker_mode != "standard"
-            or project.settings.triggers.fixation_lead_in_code is not None or previous is not None):
+    if (previous is not None or project.settings.triggers.marker_mode != "standard"
+            or project.settings.triggers.fixation_lead_in_code is not None
+            or has_detection_markers(project)):
         if error := event_marker_assignment_error(project, previous=previous):
             raise ValueError(error)
 
@@ -255,6 +285,9 @@ def validate_trigger_frame_index(frame_index: int, label: str) -> None:
     if label == FIXATION_LEAD_IN:
         if frame_index >= 0:
             raise ValueError("A fixation lead-in marker must precede stimulus frame zero.")
+    elif label == DETECTION_CONDITION_LEAD_IN:
+        if frame_index >= 0:
+            raise ValueError("The Detection condition lead-in must precede stimulus frame zero.")
     elif frame_index < 0 and (frame_index != -1 or label != "condition_start"):
         raise ValueError("Only condition_start may use pre-stream marker frame -1.")
 

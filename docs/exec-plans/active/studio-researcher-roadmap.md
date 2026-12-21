@@ -341,6 +341,28 @@ matched `9aa575c`. Mock frame intervals, cadence and markers also matched.
 Repeated mock playback medians overlapped (25.95 ms baseline, 26.05 ms local).
 These measurements do not establish fullscreen, controller or EEG timing.
 
+### Explicit Detection stimulus markers for 4.0
+
+- [x] Add a marker editor to each Detection condition and preserve old recipes.
+- [x] Mark every displayed image, including each trial start and the matched
+  neutral image at the target position. Validate the shared target code and
+  distinct condition assignments before a recording.
+- [x] Preserve the planned trial and image meaning alongside the sender
+  receipt in full and compact sessions, including interrupted runs.
+- [x] Verify compiled and simulated flip timing, mixed studies, save and
+  reopen, and both dialog sizes.
+- [ ] Qualify the intended code map, EEG receipt and display onset on the
+  installed lab build.
+
+**December 21 source verification** · A 6 Hz synthetic 40-trial run with a
+fake TriggerBox matched all 360 sender attempts to the marker plan. The
+compact mixed visit with image 1 as the comparison position matched 361
+attempts, including the separate condition start. A stopped compact visit
+retained 32 attempts, three completed response rows and the full 360-row
+plan. Eight ordinary and legacy Detection plan fingerprints matched the
+baseline byte for byte at 60 and 120 Hz. Windows Qt passed 11 focused cases
+at both normal and 125% scaling in light and dark themes.
+
 ### Pilot acceptance
 
 - [ ] Author one condition with 40 trials of nine images. Positions 1–4 and

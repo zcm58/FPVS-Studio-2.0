@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from fpvs_studio.core.compiler import compile_run_spec, compile_session_plan
+from fpvs_studio.core.compiler import CompileError, compile_run_spec, compile_session_plan
 from fpvs_studio.core.condition_timing import (
     propose_condition_timing,
     resolve_condition_stream_timing,
@@ -11,8 +11,16 @@ from fpvs_studio.core.condition_timing import (
 from fpvs_studio.core.models import ProjectFile, RandomizationModes, RandomizationSeeds
 from fpvs_studio.core.project_config import ProjectConfigError, export_project_config
 from fpvs_studio.core.randomization import participant_randomization_seeds
-from fpvs_studio.core.special_conditions import ExplicitDetection, detection_trials
+from fpvs_studio.core.special_conditions import (
+    DetectionMarkerCodes,
+    ExplicitDetection,
+    detection_trials,
+)
 from fpvs_studio.core.validation import condition_stimulus_repeat_guidance
+from fpvs_studio.runtime.recording import (
+    RecordingConfigurationError,
+    validate_recording_trigger_schedule,
+)
 
 
 def _trials(design, trial_seed=1, image_seed=2):
@@ -35,6 +43,96 @@ def test_default_exact_roles_and_question_after_each_trial():
         assert trial.question == "Did you see fear?"
         for i, image in enumerate(trial.images, 1):
             assert image.startswith("fear") == (i == trial.oddball_position)
+
+
+@pytest.mark.parametrize(
+    "position,target_trials,lead_frames", [(5, 20, 120), (9, 20, 120), (1, 0, 120),
+                                          (1, 40, 120), (1, 20, 0)],
+)
+def test_detection_marker_map_covers_every_image_and_matches_neutral(
+    sample_project, sample_project_root, position, target_trials, lead_frames,
+):
+    condition = sample_project.conditions[0]
+    sample_project.settings.session.session_seed = 19
+    condition.presentation.pre_stream_fixation_seconds = lead_frames / 60
+    recipe = ExplicitDetection(
+        oddball_position=position, target_trials=target_trials, trial_seed=91,
+    )
+    condition.special_condition = recipe
+    args = dict(project_root=sample_project_root, refresh_hz=60, random_seed=19, run_id="paired")
+    baseline = compile_run_spec(sample_project, **args)
+    assert "event_markers" not in recipe.model_dump()
+    triggers = sample_project.settings.triggers
+    triggers.oddball_trigger_code = 100
+    triggers.allow_nonstandard_oddball_trigger_code = True
+    condition.special_condition = recipe.model_copy(update={
+        "event_markers": DetectionMarkerCodes(
+            trial_start_code=101, base_image_code=102, matched_neutral_code=103,
+        ),
+    })
+    saved = ProjectFile.model_validate_json(sample_project.model_dump_json())
+    run = compile_run_spec(saved, **args)
+    assert type(run).model_validate_json(run.model_dump_json()) == run
+    assert run.stimulus_sequence == baseline.stimulus_sequence
+    assert run.display == baseline.display
+    assert run.fixation == baseline.fixation
+    assert run.pre_stream_fixation_frames == baseline.pre_stream_fixation_frames
+
+    images = [marker for marker in run.trigger_events if marker.frame_index >= 0]
+    assert [e.frame_index for e in images] == [e.on_start_frame for e in run.stimulus_sequence]
+    assert len(images) == len(run.stimulus_sequence) == 360
+    slot = images[position - 1::9]
+    assert [m.code for m in slot] == [100 if present else 103 for present in recipe.trial_order()]
+    if position == 1:
+        assert run.trigger_events[0].frame_index == -max(1, lead_frames)
+        assert run.trigger_events[0].code == condition.trigger_code
+        assert all(m.code in (100, 103) for m in images[::9])
+    else:
+        assert images[0].code == condition.trigger_code
+        assert all(m.code == 101 for m in images[9::9])
+        assert images[1].code == 102
+
+    options = dict(
+        recording_backend="brainproducts_triggerbox", brainproducts_amplifier="actichamp",
+        brainproducts_sampling_rate_hz=500, brainproducts_pulse_width_ms=10,
+    )
+    if position == 1 and lead_frames == 0:
+        with pytest.raises(RecordingConfigurationError, match="frames -1 and 0"):
+            validate_recording_trigger_schedule(run, options)
+    else:
+        validate_recording_trigger_schedule(run, options)
+    malformed = run.model_dump()
+    malformed["trigger_events"].pop()
+    with pytest.raises(ValueError, match="markers disagree"):
+        type(run).model_validate(malformed)
+
+
+def test_detection_markers_share_target_code_and_reserve_local_roles(multi_condition_project):
+    project = multi_condition_project
+    project.settings.triggers.marker_mode = "every_image"
+    project.settings.triggers.oddball_trigger_code = 100
+    project.settings.triggers.allow_nonstandard_oddball_trigger_code = True
+    for index, condition in enumerate(project.conditions, 31):
+        condition.base_trigger_code = index
+    detection, ordinary, *_ = project.conditions
+    args = dict(refresh_hz=60, run_id="ordinary", random_seed=31)
+    baseline = compile_run_spec(project, condition_id=ordinary.condition_id, **args)
+
+    codes = DetectionMarkerCodes(
+        trial_start_code=101, base_image_code=102, matched_neutral_code=103,
+    )
+    detection.special_condition = ExplicitDetection(event_markers=codes)
+    regular = compile_run_spec(project, condition_id=ordinary.condition_id, **args)
+    assert regular.model_dump_json() == baseline.model_dump_json()
+
+    for conflict in (ordinary.trigger_code, ordinary.base_trigger_code, 100):
+        detection.special_condition = ExplicitDetection(event_markers=codes.model_copy(
+            update={"matched_neutral_code": conflict},
+        ))
+        with pytest.raises(CompileError, match="shared by"):
+            compile_session_plan(project, refresh_hz=60)
+    with pytest.raises(ValueError, match="reserves 55"):
+        DetectionMarkerCodes(trial_start_code=55, base_image_code=102, matched_neutral_code=103)
 
 
 def test_independent_randomization_and_unshuffled_order():

@@ -1,7 +1,7 @@
 """Verify the Specialized Paradigms menu and Explicit detection editor in Setup."""
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QWidget
 from tests.gui.helpers import assert_visible_children_within_parent
@@ -9,6 +9,7 @@ from tests.gui.helpers import assert_visible_children_within_parent
 from fpvs_studio.core.special_conditions import ExplicitDetection, detection_trials
 from fpvs_studio.gui.condition_timing_table import ConditionTimingTable
 from fpvs_studio.gui.design_system import contrast_ratio, resolve_studio_theme
+from fpvs_studio.gui.detection_markers_dialog import DetectionMarkersDialog
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.review_flow_model import build_flow
 from fpvs_studio.gui.setup_wizard_page import SetupWizardPage
@@ -79,6 +80,74 @@ def test_editor_bounds_and_recovery(qtbot, color, size):
     dialog.question.setText("Did you see the target?")
     assert dialog.design.gamepad and dialog.apply.isEnabled()
     assert_visible_children_within_parent(dialog)
+
+
+@pytest.mark.parametrize("size", [(420, 300), (460, 340)])
+@pytest.mark.parametrize("color", ["#f3f6f8", "#202124"])
+def test_detection_marker_editor_layout_and_collision(qtbot, color, size):
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    palette = QPalette(parent.palette())
+    palette.setColor(QPalette.ColorRole.Window, QColor(color))
+    parent.setPalette(palette)
+    dialog = DetectionMarkersDialog(
+        parent, None, occupied_codes={100, 101},
+        condition_code=3, target_code=100, target_position=5,
+    )
+    qtbot.addWidget(dialog)
+    dialog.resize(*size)
+    dialog.show()
+    assert dialog.codes is None and not dialog.fields["trial_start_code"].isEnabled()
+    qtbot.mouseClick(dialog.every_image, Qt.MouseButton.LeftButton)
+    assert dialog.codes.codes == (102, 103, 104)
+    assert "image 5" in dialog.hint.text()
+
+    start = dialog.fields["trial_start_code"]
+    start.setValue(101)
+    assert not dialog.apply_button.isEnabled()
+    assert "already assigned" in dialog.error.text()
+    QApplication.processEvents()
+    captions = [
+        item for item in dialog.findChildren(QLabel) if item.buddy() in dialog.fields.values()
+    ]
+    assert len(captions) == 3
+    for label in (*captions, dialog.error):
+        assert contrast_ratio(label.palette().windowText().color().name(), color) >= 4.5
+    assert (dialog.width(), dialog.height()) == size
+    assert_visible_children_within_parent(dialog)
+    start.setValue(99)
+    assert dialog.apply_button.isEnabled()
+    qtbot.mouseClick(dialog.apply_button, Qt.MouseButton.LeftButton)
+    assert dialog.codes.codes == (99, 103, 104)
+
+
+def test_detection_marker_draft_apply_cancel_and_reopen(qtbot):
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    dialog = ExplicitDetectionDialog(parent, condition_code=3)
+    qtbot.addWidget(dialog)
+    dialog.show()
+
+    def edit(accept: bool):
+        sub = dialog.findChild(DetectionMarkersDialog)
+        assert sub is not None
+        sub.every_image.setChecked(True)
+        if accept:
+            sub.apply_button.click()
+        else:
+            sub.reject()
+
+    QTimer.singleShot(0, lambda: edit(False))
+    dialog.event_markers.click()
+    assert dialog.design.event_markers is None
+    QApplication.processEvents()
+    QTimer.singleShot(0, lambda: edit(True))
+    dialog.event_markers.click()
+    assert dialog.design.event_markers.codes == (101, 102, 103)
+    assert dialog.marker_summary.text() == "Every image"
+    reopened = ExplicitDetectionDialog(parent, dialog.design, condition_code=3)
+    qtbot.addWidget(reopened)
+    assert reopened.design.event_markers == dialog.design.event_markers
 
 
 def test_design_fields_accept_only_typed_or_pasted_digits(qtbot):

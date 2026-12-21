@@ -18,24 +18,25 @@ def build_trigger_lookup(run_spec: RunSpec) -> dict[int, tuple[TriggerEvent, ...
         isinstance(timing, AttentionalBlinkStreamRunSpec)
         and timing.distractor_trigger_code is not None
     )
-    detection_starts_on_target = (
-        run_spec.detection is not None
-        and bool(run_spec.stimulus_sequence)
-        and run_spec.stimulus_sequence[0].role == "oddball"
+    recipe = run_spec.detection
+    detection_lead_in = run_spec.detection_lead_in_marker
+    detection_start_collision = recipe is not None and (
+        (recipe.event_markers is not None and recipe.oddball_position == 1)
+        or (bool(run_spec.stimulus_sequence) and run_spec.stimulus_sequence[0].role == "oddball")
     )
     lead_in = run_spec.fixation_lead_in_marker
     if lead_in is not None:
         run_spec.validate_fixation_lead_in_marker(lead_in)
     for trigger_event in run_spec.trigger_events:
         validate_event_trigger_code(trigger_event.code, label=trigger_event.label)
-        if trigger_event is lead_in:
-            continue  # The renderer schedules this on the first fixation flip.
+        if trigger_event is lead_in or trigger_event is detection_lead_in:
+            continue  # The renderer schedules this on the first lead-in flip.
         if not trigger_event.label.strip():
             raise ValueError("Trigger labels may not be blank.")
         if trigger_event.frame_index < 0 and (
             trigger_event.frame_index != -1
             or trigger_event.label != "condition_start"
-            or not (distractor_markers or detection_starts_on_target)
+            or not (distractor_markers or detection_start_collision)
         ):
             raise ValueError("Only a condition with a frame-zero event may start on frame -1.")
         if trigger_event.frame_index in trigger_lookup:
@@ -43,8 +44,8 @@ def build_trigger_lookup(run_spec: RunSpec) -> dict[int, tuple[TriggerEvent, ...
                 "A compiled display frame may contain at most one trigger marker."
             )
         trigger_lookup.setdefault(trigger_event.frame_index, []).append(trigger_event)
-    if detection_starts_on_target and -1 not in trigger_lookup:
-        raise ValueError("An initial oddball requires a separate pre-stream condition marker.")
+    if detection_start_collision and detection_lead_in is None and -1 not in trigger_lookup:
+        raise ValueError("An initial Detection target or control requires a separate start marker.")
     if distractor_markers and -1 not in trigger_lookup:
         raise ValueError("AB distractor markers require a separate pre-stream condition marker.")
     return {frame_index: tuple(events) for frame_index, events in trigger_lookup.items()}

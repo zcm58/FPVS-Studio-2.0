@@ -619,6 +619,7 @@ class DetectionSummary(FPVSBaseModel):
     """Trial outcomes. Accuracy excludes interrupted prompts."""
 
     results_file: str
+    marker_plan_file: str | None = None
     hits: int = Field(ge=0)
     misses: int = Field(ge=0)
     false_alarms: int = Field(ge=0)
@@ -626,10 +627,17 @@ class DetectionSummary(FPVSBaseModel):
     omissions: int = Field(ge=0)
     accuracy: float | None = Field(ge=0, le=1)
 
-    @field_validator("results_file")
+    @field_validator("results_file", "marker_plan_file")
     @classmethod
-    def validate_results_file(cls, value: str) -> str:
-        return validate_project_relative_path(value)
+    def validate_results_file(cls, value: str | None) -> str | None:
+        return validate_project_relative_path(value) if value is not None else None
+
+    @model_serializer(mode="wrap")
+    def serialize_marker_plan(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        payload: dict[str, Any] = handler(self)
+        if self.marker_plan_file is None:
+            payload.pop("marker_plan_file", None)
+        return payload
 
 
 class RunExecutionSummary(FPVSBaseModel):

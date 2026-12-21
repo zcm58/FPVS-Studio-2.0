@@ -46,9 +46,12 @@ from fpvs_studio.core.models import (
     validate_slug,
 )
 from fpvs_studio.core.scene_models import SceneStreamSpec
-from fpvs_studio.core.special_conditions import ExplicitDetection
+from fpvs_studio.core.special_conditions import ExplicitDetection, detection_marker_schedule
 from fpvs_studio.core.trigger_codes import (
+    DETECTION_CONDITION_LEAD_IN,
+    DETECTION_IMAGE_MARKERS,
     FIXATION_LEAD_IN,
+    LOCKED_ODDBALL_TRIGGER_CODE,
     MarkerMode,
     is_reserved_assignment,
     validate_trigger_frame_index,
@@ -521,6 +524,20 @@ class RunSpec(FPVSBaseModel):
             return self.trigger_events[0]
         return None
 
+    @property
+    def detection_lead_in_marker(self) -> TriggerEvent | None:
+        if not self.trigger_events or not self.pre_stream_fixation_frames:
+            return None
+        marker = self.trigger_events[0]
+        recipe = self.detection
+        if (marker.label == DETECTION_CONDITION_LEAD_IN
+                and recipe is not None and recipe.event_markers is not None
+                and recipe.oddball_position == 1
+                and marker.frame_index == -self.pre_stream_fixation_frames
+                and marker.code == self.condition.trigger_code):
+            return marker
+        return None
+
     def validate_fixation_lead_in_marker(self, marker: TriggerEvent) -> None:
         if (not self.has_fixation_lead_in or marker.frame_index != -self.pre_stream_fixation_frames
                 or len(self.trigger_events) < 2):
@@ -544,6 +561,11 @@ class RunSpec(FPVSBaseModel):
                     raise ValueError("Base-onset codes require Every image event markers.")
                 if marker.label == FIXATION_LEAD_IN:
                     raise ValueError("A fixation lead-in marker must precede the stimulus markers.")
+                if (self.detection is None and (
+                    marker.label == DETECTION_CONDITION_LEAD_IN
+                    or marker.label in DETECTION_IMAGE_MARKERS
+                )):
+                    raise ValueError("Detection marker roles require an Explicit Detection design.")
             return
 
         stimuli = self.stimulus_sequence
@@ -700,16 +722,44 @@ class RunSpec(FPVSBaseModel):
                     or event.role != ("oddball" if target else "base")
                     or event.on_start_frame != index * self.display.frames_per_stimulus):
                 raise ValueError("Detection image sequence disagrees with the saved trial order.")
-            if target:
+            if target and recipe.event_markers is None:
                 frames.append(event.on_start_frame)
         if not self.trigger_events:
             raise ValueError("Missing detection markers.")
+        if recipe.event_markers is not None:
+            self.validate_detection_image_markers(recipe, order)
+            return
         start, *markers = self.trigger_events
         if (start.label != "condition_start" or start.code != self.condition.trigger_code
                 or start.frame_index != (-1 if frames and frames[0] == 0 else 0)
                 or [marker.frame_index for marker in markers] != frames
                 or any(marker.label != "oddball_onset" for marker in markers)
                 or len({marker.code for marker in markers}) > 1):
+            raise ValueError("Detection markers disagree with the image schedule.")
+
+    def validate_detection_image_markers(
+        self, recipe: ExplicitDetection, order: tuple[bool, ...],
+    ) -> None:
+        assignments = recipe.event_markers
+        assert assignments is not None
+        start_code = self.condition.trigger_code
+        targets = {marker.code for marker in self.trigger_events if marker.label == "oddball_onset"}
+        if (start_code is None or is_reserved_assignment(start_code)
+                or start_code in assignments.codes or len(targets) != bool(recipe.target_trials)
+                or any(
+                    is_reserved_assignment(code, oddball=True) or code == start_code
+                    or code in assignments.codes for code in targets
+                )):
+            raise ValueError("Detection target and condition codes must use distinct roles.")
+        expected = detection_marker_schedule(
+            recipe, condition_code=start_code,
+            oddball_code=next(iter(targets), LOCKED_ODDBALL_TRIGGER_CODE),
+            frames_per_image=self.display.frames_per_stimulus,
+            lead_in_frames=self.pre_stream_fixation_frames, order=order,
+        )
+        if (len(self.trigger_events) != recipe.image_count + (recipe.oddball_position == 1)
+                or any((marker.frame_index, marker.code, marker.label) != planned
+                       for marker, planned in zip(self.trigger_events, expected, strict=True))):
             raise ValueError("Detection markers disagree with the image schedule.")
 
     @model_validator(mode="after")

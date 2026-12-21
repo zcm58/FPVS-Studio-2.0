@@ -4549,13 +4549,17 @@ def test_playback_cadence_only_measures_regular_planned_oddballs(
 
 
 @pytest.mark.parametrize("interrupt", [False, True])
+@pytest.mark.parametrize("detailed_markers", [False, True])
 def test_explicit_detection_native_trial_offsets_and_responses(
-    monkeypatch, sample_project, sample_project_root, interrupt,
+    monkeypatch, sample_project, sample_project_root, interrupt, detailed_markers,
 ):
-    from fpvs_studio.core.special_conditions import ExplicitDetection
+    from fpvs_studio.core.special_conditions import DetectionMarkerCodes, ExplicitDetection
     from fpvs_studio.runtime.preflight import preflight_run_spec
 
-    design = ExplicitDetection(mouse=False)
+    codes = DetectionMarkerCodes(
+        trial_start_code=101, base_image_code=102, matched_neutral_code=103,
+    ) if detailed_markers else None
+    design = ExplicitDetection(mouse=False, event_markers=codes)
     sample_project.conditions[0].special_condition = design
     run = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
     captures = {}
@@ -4601,8 +4605,24 @@ def test_explicit_detection_native_trial_offsets_and_responses(
     assert summary.completed_frames == count * 9 * 10
     assert len(summary.frame_intervals) == summary.completed_frames
     assert max(f.interval_s for f in summary.frame_intervals) == pytest.approx(1 / 60)
-    assert len(summary.trigger_log) == 1 + sum(order[:count])
     scores = summary.detection
+    if detailed_markers:
+        actual_frames = [event.frame_index for event in summary.trigger_log]
+        assert actual_frames == list(range(0, count * 90, 10))
+        assert [event.code for event in summary.trigger_log[4::9]] == [
+            55 if present else 103 for present in order[:count]
+        ]
+        plan_path = sample_project_root / scores.marker_plan_file
+        with plan_path.open(encoding="utf-8", newline="") as f:
+            marker_plan = list(csv.DictReader(f))
+        assert len(marker_plan) == 360
+        assert marker_plan[0]["trial"] == marker_plan[0]["image_position"] == "1"
+        assert marker_plan[4]["image_position"] == "5"
+        assert marker_plan[4]["marker_code"] == ("55" if order[0] else "103")
+        assert marker_plan[-1]["trial"] == "40"
+    else:
+        assert len(summary.trigger_log) == 1 + sum(order[:count])
+        assert scores.marker_plan_file is None
     with (sample_project_root / scores.results_file).open(encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     assert len(rows) == count
@@ -4624,12 +4644,13 @@ def test_explicit_detection_native_trial_offsets_and_responses(
 
 
 @pytest.mark.parametrize("mixed", [True, False])
+@pytest.mark.parametrize("detailed_markers", [False, True])
 def test_detection_in_session(
     monkeypatch, sample_project, sample_project_root,
-    multi_condition_project, multi_condition_project_root, mixed,
+    multi_condition_project, multi_condition_project_root, mixed, detailed_markers,
 ):
     from fpvs_studio.core.compiler import compile_session_plan
-    from fpvs_studio.core.special_conditions import ExplicitDetection
+    from fpvs_studio.core.special_conditions import DetectionMarkerCodes, ExplicitDetection
     from fpvs_studio.runtime import preflight
 
     project, root = (
@@ -4639,8 +4660,12 @@ def test_detection_in_session(
     for condition in project.conditions:
         condition.oddball_cycle_repeats_per_sequence = 2
     project.settings.fixation_task.enabled = False
+    codes = DetectionMarkerCodes(
+        trial_start_code=101, base_image_code=102, matched_neutral_code=103,
+    ) if detailed_markers else None
     project.conditions[0].special_condition = ExplicitDetection(
         mouse=False, trials=3, images_per_trial=2, oddball_position=1, target_trials=3,
+        event_markers=codes,
     )
     plan = compile_session_plan(project, project_root=root, refresh_hz=60)
     captures = {}
@@ -4669,7 +4694,15 @@ def test_detection_in_session(
     for result in results:
         assert result.detection.hits == 3
         assert result.playback_cadence.observed_oddball_hz is None
-        assert result.trigger_log[0].frame_index == -1
+        first = result.trigger_log[0]
+        if detailed_markers:
+            # The timed lead-in is blank when Detection's fixation cross is off.
+            assert (first.frame_index, first.label, first.time_s) == (
+                -120, "detection_condition_start", None,
+            )
+            assert [event.code for event in result.trigger_log[1:]] == [55, 102] * 3
+        else:
+            assert first.frame_index == -1
         with (root / result.detection.results_file).open(encoding="utf-8-sig", newline="") as f:
             rows = list(csv.DictReader(f))
         assert len(rows) == 3 and rows[0]["visit"] == "1"

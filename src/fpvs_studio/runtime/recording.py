@@ -15,7 +15,12 @@ from fpvs_studio.core.recording_hardware import (
     validate_electrode_montage,
 )
 from fpvs_studio.core.run_spec import RunSpec
-from fpvs_studio.core.trigger_codes import is_reserved_assignment, reserved_code_message
+from fpvs_studio.core.trigger_codes import (
+    DETECTION_CONDITION_LEAD_IN,
+    DETECTION_IMAGE_MARKERS,
+    is_reserved_assignment,
+    reserved_code_message,
+)
 from fpvs_studio.triggers.serial_backend import resolve_serial_port
 
 UNICORN_VALIDATION_NOTE = (
@@ -193,11 +198,13 @@ def validate_recording_trigger_schedule(
 ) -> None:
     """Reject ambiguous markers and impossible pulse spacing before playback."""
 
-    if run_spec.marker_mode == "every_image":
-        try:
+    try:
+        if run_spec.marker_mode == "every_image":
             run_spec.validate_marker_schedule()
-        except ValueError as error:
-            raise RecordingConfigurationError(str(error)) from error
+        if run_spec.detection is not None and run_spec.detection.event_markers is not None:
+            run_spec.validate_detection_schedule()
+    except ValueError as error:
+        raise RecordingConfigurationError(str(error)) from error
 
     # A repeated presentation keeps its start code. Automatic catch trials can
     # sample a different source condition in each block but share a catch marker.
@@ -218,7 +225,7 @@ def validate_recording_trigger_schedule(
         oddball = event.label in ("oddball_onset", "t1_onset")
         if is_reserved_assignment(event.code, oddball=oddball):
             raise RecordingConfigurationError(reserved_code_message(event.code))
-        if event.label == "condition_start":
+        if event.label in ("condition_start", DETECTION_CONDITION_LEAD_IN):
             if start is not None and event.code != start:
                 raise RecordingConfigurationError(
                     f"Trigger code {event.code} does not match the condition start ({start})."
@@ -226,6 +233,8 @@ def validate_recording_trigger_schedule(
             role = owner
         elif event.label == "base_onset":
             role = f"base images in {owner}"
+        elif event.label in DETECTION_IMAGE_MARKERS:
+            role = f"{event.label.removeprefix('detection_').replace('_', ' ')} in {owner}"
         else:
             role = "oddball onset" if oddball else event.label
         if owners.setdefault(event.code, role) != role:

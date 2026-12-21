@@ -498,8 +498,9 @@ def _validate_trigger_timing(run_spec: RunSpec) -> None:
             run_spec.validate_fixation_lead_in_marker(lead_in)
         except ValueError as exc:
             raise PreflightError(str(exc)) from exc
+    detection_lead_in = run_spec.detection_lead_in_marker
     for trigger_event in run_spec.trigger_events:
-        if trigger_event is lead_in:
+        if trigger_event is lead_in or trigger_event is detection_lead_in:
             continue
         pre_stream_start = (
             trigger_event.frame_index == -1

@@ -115,6 +115,7 @@ from fpvs_studio.core.session_ordering import (
     validate_condition_presentation_counts,
 )
 from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan
+from fpvs_studio.core.special_conditions import detection_marker_schedule
 from fpvs_studio.core.task_models import TaskPhase, task_requires_text_alignment_schema
 from fpvs_studio.core.trigger_codes import (
     FIXATION_LEAD_IN,
@@ -411,18 +412,29 @@ def _compile_prepared_run(
         resolve_pre_stream_fixation_seconds(project.settings.presentation, condition.presentation),
         refresh_hz,
     )
-    trigger_events = build_trigger_events(
-        stimulus_sequence=stimulus_sequence,
-        detection=recipe is not None,
-        condition_trigger_code=condition.trigger_code,
-        oddball_trigger_code=_project_oddball_trigger_code(project),
-        base_trigger_code=condition.base_trigger_code if every_image else None,
-        t2_trigger_code=attentional_blink.t2_trigger_code if attentional_blink else None,
-        distractor_trigger_code=(
-            attentional_blink.distractor_trigger_code
-            if isinstance(attentional_blink, AttentionalBlinkStreamRunSpec) else None
-        ),
-    )
+    oddball_code = _project_oddball_trigger_code(project)
+    if recipe is not None and recipe.event_markers is not None:
+        trigger_events = []
+        marker_schedule = detection_marker_schedule(
+            recipe, condition_code=condition.trigger_code, oddball_code=oddball_code,
+            frames_per_image=frames_per_stimulus_value, lead_in_frames=lead_in_frames,
+        )
+        for index, (frame, code, label) in enumerate(marker_schedule):
+            check_compilation_cancelled(index)
+            trigger_events.append(TriggerEvent(frame_index=frame, code=code, label=label))
+    else:
+        trigger_events = build_trigger_events(
+            stimulus_sequence=stimulus_sequence,
+            detection=recipe is not None,
+            condition_trigger_code=condition.trigger_code,
+            oddball_trigger_code=oddball_code,
+            base_trigger_code=condition.base_trigger_code if every_image else None,
+            t2_trigger_code=attentional_blink.t2_trigger_code if attentional_blink else None,
+            distractor_trigger_code=(
+                attentional_blink.distractor_trigger_code
+                if isinstance(attentional_blink, AttentionalBlinkStreamRunSpec) else None
+            ),
+        )
     lead_in_code = project.settings.triggers.fixation_lead_in_code
     if (lead_in_code is not None and lead_in_frames and fixation_settings.show_cross
             and recipe is None and attentional_blink is None):

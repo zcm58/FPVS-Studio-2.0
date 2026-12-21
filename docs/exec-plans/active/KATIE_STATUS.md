@@ -15,7 +15,7 @@ decision has been made. The first target is the January 2027 detection pilot.
 | 1 | Experimental baseline, mixed studies, portable media and Review | Baseline saved |
 | 2 | Monitor selection, refresh validation, calibrated image sizing, preloading and timing diagnostics | Compare real stimuli and qualify mixed-rate monitors in fullscreen |
 | 3 | Setup navigation, custom resizes, fixation colors, image-order report, whole cycles and custom contrast backgrounds | Confirm appearance on the lab display |
-| 4 | Explicit detection, saved trial order, responses and scoring | Pilot 40 nine-image trials, half target-present, using the study images |
+| 4 | Explicit detection, saved trial order, responses, scoring and per-condition EEG markers | Pilot 40 nine-image trials with the study images. Verify the marker plan and physical receipt for the target and matched neutral codes. |
 | 5 | Independent Continue, editable and repeatable tutorials, safe stop and linked restart, markers 58 and 59 | Verify marker delivery and resumed collection with the recorder |
 | 6 | Gamepad mapping, input checks, generic fallback and source stress tests | Physical controller, second PC transfer and approved beta |
 | 7 | Integrated 4.0 preview, maintenance, bar and border fixation, demographics testing and Toolbox handoff | Qualify the rebuilt installer, upgrades, repair, rollback and uninstall before promotion |

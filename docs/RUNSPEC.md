@@ -168,6 +168,21 @@ preceding flip (frame −1) if the very first image is an oddball.
 Optional fixation is a static cross. There are no fixation targets or
 fixation accuracy responses during these trials.
 
+With the optional condition-level marker map, every image onset carries one
+pulse. The target position uses the project's shared oddball code when a
+target is present and the condition's matched-neutral code when it is absent.
+Other trial-opening images use the trial-start code, with the condition code
+serving both roles on the first image of the run. Remaining base images use
+the condition's base-image code.
+
+When the target position is image 1, the target or matched-neutral pulse also
+anchors the trial start. The condition code is sent on the first authored
+lead-in flip using the `detection_condition_start` role. Its frame offset is
+relative to the first stimulus. With zero authored lead-in, the condition
+code uses the single neutral flip at frame `-1`. Pulse-spacing preflight
+checks all the compiled events. The marker map leaves image order and
+stimulus frame intervals at their existing values.
+
 ## Main fields
 
 ### `DisplayRunSpec`

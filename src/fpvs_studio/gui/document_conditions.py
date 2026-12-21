@@ -49,7 +49,7 @@ from fpvs_studio.core.paths import (
     to_project_relative_posix,
 )
 from fpvs_studio.core.randomization import RandomizationSeeds
-from fpvs_studio.core.special_conditions import ExplicitDetection
+from fpvs_studio.core.special_conditions import ExplicitDetection, suggest_detection_marker_codes
 from fpvs_studio.core.task_assets import copy_task_asset
 from fpvs_studio.core.task_models import (
     TaskBinding,
@@ -181,6 +181,7 @@ class DocumentConditionMixin:
         oddball_set_id = self._unique_slug(
             f"{condition_id}-oddball", existing_set_ids | {base_set_id}
         )
+        marker_codes = special.event_markers.codes if special and special.event_markers else ()
         new_condition = Condition(
             condition_id=condition_id,
             name=display_name,
@@ -194,7 +195,9 @@ class DocumentConditionMixin:
             stream_duration_seconds=None if special else defaults.stream_duration_seconds,
             presentation_count=1 if special else defaults.presentation_count,
             duty_cycle_mode=defaults.duty_cycle_mode,
-            trigger_code=self._next_condition_trigger(preferred=len(ordered_conditions) + 1),
+            trigger_code=self._next_condition_trigger(
+                preferred=len(ordered_conditions) + 1, avoid=marker_codes,
+            ),
             order_index=len(ordered_conditions),
         )
         new_sets = [
@@ -261,8 +264,9 @@ class DocumentConditionMixin:
         """Numbers to skip when adding a condition or stepping its start code."""
         return assigned_event_marker_codes(self._project)
 
-    def _next_condition_trigger(self, *, preferred: int = 1) -> int:
+    def _next_condition_trigger(self, *, preferred: int = 1, avoid: tuple[int, ...] = ()) -> int:
         used = self.unavailable_start_codes()
+        used.update(avoid)
         if 1 <= preferred <= 255 and preferred not in used:
             return preferred
         for code in range(1, 256):
@@ -355,6 +359,13 @@ class DocumentConditionMixin:
             self._unique_slug(f"{new_condition_id}-isi", existing_set_ids)
             if source_condition.isi_stimulus_set_id is not None else None
         )
+        start_code = self._next_condition_trigger(preferred=len(ordered_conditions) + 1)
+        detection = source_condition.special_condition
+        if detection is not None and detection.event_markers is not None:
+            codes = suggest_detection_marker_codes(self.unavailable_start_codes() | {start_code})
+            if codes is None:
+                raise DocumentError("Free three EEG codes before duplicating this condition.")
+            detection = detection.model_copy(update={"event_markers": codes})
         duplicated_condition = source_condition.model_copy(
             deep=True,
             update={
@@ -364,8 +375,9 @@ class DocumentConditionMixin:
                 "oddball_stimulus_set_id": oddball_set_id,
                 "t2_stimulus_set_id": t2_set_id,
                 "isi_stimulus_set_id": isi_set_id,
-                "trigger_code": self._next_condition_trigger(preferred=len(ordered_conditions) + 1),
+                "trigger_code": start_code,
                 "base_trigger_code": None,
+                "special_condition": detection,
                 "order_index": len(ordered_conditions),
             }
         )

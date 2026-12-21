@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.special_conditions import ExplicitDetection, fit_manual_targets
+from fpvs_studio.core.trigger_codes import LOCKED_ODDBALL_TRIGGER_CODE
 from fpvs_studio.gui.components import (
     DialogHeader,
     TextRole,
@@ -39,6 +40,7 @@ from fpvs_studio.gui.components import (
     widget_animation_duration,
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
+from fpvs_studio.gui.detection_markers_dialog import DetectionMarkersDialog
 from fpvs_studio.gui.detection_motion import PreviewValue
 from fpvs_studio.gui.order_choices import populate_order_choices
 from fpvs_studio.gui.workspace_icons import workspace_icon
@@ -400,6 +402,9 @@ class ExplicitDetectionDialog(QDialog):
     def __init__(
         self, parent: QWidget, existing: ExplicitDetection | None = None, *,
         project_image_mode: str = "new",
+        occupied_marker_codes: set[int] | None = None,
+        condition_code: int | None = None,
+        target_code: int = LOCKED_ODDBALL_TRIGGER_CODE,
     ) -> None:
         super().__init__(parent)
         self.setPalette(parent.palette())
@@ -408,6 +413,12 @@ class ExplicitDetectionDialog(QDialog):
         self.resize(810, 610)
         self.design: ExplicitDetection | None = None
         initial = existing or ExplicitDetection(trial_seed=randbelow(2**31))
+        self._marker_codes = initial.event_markers
+        self._occupied_marker_codes = (occupied_marker_codes or set()) | {target_code}
+        self._condition_code = condition_code
+        self._target_code = target_code
+        if condition_code is not None:
+            self._occupied_marker_codes.add(condition_code)
         self._trial_seed = initial.trial_seed
         self._example_seed = randbelow(2**31)
         self._manual_targets = initial.manual_targets
@@ -422,6 +433,15 @@ class ExplicitDetectionDialog(QDialog):
         heading = QHBoxLayout()
         heading.setSpacing(8)
         heading.addWidget(DialogHeader("Explicit detection", parent=self), 1)
+        self.marker_summary = _label("", self, "metadata")
+        heading.addWidget(self.marker_summary)
+        self.event_markers = QPushButton("EEG markers…", self)
+        self.event_markers.setObjectName("detection_event_markers")
+        self.event_markers.setAutoDefault(False)
+        mark_secondary_action(self.event_markers)
+        mark_compact_action(self.event_markers, inline=True)
+        self.event_markers.clicked.connect(self._edit_event_markers)
+        heading.addWidget(self.event_markers)
         self.gamepad_setup = QPushButton("Gamepad setup…", self)
         mark_secondary_action(self.gamepad_setup)
         mark_compact_action(self.gamepad_setup, inline=True)
@@ -487,8 +507,22 @@ class ExplicitDetectionDialog(QDialog):
         apply_dialog_theme(self)
         self._refresh()
         self.setTabOrder(self.options["gamepad"], self.gamepad_setup)
-        self.setTabOrder(self.gamepad_setup, self.cancel)
+        self.setTabOrder(self.gamepad_setup, self.event_markers)
+        self.setTabOrder(self.event_markers, self.cancel)
         self.numbers["trials"].setFocus()
+
+    def _edit_event_markers(self) -> None:
+        editor = DetectionMarkersDialog(
+            self, self._marker_codes, occupied_codes=self._occupied_marker_codes,
+            condition_code=self._condition_code, target_code=self._target_code,
+            target_position=self.design.oddball_position if self.design else None,
+        )
+        try:
+            if editor.exec():
+                self._marker_codes = editor.codes
+                self._refresh()
+        finally:
+            editor.deleteLater()
 
     def _setup_gamepad(self) -> None:
         from fpvs_studio.gui.gamepad_dialog import GamepadDialog
@@ -635,6 +669,11 @@ class ExplicitDetectionDialog(QDialog):
             issues[key] = f"{caption} must be between {low} and {high}."
         data.update({key: box.isChecked() for key, box in self.options.items()})
         data["question"] = self.question.text()
+        data["event_markers"] = self._marker_codes
+        self.marker_summary.setText(
+            "Every image" if self._marker_codes is not None else "Start and targets"
+        )
+        self.event_markers.setAccessibleDescription(self.marker_summary.text())
         data["trial_seed"] = self._trial_seed
         data["image_order"] = self.image_order.currentData()
         data["trial_order_mode"] = self.trial_order.currentData()
