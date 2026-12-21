@@ -143,4 +143,8 @@ Use the `File` menu to manage projects and change settings.
 
 ## Updating FPVS Studio
 
-Use `Help > Check for Updates` inside FPVS Studio. You can download and install future updates from this screen.
+Studio checks for releases at startup and daily. Use `Help > Check for Updates`
+or `Settings > Diagnostics` to check again. On installed Windows builds, choose
+**Update Now** to install or **Remind Me Later** to pause prompts for that version
+for 24 hours. Welcome and Help still show the available version. To update
+**FPVS Studio Preview**, install a newer Preview build separately.

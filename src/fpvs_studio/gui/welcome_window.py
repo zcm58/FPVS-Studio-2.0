@@ -40,6 +40,7 @@ class WelcomeWindow(QWidget):
     manage_projects_requested = Signal()
     root_folder_setup_requested = Signal()
     settings_requested = Signal()
+    update_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -67,6 +68,13 @@ class WelcomeWindow(QWidget):
         self.headline_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         mark_text_role(self.headline_label, "pageTitle")
         hero_layout.addWidget(self.headline_label)
+        self.update_button = QPushButton(self.hero_container)
+        self.update_button.setObjectName("welcome_update_button")
+        self.update_button.setToolTip("Check for updates and review the release before installing.")
+        mark_welcome_action(self.update_button, "secondary")
+        self.update_button.clicked.connect(self.update_requested.emit)
+        self.update_button.hide()
+        hero_layout.addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.bundle_drop_hint_label = QLabel("", self.hero_container)
         self.bundle_drop_hint_label.setObjectName("welcome_bundle_drop_hint")
@@ -170,6 +178,7 @@ class WelcomeWindow(QWidget):
             self.manage_projects_button,
             self.root_folder_setup_button,
             self.settings_button,
+            self.update_button,
         ):
             button.setEnabled(not self._import_busy)
         self.bundle_drop_hint_label.setText("Importing project…" if self._import_busy else "")

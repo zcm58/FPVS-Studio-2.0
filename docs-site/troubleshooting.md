@@ -81,6 +81,9 @@ number. Check that the participant number is correct before continuing.
 
 ## Updates Do Not Appear
 
-Use **Help > Check for Updates** first. If the in-app check cannot reach GitHub,
+Use **Help > Check for Updates**. In Studio 3.2.2 and later,
+**Settings > Diagnostics** shows the last successful check and any current
+error. See [Update FPVS Studio](updates.md) for retry and reminder options.
+If the in-app check cannot reach GitHub,
 open the [GitHub Releases page](https://github.com/zcm58/FPVS-Studio-2.0/releases/latest)
 in a browser and compare the installed version with the latest release tag.

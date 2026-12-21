@@ -69,6 +69,7 @@ from fpvs_studio.gui.update_lifecycle import (
     update_lifecycle,
 )
 from fpvs_studio.gui.update_progress import UpdateProgressBar
+from fpvs_studio.gui.update_reminders import UpdateReminders
 from fpvs_studio.gui.welcome_window import WelcomeWindow
 from fpvs_studio.gui.window_helpers import (
     _coerce_exception,
@@ -83,6 +84,7 @@ from fpvs_studio.runtime.export_modes import (
     EXPORT_MODE_FULL,
     VALID_EXPORT_MODES,
 )
+from fpvs_studio.support.diagnostics import record_activity
 from fpvs_studio.support.error_explanations import describe_error
 from fpvs_studio.updates.downloader import cleanup_update_cache
 from fpvs_studio.updates.helper_client import check_app_updates, installer_updates_supported
@@ -225,7 +227,19 @@ class StudioController(QObject):
         self._startup_update_check_started = False
         self._startup_update_check_superseded = False
         self._startup_update_job: UpdateJob | None = None
+        self._updates = UpdateReminders(
+            self._settings, enabled=self.startup_update_checks_enabled,
+            busy=self._update_blocked, parent=self,
+        )
+        self._updates.changed.connect(self._refresh_update_actions)
+        self._updates.check_due.connect(self._repeat_update_check)
+        self._updates.prompt.connect(self._handle_startup_update_check_result)
+        self._updates.manual_requested.connect(self._open_update_dialog)
         self._update_lifecycle.manual_check_requested.connect(self._cancel_startup_update_check)
+        self._update_lifecycle.manual_check_requested.connect(self._updates.manual_started)
+        self._update_lifecycle.manual_check_finished.connect(self._updates.checked)
+        self._update_lifecycle.reminder_requested.connect(self._updates.remind_later)
+        self._update_lifecycle.shutdown_started.connect(self._updates.stop)
         self._startup_update_check_callback: Callable[[Event], UpdateCheckResult] = (
             lambda cancel: check_app_updates(__version__, cancel_event=cancel)
         )
@@ -251,6 +265,7 @@ class StudioController(QObject):
     def show_welcome(self) -> None:
         """Show the welcome window."""
 
+        record_activity("application")
         if not self.ensure_fpvs_root_configured():
             return
 
@@ -270,12 +285,58 @@ class StudioController(QObject):
                 self.show_root_folder_setup
             )
             self.welcome_window.settings_requested.connect(self.show_settings_dialog)
+            self.welcome_window.update_requested.connect(self._open_update_dialog)
+        self._refresh_update_actions()
         self.welcome_window.show()
         self.welcome_window.raise_()
         self.welcome_window.activateWindow()
         self._schedule_startup_update_check()
         assert self._fpvs_root_dir is not None
         self._data_sharing().startup(self._fpvs_root_dir, tuple(self.load_recent_project_roots()))
+
+    def _update_blocked(self) -> bool:
+        window = self.main_window or self.welcome_window
+        return bool(
+            (window and not isValid(window))
+            or (self.main_window and self.main_window.update_blocked_by_session())
+            or self._startup_update_job or self._project_open_job
+            or self._library_import_job or self._manage_projects_job
+            or (window and (not window.isVisible() or window.isMinimized()))
+            or self._app.activeModalWidget() or self._app.activePopupWidget()
+        )
+
+    @Slot()
+    def _refresh_update_actions(self) -> None:
+        version = self._updates.available
+        if self.welcome_window is not None and isValid(self.welcome_window):
+            button = self.welcome_window.update_button
+            button.setText(f"Studio {version} available" if version else "")
+            button.setVisible(bool(version))
+        if self.main_window is not None and isValid(self.main_window):
+            label = "Check for Updates"
+            self.main_window.check_updates_action.setText(
+                f"{label} ({version} available)" if version else label
+            )
+
+    @Slot()
+    @Slot(QWidget)
+    def _open_update_dialog(self, parent: QWidget | None = None) -> None:
+        if not self._updates.enabled or self._update_lifecycle.is_shutting_down:
+            return
+        if self.main_window is not None and self.main_window.update_blocked_by_session():
+            return
+        # Always request fresh release details. A saved version is only a display hint.
+        dialog = UpdateDialog(
+            parent=parent or self.main_window or self.welcome_window,
+            on_before_install=self._maybe_save_current_project,
+            lifecycle=self._update_lifecycle,
+        )
+        dialog.exec()
+
+    @Slot()
+    def _repeat_update_check(self) -> None:
+        self._startup_update_check_superseded = False
+        self._start_startup_update_check()
 
     def _schedule_startup_update_check(self) -> None:
         if not self.startup_update_checks_enabled or self._startup_update_check_started:
@@ -285,10 +346,13 @@ class StudioController(QObject):
 
     def _start_startup_update_check(self) -> None:
         if (
-            self._startup_update_job is not None
+            not self.startup_update_checks_enabled
+            or self._startup_update_job is not None
             or self._startup_update_check_superseded
             or self._update_lifecycle.is_shutting_down
         ):
+            return
+        if self._updates.defer_if_busy():
             return
         check_callback = self._startup_update_check_callback
         job = self._update_lifecycle.start_task(lambda _progress, cancel: check_callback(cancel))
@@ -334,13 +398,9 @@ class StudioController(QObject):
     @Slot(object)
     def _handle_startup_update_check_finished(self, outcome: object) -> None:
         self._startup_update_job = None
-        if not isinstance(outcome, UpdateTaskResult) or outcome.cancelled:
+        if self._startup_update_check_superseded or self._update_lifecycle.is_shutting_down:
             return
-        if outcome.error is not None:
-            _LOGGER.info("Silent startup update check failed", extra={"error": str(outcome.error)})
-            return
-        if not self._update_lifecycle.is_shutting_down:
-            self._handle_startup_update_check_result(outcome.value)
+        self._updates.checked(outcome, automatic=True)
 
     @Slot(object)
     def _handle_startup_update_check_result(self, result: object) -> None:
@@ -991,6 +1051,7 @@ class StudioController(QObject):
         self, project_location: Path, *, on_opened: Callable[[], None] | None = None,
     ) -> None:
         """Read user-selected project files without blocking the current window."""
+        record_activity("project")
         if self._project_open_job is not None:
             self._project_open_job.cancel()
         if self._project_open_dialog is not None:
@@ -1098,6 +1159,7 @@ class StudioController(QObject):
             developer_mode_active=self._developer_mode.active,
             developer_mode_requested=self._developer_mode.requested,
             on_developer_mode_changed=self._developer_mode.configure,
+            update_reminders=self._updates,
             automatic_crash_reports_enabled=automatic_reports.enabled,
             automatic_crash_reports_status=automatic_reports.status,
             on_automatic_crash_reports_changed=automatic_reports.configure,
@@ -1354,6 +1416,7 @@ class StudioController(QObject):
         )
 
     def _open_document(self, document: ProjectDocument) -> None:
+        record_activity("project")
         default_recording = self.load_default_recording_configuration()
         if default_recording is not None:
             document.set_default_recording_configuration(default_recording)
@@ -1405,6 +1468,7 @@ class StudioController(QObject):
             and self.main_window.main_stack.currentWidget() is self.main_window.home_page
         ):
             self.main_window.setGeometry(self.welcome_window.geometry())
+        self._refresh_update_actions()
         self._show_opened_main_window(previous_window)
 
     def _show_opened_main_window(self, previous_window: StudioMainWindow | None) -> None:

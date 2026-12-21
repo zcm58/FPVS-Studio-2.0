@@ -16,6 +16,7 @@ from fpvs_studio.gui import workers
 from fpvs_studio.gui.thread_completion import ThreadCompletion
 from fpvs_studio.gui.update_lifecycle import UpdateLifecycle
 from fpvs_studio.gui.workers import BackgroundTask, ProgressTask
+from fpvs_studio.support import diagnostics
 
 
 class _FakeProgressDialog:
@@ -177,8 +178,11 @@ def test_persistent_progress_task_runs_on_stable_presentation_thread(
 
 @pytest.mark.parametrize("first_fails", [False, True])
 def test_overlapping_presentation_tasks_deliver_only_their_own_outcomes(
-    qtbot, worker_lifecycle, first_fails,
+    qtbot, worker_lifecycle, first_fails, monkeypatch, tmp_path,
 ) -> None:
+    log = diagnostics.DiagnosticLogging(tmp_path)
+    monkeypatch.setattr(diagnostics, "_active_logging", log)
+    diagnostics.record_activity("project")
     parent = QWidget()
     qtbot.addWidget(parent)
     first_started, first_release = Event(), Event()
@@ -211,11 +215,13 @@ def test_overlapping_presentation_tasks_deliver_only_their_own_outcomes(
     tasks[0].start()
     try:
         qtbot.waitUntil(first_started.is_set)
+        assert log.activity == "presentation"
         tasks[1].start()
         second_dialog = tasks[1]._dialog
         first_release.set()
         qtbot.waitUntil(lambda: "first" in finished)
         qtbot.waitUntil(second_started.is_set)
+        assert log.activity == "presentation"
         assert outcomes == [("first", "first error" if first_fails else "first result")]
         assert finished == ["first"]
         assert second_dialog is not None and not second_dialog.closed
@@ -223,6 +229,7 @@ def test_overlapping_presentation_tasks_deliver_only_their_own_outcomes(
         first_release.set()
         second_release.set()
     qtbot.waitUntil(lambda: "second" in finished)
+    assert log.activity == "project"
     assert outcomes[-1] == ("second", "second result")
     assert finished == ["first", "second"]
 

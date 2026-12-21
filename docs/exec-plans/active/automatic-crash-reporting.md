@@ -4,6 +4,39 @@ Status: Active
 
 Date: 2026-10-08
 
+## Shutdown recovery (2026-12-21)
+
+1. Reproduce recovery from ordinary exit, delayed logging, abrupt termination
+   and Python failure on the 3.1.8 tag and current 3.x source. Keep these
+   synthetic checks separate from any inference about a reported incident.
+2. Prioritize the session outcome over the best-effort log backlog. Retain
+   the bounded exit wait, failure evidence, reporting preference and identities.
+3. Persist coarse activity using the existing operation field. Keep filesystem
+   work off the GUI and presentation threads. Exercise delayed logging, opt-out,
+   abrupt exit and presentation cleanup before running shared verification.
+
+The Windows reproduction used the 3.1.8 tag and Python 3.10.11 with Qt 6.11.2.
+With 160 synthetic log records delayed 24 ms each, closing the visible Welcome
+window normally exited with status 0. Recovery in a new process incorrectly
+found an active session on 3.1.8. The same test on a disposable 3.1.8 backport
+and the repaired 3.x tree found a clean record and an empty outbox. Desktop
+check used 1120 × 720 at 100% scaling in the dark theme. Separate scenarios
+covered a blocked log sink, a real temporary Windows file lock, persistent
+storage failure, opting out between attempts, Python failure and abrupt exit.
+A matching symptom alone cannot identify how any particular process exited.
+
+The logging thread now commits the session outcome before draining pending
+messages. If a single message stalls, a separate worker can finalize the
+record within the original two-second budget. The final session update retries
+once on I/O failure with fresh consent. The existing activity field carries
+only a coarse category. No disk writes run on the presentation thread.
+
+Source checks passed for 209 support and recovery tests, 210 focused GUI
+tests, 88 focused repository tests and 77 visible Qt tests. The Diagnostics
+layout checks cover 860 × 560 and 1000 × 680 in light and dark themes. The
+tests used synthetic data without sending automatic reports or launching a
+participant experiment. Installed release verification remains separate.
+
 ## Windows crash evidence and retention (2026-12-08)
 
 1. Preserve the CPU model and collect a matched Windows Application Error in

@@ -61,6 +61,7 @@ from fpvs_studio.gui.recording_dialog import (
     recording_preference_summary,
 )
 from fpvs_studio.gui.run_exports import run_export_checkbox
+from fpvs_studio.gui.update_reminders import UpdateReminders, UpdateStatus
 from fpvs_studio.gui.window_helpers import _show_error_dialog
 from fpvs_studio.recording_companion import recorder_family
 
@@ -264,6 +265,7 @@ class AppSettingsDialog(QDialog):
         developer_mode_active: bool = False,
         developer_mode_requested: bool = False,
         on_developer_mode_changed: Callable[[bool, str], bool] | None = None,
+        update_reminders: UpdateReminders | None = None,
         automatic_crash_reports_enabled: bool = True,
         automatic_crash_reports_status: str = "",
         on_automatic_crash_reports_changed: Callable[[bool], None] | None = None,
@@ -731,6 +733,8 @@ class AppSettingsDialog(QDialog):
         diagnostics_layout = QVBoxLayout(diagnostics)
         diagnostics_layout.setContentsMargins(0, 0, 0, 0)
         diagnostics_layout.setSpacing(10)
+        if update_reminders is not None:
+            diagnostics_layout.addWidget(UpdateStatus(update_reminders, diagnostics))
         self.crash_reports_checkbox = QCheckBox(
             "Automatically send error and crash reports", diagnostics,
         )

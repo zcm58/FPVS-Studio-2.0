@@ -31,10 +31,11 @@ from fpvs_studio.gui import application as application_module
 from fpvs_studio.gui import controller as controller_module
 from fpvs_studio.gui import update_dialog as dialog_module
 from fpvs_studio.gui import update_lifecycle as lifecycle_module
+from fpvs_studio.gui import update_reminders as reminders_module
 from fpvs_studio.gui import updater_window as updater_module
 from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.update_dialog import UpdateDialog
-from fpvs_studio.gui.update_lifecycle import UpdateJob, UpdateLifecycle
+from fpvs_studio.gui.update_lifecycle import UpdateJob, UpdateLifecycle, UpdateTaskResult
 from fpvs_studio.gui.updater_window import ApplyUpdateDialog, UpdaterWindow
 from fpvs_studio.updates import helper_client
 from fpvs_studio.updates.models import (
@@ -478,7 +479,7 @@ def test_startup_update_check_prompts_only_when_update_available(
     assert dialog.title_label.text() == "Update available"
     assert dialog.status_label.isHidden()
     assert dialog.download_button.isEnabled()
-    assert dialog.close_button.text() == "Later"
+    assert dialog.close_button.text() == "Remind Me Later"
 
 
 def test_update_dialog_initial_result_is_themed_and_remind_later_dismisses(qtbot) -> None:
@@ -486,7 +487,7 @@ def test_update_dialog_initial_result_is_themed_and_remind_later_dismisses(qtbot
     qtbot.addWidget(dialog)
     dialog.show()
 
-    qtbot.waitUntil(lambda: dialog.close_button.text() == "Later")
+    qtbot.waitUntil(lambda: dialog.close_button.text() == "Remind Me Later")
     assert "QDialog#update_dialog" in dialog.styleSheet()
     assert "QPushButton" in dialog.styleSheet()
 
@@ -533,7 +534,7 @@ def test_update_dialog_action_buttons_fit_text_at_compact_width(qtbot) -> None:
     dialog.resize(dialog.minimumSizeHint())
     dialog.show()
     qtbot.waitUntil(lambda: dialog.close_button.width() > 0)
-    assert dialog.download_button.text() == "Download and Install"
+    assert dialog.download_button.text() == "Update Now"
     assert not hasattr(dialog, "install_button")
 
     for button in (
@@ -649,9 +650,9 @@ def test_update_dialog_downloads_then_launches_installer(
     assert "0.9.0b2" in dialog.latest_version_label.text()
     assert dialog.findChild(QPlainTextEdit) is None
     assert dialog.release_notes_button.isEnabled()
-    assert dialog.close_button.text() == "Later"
+    assert dialog.close_button.text() == "Remind Me Later"
 
-    assert dialog.download_button.text() == "Download and Install"
+    assert dialog.download_button.text() == "Update Now"
     assert not hasattr(dialog, "install_button")
     dialog.download_button.click()
 
@@ -788,6 +789,233 @@ def deferred_updates(qapp, qtbot, monkeypatch):
     qapp.aboutToQuit.disconnect(lifecycle._about_to_quit)
     lifecycle.deleteLater()
     qapp.setQuitOnLastWindowClosed(original_auto_quit)
+
+
+def test_failed_checks_retry_then_return_to_daily_checks(
+    qapp, qtbot, monkeypatch, deferred_updates,
+) -> None:
+    lifecycle, jobs, quit_calls = deferred_updates
+    controller = StudioController(qapp)
+    updates = controller._updates
+    monkeypatch.setattr(UpdateDialog, "exec", lambda _self: pytest.fail("Unexpected prompt"))
+    controller._start_startup_update_check()
+    for seconds in (300, 1800, 7200, 7200):
+        qtbot.waitUntil(lambda: jobs[-1].is_running)
+        jobs[-1].finish(error=UpdateError("Could not reach GitHub Releases: private host"))
+        assert "internet connection" in updates.status()
+        assert "private host" not in updates.status()
+        assert updates._timer.isSingleShot() and updates._timer.interval() == seconds * 1000
+        updates._timer.stop()
+        updates._due()
+    qtbot.waitUntil(lambda: jobs[-1].is_running)
+    jobs[-1].finish(value=replace(_available_update(), update_available=False))
+    assert len(jobs) == 5
+    assert "Last successful check" in updates.status()
+    assert "retry" not in updates.status()
+    assert updates._timer.interval() == 86_400_000
+    updates._due()
+    qtbot.waitUntil(lambda: jobs[-1].is_running)
+    jobs[-1].finish(error=TimeoutError("private host"))
+    assert "Last successful check" in updates.status() and "timed out" in updates.status()
+    assert updates._timer.interval() == 300_000
+    lifecycle.manual_check_requested.emit()
+    lifecycle.manual_check_finished.emit(UpdateTaskResult(cancelled=True))
+    assert updates._timer.interval() == 300_000 and "timed out" in updates.status()
+    assert updates._timestamp("failedAt") > 0
+    assert not any(
+        "private host" in str(controller._settings.value(key))
+        for key in controller._settings.allKeys() if key.startswith("studioUpdates/")
+    )
+    assert not quit_calls
+    lifecycle.request_shutdown()
+    updates._due()
+    assert not updates._timer.isActive() and len(jobs) == 6
+
+
+def test_reminder_survives_restart_and_newer_releases_override_it(
+    controller, qtbot, monkeypatch,
+) -> None:
+    clock = [1_800_000_000]
+    monkeypatch.setattr(reminders_module, "time", SimpleNamespace(time=lambda: clock[0]))
+    result = replace(_available_update(), latest_version="9.0.0")
+    prompts = []
+
+    def _later(dialog):
+        prompts.append(dialog._result.latest_version)
+        dialog.close_button.click()
+        return 0
+
+    monkeypatch.setattr(UpdateDialog, "exec", _later)
+    updates = controller._updates
+    updates.checked(UpdateTaskResult(value=result), automatic=True)
+    assert prompts == ["9.0.0"]
+    assert controller.welcome_window.update_button.isVisible()
+    assert "9.0.0" in controller.welcome_window.update_button.text()
+    assert updates._timer.interval() == 86_400_000
+    updates.stop()
+    controller._settings.sync()
+    clock[0] += 3600
+    restarted = StudioController(QApplication.instance())
+    restarted.startup_update_checks_enabled = False
+    restarted.show_welcome()
+    qtbot.addWidget(restarted.welcome_window)
+    assert restarted.welcome_window.update_button.isVisible()
+    resumed = restarted._updates
+    resumed.checked(UpdateTaskResult(value=result), automatic=True)
+    assert resumed._timer.interval() == 23 * 3600 * 1000
+    assert prompts == ["9.0.0"]
+    clock[0] += 23 * 3600
+    resumed.checked(UpdateTaskResult(value=result), automatic=True)
+    assert prompts == ["9.0.0", "9.0.0"]
+    newer = replace(result, latest_version="9.0.1")
+    resumed.checked(UpdateTaskResult(value=newer), automatic=True)
+    assert prompts[-1] == "9.0.1"
+    resumed.checked(UpdateTaskResult(error=ConnectionError()))
+    assert "9.0.1" in restarted.welcome_window.update_button.text()
+    resumed.checked(UpdateTaskResult(value=replace(newer, update_available=False)))
+    assert restarted.welcome_window.update_button.isHidden()
+    resumed.stop()
+
+
+def test_session_blocks_pending_checks_and_defers_inflight_results(
+    controller, qtbot, tmp_path, monkeypatch,
+) -> None:
+    _document, window = open_created_project(controller, qtbot, tmp_path)
+    qtbot.waitUntil(window.isVisible)
+    prompts = []
+    monkeypatch.setattr(UpdateDialog, "exec", lambda dialog: prompts.append(dialog))
+    monkeypatch.setattr(window, "is_launch_busy", lambda: True)
+    updates = controller._updates
+    due = []
+    updates.check_due.connect(lambda: due.append(True))
+    updates._due()
+    assert not due and updates._timer.interval() == 15_000
+    window.check_updates_action.trigger()
+    controller._handle_startup_update_check_finished(UpdateTaskResult(value=_available_update()))
+    assert not prompts and not updates.available
+    monkeypatch.setattr(window, "is_launch_busy", lambda: False)
+    monkeypatch.setattr(window, "_launch_after_session_seed_ready", True)
+    updates._due()
+    assert not prompts and not due
+    monkeypatch.setattr(window, "_launch_after_session_seed_ready", False)
+    updates._due()
+    assert len(prompts) == 1 and not due
+    assert prompts[0]._job is None and prompts[0].parent() is window
+    assert "0.9.0b2 available" in window.check_updates_action.text()
+    updates.checked(UpdateTaskResult(value=replace(_available_update(), update_available=False)))
+    assert window.check_updates_action.text() == "Check for Updates"
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("size", [(760, 520), (1120, 720)])
+def test_welcome_and_diagnostics_refresh_after_manual_check(
+    qapp, qtbot, tmp_path, monkeypatch, theme, size,
+) -> None:
+    controller = StudioController(qapp)
+    controller.startup_update_checks_enabled = False
+    controller.set_theme_mode(theme)
+    controller.save_fpvs_root_dir(tmp_path)
+    updates = controller._updates
+    updates.checked(UpdateTaskResult(value=replace(_available_update(), latest_version="9.0.0")))
+    controller.show_welcome()
+    welcome = controller.welcome_window
+    qtbot.addWidget(welcome)
+    welcome.resize(*size)
+    qapp.processEvents()
+    assert welcome.size().toTuple() == size
+    assert welcome.update_button.isVisible()
+    assert_visible_children_within_parent(welcome)
+    parents = []
+
+    attempts = []
+
+    def _metadata(_progress, _cancel):
+        attempts.append(True)
+        if len(attempts) == 1:
+            raise UpdateError("GitHub update check timed out.")
+        return replace(_available_update(), update_available=False)
+
+    def _check(dialog):
+        parents.append(dialog.parent())
+        dialog.show()
+        qtbot.waitUntil(lambda: len(attempts) == len(parents) and dialog._job is None)
+        assert not dialog.download_button.isEnabled()
+        dialog.close()
+        return 0
+
+    def _inspect(settings):
+        settings_size = (860, 560) if size == (760, 520) else (1000, 680)
+        settings.resize(*settings_size)
+        settings.show()
+        qapp.processEvents()
+        assert settings.size().toTuple() == settings_size
+        status = settings.findChild(reminders_module.UpdateStatus)
+        assert status.isVisible() and status.check_button.isVisible()
+        assert "timed out" in status.details.text()
+        assert "Last successful check" in status.details.text()
+        assert_visible_children_within_parent(status)
+        assert status.details.height() + 1 >= status.details.heightForWidth(status.details.width())
+        assert status.check_button.width() >= status.check_button.minimumSizeHint().width()
+        status.check_button.click()
+        assert parents == [welcome, settings]
+        assert "timed out" not in status.details.text()
+        assert welcome.update_button.isHidden()
+        settings.close()
+        return 0
+
+    monkeypatch.setattr(dialog_module, "_check_update", _metadata)
+    monkeypatch.setattr(UpdateDialog, "exec", _check)
+    monkeypatch.setattr(controller_module.AppSettingsDialog, "exec", _inspect)
+    welcome.update_button.click()
+    controller.show_settings_dialog(initial_category="Diagnostics")
+    assert len(attempts) == len(parents) == 2 and updates._timer.interval() == 86_400_000
+    updates.stop()
+
+
+def test_disabled_channel_and_bad_reminder_state_cannot_start_checks(controller) -> None:
+    settings = controller._settings
+    prefix = controller._updates._prefix
+    settings.setValue(prefix + "available", "not a release")
+    settings.setValue(prefix + "until", "broken")
+    settings.setValue(prefix + "success", 10**12)
+    for enabled in (True, False):
+        monitor = reminders_module.UpdateReminders(
+            settings, enabled=enabled, busy=lambda: False, parent=controller,
+        )
+        assert not monitor.available
+        if enabled:
+            assert "No successful" in monitor.status()
+            assert not monitor._timestamp("until")
+        else:
+            monitor.manual_started()
+            monitor.checked(UpdateTaskResult(value=_available_update()), automatic=True)
+            monitor._due()
+            assert not monitor.available and not monitor._timer.isActive()
+            assert "Preview" in monitor.status()
+
+
+def test_preview_cannot_offer_stable_installer(qapp, qtbot, tmp_path, monkeypatch):
+    from fpvs_studio.gui import main_window
+
+    monkeypatch.setattr(controller_module, "IS_PREVIEW", True)
+    monkeypatch.setattr(main_window, "IS_PREVIEW", True)
+    monkeypatch.setattr(UpdateDialog, "exec", lambda _self: pytest.fail("Stable update prompt"))
+    controller = StudioController(qapp)
+    controller.save_fpvs_root_dir(tmp_path)
+    controller._startup_update_check_callback = lambda _cancel: pytest.fail("Stable lookup")
+    controller.show_welcome()
+    qtbot.addWidget(controller.welcome_window)
+    assert not controller._updates.enabled
+    assert controller.welcome_window.update_button.isHidden()
+    controller._updates.manual_requested.emit(controller.welcome_window)
+    controller._updates._due()
+    assert not controller._startup_update_check_started
+    assert not controller._updates._timer.isActive()
+    status = reminders_module.UpdateStatus(controller._updates, controller.welcome_window)
+    assert status.check_button.isHidden() and "Preview" in status.details.text()
+    _document, window = open_created_project(controller, qtbot, tmp_path)
+    assert not window.check_updates_action.isEnabled()
+    window.show_update_dialog()
 
 
 def _downloaded_fixture(tmp_path: Path) -> DownloadedInstaller:
@@ -1885,7 +2113,7 @@ def test_source_update_prompt_links_notes_and_has_no_installer_action(
     assert dialog.download_size_label.isHidden()
     assert dialog.download_button.isHidden() and not dialog.download_button.isEnabled()
     assert dialog.check_button.isVisible() and dialog.check_button.isEnabled()
-    assert dialog.close_button.text() == "Later"
+    assert dialog.close_button.text() == "Remind Me Later"
     assert_visible_children_within_parent(dialog)
     for label in dialog.findChildren(QLabel):
         if label.isVisible() and label.wordWrap():

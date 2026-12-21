@@ -4,20 +4,24 @@ FPVS Studio can check GitHub Releases for newer Windows installers.
 
 ## In-App Update Check
 
-Use:
+Open **Help > Check for Updates**. If an update is available for your
+Windows installation, save your work and choose **Update Now** in Studio
+3.2.2 or later. In Studio 3.2.1 and earlier, look for **Download and Install**.
+Studio verifies the download before closing to apply it.
 
-```text
-Help > Check for Updates
-```
-
-If a newer version is available for your Windows installation, save your work
-and choose **Download and Install**. Studio downloads and verifies the patch or
-full installer, then closes to apply the update.
+In 3.2.2 or later, **Remind Me Later** pauses prompts for that version for
+24 hours, even if you restart Studio. You can still open the update from
+Welcome or Help. A newer release can prompt sooner.
 
 ## Startup Checks
 
-FPVS Studio also runs one quiet update check shortly after the Welcome window
-opens. It stays quiet unless a newer version is available.
+Studio checks for updates when Welcome opens. In version 3.2.2 and later,
+it checks again every 24 hours while open. Automatic checks and prompts
+wait until participant sessions finish. Installation always requires your
+approval.
+
+If you use **FPVS Studio Preview**, install the next Preview separately.
+Preview skips stable update checks.
 
 ## Manual Update
 
@@ -40,5 +44,10 @@ confirmation, separate session folders, and numbered CSV/Excel summaries.
 
 ## If the Check Fails
 
-If the in-app check cannot reach GitHub, try again later or open the releases
-page in a browser. Some lab networks block GitHub downloads.
+In Studio 3.2.2 or later, open **Settings > Diagnostics** to see the last
+successful check and any current error. Studio retries after 5 minutes, then
+30 minutes, then every 2 hours. You can also choose **Check for Updates**
+at any time outside a session.
+
+If you use an older version, check again from Help. If GitHub is blocked on
+your lab network, contact your IT team.

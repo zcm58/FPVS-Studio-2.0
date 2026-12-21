@@ -12,7 +12,7 @@ from shiboken6 import isValid
 from fpvs_studio.gui.components import apply_dialog_theme, mark_text_role
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.update_progress import UpdateProgressBar
-from fpvs_studio.support.diagnostics import record_internal_error
+from fpvs_studio.support.diagnostics import presentation_activity, record_internal_error
 
 ProgressDialogFactory = Callable[[str, str, int, int, QWidget], QProgressDialog]
 
@@ -87,7 +87,8 @@ class PersistentThreadTaskWorker(QObject):
             return
         self._busy = True
         try:
-            result = request.callback()
+            with presentation_activity():
+                result = request.callback()
         except Exception as error:
             record_internal_error(error, "presentation")
             self.failed.emit(request, error)

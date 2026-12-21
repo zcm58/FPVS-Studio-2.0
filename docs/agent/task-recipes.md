@@ -162,7 +162,7 @@ or email as an incidental test.
 | Task | First source/test | Current contract |
 | --- | --- | --- |
 | Updater check/download/install handoff | `updates/helper_client.py`, `updates/helper_protocol.py`, `updates/helper_service.py`, `updates/helper_runtime.py` | [Update flow](../PACKAGING.md#in-app-update-flow) |
-| Combined Download and Install UI | `gui/update_dialog.py`, `gui/updater_window.py`; `tests/unit/test_update_dialog_jobs.py` | [Update flow](../PACKAGING.md#in-app-update-flow) |
+| Studio Update Now and standalone Download and Install | `gui/update_dialog.py`, `gui/updater_window.py`; `tests/unit/test_update_dialog_jobs.py` | [Update flow](../PACKAGING.md#in-app-update-flow) |
 | Patch selection, verifier and sparse payload | `updates/patches.py`, `updates/cache_io.py`, `packaging/inno/patch_upgrade.iss`, `scripts/build_patch.py` | [Direct patches](../PACKAGING.md#direct-patch-releases) |
 | Independent updater build/progress window | `updater_main.py`, `scripts/build_updater.ps1`, `gui/updater_window.py` | [Independent updater](../PACKAGING.md#independent-updater-build-and-installation) |
 | Windows build PATH and DLL origins | `scripts/build_environment.ps1`, `scripts/check_build_dll_origins.py`, `scripts/check_release_dll_origins.ps1` | [Packaging and upload verification](../PACKAGING.md#direct-patch-releases) |
@@ -174,8 +174,9 @@ or email as an incidental test.
 
 Use updates/packaging/GUI for updater seams. Inno owns full installed baseline/target
 verification and mutation; discovery authenticates a candidate, not every installed
-file. Download and Install supplies one explicit action, followed by the existing
-Save gate and verified helper handoff after worker cleanup. Native installed-upgrade
+file. Update Now in Studio and Download and Install in the standalone updater each
+supply one explicit action, followed by the existing Save gate and verified helper
+handoff after worker cleanup. Native installed-upgrade
 acceptance uses isolated identities; passing source tests do not establish that result.
 
 Support owns bounded/redacted local diagnostics and reviewed payloads; automatic crash

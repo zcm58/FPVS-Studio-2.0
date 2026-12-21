@@ -19,6 +19,7 @@ import pytest
 
 from fpvs_studio import __version__
 from fpvs_studio.support import crash_inventory as inventory
+from fpvs_studio.support import diagnostics
 from fpvs_studio.support.client import SERVICE_ORIGIN, ReportClient, ReportServiceError
 from fpvs_studio.support.crash_reporting import (
     CrashConsent,
@@ -659,6 +660,143 @@ def test_queue_and_metadata_retention_bounds(crash_store):
     assert foreign.read_text() == "retain"
 
 
+def test_shutdown_records_outcome_before_draining_backlog(crash_store, monkeypatch):
+    log = DiagnosticLogging(crash_store.root, capture_native=True)
+    path = crash_store.folder() / f"session-{log.session_id}.json"
+    started = Event()
+    observed = []
+
+    def handle(_sink, record):
+        if record.msg == "first":
+            started.set()
+            assert log.stop_event.wait(5)
+        elif record.msg == "second":
+            observed.append(json.loads(path.read_bytes())["state"])
+
+    monkeypatch.setattr(diagnostics._LogFile, "handle", handle)
+    monkeypatch.setattr(log, "_collect_inventory", lambda *_: None)
+    log.start()
+    try:
+        log.logger.warning("first")
+        assert started.wait(3)
+        log.logger.warning("second")
+    finally:
+        log.close()
+    assert observed == ["clean"]
+    assert not log.thread.is_alive()
+    assert crash_store.recover() == []
+
+
+@pytest.mark.parametrize("outcome", ["clean", "failed", "disabled"])
+def test_shutdown_with_one_stalled_log_write(crash_store, monkeypatch, outcome):
+    log = DiagnosticLogging(crash_store.root, capture_native=True)
+    path = crash_store.folder() / f"session-{log.session_id}.json"
+    started, release = Event(), Event()
+
+    def stall(_sink, record):
+        started.set()
+        release.wait(10)
+
+    monkeypatch.setattr(diagnostics._LogFile, "handle", stall)
+    monkeypatch.setattr(diagnostics, "_CLOSE_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(log, "_collect_inventory", lambda *_: None)
+    log.start()
+    try:
+        try:
+            log.logger.warning("delayed")
+            assert started.wait(3)
+            before = path.read_bytes()
+            if outcome == "failed":
+                log.record_failure(RuntimeError("private message"), "project")
+            elif outcome == "disabled":
+                diagnostics.refresh_automatic_capture(enabled=False)
+                crash_store.disable()
+        finally:
+            log.close()
+        # Observe exactly what a new process would see at exit, while the
+        # ordinary log file is still inaccessible.
+        assert log.thread.is_alive()
+        saved = path.read_bytes()
+        if outcome == "disabled":
+            assert saved == before
+        else:
+            assert json.loads(saved)["state"] == outcome
+    finally:
+        release.set()
+        log.thread.join(timeout=5)
+    assert not log.thread.is_alive()
+    assert path.read_bytes() == saved  # No late overwrite from the original worker.
+    events = crash_store.recover()
+    if outcome == "failed":
+        event, = events
+        assert event.report.crash_type == "python_exception"
+        assert event.report.operation == "project"
+        assert "private" not in event.report.model_dump_json()
+    else:
+        assert events == []
+
+
+@pytest.mark.parametrize("failure", ["temporary", "opt_out", "persistent"])
+def test_final_session_write_retries_once_and_rechecks_consent(
+    crash_store, monkeypatch, failure,
+):
+    log = DiagnosticLogging(crash_store.root, capture_native=True)
+    monkeypatch.setattr(log, "_collect_inventory", lambda *_: None)
+    update = CrashStore.update_session
+    attempts = []
+
+    def limited_access(store, snapshot):
+        if snapshot.state == "clean":
+            attempts.append(snapshot.session_id)
+            if len(attempts) == 1 or failure == "persistent":
+                if failure == "opt_out":
+                    store.disable()
+                raise PermissionError("synthetic Windows sharing violation")
+        return update(store, snapshot)
+
+    monkeypatch.setattr(CrashStore, "update_session", limited_access)
+    log.start()
+    log.close()
+    assert not log.thread.is_alive()
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    path = crash_store.folder() / f"session-{log.session_id}.json"
+    snapshot = json.loads(path.read_bytes())
+    assert snapshot["state"] == ("clean" if failure == "temporary" else "active")
+    if failure != "persistent":
+        assert crash_store.recover() == []
+
+
+def test_activity_uses_only_coarse_categories_and_preserves_failure(crash_store, monkeypatch):
+    log = DiagnosticLogging(crash_store.root, capture_native=True)
+    monkeypatch.setattr(diagnostics, "_active_logging", log)
+    monkeypatch.setattr(log, "_collect_inventory", lambda *_: None)
+    log._crash_store = crash_store
+    log._update_crash_capture()
+    path = crash_store.folder() / f"session-{log.session_id}.json"
+    assert json.loads(path.read_bytes())["operation"] == "startup"
+    diagnostics.record_activity("application")
+    diagnostics.record_activity("project")
+    diagnostics.record_activity("private project name")
+    assert json.loads(path.read_bytes())["operation"] == "startup"
+    log._update_crash_capture()
+    snapshot = path.read_bytes()
+    assert json.loads(snapshot)["operation"] == "project"
+    assert b"private" not in snapshot
+    log._update_crash_capture()
+    assert path.read_bytes() == snapshot
+    with diagnostics.presentation_activity():
+        log._update_crash_capture()
+        assert json.loads(path.read_bytes())["operation"] == "presentation"
+        log.record_failure(RuntimeError("private failure"))
+    log._update_crash_capture()
+    diagnostics.record_activity("application")
+    log._update_crash_capture(closing=True)
+    event, = crash_store.recover()
+    assert event.report.crash_type == "python_exception"
+    assert event.report.operation == "presentation"
+    assert "private" not in event.report.model_dump_json()
+
+
 def test_periodic_activity_keeps_a_long_running_session_recoverable(crash_store):
     now = time.time()
     affected = session(crash_store, enabled(crash_store), created_epoch=now - 60 * 86400)
@@ -828,6 +966,7 @@ session.close()
     else:
         assert len(events) == 1
         assert events[0].report.crash_type == expected
+        assert events[0].report.operation == "startup"
         assert "private" not in events[0].model_dump_json()
     snapshot, = store.folder().glob("session-*.json")
     assert ("pycharm_hosted" in json.loads(snapshot.read_bytes())) == pycharm_hosted

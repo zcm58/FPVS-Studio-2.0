@@ -162,7 +162,9 @@ def update_flow(tmp_path):
     }
     exec(compile(ast.fix_missing_locations(module), str(source), "exec"), namespace)
     jobs, events = [], []
-    lifecycle = SimpleNamespace(is_shutting_down=False, manual_check_requested=_Signal())
+    lifecycle = SimpleNamespace(
+        is_shutting_down=False, manual_check_requested=_Signal(), manual_check_finished=_Signal(),
+    )
 
     def start_task(callback, *, keep_success_on_cancel=False, on_committed_success=None):
         job = _Job(
