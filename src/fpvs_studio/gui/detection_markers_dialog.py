@@ -51,7 +51,7 @@ class DetectionMarkersDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(10)
-        current = f"Target image {target_code}"
+        current = f"Oddball image {target_code}"
         if condition_code is not None:
             current = f"Condition start {condition_code}  ·  {current}"
         layout.addWidget(DialogHeader("Detection EEG markers", current, parent=self))
@@ -83,11 +83,11 @@ class DetectionMarkersDialog(QDialog):
         layout.addLayout(form)
 
         if target_position == 1:
-            copy = "The target or matched neutral code also marks the trial start at image 1."
+            copy = "The oddball or matched neutral code also marks trial start at image 1."
         elif target_position is not None:
-            copy = f"Matched neutral marks image {target_position} in trials without a target."
+            copy = f"Matched neutral marks image {target_position} in all-base trials."
         else:
-            copy = "Matched neutral marks the target position in trials without a target."
+            copy = "Matched neutral marks the oddball position in all-base trials."
         self.hint = QLabel(copy, self)
         self.hint.setWordWrap(True)
         mark_text_role(self.hint, "supporting")

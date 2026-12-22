@@ -13,13 +13,12 @@ from PySide6.QtWidgets import (
 from fpvs_studio.gui.design_system import FONT_SIZE_BODY, FONT_SIZE_META, resolve_studio_theme
 
 NAME_ROLE = Qt.ItemDataRole.UserRole + 2
-TRAILING_ROLE = Qt.ItemDataRole.UserRole + 3
 SUMMARY_ROLE = Qt.ItemDataRole.UserRole + 4
 WARNING_ROLE = Qt.ItemDataRole.UserRole + 5
 
 
 class OutlineDelegate(QStyledItemDelegate):
-    """Keep a short trailing value and a second line visible even with a long name."""
+    """Keep both the heading and the summary readable in a narrow outline."""
 
     def paint(
         self,
@@ -57,15 +56,6 @@ class OutlineDelegate(QStyledItemDelegate):
             content = option.rect.adjusted(12, 0, -12, 0)
             top = content.center().y() - (name_metrics.height() + meta_metrics.height()) // 2
             line = QRect(content.left(), top, content.width(), name_metrics.height())
-            code = index.data(TRAILING_ROLE)
-            if code is not None:
-                trailing = str(code)
-                painter.setFont(meta)
-                painter.setPen(QColor(theme.text_secondary if enabled else theme.disabled_text))
-                painter.drawText(
-                    line, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, trailing,
-                )
-                line.setWidth(max(0, line.width() - meta_metrics.horizontalAdvance(trailing) - 8))
             painter.setFont(body)
             painter.setPen(QColor(theme.text_primary if enabled else theme.disabled_text))
             painter.drawText(

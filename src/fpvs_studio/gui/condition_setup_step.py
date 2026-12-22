@@ -109,7 +109,6 @@ from fpvs_studio.gui.presentation_settings_dialog import (
 from fpvs_studio.gui.setup_outline import (
     NAME_ROLE,
     SUMMARY_ROLE,
-    TRAILING_ROLE,
     WARNING_ROLE,
     OutlineDelegate,
 )
@@ -902,7 +901,7 @@ class ConditionSetupStep(QWidget):
                     stimulus_sets=stimulus_sets,
                 )
                 timing_label = (
-                    f"Catch · EEG {condition.trigger_code} · random SOA"
+                    "Catch · random SOA"
                     if condition.masking_catch else
                     f"Masking · {masking.soa_ms:g} ms SOA" if masking is not None else
                     f"{project.settings.protocol.base_hz:g} Hz character stream"
@@ -935,7 +934,6 @@ class ConditionSetupStep(QWidget):
                     summary = f"{status} · {summary}"
                 item.setSizeHint(QSize(0, 52))
                 item.setData(NAME_ROLE, condition.name)
-                item.setData(TRAILING_ROLE, f"EEG {condition.trigger_code}")
                 item.setData(SUMMARY_ROLE, summary)
                 item.setData(WARNING_ROLE, warning)
                 item.setData(Qt.ItemDataRole.UserRole, condition.condition_id)

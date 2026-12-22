@@ -441,8 +441,9 @@ age (1–120), and yes/no. Multiple choice and checkboxes can offer an **Other**
 answer. Linear scales can label both endpoints. New questions start optional and
 the four Studio defaults start required.
 
-Duplicate or delete the selected question. Drag questions in the outline or use
-**Move up** and **Move down** to set their order in Participant Information.
+Duplicate or delete the selected question. To set the order in Participant
+Information, drag a question in the outline or select it and press **Alt+Up**
+or **Alt+Down**.
 The moved question stays selected in its new position and uses the shared
 [row reorder feedback](#choose-and-save-condition-order).
 The organizer shows each question’s response type and required status.
@@ -455,7 +456,7 @@ defaults** replaces the draft with the original four questions in Studio order.
 Save Setup to persist the list in `project.json`.
 Project bundles and `.fpvsconfig` setup handoffs carry the authored questions.
 
-Test Mode skips demographics by default. Select **Show on every test launch**
+Test Mode skips demographics by default. Select **Show demographics in Test Mode**
 to try the questionnaire after confirming a test from Home or Run. This
 preference applies to all projects for the current user on this computer.
 Test Mode itself still starts off each time Studio opens. For a one-time
@@ -471,8 +472,8 @@ continue to collect answers normally.
 In an approved visible session, open Setup at `1120x820` and use Next from Project
 to reach Demographics. Add a long multiple-choice question, edit its choices, enable
 Other, duplicate the question, and drag it above a default. In Light and Dark,
-check that **Move up**, **Move down**, **Add option**, and **Remove Other**
-share a row. Fill the choice list to its limit and check that both the editor
+check that **Add question** stays below the outline, and try both reorder
+shortcuts. Fill the choice list to its limit and check that both the editor
 and the preview scroll while actions stay visible. Try an answer, switch to a
 different question and return to confirm the answer cleared. Check that invalid
 choices keep the draft open. At `600x360`, preview a mix of types
@@ -3078,11 +3079,10 @@ handoff for the whole project, including any ordinary conditions in it.
 Choose **EEG markers…** in the Detection editor to send a marker for every
 image in that condition. Studio suggests unused codes for trial start, base
 images, and the matched neutral image. The matched neutral image occupies the
-target position in trials without a target. Target images use the project's
-shared oddball code. When the target position is image 1, that image's target
-or matched-neutral code also marks the trial start. Apply the marker map,
-apply the condition, then save Setup. An unchecked map uses the condition start
-and targets.
+oddball position in all-base trials. Oddball images use the project's shared
+oddball code. When the oddball position is image 1, its oddball or matched-neutral
+code also marks the trial start. Apply the marker map, apply the condition, then
+save Setup. An unchecked map uses the condition start and oddballs.
 
 On Windows, connect the controller before launch. In **Explicit
 detection** under **Specialized Paradigms**, open **Yes / No buttons…**

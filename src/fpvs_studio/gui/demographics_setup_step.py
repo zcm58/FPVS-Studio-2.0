@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDropEvent, QHideEvent, QShowEvent
+from PySide6.QtGui import QDropEvent, QHideEvent, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -567,12 +567,19 @@ class DemographicsSetupStep(QWidget):
         self.questions_title.setContentsMargins(14, 14, 14, 8)
         mark_text_role(self.questions_title, "sectionTitle")
         outline_layout.addWidget(self.questions_title)
+        self.reorder_hint = QLabel("Drag to reorder", outline)
+        self.reorder_hint.setContentsMargins(14, 0, 14, 8)
+        mark_text_role(self.reorder_hint, "supporting")
+        outline_layout.addWidget(self.reorder_hint)
         self.question_list = _QuestionOutline(outline)
         self.question_list.setObjectName("demographics_questions")
         self.question_list.setItemDelegate(OutlineDelegate(self.question_list))
         self.question_list.setMouseTracking(True)
         self.question_list.setAccessibleName("Questions in presentation order")
-        self.question_list.setToolTip("Drag questions to reorder them.")
+        reorder_help = "Drag a question, or select it and press Alt+Up or Alt+Down to move it."
+        self.question_list.setToolTip(reorder_help)
+        self.question_list.setAccessibleDescription(reorder_help)
+        self.reorder_hint.setToolTip(reorder_help)
         self.question_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.question_list.setFrameShape(QFrame.Shape.NoFrame)
         self.question_list.setUniformItemSizes(True)
@@ -584,6 +591,10 @@ class DemographicsSetupStep(QWidget):
         self.question_list.setDropIndicatorShown(True)
         self.question_list.currentRowChanged.connect(self._select_question)
         self.question_list.order_changed.connect(self._sync_outline_order)
+        for key, offset in (("Alt+Up", -1), ("Alt+Down", 1)):
+            shortcut = QShortcut(key, self.question_list)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(lambda direction=offset: self._move(direction))
         outline_layout.addWidget(self.question_list, 1)
         outline_actions = QVBoxLayout()
         outline_actions.setContentsMargins(12, 8, 12, 12)
@@ -594,16 +605,6 @@ class DemographicsSetupStep(QWidget):
         mark_compact_action(self.add_button)
         self.add_button.clicked.connect(self._add_question)
         outline_actions.addWidget(self.add_button)
-        move_buttons = QHBoxLayout()
-        move_buttons.setSpacing(8)
-        self.move_up_button = QPushButton("Move up", outline)
-        self.move_down_button = QPushButton("Move down", outline)
-        for button, offset in ((self.move_up_button, -1), (self.move_down_button, 1)):
-            mark_secondary_action(button)
-            mark_compact_action(button)
-            move_buttons.addWidget(button, 1)
-            button.clicked.connect(lambda _checked=False, direction=offset: self._move(direction))
-        outline_actions.addLayout(move_buttons)
         outline_layout.addLayout(outline_actions)
         outline_layout.addStretch()
         workspace.addWidget(outline, 1, 0, 2, 1)
@@ -628,9 +629,7 @@ class DemographicsSetupStep(QWidget):
         workspace.addWidget(self.preview, 1, 2)
         workspace.addWidget(self.editor.action_bar, 2, 1, 1, 2)
         self.setTabOrder(self.question_list, self.add_button)
-        self.setTabOrder(self.add_button, self.move_up_button)
-        self.setTabOrder(self.move_up_button, self.move_down_button)
-        self.setTabOrder(self.move_down_button, self.editor.prompt_edit)
+        self.setTabOrder(self.add_button, self.editor.prompt_edit)
         self._discard_draft()
 
     @staticmethod
@@ -674,8 +673,7 @@ class DemographicsSetupStep(QWidget):
     def _rebuild_outline(self, row: int) -> None:
         self.questions_title.setText(f"Questions ({len(self._draft)})")
         self.question_list.set_question_count(len(self._draft))
-        self.move_up_button.setVisible(len(self._draft) > 1)
-        self.move_down_button.setVisible(len(self._draft) > 1)
+        self.reorder_hint.setVisible(len(self._draft) > 1)
         self.question_list.reset_move_feedback()
         with QSignalBlocker(self.question_list):
             self.question_list.clear()
@@ -710,8 +708,6 @@ class DemographicsSetupStep(QWidget):
         )
 
     def _select_question(self, row: int) -> None:
-        self.move_up_button.setEnabled(row > 0)
-        self.move_down_button.setEnabled(0 <= row < len(self._draft) - 1)
         self.editor_stack.setCurrentWidget(self.editor if row >= 0 else self.empty_label)
         self.editor.action_bar.setVisible(row >= 0)
         draft = None

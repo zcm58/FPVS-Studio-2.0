@@ -48,6 +48,7 @@ def test_editor_bounds_and_recovery(qtbot, color, size):
     )
     assert dialog.design == ExplicitDetection(trial_seed=dialog.design.trial_seed)
     assert "340 base" in dialog.summary.text()
+    assert dialog.marker_summary.text() == "Start and oddballs"
     assert dialog.preview.isVisible()
     assert dialog.width() == size[0] and dialog.height() == size[1]
     assert_visible_children_within_parent(dialog)
@@ -98,6 +99,7 @@ def test_detection_marker_editor_layout_and_collision(qtbot, color, size):
     dialog.resize(*size)
     dialog.show()
     assert dialog.codes is None and not dialog.fields["trial_start_code"].isEnabled()
+    assert any("Oddball image 100" in label.text() for label in dialog.findChildren(QLabel))
     qtbot.mouseClick(dialog.every_image, Qt.MouseButton.LeftButton)
     assert dialog.codes.codes == (102, 103, 104)
     assert "image 5" in dialog.hint.text()

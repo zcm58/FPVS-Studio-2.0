@@ -1296,8 +1296,9 @@ def test_demographics_builder_edits_previews_reorders_and_restores(
     qtbot.mouseClick(editor.required_checkbox, click)
     step.question_list.setCurrentRow(0)
     assert not step.restore_defaults_button.isEnabled()
-    assert not step.move_up_button.isEnabled()
-    qtbot.mouseClick(step.move_up_button, click)
+    step.question_list.setFocus()
+    qtbot.keyClick(step.question_list, Qt.Key.Key_Up, Qt.KeyboardModifier.AltModifier)
+    assert step.question_list.currentRow() == 0
     assert confirmed_moves == []
 
     long_prompt = ("Which languages do you use at home, at school, or at work? " * 4).strip()
@@ -1319,7 +1320,6 @@ def test_demographics_builder_edits_previews_reorders_and_restores(
     assert not editor.required_checkbox.isChecked()
     assert step.question_list.currentRow() == len(defaults)
     assert long_prompt in step.question_list.currentItem().toolTip()
-    assert not step.move_down_button.isEnabled()
     assert document.project.demographics_questions == defaults
     assert wizard.has_pending_edits()
     _assert_visible_children_within_parent(wizard.demographics_step_surface)
@@ -1331,9 +1331,11 @@ def test_demographics_builder_edits_previews_reorders_and_restores(
     assert not editor.required_checkbox.isChecked()
     assert confirmed_moves == []
     editor.prompt_edit.setText("Which languages do you read?")
-    qtbot.mouseClick(step.move_up_button, click)
+    alt = Qt.KeyboardModifier.AltModifier
+    step.question_list.setFocus()
+    qtbot.keyClick(step.question_list, Qt.Key.Key_Up, alt)
     assert step.question_list.currentRow() == len(defaults)
-    qtbot.mouseClick(step.move_down_button, click)
+    qtbot.keyClick(step.question_list, Qt.Key.Key_Down, alt)
     assert step.question_list.currentRow() == len(defaults) + 1
     assert confirmed_moves == [
         (len(defaults), "Which languages do you read?"),
@@ -1494,7 +1496,6 @@ def test_demographics_compact_action_rows_align(qtbot, controller, tmp_path, dar
     editor.kind_combo.setCurrentIndex(editor.kind_combo.findData("choice"))
     editor.prompt_edit.setText("Which languages do you use outside of work or school?")
     assert editor.options_panel.isVisible()
-    moves = (step.move_up_button, step.move_down_button)
     toolbar = (step.discard_button, step.restore_defaults_button, step.preview_button)
 
     def assert_aligned(*buttons: QPushButton) -> None:
@@ -1507,13 +1508,15 @@ def test_demographics_compact_action_rows_align(qtbot, controller, tmp_path, dar
             assert button.height() < wizard.setup_wizard_next_button.height()
 
     assert_aligned(*toolbar)
-    assert_aligned(*moves)
     assert_aligned(
         editor.add_option_button, editor.other_button,
         editor.duplicate_button, editor.remove_button,
     )
-    assert step.add_button.mapTo(step, QPoint()).x() == moves[0].mapTo(step, QPoint()).x()
-    assert step.add_button.geometry().bottom() < moves[0].geometry().top()
+    assert step.reorder_hint.isVisible()
+    assert step.question_list.geometry().bottom() < step.add_button.geometry().top()
+    assert {"Move up", "Move down"}.isdisjoint(
+        button.text() for button in step.findChildren(QPushButton) if button.isVisible()
+    )
     assert editor.prompt_edit.mapTo(step, QPoint()).x() == (
         editor.add_option_button.mapTo(step, QPoint()).x()
     )

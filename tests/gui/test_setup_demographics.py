@@ -282,7 +282,7 @@ def test_demographics_outline_scrolls_only_on_overflow_and_keeps_add_reachable(q
     QApplication.processEvents()
     assert questions.isHidden() and step.empty_label.isVisible()
     assert step.add_button.isVisible() and root.focusWidget() is step.add_button
-    assert step.move_down_button.isHidden() and step.move_up_button.isHidden()
+    assert step.reorder_hint.isHidden()
     _check_fit(step)
 
 

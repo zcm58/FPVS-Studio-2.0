@@ -671,7 +671,7 @@ class ExplicitDetectionDialog(QDialog):
         data["question"] = self.question.text()
         data["event_markers"] = self._marker_codes
         self.marker_summary.setText(
-            "Every image" if self._marker_codes is not None else "Start and targets"
+            "Every image" if self._marker_codes is not None else "Start and oddballs"
         )
         self.event_markers.setAccessibleDescription(self.marker_summary.text())
         data["trial_seed"] = self._trial_seed

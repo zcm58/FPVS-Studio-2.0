@@ -266,8 +266,9 @@ one of those groups.
   hidden image-only rows leave the character height beside the viewing geometry.
 - Demographics places **Add question** directly below the question outline.
   The outline follows its content height and scrolls only when the available
-  space is full. Add and reorder controls stay in view while scrolling. The
-  editor keeps option and question actions together, with **Required** beside
+  space is full. **Add question** stays visible while scrolling. Drag rows
+  or use **Alt+Up** and **Alt+Down** while the outline has focus. The editor
+  keeps option and question actions together, with **Required** beside
   response type. Adding, duplicating or moving a question highlights its
   destination row using Studio's motion preference.
 - Project uses one left-aligned column for the name and optional internal
