@@ -175,8 +175,40 @@ def workspace_styles(theme: StudioTheme) -> str:
     QWidget#setup_wizard_page QLabel#workspace_project_name {{
         color: {theme.text_secondary}; font-weight: 600;
     }}
+    QWidget#setup_wizard_page QFrame[setupCalibrationRow="true"] {{
+        border: none; border-top: 1px solid {theme.border_soft};
+    }}
+    QWidget#setup_wizard_page QToolButton[setupDisclosure="true"] {{
+        color: {theme.text_primary}; background: transparent;
+        border: 1px solid {theme.border_soft}; border-radius: 4px; padding: 2px 6px;
+    }}
+    QWidget#setup_wizard_page QToolButton[setupDisclosure="true"]:hover,
+    QWidget#setup_wizard_page QToolButton[setupDisclosure="true"]:checked {{
+        background: {theme.surface_alt};
+    }}
+    QWidget#setup_wizard_page QToolButton[setupDisclosure="true"]:focus {{
+        border-color: {theme.focus_ring};
+    }}
+    QWidget#setup_wizard_page QLabel[setupKey="true"] {{
+        background: {theme.surface_alt}; border: 1px solid {theme.border_soft};
+        border-radius: 4px; padding: 2px 7px;
+    }}
+    QWidget#setup_wizard_page QLabel[reviewVisitCounts="true"] {{
+        background: {theme.surface_alt}; color: {theme.text_primary};
+        border: 1px solid {theme.border_soft}; border-radius: 5px; padding: 7px 11px;
+        font-weight: 600;
+    }}
+    QWidget#setup_wizard_page QScrollArea#review_summary_scroll,
+    QWidget#setup_wizard_page QWidget#review_summary_content {{
+        background: transparent; border: none;
+    }}
+    QWidget#setup_wizard_page QFrame[reviewSummaryPanel="true"] {{
+        background: {theme.surface}; border: 1px solid {theme.border_soft};
+        border-radius: 5px;
+    }}
     QWidget#setup_wizard_page QFrame[reviewSummarySection="true"] {{
-        background: {theme.surface}; border: none; border-radius: 4px;
+        border: none; border-top: 1px solid {theme.border_soft};
+        background: transparent;
     }}
     QWidget#setup_wizard_page QPushButton[reviewAction="true"] {{
         border: 1px solid transparent; background: transparent; color: {theme.primary};

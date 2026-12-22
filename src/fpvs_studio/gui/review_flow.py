@@ -8,16 +8,19 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMenu,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTabBar,
     QVBoxLayout,
     QWidget,
 )
 
+from fpvs_studio.core.session_ordering import session_presentation_count
 from fpvs_studio.core.task_models import TaskPhase
 from fpvs_studio.gui.components import mark_compact_action, mark_text_role
 from fpvs_studio.gui.design_system import resolve_studio_theme
@@ -32,7 +35,7 @@ if TYPE_CHECKING:
 
 
 class ReviewPane(QWidget):
-    """Keep native Setup navigation, editor transactions and the original summary."""
+    """Review the planned visit and the settings that produce it."""
 
     def __init__(
         self, document: ProjectDocument, summary: QWidget, conditions: ConditionSetupStep,
@@ -43,7 +46,6 @@ class ReviewPane(QWidget):
         self._conditions = conditions
         self._prepare = prepare
         self._navigate = navigate
-        self._summary = summary
         self._undo: UndoRemoval | None = None
         self._seed = 0
         self._flow: Flow | None = None
@@ -55,8 +57,10 @@ class ReviewPane(QWidget):
         self.tabs.addTab("Experiment flow")
         self.tabs.addTab("Settings summary")
         self.caption = QLabel(self)
-        mark_text_role(self.caption, "metadata")
-        self.caption.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.caption.setObjectName("review_visit_counts")
+        self.caption.setProperty("reviewVisitCounts", "true")
+        self.caption.setWordWrap(True)
+        mark_text_role(self.caption, "body")
         self.shuffle = QPushButton("Shuffle preview", self)
         self.shuffle.setObjectName("review_shuffle")
         self.shuffle.setToolTip("Only the preview changes. The saved order stays the same.")
@@ -65,15 +69,27 @@ class ReviewPane(QWidget):
         self.shuffle.hide()
         row = QHBoxLayout()
         row.addWidget(self.tabs)
-        row.addWidget(self.caption, 1)
-        row.addSpacing(16)
+        row.addStretch()
         row.addWidget(self.shuffle)
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
         self._layout.setSpacing(6)
+        self._layout.addWidget(self.caption)
         self._layout.addLayout(row)
-        self._layout.addWidget(summary)
-        summary.hide()
+        summary_content = QWidget(self)
+        summary_content.setObjectName("review_summary_content")
+        summary_layout = QVBoxLayout(summary_content)
+        summary_layout.setContentsMargins(0, 0, 0, 0)
+        summary_layout.addWidget(summary)
+        summary_layout.addStretch()
+        self._summary = QScrollArea(self)
+        self._summary.setObjectName("review_summary_scroll")
+        self._summary.setWidgetResizable(True)
+        self._summary.setFrameShape(QFrame.Shape.NoFrame)
+        self._summary.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._summary.setWidget(summary_content)
+        self._layout.addWidget(self._summary, 1)
+        self._summary.hide()
         self.view = Timeline(self)
         self.view.canvas.requested.connect(self._request)
         self._layout.addWidget(self.view, 1)
@@ -113,11 +129,22 @@ class ReviewPane(QWidget):
         self._summary.setVisible(index == 1)
         self.view.setVisible(index == 0)
         self.hint.setVisible(index == 0)
-        self.caption.setVisible(index == 0)
         self._sync_undo()
         self.refresh()
 
     def refresh(self) -> None:
+        project = self._document.project
+        conditions = project.conditions
+        condition_count = len(conditions)
+        condition_label = "condition" if condition_count == 1 else "conditions"
+        presentations = session_presentation_count(project)
+        presentation_label = "presentation" if presentations == 1 else "presentations"
+        before = sum(len(item.pre_task_bindings) for item in conditions)
+        after = sum(len(item.post_task_bindings) for item in conditions)
+        self.caption.setText(
+            f"{condition_count} {condition_label} · {presentations} {presentation_label}"
+            f"    Participant tasks: {before} before · {after} after"
+        )
         if self.tabs.currentIndex():
             self.shuffle.hide()
             return
@@ -141,7 +168,6 @@ class ReviewPane(QWidget):
     def _publish(self, flow: Flow, *, shuffle: bool = False) -> None:
         self._dirty = False
         self._flow = flow
-        self.caption.setText(flow.summary)
         self.shuffle.setVisible(any(group.shuffled for group in flow.groups))
 
         self.hint.setText(

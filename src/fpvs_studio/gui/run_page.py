@@ -199,7 +199,7 @@ class ParticipantSessionCheckTask(QObject):
                     "Participant Already Used",
                     f"Participant {self._participant_number} already has session data. "
                     "Previous data is preserved. To record another visit, enable "
-                    "Allow repeat participant sessions in Setup > Project, then launch again.",
+                    "Allow repeat visits in Setup > Session, then launch again.",
                 )
                 session_number = None
             else:

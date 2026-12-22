@@ -11,8 +11,8 @@ from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QDialog,
+    QFormLayout,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -90,6 +90,7 @@ from fpvs_studio.gui.runtime_settings_page import (
 )
 from fpvs_studio.gui.session_pages import FixationSettingsEditor, SessionStructureEditor
 from fpvs_studio.gui.setup_navigation import SetupNavigation
+from fpvs_studio.gui.tutorial_setup_step import TutorialSetupStep, tutorial_review_text
 from fpvs_studio.gui.window_helpers import (
     LauncherReadinessReport,
     _coerce_exception,
@@ -110,15 +111,20 @@ _WIZARD_STEPS: tuple[tuple[str, str], ...] = (
     ("project", "Project"),
     ("demographics", "Demographics"),
     ("conditions", "Conditions"),
+    ("display", "Display"),
     ("experiment", "Timing"),
-    ("session", "Display & Session"),
+    ("session", "Session"),
     ("image_size", "Image Size"),
     ("fixation", "Fixation"),
+    ("tutorial", "Tutorial"),
     ("review", "Review"),
 )
 _ESTIMATED_INTER_CONDITION_BREAK_SECONDS = 30
 _SETUP_STEP_SURFACE_MAX_WIDTH = 880
 _SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH = 1040
+_SETUP_DISPLAY_WIDTH = 680
+_SETUP_SESSION_WIDTH = 760
+_SETUP_TUTORIAL_WIDTH = 640
 _SETUP_STEP_SURFACE_MIN_HEIGHT = 360
 _SETUP_STEP_WORKSPACE_MAX_HEIGHT = 552
 
@@ -127,10 +133,11 @@ _SETUP_STEP_WORKSPACE_MAX_HEIGHT = 552
 class _ReviewSummaryWidgets:
     section: QFrame
     title_label: QLabel
-    body: QWidget
     body_layout: QVBoxLayout
-    rows: list[tuple[QFrame, QLabel]]
+    rows: list[QLabel]
     edit_button: QPushButton
+    details_button: QToolButton | None = None
+    details_label: QLabel | None = None
 
 
 def _image_size_rows(
@@ -212,6 +219,7 @@ class _SetupStepSurface(_NaturalSizePanel):
         object_name: str,
         max_width: int = _SETUP_STEP_SURFACE_MAX_WIDTH,
         expand_vertical: bool = False,
+        align_left: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -233,7 +241,8 @@ class _SetupStepSurface(_NaturalSizePanel):
         row_layout = QHBoxLayout(row)
         row_layout.setContentsMargins(0, 0, 0, 0)
         row_layout.setSpacing(0)
-        row_layout.addStretch(1)
+        if not align_left:
+            row_layout.addStretch(1)
         row_layout.addWidget(content, 10000)
         row_layout.addStretch(1)
         layout.setContentsMargins(0, 8, 0, 8)
@@ -273,6 +282,9 @@ class SetupWizardPage(QWidget):
         self._completed_steps: set[int] = set()
         self._readiness_cache: tuple[tuple[int, float, bool], LauncherReadinessReport] | None = None
         self._step_jump_enabled = True
+        self._editing_from_review = False
+        self._return_to_timing = False
+        self._review_return_focus: QWidget | None = None
         self._active_image_readiness_task: ProgressTask | None = None
         self._active_image_prescan_task: BackgroundTask | None = None
         self._active_image_prescan_key: tuple[object, ...] | None = None
@@ -322,8 +334,7 @@ class SetupWizardPage(QWidget):
             parent=self,
         )
         randomization = self.session_structure_editor.randomization_editor
-        for button in (randomization.condition_order_button, randomization.clear_saved_order_button,
-                       randomization.reset_patterns_button):
+        for button in (randomization.clear_saved_order_button, randomization.reset_patterns_button):
             mark_compact_action(button)
         self.session_structure_page = self.session_structure_editor
         self.session_structure_editor.randomization_editor.draft_changed.connect(
@@ -343,6 +354,7 @@ class SetupWizardPage(QWidget):
         )
         mark_form_field_action(self.fixation_settings_editor.response_key_button)
         self.fixation_cross_settings_page = self.fixation_settings_editor
+        self.tutorial_setup_step = TutorialSetupStep(document, self)
         self.shell = NonHomePageShell(
             title="Setup Wizard",
             subtitle="",
@@ -575,9 +587,14 @@ class SetupWizardPage(QWidget):
         else:
             target_index = self._active_step_index
         if not self.flush_pending_edits(
-            defer_timing=target_index == self._step_index_for_key("display"),
+            defer_timing=target_index in (
+                self._step_index_for_key("display"), self._step_index_for_key("session"),
+            ),
         ):
             return
+        self._editing_from_review = False
+        self._return_to_timing = False
+        self._review_return_focus = None
         if allow_step_jumps is not None:
             self._step_jump_enabled = allow_step_jumps
         if step_key is not None:
@@ -678,64 +695,24 @@ class SetupWizardPage(QWidget):
             ),
             parent=self,
         )
-        self.display_settings_card = self._settings_step_card(
-            self.runtime_settings_editor,
-            title="Display",
-            object_name="setup_wizard_display_settings_card",
+        self.display_step_surface = _SetupStepSurface(
+            self._display_step_page(),
+            object_name="setup_wizard_display_surface",
+            max_width=_SETUP_DISPLAY_WIDTH,
+            align_left=True,
+            parent=self,
         )
-        self.runtime_settings_editor.refresh_hz_combo.setMinimumWidth(120)
         self.session_settings_card = self._settings_step_card(
             self.session_structure_editor,
-            title="Session",
+            title="Order and visits",
             object_name="setup_wizard_session_settings_card",
         )
-        configure_setup_form(self.session_structure_editor.session_layout, stacked=True)
-        session_layout = self.session_structure_editor.layout()
-        assert session_layout is not None
-        session_layout.setSpacing(16)
-        self.session_structure_editor.block_count_spin.setFixedWidth(240)
-        self.session_structure_editor.seed_help_label.setMinimumHeight(30)
-        for heading in self.session_structure_editor.randomization_editor.heading_labels.values():
-            heading.setProperty("sectionCardRole", None)
-            heading.setProperty("setupMetricValue", "true")
-        display_session_page = QWidget(self)
-        display_session_page.setObjectName("setup_wizard_display_session_page")
-        columns = QHBoxLayout(display_session_page)
-        columns.setContentsMargins(0, 0, 0, 0)
-        columns.setSpacing(PAGE_SECTION_GAP * 2)
-        columns.setAlignment(Qt.AlignmentFlag.AlignTop)
-        calibration = self.image_display_size_editor.calibration_card
-        calibration.title_label.hide()
-        self.display_calibration_button = QToolButton(self)
-        self.display_calibration_button.setText("Display calibration")
-        self.display_calibration_button.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonTextBesideIcon,
-        )
-        self.display_calibration_button.setArrowType(Qt.ArrowType.RightArrow)
-        self.display_calibration_button.setCheckable(True)
-        self.display_calibration_button.toggled.connect(self._toggle_display_calibration)
-        self.display_settings_card.body_layout.addWidget(
-            self.display_calibration_button, alignment=Qt.AlignmentFlag.AlignLeft,
-        )
-        self.display_settings_card.body_layout.addWidget(calibration)
-        columns.addWidget(self.display_settings_card, 2)
-        columns.addWidget(self.session_settings_card, 3)
-        QWidget.setTabOrder(
-            self.runtime_settings_editor.runtime_background_color_combo,
-            self.display_calibration_button,
-        )
-        QWidget.setTabOrder(
-            self.display_calibration_button,
-            self.image_display_size_editor.use_current_resolution_checkbox,
-        )
-        QWidget.setTabOrder(
-            self.image_display_size_editor.screen_height_px_spin,
-            self.session_structure_editor.block_count_spin,
-        )
-        self.display_session_step_surface = _SetupStepSurface(
-            display_session_page,
-            object_name="setup_wizard_display_session_surface",
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
+        self.session_structure_editor.block_count_spin.setMaximumWidth(140)
+        self.session_step_surface = _SetupStepSurface(
+            self.session_settings_card,
+            object_name="setup_wizard_session_surface",
+            max_width=_SETUP_SESSION_WIDTH,
+            align_left=True,
             parent=self,
         )
         self.image_size_step_surface = _SetupStepSurface(
@@ -751,6 +728,13 @@ class SetupWizardPage(QWidget):
             max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             parent=self,
         )
+        self.tutorial_step_surface = _SetupStepSurface(
+            self.tutorial_setup_step,
+            object_name="setup_wizard_tutorial_surface",
+            max_width=_SETUP_TUTORIAL_WIDTH,
+            align_left=True,
+            parent=self,
+        )
         self.review_step_surface = _SetupStepSurface(
             self._review_step_page(),
             object_name="setup_wizard_review_surface",
@@ -761,11 +745,63 @@ class SetupWizardPage(QWidget):
         self.step_stack.addWidget(self.project_step_surface)
         self.step_stack.addWidget(self.demographics_step_surface)
         self.step_stack.addWidget(self.conditions_step_surface)
+        self.step_stack.addWidget(self.display_step_surface)
         self.step_stack.addWidget(self.experiment_step_surface)
-        self.step_stack.addWidget(self.display_session_step_surface)
+        self.step_stack.addWidget(self.session_step_surface)
         self.step_stack.addWidget(self.image_size_step_surface)
         self.step_stack.addWidget(self.fixation_step_surface)
+        self.step_stack.addWidget(self.tutorial_step_surface)
         self.step_stack.addWidget(self.review_step_surface)
+
+    def _display_step_page(self) -> SectionCard:
+        editor = self.runtime_settings_editor
+        editor.form_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+        configure_setup_form(editor.form_layout)
+        editor.form_layout.setLabelAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        )
+        for row in range(editor.form_layout.rowCount()):
+            item = editor.form_layout.itemAt(row, QFormLayout.ItemRole.LabelRole)
+            label = item.widget() if item is not None else None
+            if isinstance(label, QLabel):
+                label.setAlignment(editor.form_layout.labelAlignment())
+        editor.refresh_hz_combo.setMinimumWidth(110)
+        editor.refresh_hz_combo.setMaximumWidth(144)
+        editor.runtime_background_color_combo.setMaximumWidth(300)
+
+        card = self._settings_step_card(
+            editor, title="Monitor and background",
+            object_name="setup_wizard_display_settings_card",
+        )
+        self.display_settings_card = card
+        calibration = self.image_display_size_editor.calibration_card
+        calibration.title_label.hide()
+        self.display_calibration_button = QToolButton(self)
+        self.display_calibration_button.setProperty("setupDisclosure", "true")
+        self.display_calibration_button.setText("Display calibration")
+        self.display_calibration_button.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextBesideIcon,
+        )
+        self.display_calibration_button.setArrowType(Qt.ArrowType.RightArrow)
+        self.display_calibration_button.setCheckable(True)
+        self.display_calibration_button.toggled.connect(self._toggle_display_calibration)
+        self.display_calibration_summary = QLabel(self)
+        mark_text_role(self.display_calibration_summary, "metadata")
+        header = QFrame(card)
+        header.setProperty("setupCalibrationRow", "true")
+        calibration_line = QHBoxLayout(header)
+        calibration_line.setContentsMargins(0, 6, 0, 0)
+        calibration_line.addWidget(self.display_calibration_button)
+        calibration_line.addStretch()
+        calibration_line.addWidget(self.display_calibration_summary)
+        card.body_layout.addWidget(header)
+        card.body_layout.addWidget(calibration)
+        QWidget.setTabOrder(editor.runtime_background_color_combo, self.display_calibration_button)
+        QWidget.setTabOrder(
+            self.display_calibration_button,
+            self.image_display_size_editor.use_current_resolution_checkbox,
+        )
+        return card
 
     def _settings_step_card(
         self, editor: QWidget, *, title: str, object_name: str
@@ -784,7 +820,22 @@ class SetupWizardPage(QWidget):
         page.setObjectName("setup_wizard_experiment_settings_page")
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
+        layout.setSpacing(10)
+        self.timing_display_notice = QWidget(page)
+        self.timing_display_notice.setObjectName("timing_display_notice")
+        notice = QHBoxLayout(self.timing_display_notice)
+        notice.setContentsMargins(0, 0, 0, 0)
+        text = QLabel("Set the display refresh rate to calculate durations.", page)
+        mark_text_role(text, "supporting")
+        notice.addWidget(text)
+        self.timing_display_button = QPushButton("Open Display", page)
+        self.timing_display_button.setObjectName("timing_open_display")
+        self.timing_display_button.clicked.connect(self._open_display_from_timing)
+        mark_secondary_action(self.timing_display_button)
+        mark_compact_action(self.timing_display_button)
+        notice.addWidget(self.timing_display_button)
+        notice.addStretch()
+        layout.addWidget(self.timing_display_notice)
         ab = self._document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
         timing_controls = self.runtime_settings_editor.take_timing_controls()
         self.condition_timing_table = ConditionTimingTable(
@@ -815,16 +866,12 @@ class SetupWizardPage(QWidget):
         return page
 
     def _review_step_page(self) -> QWidget:
-        self.review_checklist_container = QWidget(self)
+        self.review_checklist_container = QFrame(self)
         self.review_checklist_container.setObjectName("setup_wizard_review_checklist")
-        self.review_checklist_container.setMinimumWidth(700)
-        self.review_checklist_layout = QGridLayout(self.review_checklist_container)
-        self.review_checklist_layout.setContentsMargins(0, 0, 0, 0)
-        self.review_checklist_layout.setHorizontalSpacing(12)
-        self.review_checklist_layout.setVerticalSpacing(8)
-        self.review_checklist_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        for column_index in range(2):
-            self.review_checklist_layout.setColumnStretch(column_index, 1)
+        self.review_checklist_container.setProperty("reviewSummaryPanel", "true")
+        self.review_checklist_layout = QVBoxLayout(self.review_checklist_container)
+        self.review_checklist_layout.setContentsMargins(1, 1, 1, 1)
+        self.review_checklist_layout.setSpacing(0)
         self._review_summary_widgets: list[_ReviewSummaryWidgets] = []
         self.review_pane = ReviewPane(
             self._document, self.review_checklist_container, self.condition_setup_step,
@@ -837,23 +884,49 @@ class SetupWizardPage(QWidget):
         if index == 1:
             self._refresh_review_summary()
 
-    def _review_target(self, step: str, condition_id: str) -> None:
-        """Return to a completed step. Guided projects still validate on every Next."""
+    def _can_review_edit(self, target: int) -> bool:
+        return self._step_jump_enabled or target in self._completed_steps
+
+    def _review_target(self, step: str, condition_id: str = "") -> None:
+        """Edit a completed step and keep the current Review tab as the return point."""
         if self._current_step_key() != "review" or self._next_navigation_busy():
             return
         target = self._step_index_for_key(step)
+        if not self._can_review_edit(target):
+            return
+        if not self.flush_pending_edits(defer_timing=step in {"display", "session"}):
+            return
         if step == "conditions" and condition_id:
             if not self.condition_setup_step.select_review_condition(condition_id):
                 return
+        self._editing_from_review = True
+        focused = self.focusWidget()
+        self._review_return_focus = (
+            focused if focused is not None and self.review_pane.isAncestorOf(focused) else None
+        )
         self._select_step(target)
         self.refresh()
-        if step == "fixation" and (
-            tutorial := self.fixation_settings_editor.participant_tutorial_checkbox
-        ) is not None:
-            tutorial.setFocus()
+        if step == "display":
+            self.runtime_settings_editor.refresh_hz_combo.setFocus()
+        elif step == "session":
+            self.session_structure_editor.repeat_participant_sessions_checkbox.setFocus()
+        elif step == "tutorial":
+            self.tutorial_setup_step.participant_tutorial_checkbox.setFocus()
+
+    def _open_display_from_timing(self) -> None:
+        if self._current_step_key() != "experiment":
+            return
+        if not self.flush_pending_edits(defer_timing=True):
+            return
+        self.condition_timing_table.error_label.hide()
+        self._return_to_timing = True
+        self._select_step(self._step_index_for_key("display"))
+        self.refresh()
+        self.runtime_settings_editor.refresh_hz_combo.setFocus()
 
     def _go_back(self) -> None:
-        if not self.flush_pending_edits(defer_timing=self._current_step_key() == "session"):
+        defer_timing = self._current_step_key() in {"experiment", "session"}
+        if not self.flush_pending_edits(defer_timing=defer_timing):
             return
         if self._active_step_index > 0:
             self._select_step(self._active_step_index - 1)
@@ -862,18 +935,29 @@ class SetupWizardPage(QWidget):
     def _go_next(self) -> None:
         if self._next_navigation_busy():
             return
-        if (self._current_step_key() == "session"
-                and self._document.project.settings.display.preferred_refresh_hz is None):
-            self._document.update_display_settings(
-                preferred_refresh_hz=self.runtime_settings_editor.current_refresh_hz(),
-            )
-        if self._current_step_key() == "project":
+        step = self._current_step_key()
+        if self._document.project.settings.display.preferred_refresh_hz is None:
+            if step == "experiment":
+                self._open_display_from_timing()
+                return
+            if step == "display":
+                self._document.update_display_settings(
+                    preferred_refresh_hz=self.runtime_settings_editor.current_refresh_hz(),
+                )
+        if step == "project":
             if not self.project_overview_editor.validate_name():
                 return
             if not self._document.project_root:
                 self._show_step_blocker(self._project_details_blocker())
                 return
-        if not self.flush_pending_edits(defer_timing=self._current_step_key() == "experiment"):
+        defer_timing = step == "display" or (
+            step == "experiment"
+            and (
+                not self._editing_from_review
+                or bool(self.condition_timing_table.saved_order_blocker())
+            )
+        )
+        if not self.flush_pending_edits(defer_timing=defer_timing):
             if self._current_step_key() == "demographics":
                 return
             error_label = (
@@ -886,6 +970,10 @@ class SetupWizardPage(QWidget):
             return
         if not self._current_step_valid():
             self._show_step_blocker(self._current_step_blocker())
+            return
+        if (step == "experiment" and self._editing_from_review and not defer_timing
+                and not self.runtime_settings_editor.timing_is_compatible()):
+            self._show_step_blocker(self.runtime_settings_editor.timing_blocker())
             return
         if self._active_step_index == len(_WIZARD_STEPS) - 1:
             self._return_home()
@@ -901,16 +989,43 @@ class SetupWizardPage(QWidget):
 
     def _advance_to_next_step(self) -> None:
         self._completed_steps.add(self._active_step_index)
-        self._select_step(self._active_step_index + 1)
+        following = self._active_step_index + 1
+        restore_focus = None
+        if self._current_step_key() == "display" and (
+            self._return_to_timing or (
+                self._editing_from_review and (
+                    self.condition_timing_table.has_pending_edits()
+                    or not self.runtime_settings_editor.timing_is_compatible()
+                )
+            )
+        ):
+            following = self._step_index_for_key("experiment")
+            self._return_to_timing = False
+        elif self._editing_from_review:
+            if self.condition_timing_table.saved_order_blocker():
+                following = self._step_index_for_key("session")
+            else:
+                following = self._step_index_for_key("review")
+                self._editing_from_review = False
+                restore_focus, self._review_return_focus = self._review_return_focus, None
+        self._select_step(following)
         self.refresh()
+        if restore_focus is not None and restore_focus.isVisible():
+            restore_focus.setFocus()
 
     def _go_to_step_from_progress(self, step_index: int) -> None:
         if not self._step_jump_enabled or self._next_navigation_busy():
             return
         if not self.flush_pending_edits(
-            defer_timing=step_index == self._step_index_for_key("display"),
+            defer_timing=step_index in (
+                self._step_index_for_key("display"), self._step_index_for_key("session"),
+            ),
         ):
             return
+        if step_index != self._active_step_index:
+            self._editing_from_review = False
+            self._return_to_timing = False
+            self._review_return_focus = None
         # Mark just the step we left, never the steps we jumped over.
         if step_index > self._active_step_index and self._current_step_valid():
             self._completed_steps.add(self._active_step_index)
@@ -1133,7 +1248,26 @@ class SetupWizardPage(QWidget):
         self.content_stack.setCurrentWidget(self.guided_panel)
         if step_key != "conditions":
             self._refresh_current_editor_page()
-        if step_key == "session":
+        if step_key == "display":
+            display = self._document.project.settings.display
+            editor = self.runtime_settings_editor
+            check_opens_fullscreen = "The refresh check opens fullscreen."
+            editor.refresh_verification_notice.setText(
+                check_opens_fullscreen if editor.refresh_is_verified()
+                else f"Not checked on this display. {check_opens_fullscreen}"
+            )
+            size = display_pixel_size(display, self)
+            summary = f"{display.viewing_distance_cm:g} cm · {size[0]:,} × {size[1]:,} px"
+            self.display_calibration_summary.setText(summary)
+            self.display_calibration_button.setAccessibleDescription(
+                f"Viewing distance {display.viewing_distance_cm:g} cm. "
+                f"Resolution {size[0]} by {size[1]} pixels."
+            )
+        elif step_key == "experiment":
+            self.timing_display_notice.setVisible(
+                self._document.project.settings.display.preferred_refresh_hz is None,
+            )
+        elif step_key == "session":
             self.session_structure_editor.randomization_editor.refresh()
         ab = self._document.project.experiment_category == ExperimentCategory.ATTENTIONAL_BLINK
         self.native_timing_summary_label.setVisible(ab)
@@ -1170,7 +1304,12 @@ class SetupWizardPage(QWidget):
             self._active_step_index > 0 and not navigation_busy
         )
         self.setup_wizard_next_button.setEnabled(not self._next_navigation_busy())
-        self.setup_wizard_next_button.setText("Next")
+        next_title = "Next"
+        if step_key == "display" and self._return_to_timing:
+            next_title = "Back to Timing"
+        elif self._editing_from_review:
+            next_title = "Back to Review"
+        self.setup_wizard_next_button.setText(next_title)
         self.setup_wizard_next_button.setVisible(step_key != "review")
         self.setup_wizard_return_home_button.setEnabled(not navigation_busy)
         self.setup_wizard_return_home_button.setVisible(step_key != "review")
@@ -1195,12 +1334,13 @@ class SetupWizardPage(QWidget):
             Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow,
         )
         self.image_display_size_editor.calibration_card.setVisible(expanded)
+        self.display_calibration_summary.setVisible(not expanded)
         self._sync_guided_panel_height()
 
     def _sync_guided_panel_height(self) -> None:
         scroll = self.shell.page_container.scroll_area
         calibration_expanded = (
-            self._current_step_key() == "session" and self.display_calibration_button.isChecked()
+            self._current_step_key() == "display" and self.display_calibration_button.isChecked()
         )
         scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded if calibration_expanded
@@ -1248,102 +1388,135 @@ class SetupWizardPage(QWidget):
     def _refresh_review_summary(self) -> None:
         sections = self._review_checklist_sections()
         while len(self._review_summary_widgets) < len(sections):
-            index = len(self._review_summary_widgets)
-            widgets = self._create_review_summary_section()
+            row_number = len(self._review_summary_widgets)
+            step_key = sections[row_number][0]
+            widgets = self._create_review_summary_section(step_key)
+            previous: QWidget
+            if row_number:
+                widgets.section.setProperty("reviewSummarySection", "true")
+                previous = self._review_summary_widgets[-1].edit_button
+            else:
+                previous = self.review_pane.tabs
+            QWidget.setTabOrder(previous, widgets.details_button or widgets.edit_button)
+            if widgets.details_button is not None:
+                QWidget.setTabOrder(widgets.details_button, widgets.edit_button)
             self._review_summary_widgets.append(widgets)
-            step_key = sections[index][0]
-            row, column, row_span = {
-                "project": (0, 0, 1), "conditions": (0, 1, 1),
-                "experiment": (1, 0, 1), "display": (1, 1, 1),
-                "session": (2, 0, 2), "image_size": (2, 1, 1),
-                "fixation": (3, 1, 1),
-            }[step_key]
-            self.review_checklist_layout.addWidget(widgets.section, row, column, row_span, 1)
+            self.review_checklist_layout.addWidget(widgets.section)
+        if self._review_summary_widgets:
+            QWidget.setTabOrder(
+                self._review_summary_widgets[-1].edit_button, self.review_save_button,
+            )
 
         edit_icon = workspace_icon("edit", resolve_studio_theme(self.palette()).primary)
         for widgets, (step_key, section_title, lines) in zip(
-            self._review_summary_widgets,
-            sections,
-            strict=False,
+            self._review_summary_widgets, sections, strict=True,
         ):
-            widgets.section.setVisible(True)
             widgets.title_label.setText(section_title)
-            widgets.edit_button.setProperty("reviewStepKey", step_key)
             widgets.edit_button.setToolTip(f"Edit {section_title}")
             widgets.edit_button.setIcon(edit_icon)
             widgets.edit_button.setAccessibleName(f"Edit {section_title}")
-            widgets.edit_button.setVisible(self._step_jump_enabled)
-            widgets.edit_button.setEnabled(not self._condition_image_task_active())
+            widgets.edit_button.setVisible(self._can_review_edit(self._step_index_for_key(step_key)))
+            widgets.edit_button.setEnabled(not self._next_navigation_busy())
             while len(widgets.rows) < len(lines):
-                row_widgets = self._review_checklist_row(parent=widgets.body)
-                widgets.rows.append(row_widgets)
-                widgets.body_layout.insertWidget(
-                    widgets.body_layout.count() - 1,
-                    row_widgets[0],
-                )
-            for (row_frame, label), text in zip(widgets.rows, lines, strict=False):
+                label = self._review_label(widgets.section)
+                widgets.body_layout.insertWidget(len(widgets.rows), label)
+                widgets.rows.append(label)
+            for label, text in zip(widgets.rows, lines, strict=False):
                 label.setText(text)
-                label.setToolTip(text)
-                row_frame.setVisible(True)
-            for row_frame, _label in widgets.rows[len(lines) :]:
-                row_frame.setVisible(False)
+                label.show()
+            for label in widgets.rows[len(lines):]:
+                label.hide()
+            if widgets.details_button is not None and widgets.details_label is not None:
+                details = self._review_order_details()
+                widgets.details_button.setVisible(bool(details))
+                widgets.details_label.setText(details)
+                widgets.details_label.setVisible(
+                    bool(details) and widgets.details_button.isChecked(),
+                )
 
-        for widgets in self._review_summary_widgets[len(sections) :]:
-            widgets.section.setVisible(False)
-
-    def _create_review_summary_section(self) -> _ReviewSummaryWidgets:
+    def _create_review_summary_section(self, step_key: str) -> _ReviewSummaryWidgets:
         section = QFrame(self.review_checklist_container)
-        section.setProperty("reviewSummarySection", "true")
-        section_layout = QVBoxLayout(section)
-        section_layout.setContentsMargins(14, 6, 10, 7)
-        section_layout.setSpacing(3)
+        section_layout = QHBoxLayout(section)
+        section_layout.setContentsMargins(12, 5, 10, 5)
+        section_layout.setSpacing(12)
+        top = Qt.AlignmentFlag.AlignTop
 
         title_label = QLabel(section)
-        mark_text_role(title_label, "sectionTitle")
-        header = QHBoxLayout()
-        header.setSpacing(8)
-        header.addWidget(title_label, 1)
+        title_label.setFixedWidth(134)
+        title_label.setWordWrap(True)
+        mark_text_role(title_label, "subsectionTitle")
+        section_layout.addWidget(title_label, 0, top)
+
+        body_layout = QVBoxLayout()
+        body_layout.setSpacing(2)
+        section_layout.addLayout(body_layout, 1)
+
         edit_button = QPushButton("Edit", section)
         edit_button.setProperty("reviewAction", "true")
+        edit_button.setProperty("reviewStepKey", step_key)
         mark_secondary_action(edit_button)
         mark_compact_action(edit_button, inline=True)
-        edit_button.clicked.connect(
-            lambda: self._go_to_step_from_progress(
-                self._step_index_for_key(str(edit_button.property("reviewStepKey")))
-            )
-        )
-        header.addWidget(edit_button)
-        section_layout.addLayout(header)
+        edit_button.clicked.connect(lambda: self._review_target(step_key))
+        section_layout.addWidget(edit_button, 0, top)
 
-        body = QWidget(section)
-        body_layout = QVBoxLayout(body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.setSpacing(3)
-        body_layout.addStretch(1)
-        section_layout.addWidget(body, 1)
+        details_button: QToolButton | None = None
+        details_label: QLabel | None = None
+        if step_key == "session":
+            details_button = QToolButton(section)
+            details_button.setProperty("setupDisclosure", "true")
+            details_button.setText("Order details")
+            details_button.setObjectName("review_order_details")
+            details_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            details_button.setArrowType(Qt.ArrowType.RightArrow)
+            details_button.setCheckable(True)
+            details_label = self._review_label(section)
+            mark_text_role(details_label, "metadata")
+
+            def show_details(visible: bool) -> None:
+                assert details_button is not None and details_label is not None
+                details_button.setArrowType(
+                    Qt.ArrowType.DownArrow if visible else Qt.ArrowType.RightArrow,
+                )
+                details_label.setVisible(visible)
+
+            details_button.toggled.connect(show_details)
+            body_layout.addWidget(details_button, alignment=Qt.AlignmentFlag.AlignLeft)
+            body_layout.addWidget(details_label)
+            details_label.hide()
+
         return _ReviewSummaryWidgets(
-            section=section,
-            title_label=title_label,
-            body=body,
-            body_layout=body_layout,
-            rows=[],
-            edit_button=edit_button,
+            section, title_label, body_layout, [], edit_button, details_button, details_label,
         )
 
-    def _review_checklist_row(self, *, parent: QWidget) -> tuple[QFrame, QLabel]:
-        row = QFrame(parent)
-        row.setProperty("reviewChecklistRow", "true")
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 1, 0, 1)
-        row_layout.setSpacing(6)
-
-        label = QLabel(row)
+    @staticmethod
+    def _review_label(parent: QWidget) -> QLabel:
+        label = QLabel(parent)
         label.setTextFormat(Qt.TextFormat.PlainText)
         label.setWordWrap(True)
         label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         mark_text_role(label, "body")
-        row_layout.addWidget(label, 1, Qt.AlignmentFlag.AlignVCenter)
-        return row, label
+        return label
+
+    def _review_order_details(self) -> str:
+        project = self._document.project
+        if not supports_independent_randomization(project):
+            return ""
+        modes = effective_randomization_modes(project)
+        descriptions = {
+            "fixed": "same for every participant",
+            "new": "new for each participant",
+            "sequential": "sequential (filename or list order)",
+        }
+        fixation = (
+            "Fixation timing and patterns" if project.settings.fixation_task.peripheral
+            else "Fixation cross color change timing"
+        )
+        return "\n".join(
+            f"{label}: {descriptions[getattr(modes, domain)]}"
+            for domain, label in (("stimulus", "Image / word order"),
+                                  ("condition_order", "Condition order"),
+                                  ("fixation", fixation))
+        )
 
     def _review_checklist_sections(self) -> tuple[tuple[str, str, tuple[str, ...]], ...]:
         project = self._document.project
@@ -1451,94 +1624,54 @@ class SetupWizardPage(QWidget):
                 else "of screen height"
             )
             size_summary = f"Character height: {height.values[0]:g} {unit}"
-        pre_count = sum(len(item.pre_task_bindings) for item in conditions)
-        post_count = sum(len(item.post_task_bindings) for item in conditions)
-        refresh_summary = "Refresh rate: Not set"
+        refresh_summary = "Refresh rate not set"
         if display.preferred_refresh_hz is not None:
-            refresh_summary = f"Refresh rate: {display.preferred_refresh_hz:g} Hz"
-            if self.runtime_settings_editor.refresh_is_verified():
-                refresh_summary += " · Checked"
+            checked = self.runtime_settings_editor.refresh_is_verified()
+            check = "Checked" if checked else "Not checked"
+            refresh_summary = f"{display.preferred_refresh_hz:g} Hz configured · {check}"
         response = (
             f"Accuracy tracking: {fixation.response_key.upper()} · "
             f"{fixation.response_window_seconds:g} s response window"
             if fixation.accuracy_task_enabled
             else "Accuracy tracking: Off"
         )
-        tutorial = (
-            "Off (accuracy tracking is off)"
-            if not fixation.accuracy_task_enabled and fixation.participant_tutorial_enabled
-            else "On"
-            if fixation.participant_tutorial_enabled
-            else "Off"
-        )
-        if tutorial == "On" and fixation.tutorial:
-            tutorial = fixation.tutorial.summary(include_cross=fixation.peripheral is None)
-        if conditions and all(condition.special_condition for condition in conditions):
-            tutorial = "Off (detection only)"
         if masking_project:
-            tutorial = "Off (masking uses its own instructions)"
             response = "Accuracy tracking: Off for native masking"
-        condition_count = len(conditions)
-        condition_label = "condition" if condition_count == 1 else "conditions"
         presentation_total = session_presentation_count(project, conditions)
-        presentation_label = "presentation" if presentation_total == 1 else "presentations"
-        presentation_summary = f"{presentation_total} {presentation_label}"
         mixed_order = _mixed_presentation_order(project, presentation_total)
-        block_prefix = ""
+        block_summary = ""
         if session.condition_ordering == "randomized_blocks":
             block_count = max(condition_presentation_counts(project).values(), default=0)
             block_label = "block" if block_count == 1 else "blocks"
-            block_prefix = f"{block_count} {block_label} · "
+            block_summary = f"{block_count} {block_label}"
         if letter_stream and session.randomize_across_blocks:
             burst_label = "burst" if session.block_count == 1 else "bursts"
-            session_count_summary = (
-                f"{session.block_count} {burst_label} per SOA · {presentation_total} total · "
-                "all shuffled together"
-            )
+            session_order = f"{session.block_count} {burst_label} per SOA · All shuffled together"
         elif mixed_order:
-            session_count_summary = f"{presentation_summary} · {mixed_order}"
+            session_order = mixed_order
         elif masking_project or letter_stream:
             repeat_label = "group repeat" if session.block_count == 1 else "group repeats"
-            session_count_summary = f"{session.block_count} {repeat_label} · {presentation_summary}"
-        elif block_prefix:
-            session_count_summary = f"{block_prefix}{presentation_summary}"
+            session_order = f"{session.block_count} {repeat_label}"
+        elif block_summary:
+            session_order = f"{block_summary} · Shuffled within blocks"
         else:
-            session_count_summary = f"{presentation_summary} · shuffled without adjacent repeats"
-        seed_summary: tuple[str, ...] = ()
-        if supports_independent_randomization(project):
-            reuse_modes = effective_randomization_modes(project)
-            order_descriptions = {
-                "fixed": "same for every participant",
-                "new": "new for each participant",
-                "sequential": "sequential (filename or list order)",
-            }
-            fixation_order = (
-                "Fixation timing and patterns" if fixation.peripheral
-                else "Fixation cross color change timing"
-            )
-            seed_summary = tuple(
-                f"{label}: {order_descriptions[getattr(reuse_modes, domain)]}"
-                for domain, label in (("stimulus", "Image / word order"),
-                                      ("condition_order", "Condition order"),
-                                      ("fixation", fixation_order))
-            )
-            if session.saved_condition_order is not None:
-                if reuse_modes.condition_order == "fixed":
-                    session_count_summary = f"{block_prefix}{presentation_summary} · saved order"
-                else:
-                    session_count_summary = (
-                        f"{block_prefix}{presentation_summary} · new order (saved order inactive)"
-                    )
+            session_order = "Shuffled without adjacent repeats"
+        if (session.saved_condition_order is not None
+                and supports_independent_randomization(project)):
+            fixed = effective_randomization_modes(project).condition_order == "fixed"
+            saved_note = "Saved order" if fixed else "New order (saved order inactive)"
+            session_order = f"{block_summary} · {saved_note}" if block_summary else saved_note
+        visits = "on" if project.settings.allow_repeated_participant_sessions else "off"
+        default_background = self._display_background_label(_color_text(display.background_color))
+        if backgrounds:
+            default_background = f"Default {default_background.lower()}"
         return (
             ("project", "Project", (project.meta.name,)),
             (
                 "conditions",
                 "Conditions",
                 (
-                    f"{condition_count} {condition_label} · {mode_summary}"
-                    if conditions
-                    else "No conditions",
-                    f"Participant tasks: {pre_count} before conditions, {post_count} after",
+                    mode_summary if conditions else "No conditions",
                     *(
                         ("SOA: " + ", ".join(
                             f"{item.attentional_blink.soa_ms:g} ms" for item in conditions
@@ -1549,27 +1682,20 @@ class SetupWizardPage(QWidget):
                 ),
             ),
             (
-                "experiment",
-                "Timing",
-                (cadence_summary,),
-            ),
-            (
                 "display",
                 "Display",
                 (
-                    refresh_summary,
-                    ("Default · " if backgrounds else "")
-                    + self._display_background_label(_color_text(display.background_color)),
+                    f"{refresh_summary} · {default_background}",
                     *(("Image apertures · " + ", ".join(apertures),) if apertures else ()),
                     *(("Image backgrounds · " + ", ".join(backgrounds),) if backgrounds else ()),
                 ),
             ),
+            ("experiment", "Timing", (cadence_summary,)),
             (
                 "session",
                 "Session",
                 (
-                    session_count_summary,
-                    *seed_summary,
+                    f"{session_order} · Repeat visits {visits}",
                     *self._review_timing_estimate_lines(),
                 ),
             ),
@@ -1586,7 +1712,7 @@ class SetupWizardPage(QWidget):
             ),
             (
                 "fixation",
-                "Fixation and Response",
+                "Fixation",
                 (
                     (
                         f"Color changes: {color_changes} · "
@@ -1599,9 +1725,9 @@ class SetupWizardPage(QWidget):
                       and (not conditions or any(not c.special_condition for c in conditions))
                       else ()),
                     response,
-                    f"Participant tutorial: {tutorial}",
                 ),
             ),
+            ("tutorial", "Tutorial", (tutorial_review_text(project),)),
         )
 
     def _review_timing_estimate_lines(self) -> tuple[str, ...]:
@@ -1667,6 +1793,8 @@ class SetupWizardPage(QWidget):
             return self._project_details_ready()
         if step_key == "conditions":
             return not self._condition_setup_blocker()
+        if step_key == "display":
+            return self._document.project.settings.display.preferred_refresh_hz is not None
         if step_key == "experiment":
             return not self.condition_timing_table.presentation_count_blocker(
                 include_saved_order=False,
@@ -1678,7 +1806,7 @@ class SetupWizardPage(QWidget):
             self.image_display_size_editor, AttentionalBlinkCharacterSizeEditor,
         ):
             return not self.image_display_size_editor.validation_message()
-        if step_key in {"demographics", "image_size", "fixation"}:
+        if step_key in {"demographics", "image_size", "fixation", "tutorial"}:
             return True
         if step_key == "review":
             return self.is_launch_ready()
@@ -1690,6 +1818,8 @@ class SetupWizardPage(QWidget):
             return self._project_details_blocker()
         if step_key == "conditions":
             return self._condition_setup_blocker()
+        if step_key == "display":
+            return "Select a monitor refresh rate."
         if step_key == "experiment":
             return (self.condition_timing_table.presentation_count_blocker(
                 include_saved_order=False,
@@ -1770,6 +1900,8 @@ class SetupWizardPage(QWidget):
                 else editor.project_root_value
             )
             target.setFocus(Qt.FocusReason.OtherFocusReason)
+        elif self._current_step_key() == "experiment":
+            self.condition_timing_table.shared_frequency_spin.setFocus(Qt.FocusReason.OtherFocusReason)
         elif self._current_step_key() == "session":
             randomization = self.session_structure_editor.randomization_editor
             if self.condition_timing_table.saved_order_blocker():
@@ -1779,7 +1911,7 @@ class SetupWizardPage(QWidget):
                                  if randomization.reset_patterns_button.isVisible()
                                  else randomization.mode_combos["stimulus"])
             else:
-                focus_control = self.runtime_settings_editor.refresh_hz_combo
+                focus_control = self.setup_wizard_back_button
             focus_control.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def _project_details_ready(self) -> bool:
@@ -1804,9 +1936,8 @@ class SetupWizardPage(QWidget):
 
     def _step_index_for_key(self, step_key: str) -> int:
         aliases = {
-            "display": "session",
-            "runtime": "session",
-            "display_session": "session",
+            "runtime": "display",
+            "display_session": "display",
             "timing": "experiment",
             "geometry": "image_size",
             "design": "conditions",

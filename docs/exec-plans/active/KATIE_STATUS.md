@@ -30,7 +30,7 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 
 | Request | Decision or next step |
 | --- | --- |
-| 8A · Contrast preview | In Image aperture, compare black, dark gray and neutral gray at a chosen contrast. Set the playback color in Display & Session. |
+| 8A · Contrast preview | In Image aperture, compare black, dark gray and neutral gray at a chosen contrast. Set the playback color in Display. |
 | 8B · Image apertures | Setup → Conditions → Image aperture offers Gaussian and Soft edge. Studio stops a run if the aperture erases an image. Pilot the width and radius with the study images. |
 | 8C · Lock a study after piloting | Six-digit setup lock and protected bundle transfer in source. Qualify the rebuilt Preview on both lab PCs. |
 | 8D · EEG event markers | Conditions has the Event markers editor and opt-in markers at every standard FPVS image onset. Confirm the study-specific emotion assignments and qualify BrainVision receipt and optical timing with the rebuilt preview. |
@@ -39,7 +39,8 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8G · Review repeated presentations and retries | In Toolbox cohort import review, select a visit and open **View presentations…**. Compare Studio's numbered presentations and attempts across visits. Verified in source with two linked restarts. |
 | 8H · Fixation lead-in marker | In **Event markers**, enable **Fixation lead-in** and choose an unused code. The first base image keeps the condition code. Synthetic BrainVision checks produced identical Toolbox analysis with shared oddball codes 55 and 100. The post-push stress sweep also passed linked retries and locked transfer. Qualify marker receipt and optical onset on the lab setup. |
 | 8I · Manual-test follow-up | Tutorial can use the starting FPVS image condition’s base and oddball images during short fixation practice. Image Resizer accepts a new folder name and offers New Folder in the picker. Windows source regression passed. |
-| 8J · Setup workflow | Project uses one column with inline name validation. Edit the tutorial in Fixation and repeat visits in Display & Session. Verify condition, presentation and task counts in Review. Windows source checks passed. |
+| 8J · Project setup | Project uses one column with inline name validation. The fixation preview shares the Event markers transition. Windows source checks passed. |
+| 8K · Dedicated Setup steps | Display sets the refresh target before Timing. Session owns order and repeat visits. Tutorial follows Fixation. Counts stay visible across Review, with compact settings rows and direct edit links. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

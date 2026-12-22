@@ -269,7 +269,7 @@ class ConditionTimingTable(QWidget):
                 count_spin.setEnabled(False)
                 count_spin.setToolTip(
                     "Masking keeps its variant and catch grouping.\n"
-                    "Set repeats in Display & Session. Each catch runs once per variant.",
+                    "Set repeats in Session. Each catch runs once per variant.",
                 )
             count_spin.valueChanged.connect(
                 lambda value, key=condition.condition_id:
@@ -369,7 +369,7 @@ class ConditionTimingTable(QWidget):
             return (
                 "The saved condition order no longer fits these conditions "
                 "and presentation counts. "
-                "Open Edit condition order in Display & Session to update it."
+                "Open Edit condition order in Session to update it."
             )
         return ""
 
@@ -535,7 +535,7 @@ class ConditionTimingTable(QWidget):
             duration.setToolTip(detail)
             label.setText("Unresolved" if seconds is None else f"{count * seconds:g} s")
             label.setToolTip(
-                "Set the refresh rate in Display & Session to calculate the total."
+                "Set the refresh rate in Display to calculate the total."
                 if seconds is None else
                 f"{count} × {seconds:.12g} s of stimulation. "
                 "Excludes lead-in, tasks, waiting and feedback.",

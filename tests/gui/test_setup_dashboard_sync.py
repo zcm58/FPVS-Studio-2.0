@@ -119,8 +119,7 @@ def test_setup_dashboard_edits_sync_document_and_dedicated_tabs(
     )
     assert window.session_structure_page.inter_condition_mode_combo.isVisible() is False
     assert window.session_structure_page.break_seconds_spin.isVisible() is False
-    assert window.session_structure_page.continue_key_edit.text() == "space"
-    assert window.session_structure_page.continue_key_edit.isEnabled() is False
+    assert window.session_structure_page.start_key_label.text() == "Space"
     assert window.fixation_cross_settings_page.target_count_mode_combo.currentData() == "randomized"
     assert window.fixation_cross_settings_page.target_count_min_spin.value() == 2
     assert window.fixation_cross_settings_page.target_count_max_spin.value() == 5
@@ -163,7 +162,7 @@ def test_dedicated_tab_edits_refresh_setup_dashboard_controls(
     )
     assert dashboard.session_structure_editor.inter_condition_mode_combo.isVisible() is False
     assert dashboard.session_structure_editor.break_seconds_spin.isVisible() is False
-    assert dashboard.session_structure_editor.continue_key_edit.text() == "space"
+    assert dashboard.session_structure_editor.start_key_label.text() == "Space"
     assert dashboard.fixation_settings_editor.target_count_mode_combo.currentData() == "fixed"
     assert dashboard.fixation_settings_editor.changes_per_sequence_spin.value() == 7
     assert dashboard.runtime_settings_editor.refresh_hz_combo.currentData() == pytest.approx(

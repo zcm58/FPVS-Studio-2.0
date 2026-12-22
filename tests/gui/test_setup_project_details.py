@@ -47,6 +47,7 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     project_editor = dashboard.project_overview_editor
     session_editor = dashboard.session_structure_editor
     fixation_editor = dashboard.fixation_settings_editor
+    tutorial_editor = dashboard.tutorial_setup_step
     runtime_editor = dashboard.runtime_settings_editor
 
     assert project_editor.project_name_edit is not None
@@ -60,9 +61,9 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     )
     assert label.text() == "Internal description (optional)"
     assert project_editor.project_root_value is not None
-    assert fixation_editor.participant_tutorial_checkbox is not None
-    assert fixation_editor.participant_tutorial_checkbox.text() == "Enable participant tutorial"
-    assert fixation_editor.participant_tutorial_checkbox.toolTip()
+    assert tutorial_editor.participant_tutorial_checkbox is not None
+    assert tutorial_editor.participant_tutorial_checkbox.text() == "Enable participant tutorial"
+    assert tutorial_editor.participant_tutorial_checkbox.toolTip()
     assert project_editor.project_workspace.maximumWidth() == 640
     setup_icon = project_editor.findChild(QLabel, "setup_project_icon")
     assert setup_icon is None
@@ -109,15 +110,17 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     assert not hasattr(dashboard.condition_setup_step, "variant_combo")
     assert dashboard.assets_page is window.assets_page
     assert dashboard.run_page is window.run_page
-    assert len(dashboard.progress_steps.step_items) == 8
+    assert len(dashboard.progress_steps.step_items) == 10
     step_metadata_text = "\n".join(item.toolTip() for item in dashboard.progress_steps.step_items)
     assert "Project" in step_metadata_text
     assert "Demographics" in step_metadata_text
     assert "Conditions" in step_metadata_text
+    assert "Display" in step_metadata_text
     assert "Timing" in step_metadata_text
     assert "Image Size" in step_metadata_text
     assert "Session" in step_metadata_text
     assert "Fixation" in step_metadata_text
+    assert "Tutorial" in step_metadata_text
     assert "Response" not in step_metadata_text
     assert "Review" in step_metadata_text
 
@@ -296,11 +299,9 @@ def test_setup_wizard_navigation_has_no_conditions_advanced_editor(
 
     monkeypatch.setattr("fpvs_studio.gui.setup_wizard_page.ProgressTask", _ImmediateProgressTask)
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.experiment_step_surface)
-    assert guide.experiment_step_surface.content.objectName() == (
-        "setup_wizard_experiment_settings_page"
-    )
-    assert guide.shell.title_label.text() == "Timing"
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.display_step_surface)
+    assert guide.runtime_settings_editor.isVisible()
+    assert not guide.session_structure_editor.isVisible()
     assert guide.display_settings_card.isAncestorOf(guide.runtime_settings_editor)
     assert guide.session_settings_card.isAncestorOf(guide.session_structure_editor)
     assert not guide.display_settings_card.isAncestorOf(guide.session_structure_editor)
@@ -323,8 +324,11 @@ def test_setup_wizard_navigation_has_no_conditions_advanced_editor(
     QApplication.processEvents()
     assert next_button.isEnabled()
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
-    assert guide.runtime_settings_editor.isVisible()
+    assert guide.step_stack.currentWidget() is guide.experiment_step_surface
+    assert guide.shell.title_label.text() == "Timing"
+    qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
+    assert not guide.runtime_settings_editor.isVisible()
     assert guide.session_structure_editor.isVisible()
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.image_size_step_surface
@@ -334,16 +338,36 @@ def test_setup_wizard_navigation_has_no_conditions_advanced_editor(
     assert guide.shell.title_label.text() == "Fixation"
     assert guide.fixation_settings_editor.preview_widget is not None
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.tutorial_step_surface
+    assert guide.tutorial_setup_step.participant_tutorial_checkbox.isVisible()
+    qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.review_step_surface
 
+    guide.review_pane.tabs.setCurrentIndex(1)
+    tutorial_edit = next(
+        row.edit_button for row in guide._review_summary_widgets
+        if row.edit_button.property("reviewStepKey") == "tutorial"
+    )
+    qtbot.waitUntil(tutorial_edit.isVisible)
+    qtbot.mouseClick(tutorial_edit, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.tutorial_step_surface
+    assert next_button.text() == "Back to Review"
+    qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.review_step_surface
+    assert guide.review_pane.tabs.currentIndex() == 1
+
+    qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.tutorial_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.fixation_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.image_size_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
+    qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.display_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.conditions_step_surface
     assert guide.step_stack.currentIndex() == 2
@@ -607,7 +631,7 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
     wizard = window.setup_wizard_page
     checkbox = wizard.session_structure_editor.repeat_participant_sessions_checkbox
     assert not checkbox.isChecked()
-    assert checkbox.text() == "Allow repeat participant sessions"
+    assert checkbox.text() == "Allow repeat visits"
     checkbox.setChecked(True)
     window.document.save()
     saved = load_project_file(window.document.project_root / "project.json")
@@ -628,7 +652,7 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
     assert "Condition repeats are unaffected" in help_text
     assert checkbox.accessibleDescription() == checkbox.toolTip()
     assert checkbox.whatsThis() == checkbox.toolTip()
-    assert_visible_children_within_parent(wizard.display_session_step_surface)
+    assert_visible_children_within_parent(wizard.session_step_surface)
     assert_setup_wizard_vertical_scrolling_disabled(wizard)
     window.document.update_allow_repeated_participant_sessions(False)
     assert not checkbox.isChecked()

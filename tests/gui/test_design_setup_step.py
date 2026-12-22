@@ -161,7 +161,7 @@ def test_review_color_changes_follow_the_active_count_mode_without_accuracy(qtbo
             no_immediate_repeat_count=False,
         )
         response = next(
-            rows for key, _, rows in wizard._review_checklist_sections() if key == "response"
+            rows for key, _, rows in wizard._review_checklist_sections() if key == "fixation"
         )
         assert response[0].startswith(f"Color changes: {expected} · default lead-in")
         assert response[1] == "Accuracy tracking: Off"
@@ -202,8 +202,8 @@ def test_mixed_session_shows_fpvs_first_then_masking_with_shared_or_custom_count
         session = next(
             rows for key, _, rows in wizard._review_checklist_sections() if key == "session"
         )
-        assert session[0] == f"{total} presentations · {order}"
-    assert_visible_children_within_parent(wizard.display_session_step_surface)
+        assert session[0] == f"{order} · Repeat visits off"
+    assert_visible_children_within_parent(wizard.session_step_surface)
 
 
 def test_masking_duplicate_keeps_modifier_assignment_without_creating_image_sets(tmp_path):
@@ -231,11 +231,17 @@ def test_masking_wizard_uses_modifier_sources_and_preserves_display_calibration(
     wizard.resize(1120, 820)
     wizard.show()
     assert wizard._condition_setup_blocker() == ""
-    for step_key in ("conditions", "image_size", "review"):
+    for step_key in ("conditions", "image_size", "tutorial", "review"):
         wizard.open_wizard(step_key=step_key, allow_step_jumps=True)
         QApplication.processEvents()
-        assert_visible_children_within_parent(wizard.step_stack.currentWidget())
+        assert_visible_children_within_parent(
+            wizard.step_stack.currentWidget(), allow_scroll_content=step_key == "review",
+        )
         assert wizard.shell.page_container.scroll_area.verticalScrollBar().maximum() == 0
+        if step_key == "tutorial":
+            assert wizard.tutorial_setup_step.participant_tutorial_checkbox.isHidden()
+            status = wizard.tutorial_setup_step.status
+            assert "Masking uses its own participant instructions" in status.text()
     wizard.open_wizard(step_key="image_size", allow_step_jumps=True)
     QApplication.processEvents()
     editor = wizard.image_display_size_editor

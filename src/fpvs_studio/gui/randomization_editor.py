@@ -5,8 +5,17 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QSignalBlocker, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from fpvs_studio.core.randomization import (
     RandomizationSeeds,
@@ -14,7 +23,12 @@ from fpvs_studio.core.randomization import (
     effective_randomization_modes,
     supports_independent_randomization,
 )
-from fpvs_studio.gui.components import PAGE_SECTION_GAP, mark_error_text, mark_secondary_action
+from fpvs_studio.gui.components import (
+    PAGE_SECTION_GAP,
+    mark_error_text,
+    mark_form_field_action,
+    mark_secondary_action,
+)
 from fpvs_studio.gui.condition_order_dialog import ConditionOrderDialog
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.order_choices import populate_order_choices
@@ -22,6 +36,9 @@ from fpvs_studio.support.error_explanations import describe_error
 
 if TYPE_CHECKING:
     from fpvs_studio.gui.condition_timing_table import ConditionTimingTable
+
+
+SESSION_FORM_LABEL_WIDTH = 216
 
 
 class RandomizationEditor(QWidget):
@@ -42,17 +59,38 @@ class RandomizationEditor(QWidget):
         layout.setSpacing(PAGE_SECTION_GAP)
         self.mode_combos: dict[str, QComboBox] = {}
         self.heading_labels: dict[str, QLabel] = {}
-        choice_layouts: dict[str, QVBoxLayout] = {}
+        form = QFormLayout()
+        form.setHorizontalSpacing(16)
+        form.setVerticalSpacing(8)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.condition_order_button = QPushButton("Edit condition order…", self)
+        self.condition_order_button.setObjectName("condition_order_button")
+        self.condition_order_button.setToolTip("Set the condition order for all participants.")
+        mark_form_field_action(self.condition_order_button)
+
+        self.clear_saved_order_button = QPushButton("Use automatic condition order", self)
+        self.clear_saved_order_button.setObjectName("clear_saved_condition_order_button")
+        self.clear_saved_order_button.setToolTip(
+            "Remove the saved order. The choice in Condition order still applies."
+        )
+        mark_secondary_action(self.clear_saved_order_button)
+        self.saved_order_status_label = QLabel(self)
+        self.saved_order_status_label.setObjectName("saved_condition_order_status")
+        self.saved_order_status_label.setProperty("setupMetricLabel", "true")
+        self.saved_order_status_label.setWordWrap(True)
+        self.saved_order_status_label.hide()
+
         for domain, title in (
             ("stimulus", "Image / word display order"),
             ("condition_order", "Condition order"),
             ("fixation", "Fixation cross color change timing"),
         ):
-            group = QVBoxLayout()
-            group.setSpacing(6)
             label = QLabel(title, self)
             label.setObjectName(f"{domain}_randomization_heading")
-            label.setProperty("sectionCardRole", "title")
+            label.setProperty("setupMetricValue", "true")
+            label.setFixedWidth(SESSION_FORM_LABEL_WIDTH)
+            label.setWordWrap(True)
             combo = QComboBox(self)
             combo.setObjectName(f"{domain}_randomization_mode_combo")
             combo.setAccessibleName(title)
@@ -60,33 +98,26 @@ class RandomizationEditor(QWidget):
             label.setBuddy(combo)
             self.mode_combos[domain] = combo
             self.heading_labels[domain] = label
-            choice_layouts[domain] = group
-            group.addWidget(label)
-            group.addWidget(combo)
-            layout.addLayout(group)
+            field: QWidget = combo
+            if domain == "condition_order":
+                field = QWidget(self)
+                group = QVBoxLayout(field)
+                group.setContentsMargins(0, 0, 0, 0)
+                group.setSpacing(5)
+                group.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+                controls = QHBoxLayout()
+                controls.setSpacing(8)
+                controls.addWidget(combo, 1)
+                controls.addWidget(self.condition_order_button)
+                group.addLayout(controls)
+                group.addWidget(self.saved_order_status_label)
+                group.addWidget(
+                    self.clear_saved_order_button, alignment=Qt.AlignmentFlag.AlignLeft,
+                )
+            form.addRow(label, field)
             combo.currentIndexChanged.connect(self._mode_changed)
-        commands = QHBoxLayout()
-        commands.setSpacing(8)
-        self.condition_order_button = QPushButton("Edit condition order...", self)
-        self.condition_order_button.setObjectName("condition_order_button")
-        self.condition_order_button.setToolTip("Set the condition order for all participants.")
-        mark_secondary_action(self.condition_order_button)
-        commands.addWidget(self.condition_order_button)
-        self.clear_saved_order_button = QPushButton("Use automatic condition order", self)
-        self.clear_saved_order_button.setObjectName("clear_saved_condition_order_button")
-        self.clear_saved_order_button.setToolTip(
-            "Remove the saved order. The ordering option above still applies."
-        )
-        mark_secondary_action(self.clear_saved_order_button)
-        commands.addWidget(self.clear_saved_order_button)
-        commands.addStretch(1)
-        choice_layouts["condition_order"].addLayout(commands)
-        self.saved_order_status_label = QLabel(self)
-        self.saved_order_status_label.setObjectName("saved_condition_order_status")
-        self.saved_order_status_label.setProperty("setupMetricLabel", "true")
-        self.saved_order_status_label.setWordWrap(True)
-        self.saved_order_status_label.hide()
-        choice_layouts["condition_order"].addWidget(self.saved_order_status_label)
+        layout.addLayout(form)
+
         self.error_label = QLabel(self)
         self.error_label.setObjectName("randomization_error")
         self.error_label.setWordWrap(True)
@@ -99,13 +130,15 @@ class RandomizationEditor(QWidget):
         )
         mark_secondary_action(self.reset_patterns_button)
         self.reset_patterns_button.hide()
-        layout.addWidget(self.reset_patterns_button)
+        layout.addWidget(self.reset_patterns_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        QWidget.setTabOrder(self.mode_combos["stimulus"], self.mode_combos["condition_order"])
         self.condition_order_button.clicked.connect(self._edit_order)
         self.clear_saved_order_button.clicked.connect(self._clear_saved_order)
         self.reset_patterns_button.clicked.connect(self._reset_patterns)
         QWidget.setTabOrder(self.mode_combos["condition_order"], self.condition_order_button)
         QWidget.setTabOrder(self.condition_order_button, self.clear_saved_order_button)
         QWidget.setTabOrder(self.clear_saved_order_button, self.mode_combos["fixation"])
+        QWidget.setTabOrder(self.mode_combos["fixation"], self.reset_patterns_button)
         document.project_changed.connect(self.refresh)
         self.refresh()
 

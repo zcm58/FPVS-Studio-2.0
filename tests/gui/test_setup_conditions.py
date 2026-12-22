@@ -785,7 +785,7 @@ def test_image_aperture_controls_and_review(
             assert name in step.aperture_button.text()
             assert step.aperture_button.width() >= step.aperture_button.sizeHint().width()
             _assert_visible_children_within_parent(step.inspector)
-            assert ("Display & Session" in step.presentation_mode_help.text()) == (
+            assert ("Display" in step.presentation_mode_help.text()) == (
                 mode == DutyCycleMode.SINUSOIDAL
             )
             stream = build_flow(document.project).groups[0].rows[0].stream
@@ -929,7 +929,7 @@ def test_setup_wizard_contrast_modulation_is_available_for_images_only(
     condition = window.document.get_condition(condition_id)
     assert condition is not None
     assert condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
-    assert "background set in Display & Session" in step.presentation_mode_help.text()
+    assert "background set in Display" in step.presentation_mode_help.text()
     assert step.presentation_mode_help.isVisible()
     assert not step.condition_list_hint.isVisible()
     assert step.presentation_mode_help.height() >= step.presentation_mode_help.heightForWidth(

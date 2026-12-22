@@ -1516,6 +1516,7 @@ Project identifies the study in one column. A blank name keeps the user on
 Project and shows the correction beside the field. Fixation owns tutorial
 authoring. Display & Session owns the repeat-visit policy. Review shows
 condition, presentation and task counts and links back to the Fixation tutorial.
+Section 8K supersedes these page placements.
 
 The fixation preview reuses the Event Markers dialog entrance. Studio and
 system reduced motion preferences open it immediately.
@@ -1525,6 +1526,30 @@ The four changed steps fit in the native 1120 × 820 window and in the shorter
 1120 × 644 window inspected at 150%. Preview checks covered normal motion,
 reduced motion, closing during the entrance and reopening. Setup navigation
 and Review preserved the compiled fixation schedule in the parity checks.
+
+### 8K. Dedicated Display, Session and Tutorial steps
+
+Status: Completed in source
+
+Use the approved compact Display and Session forms and the compact Review
+summary in Studio's native workspace. Place Display before Timing so durations
+can use a configured refresh rate. Keep Session after Timing so saved-order
+recovery can use the current presentation counts. Put tutorial authoring after
+Fixation and retain its current practice configuration and playback rules.
+
+- [x] Give Display, Session and Tutorial separate steps and update the
+  contextual actions that point to them.
+- [x] Keep counts above both Review views. Editing a completed step returns
+  to the originating Review tab.
+- [x] Verify first-time and returning workflows, saved-order recovery, and
+  geometry in the normal and shorter native Windows windows.
+
+The Windows walkthrough passed in a 1120 × 820 Light window at 100% and a
+1120 × 644 Dark window at 150%. It saved and reopened a synthetic study,
+exercised the Tutorial editor's Cancel and Apply, and checked the return from
+Review edits. The focused Qt selections passed 62 cases at 100% and 11 at 150%.
+Coverage included saved-order repair and compiled fixation schedule parity.
+Repository precommit passed 7,778 tests and 24 subtests with 43 skips.
 
 ### 8B. Gaussian backgrounds (superseded preview)
 

@@ -226,8 +226,7 @@ and playback. Practice requires fixation accuracy and an eligible condition.
 
 ## Interrupted conditions
 
-For a study that permits continuation, enable **Allow repeat participant
-sessions** under **Setup > Display & Session > Participant visits** before collecting data.
+For a study that permits continuation, enable **Allow repeat visits** under **Setup > Session > Participant visits** before collecting data.
 During recording,
 press **Escape** to stop early and end the current recording. Preserve its
 EEG file. Return to **View > Interrupted Sessions**, select the stopped
@@ -272,8 +271,8 @@ not repeatedly reopen the automatic notice; real inspection errors remain visibl
 
 **Re-run This Condition** uses the original saved compiled occurrence, including its
 before/after activities, in a new participant visit. The original results remain
-unchanged. Enable **Allow repeat participant sessions** under
-**Setup > Display & Session > Participant visits**. The rerun goes through the
+unchanged. Enable **Allow repeat visits** under
+**Setup > Session > Participant visits**. The rerun goes through the
 usual participant, recording, display and hardware checks. Test/Pilot mode must be off for a participant retry. Older acquisition receipts
 require confirmation that the session is no longer running. If the original plan is
 missing or its recorded protocol version is no longer active, **Re-run with Current Setup**
@@ -311,16 +310,18 @@ and the HTTP contract. Qt jobs remain app-owned and never block the GUI thread.
 
 ## Frameless Setup layout and copy
 
-Setup uses a persistent sidebar with eight numbered steps. The sidebar groups
-Project and Demographics under Experiment, Conditions and Timing under Design,
-and display, sizing and fixation under Presentation. Review stays at the
-bottom. The highlighted number identifies the current step. Jumping across steps
-does not imply that intermediate settings have been validated.
+Setup uses a persistent sidebar with ten numbered steps. Experiment contains
+Project and Demographics. Design contains Conditions, Display, Timing and Session.
+Presentation contains Image Size, Fixation and Tutorial. Review stays at the bottom.
+The highlighted number identifies the current step. Jumping ahead leaves the
+skipped steps unvalidated.
 
 The common heading shows the active step and, outside Project, the study name.
 The main content uses an 8 px vertical inset and up to 1040 px of width. Native
-AB Timing uses 880 px and Character Size uses 760 px. The action row stays at the
-bottom, separate from independently scrolling lists and tables. The normal
+AB Timing uses 880 px and Character Size uses 760 px. Display, Session and
+Tutorial share the page heading’s left edge and cap their forms at 680, 760
+and 640 px. The action row stays at the bottom, separate from independently
+scrolling lists and tables. The normal
 1120 × 820 window uses a shorter layout on scaled desktops down to a 640 px
 client height. When opening or switching between Home and Setup, Studio fits the
 window frame within the current monitor's work area where the minimum size allows.
@@ -328,7 +329,7 @@ Studio preserves maximized windows and restores a custom Home size when it fits.
 The Fixation step groups behavior and timing on the left, with response and
 appearance on the right. **Preview fixation…** opens the live preview from its
 button using the same transition as Event markers. Studio and system reduced
-motion preferences open it immediately. Tutorial controls share the preview action row.
+motion preferences open it immediately. Tutorial follows Fixation and owns practice settings.
 The Fixation condition comparison shows the same guidance as the project limit
 and cannot change a setting.
 
@@ -347,12 +348,11 @@ Selecting **Next** with a blank name focuses the name field and shows an inline
 error. Entering a name clears it. Edit participant-facing instructions for each
 condition in Conditions.
 
-For a visible check, exercise blank-name recovery, Tab to the description,
-save a note, and reopen Project. Check **Participant visits** in Display &
-Session, edit the tutorial from Fixation, and open the fixation preview with
-normal and reduced motion. Inspect **Review > Settings summary** for condition,
-presentation and task counts. Open the tutorial from **Experiment flow** to
-return to Fixation.
+For a visible check, recover from a blank name, select the display rate before
+Timing, and toggle **Allow repeat visits** in Session. Open the fixation preview
+with normal and reduced motion. In Tutorial, open the practice editor and apply
+or cancel. Confirm Review shows the same counts on both views. Edit a completed
+step, choose **Back to Review**, and check that Studio returns to the same tab.
 
 Conditions places a searchable organizer beside the selected condition. The editor
 shows its position in the authored order, with its name, EEG trigger and stimulus type
@@ -361,7 +361,7 @@ appearance, participant screens and instructions. The list and word editors grow
 with the window. At smaller heights, spacing tightens to keep the controls in view.
 
 Timing owns FPVS frequency, oddball cycles, derived duration, presentations and cadence.
-For FPVS and masking, refresh, **Shared stimulus frequency** and **Show an oddball every**
+For FPVS and masking, **Shared stimulus frequency** and **Show an oddball every**
 share one toolbar above the expanding condition table. **Discard** and **Apply timing**
 sit beside the fields. The table reserves room for condition names, numeric editors,
 total stimulation and **Use shared**. **Shared** indicates an inherited frequency.
@@ -374,21 +374,26 @@ its existing cadence/summary surface outside the hidden FPVS table. Visible acce
 at 1120x820 in both themes, check 5 and 1000 stimuli, Tab from frequency to cadence to
 Discard/Apply timing, then change cadence and save/reopen. Registered coverage is in
 `tests/gui/test_setup_experiment_display.py`; visible Qt checks remain opt-in.
-Set or check refresh rate in **Display & Session**. Timing uses that rate to
-calculate condition durations.
-Display & Session has soft-framed Display and Session columns with shared section
-headings and 16 px internal padding. Reuse choices use compact semibold field labels.
-Session groups repeat-visit settings under **Participant visits**, below condition
-order, totals, managed AB/masking repeats and the fixed start key. **Image Size** groups stimulus geometry and its preview actions.
-In **Display & Session**, expand **Display calibration** to set viewing
-distance, physical screen width and resolution. Fixation groups behavior, timing, accuracy responses and appearance.
-**Preview fixation…** opens a modal that renders the current settings. Display’s refresh
-check and Fixation’s key picker use the same compact height and corner radius as
-their neighboring fields. Review opens Experiment flow. Settings summary pairs Project
-with Conditions and Timing with Display; Session spans the two rows beside Image Size
-and Fixation. The shared grid aligns row edges and both column bottoms.
-Experiment/timing aliases open Timing; display/runtime/session aliases open the
-combined step. Separate Review summaries for Display and Session both link there.
+**Display** has the monitor refresh target, optional fullscreen check, and
+background. The collapsed **Display calibration** row shows viewing distance
+and effective resolution. Expand it to edit viewing distance, physical screen
+width, and resolution.
+
+**Session** has compact order, presentation, and visit settings. **Edit condition
+order…** sits beside **Condition order**. Managed Attentional Blink and Masking
+repeats stay in Session. **Participant visits** contains **Allow repeat visits**.
+The fixed start key is displayed as a value.
+
+**Tutorial** owns the practice toggle and editor. Practice depends on fixation
+accuracy tracking and a supported condition. **Review** opens **Experiment flow**.
+Both Review views share condition, presentation, and authored before/after task
+counts. **Settings summary** uses one row per section with repeat-visit status
+and expandable Session order details. Edit a completed step directly and choose
+**Back to Review** to return to the tab you were using.
+
+The `experiment` and `timing` routes open Timing. The `display`, `runtime` and
+older `display_session` routes open Display. `session` and `tutorial` open their
+respective steps.
 
 During Windows image preparation the existing Studio launch dialog shows
 condition position and prepared image counts. Counts refer to distinct render
@@ -412,20 +417,15 @@ Review summarizes the native AB character height and digit/letter stream, withou
 image-geometry wording.
 See [Frontend](FRONTEND.md#setup-text-hierarchy) for the descriptive-text policy.
 
-Timing is step 4 and Display & Session is step 5. Next from Timing keeps
-staged timing edits until the combined step is accepted, so a new frequency can be paired
-with its required refresh rate. Back from the combined step preserves those drafts. Its
-refresh control labels the 60 Hz default while the project has no saved rate. Choosing
-60 Hz from the menu explicitly sets that target. Next confirms the selected refresh
-target and applies the pending timing through
-the existing validation/confirmation path; invalid drafts return to Timing.
-Native AB retains its existing condition-owned timing, summarized on Timing.
-For visible acceptance at 1120x820 in both themes, open Timing with an unset refresh,
-choose 60 Hz and confirm duration fields and totals resolve. Stage timing/count edits,
-change refresh on either page, and navigate Back/Next; selections must agree and drafts
-must survive. Check unsupported saved rates, failed saves and refresh-check busy states.
-Registered coverage is in `tests/gui/test_condition_timing_table.py`; visible Qt
-acceptance requires the repository's approved environment and is not implied by safe checks.
+Display comes before Timing. **Next** on Display confirms the 60 Hz default
+when no target was selected. The fullscreen check remains optional. A project
+opened directly in Timing without a target shows **Open Display**. Set the rate,
+then choose **Back to Timing** to continue with the same draft. Timing can carry
+staged edits into Session for saved-order repair. Session applies the draft or
+returns to Timing if the timing values are invalid.
+Registered coverage is in `tests/gui/test_condition_timing_table.py`.
+Check default, missing, unsupported and changed rates in both themes.
+
 Mixed image presentation frequencies must all fit the selected refresh using whole
 frames; Setup and compilation identify incompatible conditions without changing
 authored frequencies. The canonical rule is in [Run timing](RUNSPEC.md#timing-model).
@@ -559,7 +559,7 @@ and verify the project's refresh setting. **Continue at 60 Hz** or
 **Continue at 60.02 Hz** proceeds with normal checks. Continuing is the default
 when there is no higher supported option.
 
-At 60.02 Hz, Display & Session shows the Toolbox timing advisory beside the
+At 60.02 Hz, Display shows the Toolbox timing advisory beside the
 refresh controls. On Windows, the advisory also appears before Home or Run launch
 and before a refresh check, including when no higher mode is available. Choose
 **Continue at 60.02 Hz** to proceed. For a 60 Hz design, Toolbox uses the requested
@@ -946,7 +946,7 @@ Registered coverage: `test_hidden_page_refresh.py`, `test_manage_projects_respon
 Run GUI focused and repo precommit checks without Qt. In an approved visible session:
 
 1. Edit several Setup fields, then return Home and revisit Run; confirm current names,
-   summaries and readiness. Check all eight Setup steps at `1120x820`.
+   summaries and readiness. Check all ten Setup steps at `1120x820`.
 2. Verify that skipping the Attentional Blink editor preserves the study. Open
    it under Specialized Paradigms, change a rate or SOA, then check Cancel and Apply.
 3. Open Manage Projects at `860x520` in both themes with many projects. Check that
@@ -1354,7 +1354,7 @@ For image experiments, Setup > **Conditions** shows **Choose base images…** an
 count and resolution. The information button opens full-path details with Copy path. There are no image
 thumbnails, cycle canvas or image-preview controls in this Setup step.
 The native AB character and SOA editor opens from [Specialized Paradigms](#specialized-paradigms)
-in Conditions. Setup keeps the same eight steps. Image pairs and the ISI
+in Conditions. Setup keeps the same ten steps. Image pairs and the ISI
 editor are no longer available. See [Experiment Categories](EXPERIMENT_CATEGORIES.md).
 
 Folder imports run on workers and immediately update only the selected condition
@@ -1385,7 +1385,7 @@ Visible acceptance must cover both categories and themes, realistic long names/p
 folder-picker cancellation, replacement and per-condition source isolation, import
 failure/retry and busy navigation. AB and standalone checks also cover invalid/sub-frame
 timing, draft switching, apply/discard, pending workers and preview stop/close.
-The eight-step wizard must fit
+The ten-step wizard must fit
 `1120x820`. The optional standalone designer retains `1040x760` minimum and
 `1400x920` default dimensions bounded by available screen space.
 
@@ -1456,15 +1456,16 @@ The authoring window is organized around two user-facing modes:
     workflows
 - `Setup Wizard`
   - in-window setup flow for new/incomplete projects and intentional edits
-  - ordered steps are Project, Demographics, Conditions, Timing, Display & Session, Image Size
-    (Character Size for native AB), Fixation, Review
+  - ordered steps are Project, Demographics, Conditions, Display, Timing, Session, Image Size
+    (Character Size for native AB), Fixation, Tutorial and Review
   - Idle `Next` remains enabled on incomplete steps. On Project, a blank name
     shows an inline correction and focuses the field. Other blocking requirements,
     including missing condition sources, use the step’s existing corrective dialog.
   - image import, normalization and display verification still disable `Next` while
     busy and show separate concise status; existing validation and image-readiness
     gates remain active
-  - Sidebar steps are clickable on first use, when resuming and in **Edit Setup**.
+  - **Edit Setup** and resumed projects allow sidebar jumps. Guided creation uses
+    **Next**, and Review links can revisit steps completed in that pass.
     Jumping flushes pending edits and pauses during background work. Skipped steps
     keep their numbers. **Next** validates the current step, and visiting Review
     does not make an incomplete project ready to launch.
@@ -1473,19 +1474,18 @@ The authoring window is organized around two user-facing modes:
     condition first.
   - The sidebar, title and footer stay in place while the form changes. Setup
     normally opens at `1120x820` with extra height recovered on short desktops.
-  - all eight setup steps must fit inside the compact `1120x820` setup window
-    without bottom clipping, visible child widgets outside their parent bounds,
-    or required vertical scrolling
+  - all ten Setup steps fit inside the compact `1120x820` window. Tables,
+    timelines and long summaries scroll within their own panes. The page
+    heading and footer stay visible.
   - the wizard avoids generic footer/status copy; individual step cards should
     only show information needed for the current decision
   - Project puts the required name and optional internal description above the
     read-only category and folder in one column. Refresh preserves pending name edits.
-  - Fixation owns **Enable participant tutorial** and **Edit tutorial…**. Practice
+  - Tutorial owns **Enable participant tutorial** and **Edit tutorial…**. Practice
     requires an eligible condition and fixation accuracy tracking.
-  - **Review > Settings summary** lists conditions and participant task counts
-    in Conditions, presentation totals in Session, and practice settings in Fixation.
-  - Timing and the two-column Display & Session are separate frameless steps; Image Size retains `Configure Presentation...`
-    for the full draft-based presentation editor
+  - Review has counts above both views, compact Settings summary rows, and Edit
+    shortcuts with a direct return.
+  - Image Size retains **Configure Presentation…** for the draft-based presentation editor.
   - Display exposes an approved monitor-refresh dropdown (`59.94`, `60`,
     `60.02`, `100`, `120`, `144`, or `240 Hz`), optional `Check refresh rate`, and presentation background
     (`Black`, `Dark Gray`, `Neutral Gray` or `Custom…`). Image Contrast Modulation
@@ -1694,7 +1694,7 @@ The authoring window is organized around two user-facing modes:
     Compare **Preview background** colors on a stationary image. Adjust
     **Preview contrast** for Sinusoidal Contrast Modulation or select **Show
     blank frame** for 50% Blank. Apply saves only the aperture for this
-    condition. Set the playback color in **Display & Session**.
+    condition. Set the playback color in **Display**.
   - **Preview unavailable** means the named sample could not be read.
     Check the file or select another sample. The pattern is reserved for
     slots without a selected file. If Studio flags an invisible image,
@@ -1841,8 +1841,8 @@ The authoring window is organized around two user-facing modes:
 
 Detailed Conditions remains available internally for existing document bindings, but it
 is no longer exposed as a wizard advanced step and does not expose duty-cycle editing.
-Timing, Display & Session, Image Size, and Fixation are separate guided setup pages.
-Timing retains `experiment`/`timing`; `display`/`runtime`/`session` all open the combined step.
+Display, Timing, Session, Image Size, Fixation and Tutorial have separate guided
+pages. Display precedes Timing so the configured rate is available to calculate durations.
 The internal Run page shows readiness, launch controls, and session details. The
 session details pane shows the preview, validation issues, or launch feedback.
 Run exposes `Open Folder` and `Copy Folder Path` after a launch
@@ -1866,8 +1866,7 @@ are normalized to stable uppercase labels and saved under that participant numbe
 the project's top-level `manual_removed_electrodes` map in `project.json`; an empty list
 records that the administrator reviewed the field and reported none removed. Returning
 participants prefill the saved list for review and correction.
-**Setup > Display & Session > Participant visits** includes `Allow repeat participant
-sessions`, disabled by default for projects without an explicit setting. Its tooltip explains returning with the same
+**Setup > Session > Participant visits** includes `Allow repeat visits`, disabled by default for projects without an explicit setting. Its tooltip explains returning with the same
 participant number, separate numbered visits/results, preservation of previous data,
 and blocking reused numbers when disabled. It distinguishes participant visits from
 condition repeats within a session; the same help is available through What's This
@@ -2473,7 +2472,7 @@ preprocessing services but must not silently mutate the active project.
   state. The main window assembles the wizard before attaching it to the styled
   workflow stack, which takes ownership. The shared setup-theme helper skips unchanged
   stylesheets so parenting and palette events do not repeatedly restyle the entire
-  wizard. Theme changes, all eight pages, and existing navigation gates remain active.
+  wizard. Theme changes, all ten pages, and existing navigation gates remain active.
 - Main-window styles use the palette observer in `gui/components.py` and pass their
   fresh palette to an existing Setup page after handling `ApplicationPaletteChange`
   in `event()`; Qt does not route that application event through `changeEvent()`.
@@ -2888,12 +2887,12 @@ The overview does not resolve a participant’s branch choices.
   Structured masking and protected tasks stay in their owning editors.
   Undo removal is available until another project change or save.
 
-Settings summary retains project, conditions/task bindings, Timing, Image Size,
-Session, and Fixation, with effective tutorial status in Project. Edit actions
-are available on first use and when editing a saved project. Review's completion actions use the shared
-bottom navigation below the summaries, with Return Home Without Saving on the left and
-Back and Save and Return Home on the right. Other steps retain Return Home, Back, and
-Next in that row. A successful save returns to Home and clears the unsaved indicator.
+Settings summary lists Project, Conditions, Timing, Display, Session, Image Size,
+Fixation and Tutorial. The tabs share the visit counts. Each Edit shortcut opens
+a completed step on first use or the requested step in a saved study. **Back to
+Review** applies valid edits and returns to the same tab. The footer keeps
+**Return Home Without Saving**, **Back**, and **Save and Return Home**. A successful
+save returns to Home and clears the unsaved indicator.
 Home keeps the status bar hidden. Returning without saving explains that edits
 remain in memory until the project closes.
 Conditions places Base Images and Oddball Images folder buttons beside the highlighted
@@ -2918,7 +2917,7 @@ one. Leave the suggestion alone, save from Review and reopen. Confirm the
 two changes remain. On a disposable copy, accept the suggestion and check
 that Review and the reopened project show one change per condition.
 
-For visible acceptance on Windows, walk all eight steps at `1120x820` in both themes,
+For visible acceptance on Windows, walk all ten steps at `1120x820` in both themes,
 then repeat at the normal expanded size and available 125/150% scaling. Include long
 condition names and source paths, image and word conditions, missing-field recovery,
 verification busy/failure/verified states, and unequal condition durations. Inspect
@@ -2926,7 +2925,7 @@ default and one-character names, both image-folder pickers, import failure/retry
 and instruction Save/Cancel/clear at both dialog sizes. Use Next and Back, then jump
 between steps in Edit Setup. Check that the connectors settle at the selected step
 after rapid reversals and update instantly with the OS animation preference off.
-Confirm saved AB settings are unchanged through all eight steps. Inspect
+Confirm saved AB settings are unchanged through all ten steps. Inspect
 Presentation and Participant Screens at their documented sizes; check keyboard
 focus and popup controls. Save/reopen to verify persistence, and confirm Cancel leaves
 staged dialogs unchanged. The implementation's registered Qt coverage is separate from
@@ -3010,7 +3009,7 @@ preview. Clearing the question keeps both diagrams visible.
 
 **Image order** and **Trial order** apply to this condition independently.
 New detection conditions start with **Pseudorandom — same for every participant**
-on both. Display & Session controls the ordinary conditions in a mixed project.
+on both. Session controls the ordinary conditions in a mixed project.
 
 - **Pseudorandom** saves the pattern. **Shuffle again** replaces the saved
   trial pattern when you apply the changes. Cancelling restores the original.
@@ -3088,7 +3087,7 @@ on. Raise the total to 43 and check the last three numbers on the second page.
 Switch to Manual, swap two different roles across pages and check that the
 count stays at seven. Switch to Randomized, try New example and confirm that
 switching back to Manual restores the swap. In a detection-only study check
-that Display & Session points to Trial design. In a mixed study confirm that
+that Session points to Trial design. In a mixed study confirm that
 the ordinary image order remains editable.
 At 1,000 trials, check the final page, shuffle controls and the full prompt
 on hover. Tab through settings, preview controls, prompt, answers and actions.
@@ -3114,7 +3113,7 @@ count for **Review**. No incompatible duration is silently rounded.
 
 At minimum and default size in both themes, edit a count and change frequency.
 Verify seconds and totals, apply, save and reopen. Check an unresolved study
-at 59.94 Hz. In Display & Session, choose a custom color, cancel a second choice
+at 59.94 Hz. In Display, choose a custom color, cancel a second choice
 and confirm that fixation preview and Run retain the first color.
 
 ### Per-condition presentation counts
@@ -3146,7 +3145,7 @@ screens**. Choose ordinary stimuli in **Conditions** and native masking sources
 in **Participant screens**. If a source is missing, Setup names the condition and
 directs you to its editor.
 
-In **Display & Session**, set **Shared repeats** for the masking SOA passes and
+In **Session**, set **Shared repeats** for the masking SOA passes and
 any ordinary conditions without custom counts. Set ordinary **Presentations**
 in **Timing** to override that shared value. Masking counts are read-only here.
 Each enabled catch adds one presentation per variant. Session and Review show
@@ -3176,7 +3175,7 @@ reuses a stored random pattern for corresponding condition presentations while i
 stay unchanged; different image pools, condition durations and repeat numbers retain
 independently valid schedules. All choices preserve cadence and timing.
 
-Visible acceptance at 1120x820 in both themes: select Sequential in Display & Session,
+Visible acceptance at 1120x820 in both themes: select Sequential in Session,
 check that Review shows the same policy, then save and reopen the project. The
 registered `test_randomization_controls.py` covers selection, persistence and layout.
 
@@ -3185,7 +3184,7 @@ or **Vary within a range**. It controls counts, not participant timing reuse. Bo
 choices obey Session's fixation timing policy: Pseudorandom reuses counts and onset times
 for corresponding presentations with unchanged settings; Randomized resolves fresh
 participant patterns. Changing counts, duration or gap does not change that policy or
-its stored random patterns. The count control's tooltip points back to Display & Session;
+its stored random patterns. The count control's tooltip points back to Session;
 there is no second participant-reuse selector on Fixation. Minimum gap protects the
 start and end of each condition as well as the interval between changes; 2000 ms
 reserves the first two seconds. Seeded schedules retain these bounds.
@@ -3214,7 +3213,7 @@ scrolling. Registered Qt coverage remains opt-in.
 
 ### Choose and save condition order
 
-**Edit condition order...** in Display & Session is Setup's sole entry to the
+**Edit condition order...** in Session is Setup's sole entry to the
 **Pseudorandom Condition Order Editor**. Drag conditions within a block to arrange
 them; Alt+Up/Down provides keyboard moves. Block headers are fixed and cannot be selected
 or moved. **Generate new order** creates another candidate; **Save order** uses the
@@ -3242,7 +3241,7 @@ screens; per-condition occurrence seeds retain fixation/image timing. See
 [SessionPlan](SESSION_PLAN.md#explicit-randomized-condition-blocks) for schema and legacy contracts.
 
 Timing checks count feasibility separately from saved-order validity and has no order
-editor shortcut. Order-only conflicts stay on Display & Session, including persisted
+editor shortcut. Order-only conflicts stay on Session, including persisted
 orders invalidated by adding/removing conditions. The editor receives staged counts;
 Save order validates and commits order plus timing/count edits atomically. Other timing
 or count errors return to Timing with drafts retained. Back also retains timing drafts.

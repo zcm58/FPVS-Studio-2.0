@@ -613,9 +613,9 @@ def test_wizard_session_order_editor_repairs_staged_counts_before_advancing(
     messages = record_setup_validation_dialogs(monkeypatch)
     assert wizard.setup_wizard_next_button.isEnabled()
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert "order" in table.saved_order_blocker().lower()
     assert table.pending_presentation_counts() == {first: 3}
     assert document.project == before
@@ -677,11 +677,11 @@ def test_wizard_session_order_editor_repairs_persisted_structural_mismatch(
     assert wizard.setup_wizard_next_button.isEnabled()
     assert messages == []
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert messages == []
     assert table.presentation_count_blocker(include_saved_order=False) == ""
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert messages == [("Complete this setup step", table.saved_order_blocker())]
     dialogs = []
 
@@ -831,7 +831,7 @@ def test_order_actions_and_independent_choices_fit_wizard(
     combo.setCurrentIndex(combo.findData("fixed" if repeatable else "new"))
     QApplication.processEvents()
     assert editor.condition_order_button.isVisible()
-    assert editor.condition_order_button.text() == "Edit condition order..."
+    assert editor.condition_order_button.text() == "Edit condition order…"
     assert not hasattr(wizard.condition_timing_table, "condition_order_button")
     assert editor.clear_saved_order_button.isVisible()
     assert editor.saved_order_status_label.isVisible()
@@ -846,7 +846,7 @@ def test_order_actions_and_independent_choices_fit_wizard(
     assert editor.clear_saved_order_button.hasFocus()
     qtbot.keyClick(editor.clear_saved_order_button, Qt.Key.Key_Tab)
     assert editor.mode_combos["fixation"].hasFocus()
-    assert_visible_children_within_parent(wizard.display_session_step_surface)
+    assert_visible_children_within_parent(wizard.session_step_surface)
     editor.clear_saved_order_button.click()
     assert document.project.settings.session.saved_condition_order is None
     assert not editor.saved_order_status_label.isVisible()

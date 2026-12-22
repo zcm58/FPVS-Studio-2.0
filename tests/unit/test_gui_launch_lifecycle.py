@@ -86,18 +86,20 @@ def wizard_steps():
     return ast.literal_eval(declaration.value)
 
 
-def test_setup_places_demographics_after_project_and_combines_display_and_session(wizard_steps):
+def test_setup_places_display_before_timing_and_tutorial_before_review(wizard_steps):
     assert wizard_steps == (
         ("project", "Project"), ("demographics", "Demographics"),
-        ("conditions", "Conditions"), ("experiment", "Timing"),
-        ("session", "Display & Session"), ("image_size", "Image Size"),
-        ("fixation", "Fixation"), ("review", "Review"),
+        ("conditions", "Conditions"), ("display", "Display"),
+        ("experiment", "Timing"), ("session", "Session"),
+        ("image_size", "Image Size"), ("fixation", "Fixation"),
+        ("tutorial", "Tutorial"), ("review", "Review"),
     )
 
 
 @pytest.mark.parametrize("alias,key", [
-    ("experiment", "experiment"), ("timing", "experiment"), ("display", "session"),
-    ("runtime", "session"), ("session", "session"), ("display_session", "session"),
+    ("experiment", "experiment"), ("timing", "experiment"), ("display", "display"),
+    ("runtime", "display"), ("session", "session"), ("display_session", "display"),
+    ("tutorial", "tutorial"),
 ])
 def test_setup_shortcuts_open_the_matching_timing_or_display_step(wizard_steps, alias, key):
     wizard = SimpleNamespace(_active_step_index=0, _step_jump_enabled=False, refresh=Mock(),
@@ -109,16 +111,17 @@ def test_setup_shortcuts_open_the_matching_timing_or_display_step(wizard_steps, 
     )
     wizard.open_wizard(step_key=alias)
     assert wizard_steps[wizard._active_step_index][0] == key
-    wizard.flush_pending_edits.assert_called_once_with(defer_timing=key == "session")
+    wizard.flush_pending_edits.assert_called_once_with(defer_timing=key in {"display", "session"})
 
 
 @pytest.mark.parametrize("start_key,deferred", [("experiment", True), ("session", False)])
-def test_next_keeps_timing_drafts_until_display_choices_are_accepted(
+def test_next_keeps_timing_drafts_until_the_session_step(
     wizard_steps, start_key, deferred,
 ):
     start_index = [key for key, _ in wizard_steps].index(start_key)
     wizard = SimpleNamespace(
         _active_step_index=start_index, _completed_steps=set(), _next_navigation_busy=lambda: False,
+        _editing_from_review=False,
         _document=SimpleNamespace(project=SimpleNamespace(settings=SimpleNamespace(
             display=SimpleNamespace(preferred_refresh_hz=60.0),
         ))),
@@ -222,12 +225,12 @@ def test_saved_order_blocker_classifies_only_order_conflicts_without_mutation(
     assert bool(message) == (state in {"staged_counts", "persisted_mismatch"})
     if message:
         assert "Edit condition order" in message
-        assert "Display & Session" in message
+        assert "Session" in message
     assert project.model_dump_json() == before
 
 
 def test_saved_order_validation_belongs_to_session_after_timing(wizard_steps):
-    order_message = "Update the saved condition order in Display & Session."
+    order_message = "Update the saved condition order in Session."
     table = SimpleNamespace(
         presentation_count_blocker=Mock(return_value=""),
         saved_order_blocker=Mock(return_value=order_message),

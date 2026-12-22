@@ -92,7 +92,7 @@ def test_guided_timing_refreshes_on_entry_and_preserves_hidden_drafts(
     timing.presentation_count_spins[first].setValue(3)
     wizard._go_next()
     assert messages == []
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     document.update_display_settings(preferred_refresh_hz=120)
     QApplication.processEvents()
     assert calls == [True]
@@ -142,14 +142,23 @@ def test_display_rate_resolves_legacy_durations_and_preserves_timing_drafts(
         elif initial_refresh == 75.0:
             assert "not approved" in combo.currentText()
 
-        # Unresolved timing can advance to Display, where the rate is set.
-        wizard._go_next()
-        assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+        if initial_refresh is None:
+            assert wizard.timing_display_notice.isVisible()
+            table.shared_frequency_spin.setValue(5.0)
+            assert not table.apply_pending_edits()
+            assert table.error_label.isVisible()
+            wizard.timing_display_button.click()
+            assert wizard.setup_wizard_next_button.text() == "Back to Timing"
+        else:
+            wizard._go_back()
+        assert wizard.step_stack.currentWidget() is wizard.display_step_surface
         assert combo.isVisible()
         assert display.detect_refresh_button.isVisible()
         combo.setCurrentIndex(combo.findData(60.0))
-        wizard._go_back()
+        wizard._go_next()
         QApplication.processEvents()
+        assert not wizard.timing_display_notice.isVisible()
+        assert not table.error_label.isVisible()
         assert document.project.settings.display.preferred_refresh_hz == 60.0
         assert display.refresh_hz_combo.currentData() == 60.0
         assert table.duration_labels[first].isEnabled()
@@ -170,11 +179,11 @@ def test_display_rate_resolves_legacy_durations_and_preserves_timing_drafts(
             if label.isVisible() and label.text() and not label.wordWrap():
                 assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
 
-        wizard._go_next()
-        assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+        wizard._go_back()
+        assert wizard.step_stack.currentWidget() is wizard.display_step_surface
         assert display.refresh_hz_combo.currentData() == 120.0
         display.refresh_hz_combo.setCurrentIndex(display.refresh_hz_combo.findData(240.0))
-        wizard._go_back()
+        wizard._go_next()
         QApplication.processEvents()
         assert combo.currentData() == 240.0
         assert table.has_pending_edits()
@@ -440,10 +449,10 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
         assert table.error_label.isVisible()
     if state in {"invalid", "duration_invalid", "count_invalid"}:
         # Display choices can repair timing drafts; opening that step preserves them.
-        wizard.open_wizard(step_key="session", allow_step_jumps=True)
-        assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+        wizard.open_wizard(step_key="display", allow_step_jumps=True)
+        assert wizard.step_stack.currentWidget() is wizard.display_step_surface
         assert wizard.has_pending_edits()
-        wizard._go_back()
+        wizard._go_next()
         assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
         assert wizard.has_pending_edits()
     QApplication.processEvents()
@@ -762,7 +771,7 @@ def test_single_condition_repeats_apply_and_advance_to_session(
     assert not table.error_label.isVisible()
     assert wizard._step_valid(wizard._step_index_for_key("experiment"))
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert not messages
     assert effective_condition_presentation_count(
         document.project, document.get_condition(first),
@@ -793,7 +802,7 @@ def test_next_reports_invalid_duration_draft_once_and_preserves_it(
     assert wizard.setup_wizard_next_button.isEnabled()
     assert messages == []
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert table.has_pending_edits()
     qtbot.mouseClick(wizard.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
@@ -823,20 +832,21 @@ def test_timing_draft_survives_display_navigation_and_applies_at_the_selected_ra
     table = wizard.condition_timing_table
     table.shared_frequency_spin.setValue(120)
     original_frequency = document.project.settings.protocol.base_hz
-    wizard._go_next()
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    wizard._go_back()
+    assert wizard.step_stack.currentWidget() is wizard.display_step_surface
     assert table.has_pending_edits()
     assert document.project.settings.protocol.base_hz == original_frequency
-    wizard._go_back()
+    editor = wizard.runtime_settings_editor
+    editor.refresh_hz_combo.setCurrentIndex(editor.refresh_hz_combo.findData(240.0))
+    wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
     assert table.shared_frequency_spin.value() == 120
     assert table.has_pending_edits()
     wizard._go_next()
-    editor = wizard.runtime_settings_editor
-    editor.refresh_hz_combo.setCurrentIndex(editor.refresh_hz_combo.findData(240.0))
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
-    assert wizard.step_count_label.text() == "Step 6 of 8"
+    assert wizard.step_count_label.text() == "Step 7 of 10"
     assert document.project.settings.protocol.base_hz == 120
     assert document.project.settings.display.preferred_refresh_hz == 240
     assert not table.has_pending_edits()
@@ -859,18 +869,23 @@ def test_display_step_checks_every_image_rate_against_its_refresh_target(
     qtbot.addWidget(wizard)
     wizard.resize(1120, 820)
     wizard.show()
-    wizard.open_wizard(step_key="timing", allow_step_jumps=True)
-    wizard._go_next()
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    wizard.open_wizard(step_key="display", allow_step_jumps=True)
     editor = wizard.runtime_settings_editor
     assert not editor.timing_is_compatible()
     assert incompatible.name in editor.timing_status_label.text()
+    wizard._go_next()
+    assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
+    wizard._go_next()
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     messages = record_setup_validation_dialogs(monkeypatch)
     wizard._go_next()
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert messages == [("Complete this setup step", editor.timing_blocker())]
+    wizard.open_wizard(step_key="display")
     editor.refresh_hz_combo.setCurrentIndex(editor.refresh_hz_combo.findData(120.0))
     assert editor.timing_is_compatible()
+    wizard._go_next()
+    wizard._go_next()
     wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
     assert not editor.refresh_is_verified()
@@ -916,10 +931,10 @@ def test_masking_keeps_group_repeat_control_and_disables_independent_counts(
     editor.block_count_spin.setValue(4)
     assert document.project.settings.session.block_count == 4
     assert editor.presentation_total_label.text() == "13 total"
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert editor.isVisible()
     assert not table.isVisible()
-    assert_visible_children_within_parent(wizard.display_session_step_surface)
+    assert_visible_children_within_parent(wizard.session_step_surface)
     wizard._go_back()
     QApplication.processEvents()
     assert table.isVisible()

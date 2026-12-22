@@ -187,7 +187,7 @@ def _refresh_verification(
 
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
-def test_setup_wizard_combines_display_and_session_in_two_columns(
+def test_setup_wizard_keeps_display_and_session_compact_and_independent(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -201,13 +201,13 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
     window.show_setup_wizard(step_key="experiment")
     editor = guide.runtime_settings_editor
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
-    assert guide.step_count_label.text() == "Step 4 of 8"
+    assert guide.step_count_label.text() == "Step 5 of 10"
     assert not editor.isVisible()
     assert editor.timing_controls.isVisible()
     assert not editor.detect_refresh_button.isVisible()
     guide.open_wizard(step_key="display")
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
-    assert guide.step_count_label.text() == "Step 5 of 8"
+    assert guide.step_stack.currentWidget() is guide.display_step_surface
+    assert guide.step_count_label.text() == "Step 4 of 10"
     assert editor.isVisible()
     assert not editor.timing_controls.isVisible()
     assert guide.findChild(QPushButton, "setup_wizard_advanced_button") is None
@@ -215,9 +215,9 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
     assert editor.detect_refresh_button.text() == "Check refresh rate"
     assert editor.refresh_verification_notice.isVisible()
     assert "fullscreen" in editor.refresh_verification_notice.text()
-    assert "will not start" in editor.refresh_verification_notice.text()
+    assert "Not checked" in editor.refresh_verification_notice.text()
     assert not guide.image_display_size_editor.isVisible()
-    assert guide.session_structure_editor.isVisible()
+    assert not guide.session_structure_editor.isVisible()
     assert not editor.runtime_background_scope_label.isVisible()
     editor._on_refresh_detection_succeeded(
         _refresh_verification(60_000, 1_001, 59.94, 59.94)
@@ -226,7 +226,8 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
 
     pages = (
         ("experiment", guide.experiment_step_surface, (guide.condition_timing_table,)),
-        ("session", guide.display_session_step_surface, (editor, guide.session_structure_editor)),
+        ("display", guide.display_step_surface, (editor,)),
+        ("session", guide.session_step_surface, (guide.session_structure_editor,)),
         ("image_size", guide.image_size_step_surface, (guide.image_display_size_editor,)),
     )
     for width, height in ((1120, 820), (1180, 860)):
@@ -254,18 +255,12 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
                     ), label.objectName()
 
     guide.open_wizard(step_key="session")
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
-    assert guide.step_count_label.text() == "Step 5 of 8"
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
+    assert guide.step_count_label.text() == "Step 6 of 10"
     assert guide.session_settings_card.title_label.isVisible()
-    assert guide.display_settings_card.title_label.isVisible()
-    assert (guide.display_settings_card.geometry().right()
-            < guide.session_settings_card.geometry().left())
-    assert (guide.display_settings_card.geometry().top()
-            == guide.session_settings_card.geometry().top())
-    assert (guide.display_settings_card.geometry().bottom()
-            == guide.session_settings_card.geometry().bottom())
-    assert guide.display_settings_card.mapTo(
-        guide.display_session_step_surface, guide.display_settings_card.rect().topLeft(),
+    assert not guide.display_settings_card.isVisible()
+    assert guide.session_settings_card.mapTo(
+        guide.session_step_surface, guide.session_settings_card.rect().topLeft(),
     ).y() == 8
     session = guide.session_structure_editor
     assert session.block_count_spin.value() == 2
@@ -277,9 +272,13 @@ def test_setup_wizard_combines_display_and_session_in_two_columns(
     assert len(session.randomization_editor.mode_combos) == 3
     assert all(combo.isVisible() for combo in session.randomization_editor.mode_combos.values())
     assert not session.show_condition_title_checkbox.isVisible()
+    guide.open_wizard(step_key="display")
     editor.runtime_background_color_combo.setFocus()
     qtbot.keyClick(editor.runtime_background_color_combo, Qt.Key.Key_Tab)
     assert guide.display_calibration_button.hasFocus()
+    assert guide.display_calibration_summary.isVisible()
+    assert "80 cm" in guide.display_calibration_summary.text()
+    assert "1920 by 1080" in guide.display_calibration_button.accessibleDescription()
 
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
@@ -673,7 +672,8 @@ def test_image_size_groups_stimulus_and_display_calibration_without_clipping(
     assert editor.use_current_resolution_checkbox.isVisible()
     assert guide.display_settings_card.isAncestorOf(editor.calibration_card)
     _assert_visible_children_within_parent(editor.calibration_card)
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
+    assert not guide.display_calibration_summary.isVisible()
+    assert guide.step_stack.currentWidget() is guide.display_step_surface
     guide.display_calibration_button.click()
     assert not editor.calibration_card.isVisible()
     window.show_setup_wizard(step_key="image_size")
@@ -708,9 +708,13 @@ def test_setup_wizard_blocks_impossible_sub_frame_base_rate(
     assert "at least one display frame" in editor.timing_status_label.text()
     messages = record_setup_validation_dialogs(monkeypatch)
     assert guide.setup_wizard_next_button.isEnabled()
+    guide._go_next()
+    assert guide.step_stack.currentWidget() is guide.experiment_step_surface
+    guide._go_next()
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     assert messages == [("Complete this setup step", editor.timing_blocker())]
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
 
 
 def test_setup_wizard_refresh_detection_failure_is_actionable(
@@ -759,8 +763,12 @@ def test_setup_wizard_refresh_detection_failure_is_actionable(
     messages = record_setup_validation_dialogs(monkeypatch)
     assert guide.setup_wizard_next_button.isEnabled()
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
-    assert messages == []
+    assert guide.step_stack.currentWidget() is guide.experiment_step_surface
+    guide._go_next()
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
+    guide._go_next()
     assert guide.step_stack.currentWidget() is guide.image_size_step_surface
+    assert messages == []
     guide.open_wizard(step_key="display", allow_step_jumps=True)
     window.resize(1120, 820)
     QApplication.processEvents()
@@ -809,7 +817,7 @@ def test_setup_wizard_refresh_detection_busy_state_disables_controls(
     assert not guide.setup_wizard_return_home_button.isEnabled()
     assert not guide.flush_pending_edits()
     guide._go_back()
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
+    assert guide.step_stack.currentWidget() is guide.display_step_surface
 
     _DeferredProgressTask.active.succeeded.emit(_refresh_verification(60, 1, 60.0, 60.0))
     _DeferredProgressTask.active.finished.emit()
@@ -1323,11 +1331,11 @@ def test_timing_labels_are_grouped_and_design_recap_is_not_visible(
     window.show()
     QApplication.processEvents()
     editor = guide.runtime_settings_editor
-    assert editor.form_layout.rowWrapPolicy() == QFormLayout.RowWrapPolicy.WrapAllRows
+    assert editor.form_layout.rowWrapPolicy() == QFormLayout.RowWrapPolicy.DontWrapRows
     assert editor.timing_summary_label.isHidden()
     assert guide.display_settings_card.title_label.isVisible()
-    assert guide.display_settings_card.title_label.text() == "Display"
-    assert guide.session_structure_editor.isVisible()
+    assert guide.display_settings_card.title_label.text() == "Monitor and background"
+    assert not guide.session_structure_editor.isVisible()
     subtitle = guide.display_settings_card.subtitle_label
     assert subtitle is None or not subtitle.isVisible()
     assert not editor.timing_status_label.isVisible()
@@ -1344,33 +1352,31 @@ def test_timing_labels_are_grouped_and_design_recap_is_not_visible(
     for field in (editor.refresh_hz_combo.parentWidget(),
                   editor.runtime_background_color_combo):
         label = editor.form_layout.labelForField(field)
-        label_bottom = label.mapTo(editor, label.rect().bottomLeft())
-        field_top = field.mapTo(editor, field.rect().topLeft())
-        assert field_top.y() > label_bottom.y()
-        assert field_top.y() - label_bottom.y() <= 16
-        assert field_top.x() == label_bottom.x()
-    _assert_visible_children_within_parent(guide.display_session_step_surface)
+        assert label.mapTo(editor, label.rect().topRight()).x() < field.mapTo(
+            editor, field.rect().topLeft(),
+        ).x()
+    _assert_visible_children_within_parent(guide.display_step_surface)
+    editor.runtime_background_color_combo.setFocus()
+    qtbot.keyClick(editor.runtime_background_color_combo, Qt.Key.Key_Tab)
+    assert guide.display_calibration_button.hasFocus()
 
     guide.open_wizard(step_key="session", allow_step_jumps=True)
     QApplication.processEvents()
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
-    assert editor.isVisible()
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
+    assert not editor.isVisible()
     assert guide.session_settings_card.title_label.isVisible()
     assert session.isVisible()
     assert not session.randomization_editor.isVisible()
     assert not session.presentation_total_label.isVisible()
     assert session.block_count_spin.isVisible()
-    editor.runtime_background_color_combo.setFocus()
-    qtbot.keyClick(editor.runtime_background_color_combo, Qt.Key.Key_Tab)
-    assert guide.display_calibration_button.hasFocus()
-    assert session.session_layout.rowWrapPolicy() == QFormLayout.RowWrapPolicy.WrapAllRows
-    assert session.block_count_spin.width() == 240
+    assert session.session_layout.rowWrapPolicy() == QFormLayout.RowWrapPolicy.DontWrapRows
+    assert session.block_count_spin.width() <= 140
     label = session.session_layout.labelForField(session.block_count_spin)
     assert label.text() == "Bursts per SOA"
-    assert label.mapTo(session, label.rect().bottomLeft()).y() < (
-        session.block_count_spin.mapTo(session, session.block_count_spin.rect().topLeft()).y()
+    assert label.mapTo(session, label.rect().topRight()).x() < (
+        session.block_count_spin.mapTo(session, session.block_count_spin.rect().topLeft()).x()
     )
-    _assert_visible_children_within_parent(guide.display_session_step_surface)
+    _assert_visible_children_within_parent(guide.session_step_surface)
     guide.open_wizard(step_key="display", allow_step_jumps=True)
     QApplication.processEvents()
     before = document.project.model_dump()
@@ -1383,9 +1389,13 @@ def test_timing_labels_are_grouped_and_design_recap_is_not_visible(
     assert editor.timing_status_label.isVisible()
     messages = record_setup_validation_dialogs(monkeypatch)
     assert guide.setup_wizard_next_button.isEnabled()
+    guide._go_next()
+    assert guide.step_stack.currentWidget() is guide.experiment_step_surface
+    guide._go_next()
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     assert messages == [("Complete this setup step", editor.timing_blocker())]
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
     _assert_visible_children_within_parent(editor)
 
 

@@ -153,7 +153,7 @@ def test_controller_uses_worker_and_suppresses_active_launch(qtbot, tmp_path, mo
 
 @pytest.mark.parametrize("testing, repeats, expected", [
     (True, True, "Turn off Experiment Test"),
-    (False, False, "Allow repeat participant sessions"),
+    (False, False, "Allow repeat visits in Setup > Session"),
 ])
 def test_rerun_keeps_recording_and_visit_safeguards(monkeypatch, testing, repeats, expected):
     show_error = Mock()
@@ -166,7 +166,7 @@ def test_rerun_keeps_recording_and_visit_safeguards(monkeypatch, testing, repeat
     window = SimpleNamespace(
         isVisible=lambda: True, is_launch_busy=lambda: False, document=document,
         _bundle_import_processing_active=False, _project_update_reload_failed=False,
-        _trigger_tester=None,
+        _trigger_tester=None, _display_timing=None,
     )
     main_window.StudioMainWindow._launch_recovered_condition_on_display(window, _record(), None)
     assert expected in str(show_error.call_args.args[2])
@@ -192,7 +192,7 @@ def test_cancelled_recording_setup_stops_recovery_before_participant_entry(monke
     window = SimpleNamespace(
         isVisible=lambda: True, is_launch_busy=lambda: False, document=document,
         _bundle_import_processing_active=False, _project_update_reload_failed=False,
-        _trigger_tester=None,
+        _trigger_tester=None, _display_timing=None,
     )
     main_window.StudioMainWindow._launch_recovered_condition_on_display(window, _record(), None)
     setup.assert_called_once_with(window, document)
@@ -229,7 +229,7 @@ def test_brainvision_reminder_cancel_blocks_recovery_launch(monkeypatch):
         isVisible=lambda: True, is_launch_busy=lambda: False, document=document,
         flush_pending_edits=lambda: True,
         _bundle_import_processing_active=False, _project_update_reload_failed=False,
-        _trigger_tester=None,
+        _trigger_tester=None, _display_timing=None,
     )
 
     main_window.StudioMainWindow._launch_recovered_condition_on_display(window, _record(), None)
@@ -250,7 +250,7 @@ def test_current_setup_replacement_cancel_does_not_compile_or_launch(monkeypatch
         isVisible=lambda: True, is_launch_busy=lambda: False,
         document=document, flush_pending_edits=lambda: True,
         _bundle_import_processing_active=False, _project_update_reload_failed=False,
-        _trigger_tester=None,
+        _trigger_tester=None, _display_timing=None,
     )
     monkeypatch.setattr(
         main_window.QMessageBox, "question",
@@ -274,7 +274,7 @@ def test_current_setup_waits_for_new_seed_without_starting_full_session(monkeypa
         isVisible=lambda: True, is_launch_busy=lambda: False, document=document,
         flush_pending_edits=lambda: True, _session_seed_ready=False,
         _bundle_import_processing_active=False, _project_update_reload_failed=False,
-        _trigger_tester=None,
+        _trigger_tester=None, _display_timing=None,
         _start_deferred_session_seed_task=Mock(), launch_session=Mock(),
     )
     monkeypatch.setattr(

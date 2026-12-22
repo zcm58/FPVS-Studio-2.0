@@ -30,8 +30,9 @@ starter settings for the selected category. Author conditions and timing in Setu
 Cancel creates no project. The category locks when the experiment is created and
 appears read-only on Project. Changing category requires a new experiment.
 
-The nine guided steps are Project, Demographics, Conditions, Timing, Display & Session,
-Image Size, Fixation, Response and Review, fitting `1120x820`. Character Size replaces Image Size
+The ten guided steps are Project, Demographics, Conditions, Display, Timing,
+Session, Image Size, Fixation, Tutorial and Review, fitting `1120x820`.
+Character Size replaces Image Size
 for native letter streams. Conditions handles identity, participant instructions/tasks,
 Base/Oddball image-folder selection and existing oddball word lists. Image selection
 has no previews or visual cycle editing. Edit Instructions opens a Save/Cancel text

@@ -12,8 +12,8 @@ triggers; normal Windows/Linux launches retain hardware and display preflight.
 Mac tests retain refresh verification and transient calibration; EEG is excluded.
 Test Mode starts disabled.
 
-[Setup](docs/GUI_WORKFLOW.md#frameless-setup-layout-and-copy) retains Timing drafts
-and shares Core demographics with launch. `gui/participant_sequence.py` organizes screens.
+[Setup](docs/GUI_WORKFLOW.md#frameless-setup-layout-and-copy) retains timing drafts
+and owns tutorial authoring. `gui/participant_sequence.py` organizes screens.
 
 Core owns [randomized blocks](docs/SESSION_PLAN.md#explicit-randomized-condition-blocks) and occurrence identity.
 

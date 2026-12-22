@@ -1395,7 +1395,7 @@ class ConditionSetupStep(QWidget):
         self.aperture_button.setToolTip(hint)
         self.aperture_button.setAccessibleDescription(hint)
         fade_hint = (
-            "Fades to the background set in Display & Session." if background is None
+            "Fades to the background set in Display." if background is None
             else "Fades to this condition’s image background."
         )
         self.presentation_mode_help.setText(fade_hint if modulated else "")

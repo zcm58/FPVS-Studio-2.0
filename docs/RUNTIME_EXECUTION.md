@@ -1384,8 +1384,7 @@ only that explicit destination and never rewrites project logs or summary artifa
 
 ## Repeat participant sessions
 
-**Setup > Display & Session > Participant visits** exposes `Allow repeat participant
-sessions`, persisted as `ProjectSettings.allow_repeated_participant_sessions` (false
+**Setup > Session > Participant visits** exposes **Allow repeat visits**, persisted as `ProjectSettings.allow_repeated_participant_sessions` (false
 when omitted). The GUI
 blocks a reused PID until that project option is enabled. An enabled project confirms
 the next session number before launch. The same guard is used by Home and Run.

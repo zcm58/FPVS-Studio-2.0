@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QLabel,
-    QLineEdit,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -26,10 +26,9 @@ from fpvs_studio.gui.components import (
     NonHomePageShell,
     SectionCard,
     configure_setup_form,
-    mark_text_role,
 )
 from fpvs_studio.gui.document import ProjectDocument
-from fpvs_studio.gui.randomization_editor import RandomizationEditor
+from fpvs_studio.gui.randomization_editor import SESSION_FORM_LABEL_WIDTH, RandomizationEditor
 from fpvs_studio.gui.window_helpers import (
     _mixed_presentation_order,
     _prefixed_object_name,
@@ -108,12 +107,12 @@ class SessionStructureEditor(QWidget):
         self.break_seconds_spin.setDecimals(1)
         self.break_seconds_spin.valueChanged.connect(self._apply_session_settings)
 
-        self.continue_key_edit = QLineEdit(self)
-        self.continue_key_edit.setObjectName(
-            _prefixed_object_name(object_name_prefix, "continue_key_edit")
+        self.start_key_label = QLabel("Space", self)
+        self.start_key_label.setObjectName(
+            _prefixed_object_name(object_name_prefix, "session_start_key")
         )
-        self.continue_key_edit.setEnabled(False)
-        self.continue_key_edit.setMaximumWidth(240)
+        self.start_key_label.setProperty("setupKey", "true")
+        self.start_key_label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
 
         self.show_condition_title_checkbox = QCheckBox(
             "Keep condition names internal during experiment screens",
@@ -134,18 +133,14 @@ class SessionStructureEditor(QWidget):
         )
         self.session_layout.addRow(self._form_label("Presentations"), self.presentation_total_label)
         self.session_layout.addRow(self._form_label("Condition order"), self.seed_help_label)
-        self.session_layout.addRow(self._form_label("Start key"), self.continue_key_edit)
+        self.session_layout.addRow(self._form_label("Start key"), self.start_key_label)
         self.session_layout.addRow(
             self._form_label("Condition title"),
             self.show_condition_title_checkbox,
         )
 
-        configure_setup_form(self.session_layout)
-
-        visits_title = QLabel("Participant visits", self)
-        mark_text_role(visits_title, "subsectionTitle")
         self.repeat_participant_sessions_checkbox = QCheckBox(
-            "Allow repeat participant sessions", self,
+            "Allow repeat visits", self,
         )
         self.repeat_participant_sessions_checkbox.setObjectName(
             _prefixed_object_name(
@@ -160,14 +155,25 @@ class SessionStructureEditor(QWidget):
         self.repeat_participant_sessions_checkbox.toggled.connect(
             self._apply_repeat_participant_sessions,
         )
-        visits = QVBoxLayout()
-        visits.setSpacing(4)
-        visits.addWidget(visits_title)
-        visits.addWidget(self.repeat_participant_sessions_checkbox)
+        self.session_layout.addRow(
+            self._form_label("Participant visits"), self.repeat_participant_sessions_checkbox,
+        )
+        configure_setup_form(self.session_layout)
+        self.session_layout.setLabelAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+        )
+        for field in (
+            self.block_count_spin, self.presentation_total_label, self.seed_help_label,
+            self.start_key_label, self.show_condition_title_checkbox,
+            self.repeat_participant_sessions_checkbox,
+        ):
+            label = self.session_layout.labelForField(field)
+            if isinstance(label, QLabel):
+                label.setAlignment(self.session_layout.labelAlignment())
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(16)
         if framed:
             self.session_card: SectionCard | None = SectionCard(
                 title=title,
@@ -185,7 +191,6 @@ class SessionStructureEditor(QWidget):
             body = layout
         body.addWidget(self.randomization_editor)
         body.addLayout(self.session_layout)
-        body.addLayout(visits)
 
         self._document.project_changed.connect(self.refresh)
         self.refresh()
@@ -193,7 +198,8 @@ class SessionStructureEditor(QWidget):
     @staticmethod
     def _form_label(text: str) -> QLabel:
         label = QLabel(text)
-        label.setMinimumWidth(132)
+        label.setFixedWidth(SESSION_FORM_LABEL_WIDTH)
+        label.setWordWrap(True)
         label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         return label
 
@@ -227,7 +233,7 @@ class SessionStructureEditor(QWidget):
             "Each block includes every remaining condition once."
             if session.condition_ordering == "randomized_blocks" else
             "Studio shuffles all presentations together and avoids consecutive repeats.\n"
-            "Set each condition’s total in the table above.",
+            "Set each condition’s total in Timing.",
         )
         if session.condition_ordering == "randomized_blocks" and not (ab or masking):
             blocks = max(condition_presentation_counts(project).values(), default=0)
@@ -248,8 +254,6 @@ class SessionStructureEditor(QWidget):
             )
         with QSignalBlocker(self.break_seconds_spin):
             self.break_seconds_spin.setValue(session.inter_condition_break_seconds)
-        with QSignalBlocker(self.continue_key_edit):
-            self.continue_key_edit.setText("space")
         with QSignalBlocker(self.show_condition_title_checkbox):
             self.show_condition_title_checkbox.setChecked(False)
         with QSignalBlocker(self.repeat_participant_sessions_checkbox):
@@ -278,11 +282,9 @@ class SessionStructureEditor(QWidget):
         )
         _set_form_row_visible(self.session_layout, self.inter_condition_mode_combo, False)
         _set_form_row_visible(self.session_layout, self.break_seconds_spin, False)
-        _set_form_row_visible(self.session_layout, self.continue_key_edit, True)
         _set_form_row_visible(self.session_layout, self.show_condition_title_checkbox, False)
         self.inter_condition_mode_combo.setEnabled(False)
         self.break_seconds_spin.setEnabled(False)
-        self.continue_key_edit.setEnabled(False)
         self.show_condition_title_checkbox.setEnabled(False)
 
     def _on_inter_condition_mode_changed(self) -> None:
@@ -331,7 +333,7 @@ class SessionStructurePage(QWidget):
         self.presentation_total_label = self.editor.presentation_total_label
         self.inter_condition_mode_combo = self.editor.inter_condition_mode_combo
         self.break_seconds_spin = self.editor.break_seconds_spin
-        self.continue_key_edit = self.editor.continue_key_edit
+        self.start_key_label = self.editor.start_key_label
         self.show_condition_title_checkbox = self.editor.show_condition_title_checkbox
         self.session_layout = self.editor.session_layout
 

@@ -136,7 +136,7 @@ def test_fixation_count_choices_preserve_participant_timing_policy(
     assert label.text() == "Number of color changes"
     assert combo.itemText(combo.findData("fixed")) == "Same number per condition"
     assert combo.itemText(combo.findData("randomized")) == "Vary within a range"
-    assert "Display & Session" in combo.toolTip()
+    assert "Session" in combo.toolTip()
     assert combo.accessibleDescription() == combo.toolTip()
     assert "2000 ms" in editor.min_gap_spin.toolTip()
     assert "before the first change" in editor.min_gap_spin.toolTip()
@@ -158,7 +158,7 @@ def test_fixation_count_choices_preserve_participant_timing_policy(
     wizard.open_wizard(step_key="session", allow_step_jumps=True)
     QApplication.processEvents()
     assert randomization.mode_combos["fixation"].currentData() == reuse_mode
-    assert_visible_children_within_parent(wizard.display_session_step_surface)
+    assert_visible_children_within_parent(wizard.session_step_surface)
     document.save()
     reopened = ProjectDocument.open_existing(document.project_root)
     assert reopened.project.settings.fixation_task.target_count_mode == other_count_mode
@@ -569,16 +569,13 @@ def test_plain_language_choices_fit_session_and_review(
         ))
     QApplication.processEvents()
     assert wizard.size().toTuple() == (1120, 820)
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert editor.isVisible()
     assert not wizard.condition_timing_table.isVisible()
-    assert wizard.runtime_settings_editor.isVisible()
-    assert wizard.display_settings_card.title_label.isVisible()
+    assert not wizard.runtime_settings_editor.isVisible()
     assert wizard.session_settings_card.title_label.isVisible()
-    assert (wizard.display_settings_card.geometry().right()
-            < wizard.session_settings_card.geometry().left())
     assert wizard.session_structure_editor.presentation_total_label.text() == "4 total"
-    assert_visible_children_within_parent(wizard.display_session_step_surface)
+    assert_visible_children_within_parent(wizard.session_step_surface)
     for domain, combo in editor.mode_combos.items():
         assert combo.width() >= combo.fontMetrics().horizontalAdvance(combo.currentText()) + 32
         assert combo.accessibleName()
@@ -586,7 +583,9 @@ def test_plain_language_choices_fit_session_and_review(
         assert heading.font().weight() > combo.font().weight()
         assert (wizard.session_settings_card.title_label.fontMetrics().height()
                 > heading.fontMetrics().height())
-        assert heading.geometry().bottom() < combo.geometry().top()
+        assert heading.mapTo(editor, heading.rect().topRight()).x() < combo.mapTo(
+            editor, combo.rect().topLeft(),
+        ).x()
         assert combo.toolTip() == combo.accessibleDescription()
     assert editor.saved_order_status_label.isVisible() == (state in {"saved", "inactive"})
     if state not in {"saved", "inactive", "invalid", "combined_errors"}:
@@ -607,15 +606,21 @@ def test_plain_language_choices_fit_session_and_review(
         if button.isVisible():
             assert button.width() >= button.sizeHint().width()
     assert not editor.findChildren(QLineEdit)
-    refresh_button = wizard.runtime_settings_editor.detect_refresh_button
-    assert refresh_button.width() >= refresh_button.sizeHint().width()
     if state not in {"invalid", "combined_errors"}:
         wizard.open_wizard(step_key="review", allow_step_jumps=True)
         QApplication.processEvents()
         assert_visible_children_within_parent(wizard.review_step_surface)
         wizard.review_pane.tabs.setCurrentIndex(1)
-        labels = wizard.review_checklist_container.findChildren(QLabel)
-        text = " ".join(label.text() for label in labels)
+        QApplication.processEvents()
+        session_row = next(
+            row for row in wizard._review_summary_widgets
+            if row.edit_button.property("reviewStepKey") == "session"
+        )
+        assert session_row.details_button is not None and session_row.details_label is not None
+        assert not session_row.details_label.isVisible()
+        session_row.details_button.click()
+        assert session_row.details_label.isVisible()
+        text = session_row.details_label.text()
         for title in ("Image / word order:", "Condition order:",
                       "Fixation cross color change timing:"):
             assert title in text
@@ -656,7 +661,7 @@ def test_failed_choice_draft_blocks_navigation_until_retry(
     else:
         {"back": wizard._go_back, "home": wizard._return_home}[action]()
     QApplication.processEvents()
-    assert wizard.step_stack.currentWidget() is wizard.display_session_step_surface
+    assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     assert editor.error_label.isVisible()
     assert combo.currentData() == "fixed"
     assert wizard.has_pending_edits()

@@ -735,6 +735,6 @@ def test_fixation_step_authors_pre_stream_gaze_lead_in(
     QApplication.processEvents()
     assert document.project.settings.presentation.pre_stream_fixation_seconds == 2.75
     fixation_lines = next(
-        lines for key, _title, lines in guide._review_checklist_sections() if key == "response"
+        lines for key, _title, lines in guide._review_checklist_sections() if key == "fixation"
     )
     assert any("lead-in 2.75 s" in line for line in fixation_lines)

@@ -12,7 +12,6 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
-    QFrame,
     QLabel,
     QMessageBox,
 )
@@ -66,7 +65,7 @@ def test_review_actions_share_bottom_navigation_and_switch_with_steps(
 
         qtbot.mouseClick(guide.setup_wizard_back_button, Qt.MouseButton.LeftButton)
         QApplication.processEvents()
-        assert guide.step_stack.currentWidget() is guide.fixation_step_surface
+        assert guide.step_stack.currentWidget() is guide.tutorial_step_surface
         assert not guide.review_save_button.isVisible()
         assert not guide.review_return_home_button.isVisible()
         assert guide.setup_wizard_next_button.isVisible()
@@ -136,16 +135,19 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
     )
     assert guide.shell.title_label.text() == "Review"
     assert guide.step_count_label.property("studioTextRole") == "metadata"
-    assert all(item.title_label.property("studioTextRole") == "sectionTitle"
+    assert all(item.title_label.property("studioTextRole") == "subsectionTitle"
                for item in guide._review_summary_widgets)
-    assert "2 conditions" in label_text
-    assert "2 blocks · 4 presentations" in label_text
+    counts = guide.review_pane.caption
+    assert counts.isVisible()
+    assert counts.text().startswith("2 conditions · 4 presentations")
+    assert "Participant tasks: 0 before · 0 after" in counts.text()
+    assert "2 blocks · Shuffled within blocks" in label_text
     assert "Accuracy tracking: G" in label_text
     assert "response window" in label_text
     assert label_text.count("Accuracy tracking:") == 1
-    assert "Participant tutorial: On" in label_text
-    assert "Participant tasks: 0 before conditions, 0 after" in label_text
-    assert "Refresh rate: Not set" in label_text
+    assert "On · 1 practice round" in label_text
+    assert "Repeat visits off" in label_text
+    assert "Refresh rate not set" in label_text
     assert "Display verification required" not in label_text
     assert not [
         label
@@ -159,7 +161,7 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
     guide.open_wizard(step_key="review", allow_step_jumps=True)
     QApplication.processEvents()
     assert any(
-        label.isVisible() and label.text() == "Refresh rate: 120 Hz"
+        label.isVisible() and label.text().startswith("120 Hz configured · Not checked")
         for label in review_card.findChildren(QLabel)
     )
     assert_visible_children_within_parent(guide.review_step_surface)
@@ -181,11 +183,17 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
         if item.edit_button.property("reviewStepKey") == "session"
     )
     qtbot.mouseClick(session_edit, Qt.MouseButton.LeftButton)
-    assert guide.step_stack.currentWidget() is guide.display_session_step_surface
+    assert guide.step_stack.currentWidget() is guide.session_step_surface
     assert guide.session_structure_editor.isVisible()
-    assert guide.runtime_settings_editor.isVisible()
+    assert not guide.runtime_settings_editor.isVisible()
+    guide.session_structure_editor.repeat_participant_sessions_checkbox.setChecked(True)
+    assert guide.setup_wizard_next_button.text() == "Back to Review"
+    qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.review_step_surface
+    assert guide.review_pane.tabs.currentIndex() == 1
+    assert any("Repeat visits on" in label.text() for label in review_card.findChildren(QLabel))
     for key, surface in (("experiment", guide.experiment_step_surface),
-                         ("display", guide.display_session_step_surface)):
+                         ("display", guide.display_step_surface)):
         guide.open_wizard(step_key="review", allow_step_jumps=True)
         edit = next(item.edit_button for item in guide._review_summary_widgets
                     if item.edit_button.property("reviewStepKey") == key)
@@ -196,9 +204,7 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
         condition.condition_id: 3 for condition in window.document.ordered_conditions()
     })
     guide.open_wizard(step_key="review")
-    assert any(
-        "6 presentations" in label.text() for label in review_card.findChildren(QLabel)
-    )
+    assert "6 presentations" in guide.review_pane.caption.text()
 
     prompts: list[str] = []
     monkeypatch.setattr(
@@ -241,16 +247,19 @@ def test_review_uses_singular_counts_at_setup_minimum(
 
     checklist_labels = guide.review_checklist_container.findChildren(QLabel)
     labels = [label for label in checklist_labels if label.isVisible()]
-    assert any(label.text().startswith("1 condition · ") for label in labels)
-    assert any(label.text() == "1 block · 1 presentation" for label in labels)
-    assert_visible_children_within_parent(guide.review_step_surface)
+    for tab in (0, 1):
+        guide.review_pane.tabs.setCurrentIndex(tab)
+        assert guide.review_pane.caption.isVisible()
+        assert guide.review_pane.caption.text().startswith("1 condition · 1 presentation")
+    assert any(label.text().startswith("1 block · ") for label in labels)
+    assert_visible_children_within_parent(guide.review_step_surface, allow_scroll_content=True)
     for label in labels:
         if label.wordWrap():
             assert label.height() >= label.heightForWidth(label.width()), label.text()
 
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
-def test_review_aligns_summary_rows_with_session_spanning_size_and_response_at_setup_minimum(
+def test_review_aligns_compact_summary_rows_and_reveals_order_details(
     qtbot, controller: StudioController, tmp_path: Path, background,
 ):
     document, window = _open_created_project(controller, qtbot, tmp_path, "Review grouping")
@@ -271,37 +280,32 @@ def test_review_aligns_summary_rows_with_session_spanning_size_and_response_at_s
     assert guide.review_step_surface.content.maximumWidth() == 1040
     assert guide.review_step_surface.content is guide.review_pane
     assert guide.review_checklist_container.isVisible()
-    assert not isinstance(guide.review_checklist_container, QFrame)
+    assert guide.review_checklist_container.property('reviewSummaryPanel') == 'true'
     assert guide.review_step_surface.content.mapTo(
         guide.review_step_surface, QPoint(0, 0),
     ).y() == 8
     sections = {str(widgets.edit_button.property("reviewStepKey")): widgets.section
                 for widgets in guide._review_summary_widgets}
-    assert set(sections) == {
-        "project", "conditions", "experiment", "display", "session", "image_size", "fixation",
-    }
-    for section in sections.values():
-        assert section.parentWidget() is guide.review_checklist_container
-        assert section.property("reviewSummarySection") == "true"
-        assert section.property("sectionCard") != "true"
-    for left_key, right_key in (("project", "conditions"), ("experiment", "display")):
-        left, right = (sections[key].geometry() for key in (left_key, right_key))
-        assert left.top() == right.top()
-        assert left.bottom() == right.bottom()
-        assert left.right() < right.left()
-    session, image_size, response = (sections[key].geometry()
-                                     for key in ("session", "image_size", "fixation"))
-    assert session.top() == image_size.top()
-    assert session.bottom() == response.bottom()
-    assert image_size.bottom() < response.top()
-    assert session.right() < image_size.left() == response.left()
-    for keys in (("project", "experiment", "session"),
-                 ("conditions", "display", "image_size", "fixation")):
-        assert len({sections[key].geometry().left() for key in keys}) == 1
-        assert len({sections[key].width() for key in keys}) == 1
-    assert sections["project"].geometry().bottom() < sections["experiment"].geometry().top()
-    assert sections["experiment"].geometry().bottom() < session.top()
-    assert guide.review_checklist_layout.verticalSpacing() == 8
+    assert tuple(sections) == (
+        "project", "conditions", "display", "experiment", "session", "image_size", "fixation",
+        "tutorial",
+    )
+    assert len({section.geometry().left() for section in sections.values()}) == 1
+    assert len({section.width() for section in sections.values()}) == 1
+    rows = tuple(sections.values())
+    for before, after in zip(rows[:-1], rows[1:], strict=True):
+        assert before.geometry().bottom() < after.geometry().top()
+        assert before.parentWidget() is guide.review_checklist_container
+    session = next(
+        row for row in guide._review_summary_widgets if row.section is sections["session"]
+    )
+    assert session.details_button is not None and session.details_label is not None
+    assert not session.details_label.isVisible()
+    qtbot.mouseClick(session.details_button, Qt.MouseButton.LeftButton)
+    assert session.details_label.isVisible()
+    assert "Condition order" in session.details_label.text()
+    qtbot.mouseClick(session.details_button, Qt.MouseButton.LeftButton)
+    assert not session.details_label.isVisible()
     assert_visible_children_within_parent(guide.review_step_surface)
     for label in guide.review_checklist_container.findChildren(QLabel):
         if label.isVisible() and label.text():
@@ -319,7 +323,7 @@ def test_setup_review_reports_effective_tutorial_and_response_state(
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Review Effective Response")
     guide = window.setup_wizard_page
-    tutorial = guide.fixation_settings_editor.participant_tutorial_checkbox
+    tutorial = guide.tutorial_setup_step.participant_tutorial_checkbox
     assert tutorial is not None
     tutorial.setChecked(True)
     guide.fixation_settings_editor.fixation_accuracy_checkbox.setChecked(False)
@@ -333,8 +337,7 @@ def test_setup_review_reports_effective_tutorial_and_response_state(
     assert "Accuracy tracking: Off" in text
     assert "Response scoring:" not in text
     assert text.count("Accuracy tracking:") == 1
-    assert "Participant tutorial: Off (accuracy tracking is off)" in text
-    assert "Participant tutorial: On" not in text
+    assert "Off · Fixation accuracy tracking is disabled" in text
     assert_visible_children_within_parent(guide.review_step_surface)
     for label in guide.review_checklist_container.findChildren(QLabel):
         if label.isVisible() and label.wordWrap():
@@ -344,16 +347,17 @@ def test_setup_review_reports_effective_tutorial_and_response_state(
     pane.tabs.setCurrentIndex(0)
     assert pane._flow is not None
     pane.view.canvas.requested.emit(pane._flow.start[0], "open", QPoint())
-    assert guide.step_stack.currentWidget() is guide.fixation_step_surface
+    assert guide.step_stack.currentWidget() is guide.tutorial_step_surface
     assert tutorial.isVisible()
     assert tutorial.hasFocus()
     tutorial.setChecked(False)
-    guide.open_wizard(step_key="review", allow_step_jumps=True)
+    qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.review_step_surface
+    assert pane.tabs.currentIndex() == 0
     pane.tabs.setCurrentIndex(1)
-    labels = guide.review_checklist_container.findChildren(QLabel)
-    text = "\n".join(label.text() for label in labels)
-    assert "Participant tutorial: Off" in text
-    assert "accuracy tracking is off" not in text
+    tutorial_row = guide._review_summary_widgets[-1]
+    assert tutorial_row.title_label.text() == "Tutorial"
+    assert tutorial_row.rows[0].text() == "Off"
 
     response_edit = next(
         item.edit_button

@@ -132,7 +132,7 @@ class ImageApertureDialog(QDialog):
             if hex_code != study:
                 self.background.addItem(color_swatch(hex_code), label, hex_code)
         self.background_note = QLabel(
-            "For playback, set the background in Display & Session.", self,
+            "For playback, set the background in Display.", self,
         )
         self.background_note.setWordWrap(True)
         self.sample = QComboBox(self)

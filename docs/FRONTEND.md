@@ -253,8 +253,8 @@ one of those groups.
   editor context. Interaction and sizing contracts live in
   [GUI workflow](GUI_WORKFLOW.md#action-discovery-and-condition-search).
 - Setup normally uses `1120x820`. Its persistent sidebar groups Project,
-  Demographics, Conditions, Timing, Display & Session, Image Size (Display
-  Geometry for masking or Character Size for native AB), Fixation and Review.
+  Demographics, Conditions, Display, Timing, Session, Image Size (Display
+  Geometry for masking or Character Size for native AB), Fixation, Tutorial and Review.
   The active step has a title and step count. A single footer owns navigation.
   Bounded, top-aligned editors use an 8 px vertical inset. On short
   desktops, Setup can recover space down to a 640 px client height. Test both
@@ -273,10 +273,10 @@ one of those groups.
   description, with category and folder below. A blank name shows an inline
   error and focuses the field when the user selects **Next**. Refresh preserves
   pending edits. Other existing setup gates retain their recovery paths.
-- Display & Session keeps repeat visits under **Participant visits**. Fixation
-  groups practice controls near **Preview fixation…**, which uses the same
-  button-anchored entrance as Event markers. Review displays the protocol counts
-  in **Settings summary**.
+- Display shows calibration measurements in its collapsed row. Session aligns
+  order and visit controls and shows the fixed start key as a value. Tutorial
+  holds the practice controls. **Preview fixation…** still shares the Event markers
+  entrance. Both Review views share the protocol counts.
 - Conditions is a combined guided setup area for condition list/actions, names,
   triggers, instructions, modality selection, Base/Oddball image-folder selection, typed word-list
   authoring, manual condition add/duplicate/edit, and image normalization. It uses compact list
@@ -300,12 +300,12 @@ one of those groups.
   The editor for a selected page, response rules, appearance and test answers
   all use the same window. Add a question, choose a preset or build a custom
   task. **Responses** exposes the existing exports and rebuild actions.
-  Assignments and detached Apply/Cancel behavior are preserved within the nine-step wizard;
+  Assignments and detached Apply/Cancel behavior are preserved within the ten-step wizard;
   task media is staged until Apply and stored beneath the active project's
   `stimuli/task-assets/<task-id>/`. Before answers use ordinary task exports; the
   readable root CSV remains after-only. See `CONDITION_MODIFIERS.md` and
   `POST_CONDITION_QUESTIONS.md`.
-- Setup keeps nine steps. Conditions → Specialized Paradigms opens the native
+- Setup has ten steps. Conditions → Specialized Paradigms opens the native
   Attentional Blink stream designer or the condition's recall questions. In
   FPVS-Oddball it offers a new letter-stream study, Explicit detection and a
   shortcut to the existing Masking draft. The standalone image visual editor
@@ -369,7 +369,7 @@ one of those groups.
 - Add or update registered pytest-qt no-clipping coverage at the documented
   minimum/default size, with realistic long content and relevant dynamic states.
 - Setup Wizard layout changes must update compact no-clipping coverage in
-  `tests/gui/test_setup_wizard_shell.py` for all nine steps at `1120x820` and affected
+  `tests/gui/test_setup_wizard_shell.py` for all ten steps at `1120x820` and affected
   Conditions/dialog coverage. Exercise the native AB modal at `1024x620` and
   `1080x720` in both themes, including preview cancellation.
 - Do not run Qt unless the user approves a safe visible environment. Use the optional
@@ -394,23 +394,20 @@ Visible descriptive text must help with the current field, explain a consequenti
 action, or resolve a current error. Avoid repeating the page title, control label,
 completed state or another step's settings. Conditions owns source selection and
 the participant-instructions dialog. Timing owns ordinary FPVS shared frequency and
-confirmed per-condition overrides, stream-only seconds and total presentation counts,
-with a compact Display refresh rate selector for resolving durations on the same page.
-It edits the shared display target, synchronized with Display & Session. Display also
-owns the optional Check refresh rate action and background.
-Timing keeps shared refresh/frequency/cadence controls in one toolbar above a table
-that uses the remaining height; native AB retains its dedicated timing surface.
-Display & Session has two soft-framed columns with shared section headings; the three
-reuse choices use compact semibold field labels. Image geometry uses two cards for
-stimulus size and calibration, Response pairs its controls with a cross preview,
-and Review uses an aligned summary grid with Session spanning two rows. Side-by-side
-cards share top and bottom edges, with content anchored at the top. Timing retains the `experiment` key
-and timing aliases; display/runtime/session open the combined step. Show a concise verification
-result and current errors inline; technical monitor observations remain in tooltips.
-Keep **Edit condition order...** only in Display & Session. It opens the
-**Pseudorandom Condition Order Editor**, where dragging conditions within fixed block
-headers sets the saved order; Alt+Up/Down provides keyboard moves. Timing defers saved-order conflicts to Session
-so this sole entry stays reachable; Save order still commits staged timing/counts atomically.
+confirmed per-condition overrides, stream-only seconds and presentation counts.
+Display comes first and holds the refresh target, optional check, background and
+calibration. Timing uses that target to resolve durations. **Open Display** is
+available from Timing when a saved study has no target. The Timing toolbar groups
+shared frequency and cadence above the table. Native AB retains its own summary.
+
+Use content-height panels on Display, Session and Tutorial. Session aligns the
+reuse controls and places **Edit condition order…** beside its order choice.
+The Pseudorandom Condition Order Editor and its keyboard moves remain available.
+Timing defers saved-order conflicts to Session so order and timing changes can
+still be applied together. Keep verification details in the Display status
+and tooltip. Review shows counts above both tabs and uses aligned summary rows
+with links to completed steps and a direct return.
+
 Keep Next's blocking guidance in its click-triggered dialog, without a duplicate
 footer hint. Participant-authored instructions
 and actual validation rules are preserved.

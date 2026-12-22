@@ -1601,11 +1601,11 @@ class StudioMainWindow(QMainWindow):
             if not self.document.project.settings.allow_repeated_participant_sessions:
                 if resume:
                     raise DocumentError(
-                        "A linked visit requires Allow repeat participant sessions in the "
+                        "A linked visit requires Allow repeat visits in the "
                         "original protocol. Editing the protocol invalidates frozen recovery."
                     )
                 raise DocumentError(
-                    "Enable Allow repeat participant sessions in Setup > Project to save "
+                    "Enable Allow repeat visits in Setup > Session to save "
                     "the re-run as a new visit. The interrupted visit will be preserved."
                 )
             self.document.check_collection_open()

@@ -181,7 +181,7 @@ def test_session_and_fixation_settings_round_trip(
     assert not hasattr(session_page, "randomize_checkbox")
 
     fixation_page = window.fixation_cross_settings_page
-    tutorial = fixation_page.participant_tutorial_checkbox
+    tutorial = window.setup_wizard_page.tutorial_setup_step.participant_tutorial_checkbox
     assert tutorial is not None
     tutorial.setChecked(False)
     fixation_page.fixation_enabled_checkbox.setChecked(True)
@@ -362,9 +362,9 @@ def test_session_structure_uses_space_start_without_timed_break_controls(
     assert not page.inter_condition_mode_combo.isVisible()
     assert not page.break_seconds_spin.isVisible()
     assert not page.break_seconds_spin.isEnabled()
-    assert page.continue_key_edit.isVisible()
-    assert not page.continue_key_edit.isEnabled()
-    assert page.continue_key_edit.text() == "space"
+    assert page.start_key_label.isVisible()
+    assert page.start_key_label.text() == "Space"
+    assert page.start_key_label.focusPolicy() == Qt.FocusPolicy.NoFocus
 
 
 def test_document_new_seed_uses_the_independent_triplet_owner(
@@ -950,15 +950,8 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
 
         assert page.fixation_appearance_panel.isVisible()
         assert page.response_window_spin.isVisible()
-        tutorial = page.participant_tutorial_checkbox
-        assert tutorial is not None and page.edit_tutorial is not None
-        assert tutorial.isVisible() and page.edit_tutorial.isVisible()
-        assert page.preview_button.geometry().right() < tutorial.geometry().left()
-        assert tutorial.geometry().right() < page.edit_tutorial.geometry().left()
-        assert abs(page.preview_button.geometry().center().y()
-                   - page.edit_tutorial.geometry().center().y()) <= 1
-        assert tutorial.isEnabled() == page.edit_tutorial.isEnabled() == show_cross
-        assert tutorial.isChecked() == show_cross
+        assert page.preview_button.isVisible()
+        assert page.findChild(QWidget, "participant_tutorial_checkbox") is None
         assert not page.preview_widget.isVisible()
         saved = document.project.model_dump_json()
         page.preview_button.click()
@@ -971,6 +964,15 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
         dialog.reject()
         assert document.project.model_dump_json() == saved
         assert_visible_children_within_parent(wizard.fixation_step_surface)
+        wizard.open_wizard(step_key="tutorial")
+        QApplication.processEvents()
+        tutorial_page = wizard.tutorial_setup_step
+        tutorial = tutorial_page.participant_tutorial_checkbox
+        assert tutorial.isVisible()
+        assert tutorial.isEnabled() == tutorial_page.edit_tutorial.isEnabled() == show_cross
+        assert tutorial.isChecked() == show_cross
+        assert_visible_children_within_parent(wizard.tutorial_step_surface)
+        wizard.open_wizard(step_key="fixation")
         for label in page.findChildren(QLabel):
             if label.isVisible() and label.text():
                 if label.wordWrap():
