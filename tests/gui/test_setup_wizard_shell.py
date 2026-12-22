@@ -514,13 +514,13 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             assert title in item.accessibleName()
             assert label.text() == title
             assert label.contentsRect().width() >= label.fontMetrics().horizontalAdvance(title)
-        if step_key == "project":
-            checkbox = wizard.project_overview_editor.repeat_participant_sessions_checkbox
+        if step_key == "session":
+            checkbox = wizard.session_structure_editor.repeat_participant_sessions_checkbox
             assert checkbox.isVisible()
             assert checkbox.width() >= checkbox.sizeHint().width()
             checkbox.setChecked(True)
             QApplication.processEvents()
-            _assert_visible_children_within_parent(wizard.project_step_surface)
+            _assert_visible_children_within_parent(wizard.display_session_step_surface)
         elif step_key == "conditions":
             step = wizard.condition_setup_step
             assert step.add_special_button.isVisible()

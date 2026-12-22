@@ -154,7 +154,7 @@ def test_home_recording_link_obeys_disabled_settings_and_launch_busy_guards(
 @pytest.mark.parametrize("description", [
     "",
     "An authored description of the familiar object and unfamiliar category conditions "
-    "that stays available in full without crowding the Home actions.",
+    "for the research team to review in Setup.",
 ])
 def test_home_actions_fit_minimum_and_default_sizes_and_resize_back(
     qtbot, controller, tmp_path, monkeypatch, background, ready, description,
@@ -186,16 +186,9 @@ def test_home_actions_fit_minimum_and_default_sizes_and_resize_back(
         window.show()
         QApplication.processEvents()
         assert window.size().toTuple() == size
-        assert page.current_project_subtitle.isVisible() is bool(description)
-        if description:
-            subtitle = page.current_project_subtitle
-            width = subtitle.contentsRect().width()
-            assert subtitle.text() == subtitle.fontMetrics().elidedText(
-                description, Qt.TextElideMode.ElideRight, width,
-            )
-            assert subtitle.fontMetrics().horizontalAdvance(subtitle.text()) <= width
-            assert subtitle.toolTip() == description
-            assert subtitle.accessibleName() == description
+        subtitle = page.current_project_subtitle
+        assert subtitle.isHidden()
+        assert subtitle.text() == subtitle.toolTip() == subtitle.accessibleName() == ""
         if long_blocker:
             blocker = page.launch_status_summary
             title = page.current_project_header
@@ -1048,40 +1041,25 @@ def test_home_launch_surface_shows_only_essential_project_session_metadata(
     assert subtitle_label.text() == ""
     assert subtitle_label.isHidden()
 
+    description = ("Notes for the research team. " * 20).strip()
     window.setup_dashboard_page.project_overview_editor.project_description_edit.setPlainText(
-        "This is the participant-facing project summary."
-    )
-    window.flush_pending_edits()
-    QApplication.processEvents()
-    assert subtitle_label.text() == "This is the participant-facing project summary."
-    assert subtitle_label.isVisible()
-
-    long_description = " ".join(
-        [
-            "This FPVS Studio project description is intentionally long enough to test",
-            "the bounded Home screen preview without limiting the saved project text.",
-            "It should not overlap action buttons, metrics, or the launch control.",
-        ]
-    )
-    window.setup_dashboard_page.project_overview_editor.project_description_edit.setPlainText(
-        long_description
+        description
     )
     window.flush_pending_edits()
     QApplication.processEvents()
 
-    assert window.document.project.meta.description == long_description
-    assert subtitle_label.text() != long_description
-    assert subtitle_label.text() == subtitle_label.fontMetrics().elidedText(
-        long_description, Qt.TextElideMode.ElideRight, subtitle_label.contentsRect().width(),
-    )
-    assert subtitle_label.toolTip() == long_description
-    assert subtitle_label.accessibleName() == long_description
-
-    window.document.update_project_description(" \t\n ")
-    QApplication.processEvents()
+    assert window.document.project.meta.description == description
     assert subtitle_label.isHidden()
     assert subtitle_label.text() == ""
-    assert window.document.project.meta.description == " \t\n "
+    assert subtitle_label.toolTip() == subtitle_label.accessibleName() == ""
+
+    source = "Recognition study, version 2"
+    window.home_page.set_collection_state(False, source)
+    QApplication.processEvents()
+    assert subtitle_label.isVisible()
+    assert subtitle_label.text() == subtitle_label.toolTip() == subtitle_label.accessibleName() == (
+        f"Created from {source}"
+    )
     _assert_visible_children_within_parent(launch_panel)
 
 

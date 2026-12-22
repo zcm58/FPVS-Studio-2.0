@@ -1493,6 +1493,7 @@ def form_controls_stylesheet(theme: StudioTheme | QPalette | None = None) -> str
         border-color: {theme.text_hint};
     }}
     QPlainTextEdit[featureRequestEditor="true"],
+    QPlainTextEdit#project_description_edit,
     QPlainTextEdit#tutorial_introduction, QLineEdit[trialRange="true"] {{
         placeholder-text-color: {theme.text_hint};
     }}

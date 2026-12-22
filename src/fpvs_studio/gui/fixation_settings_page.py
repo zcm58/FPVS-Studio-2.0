@@ -34,9 +34,11 @@ from fpvs_studio.gui.components import (
     FiniteDoubleSpinBox,
     SectionCard,
     apply_fixation_settings_theme,
+    mark_compact_action,
     mark_secondary_action,
 )
 from fpvs_studio.gui.design_system import contrast_ratio, elide_middle
+from fpvs_studio.gui.dialog_motion import open_dialog_from
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.window_helpers import (
     _FIXATION_FEASIBILITY_TOOLTIP_TEXT,
@@ -902,6 +904,7 @@ class FixationSettingsEditor(QWidget):
             columns = QHBoxLayout()
             columns.setSpacing(PAGE_SECTION_GAP)
             preview_actions = QHBoxLayout()
+            preview_actions.setSpacing(8)
             for panels in (
                 (self.fixation_behavior_panel, self.fixation_timing_panel),
                 (self.fixation_response_panel, self.fixation_appearance_panel),
@@ -958,6 +961,8 @@ class FixationSettingsEditor(QWidget):
         self.preview_card: SectionCard | None = None
         self.preview_panel: QFrame | None = None
         self.preview_widget: FixationCrossPreview | None = None
+        self.participant_tutorial_checkbox: QCheckBox | None = None
+        self.edit_tutorial: QPushButton | None = None
         if preview_dialog:
             dialog = QDialog(self)
             dialog.setWindowTitle("Fixation preview")
@@ -972,8 +977,29 @@ class FixationSettingsEditor(QWidget):
             self.preview_button = QPushButton("Preview fixation…", self)
             self.preview_button.setObjectName("fixation_preview_button")
             mark_secondary_action(self.preview_button)
-            self.preview_button.clicked.connect(dialog.open)
+            mark_compact_action(self.preview_button)
+            self.preview_button.clicked.connect(
+                lambda: open_dialog_from(dialog, self.preview_button),
+            )
             preview_actions.addWidget(self.preview_button)
+            preview_actions.addSpacing(4)
+
+            self.participant_tutorial_checkbox = QCheckBox("Enable participant tutorial", self)
+            self.participant_tutorial_checkbox.setObjectName("participant_tutorial_checkbox")
+            self.participant_tutorial_checkbox.setToolTip(
+                "Practice before the first condition. Each round requires three\n"
+                "correct responses. Turn on fixation accuracy tracking to use it."
+            )
+            self.participant_tutorial_checkbox.toggled.connect(
+                lambda enabled: self._update_fixation(participant_tutorial_enabled=enabled),
+            )
+            self.edit_tutorial = QPushButton("Edit tutorial…", self)
+            self.edit_tutorial.setObjectName("edit_participant_tutorial")
+            mark_secondary_action(self.edit_tutorial)
+            mark_compact_action(self.edit_tutorial)
+            self.edit_tutorial.clicked.connect(self._edit_tutorial)
+            preview_actions.addWidget(self.participant_tutorial_checkbox)
+            preview_actions.addWidget(self.edit_tutorial)
             preview_actions.addStretch(1)
             fixation_panel_layout.addWidget(settings_column)
             layout.addWidget(self.fixation_panel)
@@ -1031,6 +1057,11 @@ class FixationSettingsEditor(QWidget):
 
         self._document.project_changed.connect(self.refresh)
         self.refresh()
+
+    def _edit_tutorial(self) -> None:
+        from fpvs_studio.gui.tutorial_dialog import TutorialDialog
+
+        TutorialDialog(self._document, self).exec()
 
     def _select_task(self) -> None:
         layout = self.task_combo.currentData()
@@ -1122,6 +1153,12 @@ class FixationSettingsEditor(QWidget):
             self.cross_size_spin.setValue(fixation.cross_size_px)
         with QSignalBlocker(self.line_width_spin):
             self.line_width_spin.setValue(fixation.line_width_px)
+        if self.participant_tutorial_checkbox is not None:
+            with QSignalBlocker(self.participant_tutorial_checkbox):
+                self.participant_tutorial_checkbox.setChecked(fixation.participant_tutorial_enabled)
+            self.participant_tutorial_checkbox.setEnabled(fixation.show_cross)
+        if self.edit_tutorial is not None:
+            self.edit_tutorial.setEnabled(fixation.show_cross)
         self._update_fixation_visibility_state()
         self._refresh_condition_guidance()
         self._refresh_count_controls()

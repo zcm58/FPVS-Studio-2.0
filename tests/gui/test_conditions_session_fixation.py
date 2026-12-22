@@ -180,10 +180,10 @@ def test_session_and_fixation_settings_round_trip(
     session_page.block_count_spin.setValue(3)
     assert not hasattr(session_page, "randomize_checkbox")
 
-    project_page = window.setup_dashboard_page.project_overview_editor
-    project_page.participant_tutorial_checkbox.setChecked(False)
-
     fixation_page = window.fixation_cross_settings_page
+    tutorial = fixation_page.participant_tutorial_checkbox
+    assert tutorial is not None
+    tutorial.setChecked(False)
     fixation_page.fixation_enabled_checkbox.setChecked(True)
     fixation_page.changes_per_sequence_spin.setValue(4)
     fixation_page.fixation_accuracy_checkbox.setChecked(True)
@@ -950,6 +950,15 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
 
         assert page.fixation_appearance_panel.isVisible()
         assert page.response_window_spin.isVisible()
+        tutorial = page.participant_tutorial_checkbox
+        assert tutorial is not None and page.edit_tutorial is not None
+        assert tutorial.isVisible() and page.edit_tutorial.isVisible()
+        assert page.preview_button.geometry().right() < tutorial.geometry().left()
+        assert tutorial.geometry().right() < page.edit_tutorial.geometry().left()
+        assert abs(page.preview_button.geometry().center().y()
+                   - page.edit_tutorial.geometry().center().y()) <= 1
+        assert tutorial.isEnabled() == page.edit_tutorial.isEnabled() == show_cross
+        assert tutorial.isChecked() == show_cross
         assert not page.preview_widget.isVisible()
         saved = document.project.model_dump_json()
         page.preview_button.click()
@@ -957,6 +966,7 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
         dialog = page.preview_widget.window()
         assert dialog.isModal()
         assert page.preview_widget.show_cross == show_cross
+        qtbot.waitUntil(lambda: dialog.windowOpacity() == 1.0)
         assert_visible_children_within_parent(dialog)
         dialog.reject()
         assert document.project.model_dump_json() == saved
@@ -969,6 +979,44 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
                     assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
     finally:
         qapp.setPalette(previous_palette)
+
+
+@pytest.mark.parametrize("reduce_motion", [False, True])
+def test_fixation_preview_uses_shared_entrance_and_reopens(
+    qtbot, controller, tmp_path, qapp, monkeypatch, reduce_motion,
+):
+    from fpvs_studio.gui import components
+
+    _, window = _open_created_project(controller, qtbot, tmp_path, "Fixation Preview")
+    original_preference = qapp.property("studioReduceMotion")
+    qapp.setProperty("studioReduceMotion", reduce_motion)
+    monkeypatch.setattr(components, "_system_motion_enabled", lambda: True)
+    try:
+        window.show_setup_wizard(step_key="fixation")
+        editor = window.setup_wizard_page.fixation_settings_editor
+        preview = editor.preview_widget
+        assert preview is not None
+        dialog = preview.window()
+        expect_animation = (
+            qapp.platformName() in {"windows", "cocoa"}
+            and components.widget_animation_duration(editor.preview_button, 220) > 0
+        )
+        if reduce_motion:
+            assert not expect_animation
+        editor.preview_button.click()
+        assert dialog.isModal() and preview.isVisible()
+        assert (dialog.windowOpacity() < 1.0) == expect_animation
+        dialog.reject()
+        assert dialog.windowOpacity() == 1.0
+        QApplication.processEvents()
+
+        editor.preview_button.click()
+        qtbot.waitUntil(lambda: dialog.windowOpacity() == 1.0)
+        assert preview.isVisible()
+        dialog.reject()
+        assert not preview.isVisible()
+    finally:
+        qapp.setProperty("studioReduceMotion", original_preference)
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])

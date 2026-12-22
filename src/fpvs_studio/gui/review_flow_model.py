@@ -364,7 +364,7 @@ def build_flow(project: ProjectFile, *, preview_seed: int = 0) -> Flow:
         if tutorial and fixation.tutorial else ""
     )
     start = [Node("Fixation tutorial", detail or ("On" if tutorial else "Off"),
-                  "tutorial", "project",
+                  "tutorial", "fixation",
                   tooltip="Masking uses its own instructions." if masking_only else
                   "Detection trials use their own fixation setting." if not has_standard else
                   detail or "The tutorial requires fixation accuracy tracking.")]

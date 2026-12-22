@@ -22,7 +22,12 @@ from fpvs_studio.core.session_ordering import (
     condition_presentation_counts,
     session_presentation_count,
 )
-from fpvs_studio.gui.components import NonHomePageShell, SectionCard, configure_setup_form
+from fpvs_studio.gui.components import (
+    NonHomePageShell,
+    SectionCard,
+    configure_setup_form,
+    mark_text_role,
+)
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.randomization_editor import RandomizationEditor
 from fpvs_studio.gui.window_helpers import (
@@ -31,6 +36,14 @@ from fpvs_studio.gui.window_helpers import (
     _set_form_row_visible,
     _show_error_dialog,
     _transition_label,
+)
+
+_REPEAT_PARTICIPANT_SESSIONS_TOOLTIP = (
+    "Reuse a participant number for later visits. Each visit has separate\n"
+    "results and earlier results stay intact.\n\n"
+    "Enable before collection to resume stopped visits in Interrupted Sessions.\n"
+    "When off, each number can be used only once per project.\n"
+    "Condition repeats are unaffected."
 )
 
 
@@ -129,6 +142,29 @@ class SessionStructureEditor(QWidget):
 
         configure_setup_form(self.session_layout)
 
+        visits_title = QLabel("Participant visits", self)
+        mark_text_role(visits_title, "subsectionTitle")
+        self.repeat_participant_sessions_checkbox = QCheckBox(
+            "Allow repeat participant sessions", self,
+        )
+        self.repeat_participant_sessions_checkbox.setObjectName(
+            _prefixed_object_name(
+                object_name_prefix, "allow_repeated_participant_sessions_checkbox",
+            ),
+        )
+        self.repeat_participant_sessions_checkbox.setToolTip(_REPEAT_PARTICIPANT_SESSIONS_TOOLTIP)
+        self.repeat_participant_sessions_checkbox.setWhatsThis(_REPEAT_PARTICIPANT_SESSIONS_TOOLTIP)
+        self.repeat_participant_sessions_checkbox.setAccessibleDescription(
+            _REPEAT_PARTICIPANT_SESSIONS_TOOLTIP,
+        )
+        self.repeat_participant_sessions_checkbox.toggled.connect(
+            self._apply_repeat_participant_sessions,
+        )
+        visits = QVBoxLayout()
+        visits.setSpacing(4)
+        visits.addWidget(visits_title)
+        visits.addWidget(self.repeat_participant_sessions_checkbox)
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -142,13 +178,14 @@ class SessionStructureEditor(QWidget):
             self.session_card.card_layout.setContentsMargins(12, 10, 12, 10)
             self.session_card.card_layout.setSpacing(8)
             self.session_card.body_layout.setSpacing(8)
-            self.session_card.body_layout.addWidget(self.randomization_editor)
-            self.session_card.body_layout.addLayout(self.session_layout)
+            body = self.session_card.body_layout
             layout.addWidget(self.session_card)
         else:
             self.session_card = None
-            layout.addWidget(self.randomization_editor)
-            layout.addLayout(self.session_layout)
+            body = layout
+        body.addWidget(self.randomization_editor)
+        body.addLayout(self.session_layout)
+        body.addLayout(visits)
 
         self._document.project_changed.connect(self.refresh)
         self.refresh()
@@ -215,7 +252,18 @@ class SessionStructureEditor(QWidget):
             self.continue_key_edit.setText("space")
         with QSignalBlocker(self.show_condition_title_checkbox):
             self.show_condition_title_checkbox.setChecked(False)
+        with QSignalBlocker(self.repeat_participant_sessions_checkbox):
+            self.repeat_participant_sessions_checkbox.setChecked(
+                project.settings.allow_repeated_participant_sessions,
+            )
         self._update_session_visibility_state()
+
+    def _apply_repeat_participant_sessions(self, enabled: bool) -> None:
+        try:
+            self._document.update_allow_repeated_participant_sessions(enabled)
+        except Exception as error:
+            _show_error_dialog(self, "Participant Sessions Error", error)
+            self.refresh()
 
     def _update_session_visibility_state(self) -> None:
         project = self._document.project
@@ -256,6 +304,7 @@ class SessionStructureEditor(QWidget):
             self.refresh()
             return
         self._update_session_visibility_state()
+
 
 class SessionStructurePage(QWidget):
     """Session-level settings page."""

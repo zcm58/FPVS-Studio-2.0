@@ -596,13 +596,10 @@ class HomePage(QWidget):
         report = self._status_report()
 
         self._refresh_project_title()
-        description = " ".join(project.meta.description.split())
-        if self._created_from:
-            origin = f"Created from {self._created_from}"
-            description = f"{origin} · {description}" if description else origin
-        self.current_project_subtitle.setToolTip(description)
-        self.current_project_subtitle.setAccessibleName(description)
-        self.current_project_subtitle.setVisible(bool(description))
+        origin = f"Created from {self._created_from}" if self._created_from else ""
+        self.current_project_subtitle.setToolTip(origin)
+        self.current_project_subtitle.setAccessibleName(origin)
+        self.current_project_subtitle.setVisible(bool(origin))
         self._refresh_text_preview(self.current_project_subtitle)
 
         self.condition_count_value.setText(str(len(ordered_conditions)))

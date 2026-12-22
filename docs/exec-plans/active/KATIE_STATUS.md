@@ -2,7 +2,7 @@
 
 Status: Active
 
-Updated December 21, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
+Updated December 22, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
 
 **Candidate** · Studio `codex/studio-4-integration` with Toolbox `experimental/main`.
 Source changes after the preview build still need a fresh installer. No release
@@ -39,6 +39,7 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8G · Review repeated presentations and retries | In Toolbox cohort import review, select a visit and open **View presentations…**. Compare Studio's numbered presentations and attempts across visits. Verified in source with two linked restarts. |
 | 8H · Fixation lead-in marker | In **Event markers**, enable **Fixation lead-in** and choose an unused code. The first base image keeps the condition code. Synthetic BrainVision checks produced identical Toolbox analysis with shared oddball codes 55 and 100. The post-push stress sweep also passed linked retries and locked transfer. Qualify marker receipt and optical onset on the lab setup. |
 | 8I · Manual-test follow-up | Tutorial can use the starting FPVS image condition’s base and oddball images during short fixation practice. Image Resizer accepts a new folder name and offers New Folder in the picker. Windows source regression passed. |
+| 8J · Setup workflow | Project uses one column with inline name validation. Edit the tutorial in Fixation and repeat visits in Display & Session. Verify condition, presentation and task counts in Review. Windows source checks passed. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

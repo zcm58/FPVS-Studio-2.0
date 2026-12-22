@@ -202,7 +202,7 @@ prompt. On choice or rating screens that also record a key, the participant
 still selects the answer. Buttons cannot type text, fill in numbers, submit a
 form or send Escape. The keyboard continues to work.
 
-In **Setup > Project**, choose **Edit…** beside **Enable participant tutorial**.
+In **Setup > Fixation**, choose **Edit tutorial…** beside **Enable participant tutorial**.
 Leave the introduction blank for standard instructions or enter up to
 600 characters. Studio always gives the configured response key.
 Choose 1–10 practice rounds, each requiring three correct attempts.
@@ -227,7 +227,8 @@ and playback. Practice requires fixation accuracy and an eligible condition.
 ## Interrupted conditions
 
 For a study that permits continuation, enable **Allow repeat participant
-sessions** in **Setup > Project** before collecting data. During recording,
+sessions** under **Setup > Display & Session > Participant visits** before collecting data.
+During recording,
 press **Escape** to stop early and end the current recording. Preserve its
 EEG file. Return to **View > Interrupted Sessions**, select the stopped
 visit and choose **Continue Session…**. Confirm the participant and color
@@ -271,9 +272,9 @@ not repeatedly reopen the automatic notice; real inspection errors remain visibl
 
 **Re-run This Condition** uses the original saved compiled occurrence, including its
 before/after activities, in a new participant visit. The original results remain
-unchanged. Allow repeat participant sessions must be enabled in Setup > Project;
-normal participant details, recording confirmation, display and hardware checks still
-apply. Test/Pilot mode must be off for a participant retry. Older acquisition receipts
+unchanged. Enable **Allow repeat participant sessions** under
+**Setup > Display & Session > Participant visits**. The rerun goes through the
+usual participant, recording, display and hardware checks. Test/Pilot mode must be off for a participant retry. Older acquisition receipts
 require confirmation that the session is no longer running. If the original plan is
 missing or its recorded protocol version is no longer active, **Re-run with Current Setup**
 offers one occurrence of the same
@@ -325,7 +326,9 @@ client height. When opening or switching between Home and Setup, Studio fits the
 window frame within the current monitor's work area where the minimum size allows.
 Studio preserves maximized windows and restores a custom Home size when it fits.
 The Fixation step groups behavior and timing on the left, with response and
-appearance on the right. **Preview fixation…** opens the live modal preview.
+appearance on the right. **Preview fixation…** opens the live preview from its
+button using the same transition as Event markers. Studio and system reduced
+motion preferences open it immediately. Tutorial controls share the preview action row.
 The Fixation condition comparison shows the same guidance as the project limit
 and cannot change a setting.
 
@@ -337,12 +340,19 @@ condition source and catalog. Finish an active import before closing or changing
 experiments.
 The older Conditions editor is created on request and retains its draft handling.
 
-Project has two sibling **Project details** and **Experiment setup** cards inside a
-frameless workspace. Their top/bottom edges and title baselines align, with 16 px
-internal padding and a 24 px gutter. Bold card titles sit above the field labels;
-content stays at the top and the row uses the taller card's natural height. Name, optional multiline
-description and folder sit on the left. Category and participant settings sit on the right. Folder paths elide to the available pixel width, with the
-full path in the tooltip and accessible description.
+Project uses a left-aligned column up to 640 px wide. The project name and
+optional internal description sit above the read-only category and folder. The
+full folder path is available through its tooltip and accessible description.
+Selecting **Next** with a blank name focuses the name field and shows an inline
+error. Entering a name clears it. Edit participant-facing instructions for each
+condition in Conditions.
+
+For a visible check, exercise blank-name recovery, Tab to the description,
+save a note, and reopen Project. Check **Participant visits** in Display &
+Session, edit the tutorial from Fixation, and open the fixation preview with
+normal and reduced motion. Inspect **Review > Settings summary** for condition,
+presentation and task counts. Open the tutorial from **Experiment flow** to
+return to Fixation.
 
 Conditions places a searchable organizer beside the selected condition. The editor
 shows its position in the authored order, with its name, EEG trigger and stimulus type
@@ -368,8 +378,8 @@ Set or check refresh rate in **Display & Session**. Timing uses that rate to
 calculate condition durations.
 Display & Session has soft-framed Display and Session columns with shared section
 headings and 16 px internal padding. Reuse choices use compact semibold field labels.
-Session owns participant reuse, condition order, totals, managed AB/masking repeats
-and the fixed start key. **Image Size** groups stimulus geometry and its preview actions.
+Session groups repeat-visit settings under **Participant visits**, below condition
+order, totals, managed AB/masking repeats and the fixed start key. **Image Size** groups stimulus geometry and its preview actions.
 In **Display & Session**, expand **Display calibration** to set viewing
 distance, physical screen width and resolution. Fixation groups behavior, timing, accuracy responses and appearance.
 **Preview fixation…** opens a modal that renders the current settings. Display’s refresh
@@ -1421,15 +1431,15 @@ The authoring window is organized around two user-facing modes:
   - keeps `File`, `View`, `Tools`, `Diagnostics` and `Help` available in that order while
     preserving the same centered launch-card placement used by the menu-free home
     surface
-  - a centered project card with project title, description, inline launch readiness, condition count, block
+  - a centered project card with project title, inline launch readiness, condition count, block
     count, fixation cross status, accuracy tracking status, project open/create
     actions, including create, import, and open, setup editing, and a prominent centered
     `Launch Experiment`
   - uses the same shared launch-surface frame as Welcome so the outer window and
     inner card styling stay aligned across the two launch surfaces
   - the four project actions form a two-by-two grid at the `760x520` minimum and
-    one row at `1120x720`. An authored description appears as a one-line preview with
-    the complete text available through its tooltip and accessible name
+    one row at `1120x720`. A study created from a saved version shows its source
+    under the project title
   - ready projects show `Edit Setup` as a secondary action for intentional edits
   - incomplete projects keep the same setup button slot but relabel it `Complete Setup`
     and style it as the primary enabled action
@@ -1448,10 +1458,9 @@ The authoring window is organized around two user-facing modes:
   - in-window setup flow for new/incomplete projects and intentional edits
   - ordered steps are Project, Demographics, Conditions, Timing, Display & Session, Image Size
     (Character Size for native AB), Fixation, Review
-  - idle `Next` remains enabled on incomplete steps. Clicking it shows a modal with
-    the current blocking requirement and its corrective action, including image/word
-    source wording; the step and drafts remain intact. Opening a page or typing does
-    not trigger dialogs. There is no `To continue` footer hint or `Show field` action
+  - Idle `Next` remains enabled on incomplete steps. On Project, a blank name
+    shows an inline correction and focuses the field. Other blocking requirements,
+    including missing condition sources, use the step’s existing corrective dialog.
   - image import, normalization and display verification still disable `Next` while
     busy and show separate concise status; existing validation and image-readiness
     gates remain active
@@ -1469,15 +1478,12 @@ The authoring window is organized around two user-facing modes:
     or required vertical scrolling
   - the wizard avoids generic footer/status copy; individual step cards should
     only show information needed for the current decision
-  - Project uses two aligned cards: Project details on the left,
-    Experiment setup on the right. The folder path stays compact with full-path access.
-    Name is required before continuing; description remains optional, editable and
-    persisted. Refresh preserves pending name edits
-  - Project displays the experiment category read-only. Use Conditions and Timing
-    to author the project's conditions
-  - Project exposes `Enable participant tutorial`, which controls whether the
-    participant sees the fixation response tutorial before the first condition; it is
-    enabled by default for new projects and by the one-time migration of older projects
+  - Project puts the required name and optional internal description above the
+    read-only category and folder in one column. Refresh preserves pending name edits.
+  - Fixation owns **Enable participant tutorial** and **Edit tutorial…**. Practice
+    requires an eligible condition and fixation accuracy tracking.
+  - **Review > Settings summary** lists conditions and participant task counts
+    in Conditions, presentation totals in Session, and practice settings in Fixation.
   - Timing and the two-column Display & Session are separate frameless steps; Image Size retains `Configure Presentation...`
     for the full draft-based presentation editor
   - Display exposes an approved monitor-refresh dropdown (`59.94`, `60`,
@@ -1860,8 +1866,8 @@ are normalized to stable uppercase labels and saved under that participant numbe
 the project's top-level `manual_removed_electrodes` map in `project.json`; an empty list
 records that the administrator reviewed the field and reported none removed. Returning
 participants prefill the saved list for review and correction.
-Setup > Project includes `Allow repeat participant sessions`, disabled by default for
-projects without an explicit setting. Its tooltip explains returning with the same
+**Setup > Display & Session > Participant visits** includes `Allow repeat participant
+sessions`, disabled by default for projects without an explicit setting. Its tooltip explains returning with the same
 participant number, separate numbered visits/results, preservation of previous data,
 and blocking reused numbers when disabled. It distinguishes participant visits from
 condition repeats within a session; the same help is available through What's This
@@ -2438,16 +2444,15 @@ cancellation message. Failure exposes **Open Update & Repair**; successful insta
 closes the progress window after restart.
 Helper staging, trust, locks, and native installation contracts are in `docs/PACKAGING.md`.
 
-The Home
-page keeps full project descriptions in project data but shows a
-bounded preview under the project title to avoid launch-surface clipping. The `Tools`
-menu exposes standalone utilities such as Image Resizer; these utilities may use
+The `Tools` menu exposes standalone utilities such as Image Resizer; these utilities may use
 preprocessing services but must not silently mutate the active project.
 
 ## GUI Implementation Map
 
 - Shared GUI components and reusable theme styles live in
   `src/fpvs_studio/gui/components.py`.
+- Button-anchored dialog entrances use `open_dialog_from` in
+  `src/fpvs_studio/gui/dialog_motion.py` and follow the shared motion preference.
 - Welcome and Home use the shared `LaunchSurfaceFrame` helper for the full-window
   launch card, border styling, and first-paint background.
   Welcome places Open Project first, styles it as the primary teal action,

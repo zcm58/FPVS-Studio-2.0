@@ -241,7 +241,7 @@ one of those groups.
   project keeps a stable outer window and card treatment.
   Welcome shows `FPVS Studio Version <version>` using the running build's metadata.
   Home's four project actions use two rows at the `760x520` minimum and one row at
-  `1120x720`. Empty optional descriptions are hidden; authored descriptions remain visible.
+  `1120x720`. A study created from a saved version shows its source under its title.
 - Main-window styles use the shared palette observer and refresh the existing Setup
   page's palette. Application theme changes use fresh colors so the client area stays aligned
   with Qt's native Windows title bar and minimize/maximize/close controls.
@@ -254,9 +254,9 @@ one of those groups.
   [GUI workflow](GUI_WORKFLOW.md#action-discovery-and-condition-search).
 - Setup normally uses `1120x820`. Its persistent sidebar groups Project,
   Demographics, Conditions, Timing, Display & Session, Image Size (Display
-  Geometry for masking or Character Size for native AB), Fixation, Response and
-  Review. The active step has a title and step count. A single footer owns
-  navigation. Bounded, top-aligned editors use an 8 px vertical inset. On short
+  Geometry for masking or Character Size for native AB), Fixation and Review.
+  The active step has a title and step count. A single footer owns navigation.
+  Bounded, top-aligned editors use an 8 px vertical inset. On short
   desktops, Setup can recover space down to a 640 px client height. Test both
   themes, representative long values and a scaled desktop. See the
   [layout map](GUI_WORKFLOW.md#frameless-setup-layout-and-copy).
@@ -269,14 +269,14 @@ one of those groups.
   beneath the outline and editor. **Required** sits beside the response type.
   The outline and answer options scroll independently while actions stay visible
   at `1120x820`.
-- Project uses two aligned sibling cards for Project details and Experiment setup,
-  with distinct headings and compact field labels. Its description
-  is optional, editable and persisted; refresh preserves pending project-name edits. Idle **Next** stays
-  enabled on incomplete steps and reports the current blocking requirement in an
-  actionable modal when clicked, preserving the step and drafts. Page opening and
-  typing do not trigger dialogs. Image import, normalization and display verification
-  still disable Next while busy, with separate concise status; the former
-  `To continue` footer and `Show field` action are removed.
+- Project uses one left-aligned column for the name and optional internal
+  description, with category and folder below. A blank name shows an inline
+  error and focuses the field when the user selects **Next**. Refresh preserves
+  pending edits. Other existing setup gates retain their recovery paths.
+- Display & Session keeps repeat visits under **Participant visits**. Fixation
+  groups practice controls near **Preview fixation…**, which uses the same
+  button-anchored entrance as Event markers. Review displays the protocol counts
+  in **Settings summary**.
 - Conditions is a combined guided setup area for condition list/actions, names,
   triggers, instructions, modality selection, Base/Oddball image-folder selection, typed word-list
   authoring, manual condition add/duplicate/edit, and image normalization. It uses compact list

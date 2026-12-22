@@ -175,9 +175,6 @@ def workspace_styles(theme: StudioTheme) -> str:
     QWidget#setup_wizard_page QLabel#workspace_project_name {{
         color: {theme.text_secondary}; font-weight: 600;
     }}
-    QWidget#setup_wizard_page QFrame#project_structure {{
-        background: {theme.page_background}; border: none; border-radius: 4px;
-    }}
     QWidget#setup_wizard_page QFrame[reviewSummarySection="true"] {{
         background: {theme.surface}; border: none; border-radius: 4px;
     }}

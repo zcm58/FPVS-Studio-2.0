@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QApplication,
@@ -28,6 +28,7 @@ from tests.gui.helpers import (
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.gui.components import studio_theme_stylesheet
 from fpvs_studio.gui.controller import StudioController
+from fpvs_studio.gui.design_system import contrast_ratio
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.runtime.display_mode import NativeDisplayMode
 from fpvs_studio.runtime.display_refresh import DisplayRefreshVerification
@@ -49,12 +50,20 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     runtime_editor = dashboard.runtime_settings_editor
 
     assert project_editor.project_name_edit is not None
-    assert project_editor.project_description_edit is not None
+    description = project_editor.project_description_edit
+    assert description.placeholderText() == (
+        "Enter a brief description of your project here for internal use."
+    )
+    label = next(
+        label for label in project_editor.findChildren(QLabel)
+        if label.buddy() is description
+    )
+    assert label.text() == "Internal description (optional)"
     assert project_editor.project_root_value is not None
-    assert project_editor.participant_tutorial_checkbox is not None
-    assert project_editor.participant_tutorial_checkbox.text() == "Enable participant tutorial"
-    assert project_editor.participant_tutorial_checkbox.toolTip()
-    assert project_editor.project_workspace.maximumWidth() == 1040
+    assert fixation_editor.participant_tutorial_checkbox is not None
+    assert fixation_editor.participant_tutorial_checkbox.text() == "Enable participant tutorial"
+    assert fixation_editor.participant_tutorial_checkbox.toolTip()
+    assert project_editor.project_workspace.maximumWidth() == 640
     setup_icon = project_editor.findChild(QLabel, "setup_project_icon")
     assert setup_icon is None
     assert project_editor.findChild(QLabel, "project_overview_title") is None
@@ -142,48 +151,40 @@ def test_project_details_controls_fit_at_setup_minimum_and_default_size(
         "participant visits. The project uses a shared set of images while retaining "
         "separate results for each visit.\n\n"
         "This longer description must remain editable without displacing the experiment "
-        "category and participant-session controls."
+        "category or the project folder."
     )
     editor.project_description_edit.setPlainText(description)
 
     window.resize(1120, 820)
-    window.main_stack.setCurrentWidget(guide)
-    guide.open_wizard(step_key="project")
+    window.show_setup_wizard(step_key="project")
     window.show()
     QApplication.processEvents()
 
-    assert window.size().width() == 1120
-    assert window.size().height() == 820
+    assert window.width() == 1120
+    assert window.height() == window.minimumHeight()
+    assert 640 <= window.height() <= 820
     assert editor.findChild(QWidget, "project_overview_checklist") is None
     workspace = editor.project_workspace
-    assert workspace.width() <= 1040
-    assert editor.project_details_heading.text() == "Project details"
-    assert editor.experiment_setup_heading.text() == "Experiment setup"
-    assert editor.project_description_edit.height() >= 100
-    details_card = editor.project_details_card
-    setup_card = editor.experiment_setup_card
+    assert workspace.width() <= 640
+    assert workspace.x() == 0
     assert not isinstance(workspace, QFrame)
-    assert details_card.parentWidget() is workspace
-    assert setup_card.parentWidget() is workspace
-    for card in (details_card, setup_card):
-        assert card.property("sectionCard") == "true"
-        margins = card.card_layout.contentsMargins()
-        assert (margins.left(), margins.top(), margins.right(), margins.bottom()) == (
-            16, 16, 16, 16,
-        )
-    details_bounds = QRect(details_card.mapTo(editor, QPoint()), details_card.size())
-    setup_bounds = QRect(setup_card.mapTo(editor, QPoint()), setup_card.size())
-    assert setup_bounds.left() - details_bounds.right() - 1 == 24
-    assert details_bounds.top() == setup_bounds.top()
-    assert details_bounds.bottom() == setup_bounds.bottom()
-    assert editor.project_details_column.parentWidget() is details_card
-    assert editor.experiment_setup_column.parentWidget() is setup_card
-    assert editor.project_details_heading is details_card.title_label
-    assert editor.experiment_setup_heading is setup_card.title_label
-    assert (editor.project_details_heading.mapTo(editor, QPoint()).y()
-            == editor.experiment_setup_heading.mapTo(editor, QPoint()).y())
-    assert (editor.project_details_column.mapTo(editor, QPoint()).y()
-            == editor.experiment_setup_column.mapTo(editor, QPoint()).y())
+    assert editor.project_name_error.isHidden()
+    assert editor.project_description_edit.height() >= 100
+    description_palette = editor.project_description_edit.palette()
+    placeholder = description_palette.color(QPalette.ColorRole.PlaceholderText)
+    field_background = description_palette.color(QPalette.ColorRole.Base)
+    assert placeholder.alpha() == 255
+    assert contrast_ratio(placeholder.name(), field_background.name()) >= 4.5
+    controls = (
+        editor.project_name_edit,
+        editor.project_description_edit,
+        editor.experiment_category_value,
+        editor.project_root_value,
+    )
+    assert all(control.parentWidget() is workspace for control in controls)
+    assert {control.x() for control in controls} == {0}
+    for first, second in zip(controls, controls[1:], strict=False):
+        assert first.geometry().bottom() < second.geometry().top()
     assert editor.project_description_edit.toPlainText() == description
     # The folder is intentionally shortened; its tooltip retains the complete path.
     project_path = str(window.document.project_root)
@@ -195,34 +196,15 @@ def test_project_details_controls_fit_at_setup_minimum_and_default_size(
     assert available_width > 0
     assert folder_label.text()
     assert folder_label.fontMetrics().horizontalAdvance(folder_label.text()) <= available_width
-    assert editor.project_name_edit.parentWidget() is editor.project_details_column
-    assert editor.project_description_edit.parentWidget() is editor.project_details_column
-    assert editor.project_root_value.parentWidget() is editor.project_details_column
-    assert editor.experiment_category_value.parentWidget() is editor.experiment_setup_column
-    for label in (
-        editor.project_details_heading, editor.experiment_setup_heading,
-        *editor.project_details_column.findChildren(QLabel),
-        *editor.experiment_setup_column.findChildren(QLabel),
-    ):
-        if not label.isVisible() or label is editor.project_root_value:
-            continue
-        assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+    for label in workspace.findChildren(QLabel):
+        if label.isVisible() and label is not folder_label:
+            assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
     # Native activation may still be pending after a theme or window change.
     window.activateWindow()
     editor.project_name_edit.setFocus()
     qtbot.waitUntil(editor.project_name_edit.hasFocus)
     qtbot.keyClick(editor.project_name_edit, Qt.Key.Key_Tab)
     assert editor.project_description_edit.hasFocus()
-    tutorial = editor.participant_tutorial_checkbox
-    repeat_sessions = editor.repeat_participant_sessions_checkbox
-    qtbot.keyClick(editor.project_description_edit, Qt.Key.Key_Tab)
-    assert tutorial.hasFocus()
-    qtbot.keyClick(tutorial, Qt.Key.Key_Tab)
-    assert repeat_sessions.hasFocus()
-    qtbot.keyClick(repeat_sessions, Qt.Key.Key_Tab)
-    assert editor.edit_tutorial.hasFocus()
-    for checkbox in (tutorial, repeat_sessions):
-        assert checkbox.width() >= checkbox.sizeHint().width()
     assert_visible_children_within_parent(workspace)
     assert_setup_wizard_vertical_scrolling_disabled(guide)
 
@@ -489,7 +471,9 @@ def test_project_next_explains_missing_required_field_on_click(
     window.show_setup_wizard(step_key="project")
     saved_name = document.project.meta.name
     saved_root = document.project_root
-    name_edit = guide.project_overview_editor.project_name_edit
+    editor = guide.project_overview_editor
+    name_edit = editor.project_name_edit
+    assert editor.project_name_error.isHidden()
     if missing == "name":
         name_edit.setFocus()
         name_edit.selectAll()
@@ -505,26 +489,36 @@ def test_project_next_explains_missing_required_field_on_click(
         )
         assert name_edit.text() == ""
         assert document.project.meta.name == saved_name
-        expected = "Enter a project name"
     else:
         monkeypatch.setattr(document, "_project_root", None)
-        expected = "Choose a project folder"
     assert guide.setup_wizard_next_button.isEnabled()
     assert messages == []
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
     assert guide.step_stack.currentWidget() is guide.project_step_surface
-    assert messages == [("Complete this setup step", expected)]
     assert document.project.meta.name == saved_name
     if missing == "name":
+        assert messages == []
         assert name_edit.text() == ""
-        name_edit.setFocus()
+        assert name_edit.hasFocus()
+        assert editor.project_name_error.isVisible()
+        assert editor.project_name_error.text() == "Enter a project name."
+        assert name_edit.accessibleDescription() == editor.project_name_error.text()
+        assert name_edit.geometry().bottom() < editor.project_name_error.geometry().top()
+        guide.open_wizard(step_key="review")
+        assert not window.save_project()
+        assert guide.step_stack.currentWidget() is guide.project_step_surface
+        assert name_edit.hasFocus()
         qtbot.keyClicks(name_edit, "Recovered project name")
+        assert editor.project_name_error.isHidden()
+        assert name_edit.accessibleDescription() == ""
     else:
+        assert editor.project_name_error.isHidden()
+        assert messages == [("Complete this setup step", "Choose a project folder")]
         monkeypatch.setattr(document, "_project_root", saved_root)
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.demographics_step_surface
-    assert len(messages) == 1
+    assert len(messages) == (1 if missing == "root" else 0)
     assert document.project.meta.name == (
         "Recovered project name" if missing == "name" else saved_name
     )
@@ -609,9 +603,9 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
         "Cognitive Decline Longitudinal Participant Follow-up Assessment Project",
     )
     window.resize(1120, 820)
-    window.show_setup_wizard(step_key="project")
+    window.show_setup_wizard(step_key="session")
     wizard = window.setup_wizard_page
-    checkbox = wizard.project_overview_editor.repeat_participant_sessions_checkbox
+    checkbox = wizard.session_structure_editor.repeat_participant_sessions_checkbox
     assert not checkbox.isChecked()
     assert checkbox.text() == "Allow repeat participant sessions"
     checkbox.setChecked(True)
@@ -619,10 +613,12 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
     saved = load_project_file(window.document.project_root / "project.json")
     assert saved.settings.allow_repeated_participant_sessions
     QApplication.processEvents()
-    assert window.size().width() == 1120
-    assert window.size().height() == 820
+    assert window.width() == 1120
+    assert 640 <= window.height() <= 820
     assert checkbox.isVisible()
     assert checkbox.width() >= checkbox.sizeHint().width()
+    assert any(label.text() == "Participant visits" and label.isVisible()
+               for label in wizard.session_structure_editor.findChildren(QLabel))
     help_text = " ".join(checkbox.toolTip().split())
     assert "Reuse a participant number for later visits" in help_text
     assert "Each visit has separate results" in help_text
@@ -632,7 +628,7 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
     assert "Condition repeats are unaffected" in help_text
     assert checkbox.accessibleDescription() == checkbox.toolTip()
     assert checkbox.whatsThis() == checkbox.toolTip()
-    assert_visible_children_within_parent(wizard.project_step_surface)
+    assert_visible_children_within_parent(wizard.display_session_step_surface)
     assert_setup_wizard_vertical_scrolling_disabled(wizard)
     window.document.update_allow_repeated_participant_sessions(False)
     assert not checkbox.isChecked()

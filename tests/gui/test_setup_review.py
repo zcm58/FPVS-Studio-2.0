@@ -144,7 +144,7 @@ def test_setup_wizard_review_summarizes_actual_settings_and_supports_editing(
     assert "response window" in label_text
     assert label_text.count("Accuracy tracking:") == 1
     assert "Participant tutorial: On" in label_text
-    assert "Participant tasks:" not in label_text
+    assert "Participant tasks: 0 before conditions, 0 after" in label_text
     assert "Refresh rate: Not set" in label_text
     assert "Display verification required" not in label_text
     assert not [
@@ -319,7 +319,9 @@ def test_setup_review_reports_effective_tutorial_and_response_state(
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Review Effective Response")
     guide = window.setup_wizard_page
-    guide.project_overview_editor.participant_tutorial_checkbox.setChecked(True)
+    tutorial = guide.fixation_settings_editor.participant_tutorial_checkbox
+    assert tutorial is not None
+    tutorial.setChecked(True)
     guide.fixation_settings_editor.fixation_accuracy_checkbox.setChecked(False)
     window.main_stack.setCurrentWidget(guide)
     window.resize(1120, 720)
@@ -338,15 +340,16 @@ def test_setup_review_reports_effective_tutorial_and_response_state(
         if label.isVisible() and label.wordWrap():
             assert label.height() >= label.heightForWidth(label.width()), label.text()
 
-    project_edit = next(
-        item.edit_button
-        for item in guide._review_summary_widgets
-        if item.edit_button.property("reviewStepKey") == "project"
-    )
-    qtbot.mouseClick(project_edit, Qt.MouseButton.LeftButton)
-    assert guide.project_overview_editor.participant_tutorial_checkbox.isVisible()
-    guide.project_overview_editor.participant_tutorial_checkbox.setChecked(False)
+    pane = guide.review_pane
+    pane.tabs.setCurrentIndex(0)
+    assert pane._flow is not None
+    pane.view.canvas.requested.emit(pane._flow.start[0], "open", QPoint())
+    assert guide.step_stack.currentWidget() is guide.fixation_step_surface
+    assert tutorial.isVisible()
+    assert tutorial.hasFocus()
+    tutorial.setChecked(False)
     guide.open_wizard(step_key="review", allow_step_jumps=True)
+    pane.tabs.setCurrentIndex(1)
     labels = guide.review_checklist_container.findChildren(QLabel)
     text = "\n".join(label.text() for label in labels)
     assert "Participant tutorial: Off" in text

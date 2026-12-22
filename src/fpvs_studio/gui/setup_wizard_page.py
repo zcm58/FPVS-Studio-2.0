@@ -586,13 +586,17 @@ class SetupWizardPage(QWidget):
 
     def pending_name_blocker(self) -> str | None:
         """Check drafts before a focus change can restore the old name."""
-        for editor, label in (
-            (self.project_overview_editor.project_name_edit, "project"),
-            (self.condition_setup_step.condition_name_edit, "condition"),
-        ):
-            if editor.isModified() and not editor.text().strip():
-                editor.setFocus()
-                return f"Enter a {label} name."
+        project = self.project_overview_editor
+        if project.project_name_edit.isModified() and not project.project_name_edit.text().strip():
+            if self._current_step_key() != "project":
+                self._select_step(self._step_index_for_key("project"))
+                self.refresh()
+            project.validate_name()
+            return project.project_name_error.text()
+        condition_name = self.condition_setup_step.condition_name_edit
+        if condition_name.isModified() and not condition_name.text().strip():
+            condition_name.setFocus()
+            return "Enter a condition name."
         return None
 
     def has_pending_edits(self) -> bool:
@@ -843,8 +847,10 @@ class SetupWizardPage(QWidget):
                 return
         self._select_step(target)
         self.refresh()
-        if step == "project":
-            self.project_overview_editor.participant_tutorial_checkbox.setFocus()
+        if step == "fixation" and (
+            tutorial := self.fixation_settings_editor.participant_tutorial_checkbox
+        ) is not None:
+            tutorial.setFocus()
 
     def _go_back(self) -> None:
         if not self.flush_pending_edits(defer_timing=self._current_step_key() == "session"):
@@ -861,9 +867,12 @@ class SetupWizardPage(QWidget):
             self._document.update_display_settings(
                 preferred_refresh_hz=self.runtime_settings_editor.current_refresh_hz(),
             )
-        if self._current_step_key() == "project" and not self._project_details_ready():
-            self._show_step_blocker(self._project_details_blocker())
-            return
+        if self._current_step_key() == "project":
+            if not self.project_overview_editor.validate_name():
+                return
+            if not self._document.project_root:
+                self._show_step_blocker(self._project_details_blocker())
+                return
         if not self.flush_pending_edits(defer_timing=self._current_step_key() == "experiment"):
             if self._current_step_key() == "demographics":
                 return
@@ -1521,7 +1530,7 @@ class SetupWizardPage(QWidget):
                         f"{block_prefix}{presentation_summary} · new order (saved order inactive)"
                     )
         return (
-            ("project", "Project", (project.meta.name, f"Participant tutorial: {tutorial}")),
+            ("project", "Project", (project.meta.name,)),
             (
                 "conditions",
                 "Conditions",
@@ -1529,10 +1538,7 @@ class SetupWizardPage(QWidget):
                     f"{condition_count} {condition_label} · {mode_summary}"
                     if conditions
                     else "No conditions",
-                    *(
-                        (f"Participant tasks: {pre_count} before conditions, {post_count} after",)
-                        if pre_count or post_count else ()
-                    ),
+                    f"Participant tasks: {pre_count} before conditions, {post_count} after",
                     *(
                         ("SOA: " + ", ".join(
                             f"{item.attentional_blink.soa_ms:g} ms" for item in conditions
@@ -1593,6 +1599,7 @@ class SetupWizardPage(QWidget):
                       and (not conditions or any(not c.special_condition for c in conditions))
                       else ()),
                     response,
+                    f"Participant tutorial: {tutorial}",
                 ),
             ),
         )
@@ -1783,7 +1790,7 @@ class SetupWizardPage(QWidget):
 
     def _project_details_blocker(self) -> str:
         if not self.project_overview_editor.project_name_edit.text().strip():
-            return "Enter a project name"
+            return self.project_overview_editor.project_name_error.text()
         if not self._document.project_root:
             return "Choose a project folder"
         return "Project details needed"
