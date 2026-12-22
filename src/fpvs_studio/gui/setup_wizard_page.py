@@ -74,8 +74,10 @@ from fpvs_studio.gui.condition_setup_step import (
 from fpvs_studio.gui.condition_timing_table import ConditionTimingTable
 from fpvs_studio.gui.demographics_setup_step import DemographicsSetupStep
 from fpvs_studio.gui.design_system import resolve_studio_theme
+from fpvs_studio.gui.display_preferences import ProjectDisplayDefaults
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_stimuli import condition_image_set_requires_normalization
+from fpvs_studio.gui.document_support import DocumentError
 from fpvs_studio.gui.fixation_settings_page import fixation_review
 from fpvs_studio.gui.gaussian_background_dialog import aperture_name, background_name
 from fpvs_studio.gui.image_normalization_dialog import ImageNormalizationDialog
@@ -268,6 +270,7 @@ class SetupWizardPage(QWidget):
         document: ProjectDocument,
         *,
         load_fpvs_root_dir: Callable[[], Path | None] | None = None,
+        load_display_defaults: Callable[[], ProjectDisplayDefaults | None] | None = None,
         on_return_home: Callable[[], None] | None = None,
         on_save_project: Callable[[], bool] | None = None,
         parent: QWidget | None = None,
@@ -277,6 +280,7 @@ class SetupWizardPage(QWidget):
         self.setProperty("launchSurfaceRoot", "true")
         self._document = document
         self._on_return_home = on_return_home
+        self._load_display_defaults = load_display_defaults
         self._on_save_project = on_save_project
         self._active_step_index = 0
         self._completed_steps: set[int] = set()
@@ -774,6 +778,14 @@ class SetupWizardPage(QWidget):
             object_name="setup_wizard_display_settings_card",
         )
         self.display_settings_card = card
+        self.restore_display_defaults_button = QPushButton("Restore Studio defaults", card)
+        self.restore_display_defaults_button.setObjectName("restore_studio_display_defaults")
+        self.restore_display_defaults_button.setToolTip(
+            "Apply the resolution, refresh rate and any screen width saved in Settings > Display."
+        )
+        mark_secondary_action(self.restore_display_defaults_button)
+        self.restore_display_defaults_button.clicked.connect(self._restore_display_defaults)
+        self.restore_display_defaults_button.hide()
         calibration = self.image_display_size_editor.calibration_card
         calibration.title_label.hide()
         self.display_calibration_button = QToolButton(self)
@@ -796,12 +808,38 @@ class SetupWizardPage(QWidget):
         calibration_line.addWidget(self.display_calibration_summary)
         card.body_layout.addWidget(header)
         card.body_layout.addWidget(calibration)
+        restore_row = QHBoxLayout()
+        restore_row.addStretch(1)
+        restore_row.addWidget(self.restore_display_defaults_button)
+        card.body_layout.addLayout(restore_row)
         QWidget.setTabOrder(editor.runtime_background_color_combo, self.display_calibration_button)
         QWidget.setTabOrder(
             self.display_calibration_button,
             self.image_display_size_editor.use_current_resolution_checkbox,
         )
+        QWidget.setTabOrder(
+            self.image_display_size_editor.use_current_resolution_checkbox,
+            self.restore_display_defaults_button,
+        )
         return card
+
+    def refresh_display_defaults(self) -> None:
+        defaults = self._load_display_defaults() if self._load_display_defaults else None
+        self.restore_display_defaults_button.setVisible(defaults is not None)
+        self.restore_display_defaults_button.setEnabled(
+            defaults is not None and not defaults.matches(self._document.project.settings.display)
+            and not self.runtime_settings_editor.is_verifying_display(),
+        )
+
+    def _restore_display_defaults(self) -> None:
+        defaults = self._load_display_defaults() if self._load_display_defaults else None
+        if defaults is not None and not defaults.matches(self._document.project.settings.display):
+            try:
+                self._document.update_display_settings(**defaults.updates())
+            except DocumentError as error:
+                self._show_step_blocker(str(error))
+            else:
+                self.runtime_settings_editor.clear_refresh_verification()
 
     def _settings_step_card(
         self, editor: QWidget, *, title: str, object_name: str
@@ -1249,6 +1287,7 @@ class SetupWizardPage(QWidget):
         if step_key != "conditions":
             self._refresh_current_editor_page()
         if step_key == "display":
+            self.refresh_display_defaults()
             display = self._document.project.settings.display
             editor = self.runtime_settings_editor
             check_opens_fullscreen = "The refresh check opens fullscreen."

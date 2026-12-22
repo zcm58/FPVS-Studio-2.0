@@ -9,7 +9,7 @@ import json
 import logging
 import sqlite3
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +23,7 @@ from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.migrations import migrate_project_payload
 from fpvs_studio.core.models import (
     ConditionTemplateProfile,
+    DisplaySettings,
     ProjectFile,
     ProjectMeta,
     ProjectPresentationSettings,
@@ -247,6 +248,7 @@ def create_project(
     template_id: str = DEFAULT_TEMPLATE_ID,
     condition_template_profile: ConditionTemplateProfile | None = None,
     experiment_category: ExperimentCategory = ExperimentCategory.FPVS_ODDBALL,
+    display_overrides: Mapping[str, object] | None = None,
 ) -> ProjectScaffold:
     """Create the on-disk folder structure and starter files for a new project."""
 
@@ -257,6 +259,10 @@ def create_project(
         condition_template_profile=condition_template_profile,
         experiment_category=experiment_category,
     )
+    if display_overrides:
+        project.settings.display = DisplaySettings.model_validate(
+            {**project.settings.display.model_dump(), **display_overrides},
+        )
     target_dir = project_dir(parent_dir, project.meta.project_id)
     # Claim a new directory atomically. An absent project.json can mean a
     # damaged study or an interrupted restore, even with valid research inside.

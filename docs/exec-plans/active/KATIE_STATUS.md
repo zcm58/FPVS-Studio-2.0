@@ -41,6 +41,7 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8I · Manual-test follow-up | Tutorial can use the starting FPVS image condition’s base and oddball images during short fixation practice. Image Resizer accepts a new folder name and offers New Folder in the picker. Windows source regression passed. |
 | 8J · Project setup | Project uses one column with inline name validation. The fixation preview shares the Event markers transition. Windows source checks passed. |
 | 8K · Dedicated Setup steps | Display sets the refresh target before Timing. Session owns order and repeat visits. Tutorial follows Fixation. Counts stay visible across Review, with compact settings rows and direct edit links. |
+| 8L · Studio display defaults | Settings detects connected displays and saves separate Studio and experiment roles. New projects inherit saved resolution, refresh target and optional measured width. Setup can restore those values. Use Windows Identify or preview the Studio display. Qualify with the lab monitors. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

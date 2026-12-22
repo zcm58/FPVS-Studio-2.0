@@ -40,6 +40,7 @@ from fpvs_studio.core.demographics import (
     default_demographics_questions,
 )
 from fpvs_studio.core.enums import ExperimentCategory
+from fpvs_studio.core.serialization import load_project_file
 from fpvs_studio.gui.components import (
     home_page_stylesheet,
     setup_wizard_stylesheet,
@@ -48,6 +49,12 @@ from fpvs_studio.gui.components import (
 from fpvs_studio.gui.condition_pages import ConditionsPage
 from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.design_system import resolve_studio_theme
+from fpvs_studio.gui.display_preferences import (
+    ProjectDisplayDefaults,
+    StudioDisplayPreferences,
+    preferred_experiment_display,
+    studio_screen_key,
+)
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.packaged_smoke import _verification_palette
 from fpvs_studio.gui.setup_wizard_page import SetupWizardPage
@@ -1488,9 +1495,7 @@ def test_demographics_compact_action_rows_align(qtbot, controller, tmp_path, dar
     editor.prompt_edit.setText("Which languages do you use outside of work or school?")
     assert editor.options_panel.isVisible()
     moves = (step.move_up_button, step.move_down_button)
-    toolbar = (
-        step.add_button, step.discard_button, step.restore_defaults_button, step.preview_button,
-    )
+    toolbar = (step.discard_button, step.restore_defaults_button, step.preview_button)
 
     def assert_aligned(*buttons: QPushButton) -> None:
         QApplication.processEvents()
@@ -1502,24 +1507,95 @@ def test_demographics_compact_action_rows_align(qtbot, controller, tmp_path, dar
             assert button.height() < wizard.setup_wizard_next_button.height()
 
     assert_aligned(*toolbar)
+    assert_aligned(*moves)
     assert_aligned(
-        *moves, editor.add_option_button, editor.other_button,
+        editor.add_option_button, editor.other_button,
         editor.duplicate_button, editor.remove_button,
     )
     assert step.add_button.mapTo(step, QPoint()).x() == moves[0].mapTo(step, QPoint()).x()
+    assert step.add_button.geometry().bottom() < moves[0].geometry().top()
     assert editor.prompt_edit.mapTo(step, QPoint()).x() == (
         editor.add_option_button.mapTo(step, QPoint()).x()
     )
 
     qtbot.mouseClick(editor.other_button, Qt.MouseButton.LeftButton)
     assert editor.other_button.text() == "Remove Other"
-    assert_aligned(*moves, editor.add_option_button, editor.other_button)
+    assert_aligned(editor.add_option_button, editor.other_button)
     _assert_visible_children_within_parent(wizard.demographics_step_surface)
 
     editor.kind_combo.setCurrentIndex(editor.kind_combo.findData("dropdown"))
     assert editor.other_button.isHidden()
-    assert_aligned(*moves, editor.add_option_button, editor.duplicate_button, editor.remove_button)
+    assert_aligned(editor.add_option_button, editor.duplicate_button, editor.remove_button)
 
     editor.kind_combo.setCurrentIndex(editor.kind_combo.findData("text"))
     assert editor.add_option_button.isHidden()
-    assert_aligned(*moves, editor.duplicate_button, editor.remove_button)
+    assert_aligned(editor.duplicate_button, editor.remove_button)
+
+
+@pytest.mark.parametrize("screen_width_cm", [None, 53.75])
+def test_saved_studio_display_defaults_seed_new_projects_and_restore_only_display_fields(
+    qtbot, qapp, controller, tmp_path, screen_width_cm,
+):
+    empty_preferences = StudioDisplayPreferences()
+    controller.save_display_preferences(empty_preferences)
+    original, window = _open_created_project(controller, qtbot, tmp_path, "Existing display study")
+    initial = original.project.settings.display
+    window.show_setup_wizard(step_key="display")
+    wizard = window.setup_wizard_page
+    assert wizard.restore_display_defaults_button.isHidden()
+
+    defaults = ProjectDisplayDefaults(
+        screen_width_px=2560, screen_height_px=1440, preferred_refresh_hz=120.0,
+        screen_width_cm=screen_width_cm,
+    )
+    preferences = StudioDisplayPreferences(
+        studio_display=studio_screen_key(qapp.primaryScreen()),
+        experiment_display=r"\\.\DISPLAY3",
+        project_defaults=defaults,
+    )
+    controller.save_display_preferences(preferences)
+    assert original.project.settings.display == initial
+    assert wizard.restore_display_defaults_button.isVisible()
+    assert wizard.restore_display_defaults_button.isEnabled()
+    assert preferred_experiment_display(wizard) == preferences.experiment_display
+
+    restarted = StudioController(qapp)
+    try:
+        assert restarted.load_display_preferences() == preferences
+    finally:
+        restarted.deleteLater()
+
+    original.update_display_settings(
+        fullscreen=False, background_color="#202020", screen_width_cm=56.0,
+        viewing_distance_cm=72.0, use_current_screen_resolution=True, preferred_refresh_hz=100.0,
+    )
+    before = original.project.settings.display
+    wizard.restore_display_defaults_button.click()
+    qtbot.waitUntil(lambda: not wizard.restore_display_defaults_button.isEnabled())
+    restored = original.project.settings.display
+    assert restored == before.model_copy(update=defaults.updates())
+    assert restored.screen_width_cm == (
+        before.screen_width_cm if screen_width_cm is None else screen_width_cm
+    )
+    assert wizard.image_display_size_editor.screen_width_spin.value() == restored.screen_width_cm
+    assert wizard.runtime_settings_editor.current_refresh_hz() == 120.0
+    assert "2,560 × 1,440 px" in wizard.display_calibration_summary.text()
+    assert not wizard.runtime_settings_editor.refresh_is_verified()
+    assert load_project_file(original.project_file_path).settings.display == initial
+    _assert_visible_children_within_parent(wizard.display_settings_card)
+    original.save()
+    original_file = original.project_file_path
+
+    new_document, _window = _open_created_project(
+        controller, qtbot, tmp_path, "New display study",
+    )
+    on_disk = load_project_file(new_document.project_file_path)
+    assert defaults.matches(on_disk.settings.display)
+    assert on_disk.settings.display.monitor_name is None
+    assert on_disk.settings.display.background_color == initial.background_color
+    assert on_disk.settings.display.viewing_distance_cm == initial.viewing_distance_cm
+    assert on_disk.settings.display.screen_width_cm == (
+        initial.screen_width_cm if screen_width_cm is None else screen_width_cm
+    )
+    assert load_project_file(original_file).settings.display == restored
+    controller.save_display_preferences(empty_preferences)

@@ -60,6 +60,7 @@ from fpvs_studio.gui.bundle_export_dialog import BundleExportOptionsDialog
 from fpvs_studio.gui.components import StatusBadgeLabel, apply_studio_theme, mark_secondary_action
 from fpvs_studio.gui.condition_figure_dialog import ConditionFigureDialog
 from fpvs_studio.gui.condition_recovery_dialog import ConditionRecoveryController
+from fpvs_studio.gui.display_preferences import ProjectDisplayDefaults
 from fpvs_studio.gui.display_timing_dialog import DisplayTimingDialog
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import DocumentError, format_validation_report
@@ -185,6 +186,7 @@ class StudioMainWindow(QMainWindow):
         on_request_recording_settings: Callable[[], None] | None = None,
         on_request_recording_companion: Callable[[], None] | None = None,
         on_load_fpvs_root_dir: Callable[[], Path | None] | None = None,
+        load_display_defaults: Callable[[], ProjectDisplayDefaults | None] | None = None,
         on_request_library: Callable[[], None] | None = None,
         on_request_library_publish: Callable[[], None] | None = None,
         on_request_library_submission: Callable[[], None] | None = None,
@@ -248,6 +250,7 @@ class StudioMainWindow(QMainWindow):
         self._attentional_blink_data_dialog: AttentionalBlinkDataDialog | None = None
         self._action_palette: ActionPaletteDialog | None = None
         self._on_load_fpvs_root_dir = on_load_fpvs_root_dir
+        self._load_display_defaults = load_display_defaults
         self._deferred_open_tasks_started = False
         self._session_seed_ready = False
         self._session_seed_task: BackgroundTask | None = None
@@ -339,6 +342,7 @@ class StudioMainWindow(QMainWindow):
             page = SetupWizardPage(
                 self.document,
                 load_fpvs_root_dir=self._on_load_fpvs_root_dir,
+                load_display_defaults=self._load_display_defaults,
                 on_return_home=self.show_home,
                 on_save_project=lambda: self.save_project(completed_setup=True),
             )
@@ -353,6 +357,12 @@ class StudioMainWindow(QMainWindow):
             page.pending_edits_changed.connect(self._invalidate_handoff_approval)
             self.main_stack.addWidget(page)
         return self._setup_wizard_page
+
+    def refresh_display_defaults(self, *, experiment_display_changed: bool) -> None:
+        if self._setup_wizard_page is not None:
+            if experiment_display_changed:
+                self._setup_wizard_page.runtime_settings_editor.clear_refresh_verification()
+            self._setup_wizard_page.refresh_display_defaults()
 
     @property
     def setup_dashboard_page(self) -> SetupWizardPage:

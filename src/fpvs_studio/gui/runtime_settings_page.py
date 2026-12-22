@@ -710,14 +710,14 @@ class DisplaySettingsEditor(QWidget):
         return color.name().upper() if color.isValid() else value
 
     def _apply_refresh_hz(self) -> None:
-        self._clear_refresh_verification()
+        self.clear_refresh_verification()
         try:
             self._document.update_display_settings(preferred_refresh_hz=self.current_refresh_hz())
         except Exception as error:
             _show_error_dialog(self, "Refresh Setting Error", error)
             self.refresh()
 
-    def _clear_refresh_verification(self) -> None:
+    def clear_refresh_verification(self) -> None:
         self._refresh_verification = None
         self._refresh_measurement_error = None
         self.refresh_verification_changed.emit()
@@ -735,7 +735,7 @@ class DisplaySettingsEditor(QWidget):
     def _measure_refresh(self, display_device_name: str | None = None) -> None:
         if self._refresh_probe_task is not None:
             return
-        self._clear_refresh_verification()
+        self.clear_refresh_verification()
 
         cancel_event = Event()
 

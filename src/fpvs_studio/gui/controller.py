@@ -54,6 +54,13 @@ from fpvs_studio.gui.bundle_import_dialog import (
 )
 from fpvs_studio.gui.components import apply_studio_reduce_motion
 from fpvs_studio.gui.create_project_dialog import CreateProjectDialog
+from fpvs_studio.gui.display_preferences import (
+    DISPLAY_PREFERENCES_KEY,
+    StudioDisplayPreferences,
+    place_studio_window,
+    read_display_preferences,
+    set_preferred_experiment_display,
+)
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.import_display_settings_dialog import ImportDisplaySettingsDialog
 from fpvs_studio.gui.main_window import StudioMainWindow
@@ -287,6 +294,7 @@ class StudioController(QObject):
             self.welcome_window.settings_requested.connect(self.show_settings_dialog)
             self.welcome_window.update_requested.connect(self._open_update_dialog)
         self._refresh_update_actions()
+        self._apply_display_preferences(self.welcome_window)
         self.welcome_window.show()
         self.welcome_window.raise_()
         self.welcome_window.activateWindow()
@@ -546,6 +554,30 @@ class StudioController(QObject):
             raise ValueError("Appearance must be Light, Dark or Auto.")
         self._save_appearance_preference(_THEME_MODE_KEY, theme_mode)
         self._apply_theme_mode(theme_mode)
+
+    def load_display_preferences(self) -> StudioDisplayPreferences:
+        return read_display_preferences(self._settings.value(DISPLAY_PREFERENCES_KEY))
+
+    def save_display_preferences(self, preferences: StudioDisplayPreferences) -> None:
+        previous = self.load_display_preferences()
+        self._save_preference(
+            DISPLAY_PREFERENCES_KEY, preferences.model_dump_json(),
+            "Could not save the display settings. Check Settings access and try again.",
+        )
+        for window in (self.welcome_window, self.main_window):
+            if window is not None and isValid(window):
+                set_preferred_experiment_display(window, preferences)
+        if self.main_window is not None and isValid(self.main_window):
+            self.main_window.refresh_display_defaults(
+                experiment_display_changed=(
+                    previous.experiment_display != preferences.experiment_display
+                ),
+            )
+
+    def _apply_display_preferences(self, window: QWidget) -> None:
+        preferences = self.load_display_preferences()
+        set_preferred_experiment_display(window, preferences)
+        place_studio_window(window, preferences)
 
     def load_reduce_motion(self) -> bool:
         return bool(self._settings.value(_REDUCE_MOTION_KEY, False, type=bool))
@@ -1022,6 +1054,7 @@ class StudioController(QObject):
     ) -> ProjectDocument | None:
         """Scaffold and open a new project."""
 
+        display_defaults = self.load_display_preferences().project_defaults
         try:
             document = ProjectDocument.create_new(
                 parent_dir=Path(parent_dir),
@@ -1029,6 +1062,7 @@ class StudioController(QObject):
                 condition_template_profile=starter_profile,
                 experiment_category=experiment_category,
                 randomized_blocks=True,
+                display_overrides=display_defaults.updates() if display_defaults else None,
             )
         except Exception as error:
             _show_error(self.main_window or self.welcome_window, "Create Project Error", error)
@@ -1135,6 +1169,8 @@ class StudioController(QObject):
             on_theme_mode_changed=self.set_theme_mode,
             reduce_motion=self.load_reduce_motion(),
             on_reduce_motion_changed=self.set_reduce_motion,
+            display_preferences=self.load_display_preferences(),
+            on_save_display_preferences=self.save_display_preferences,
             default_recording_configuration=self.load_default_recording_configuration(),
             on_default_recording_configuration_changed=self.save_default_recording_configuration,
             recording_configuration=self.load_recording_configuration(),
@@ -1462,6 +1498,7 @@ class StudioController(QObject):
                 self.show_library_publisher if self._developer_mode.active else None
             ),
             on_load_fpvs_root_dir=self.load_fpvs_root_dir,
+            load_display_defaults=lambda: self.load_display_preferences().project_defaults,
         )
         if (
             self.welcome_window is not None
@@ -1477,6 +1514,7 @@ class StudioController(QObject):
             return
         target_window.ensurePolished()
         target_window.main_stack.ensurePolished()
+        self._apply_display_preferences(target_window)
         target_window.show()
         target_window.raise_()
         target_window.activateWindow()

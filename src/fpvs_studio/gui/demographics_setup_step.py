@@ -53,6 +53,8 @@ from fpvs_studio.gui.run_page import ParticipantNumberDialog
 from fpvs_studio.gui.setup_outline import NAME_ROLE, SUMMARY_ROLE, OutlineDelegate
 from fpvs_studio.gui.window_layout import SectionCard
 
+_QUESTION_ROW_HEIGHT = 46
+
 _RESPONSE_TYPES: dict[DemographicsQuestionKind, str] = {
     "text": "Short answer",
     "paragraph": "Paragraph",
@@ -197,6 +199,16 @@ def _draft_error(
 
 class _QuestionOutline(MoveFeedbackList):
     order_changed = Signal(object)
+
+    def set_question_count(self, count: int) -> None:
+        self.setMaximumHeight(count * _QUESTION_ROW_HEIGHT)
+        self.setVisible(count > 0)
+
+    def confirm_insertion(self) -> None:
+        item = self.currentItem()
+        if item is not None:
+            self.scrollToItem(item)
+            super().confirm_move()
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
         selected = self.selectedItems()
@@ -517,17 +529,18 @@ class DemographicsSetupStep(QWidget):
         workspace.setRowStretch(1, 1)
         tools = QFrame(self)
         tools.setObjectName("demographics_toolbar")
-        header = QVBoxLayout(tools)
-        header.setContentsMargins(14, 10, 14, 10)
-        header.setSpacing(8)
-        toolbar = QHBoxLayout()
-        header.addLayout(toolbar)
+        toolbar = QHBoxLayout(tools)
+        toolbar.setContentsMargins(14, 8, 14, 8)
         toolbar.setSpacing(8)
-        self.add_button = QPushButton("Add question", self)
-        mark_primary_action(self.add_button)
-        mark_compact_action(self.add_button)
-        self.add_button.clicked.connect(self._add_question)
-        toolbar.addWidget(self.add_button)
+        self.test_demographics_checkbox = QCheckBox("Show demographics in Test Mode", tools)
+        self.test_demographics_checkbox.setObjectName("show_test_demographics")
+        self.test_demographics_checkbox.setToolTip(
+            "Test Mode skips demographics by default. This setting applies to all projects "
+            "on this computer. Turn on Test Mode in Settings."
+        )
+        self.test_demographics_checkbox.setChecked(document.show_test_demographics)
+        self.test_demographics_checkbox.toggled.connect(self._set_test_demographics)
+        toolbar.addWidget(self.test_demographics_checkbox)
         toolbar.addStretch(1)
         self.discard_button = QPushButton("Discard draft", self)
         self.discard_button.setToolTip("Discard only changes you haven’t applied.")
@@ -542,24 +555,6 @@ class DemographicsSetupStep(QWidget):
         self.discard_button.clicked.connect(self._discard_draft)
         self.restore_defaults_button.clicked.connect(self._restore_defaults)
         self.preview_button.clicked.connect(self._preview)
-        test_row = QHBoxLayout()
-        test_row.setSpacing(16)
-        note = QLabel("Test Mode skips demographics by default.", tools)
-        mark_text_role(note, "supporting")
-        test_row.addWidget(note)
-        self.test_demographics_checkbox = QCheckBox("Show on every test launch", tools)
-        self.test_demographics_checkbox.setObjectName("show_test_demographics")
-        self.test_demographics_checkbox.setAccessibleName(
-            "Show demographics on every Test Mode launch"
-        )
-        self.test_demographics_checkbox.setToolTip(
-            "Applies to all projects on this computer. Turn on Test Mode in Settings."
-        )
-        self.test_demographics_checkbox.setChecked(document.show_test_demographics)
-        self.test_demographics_checkbox.toggled.connect(self._set_test_demographics)
-        test_row.addWidget(self.test_demographics_checkbox)
-        test_row.addStretch()
-        header.addLayout(test_row)
         workspace.addWidget(tools, 0, 0, 1, 3)
 
         outline = QFrame(self)
@@ -569,7 +564,7 @@ class DemographicsSetupStep(QWidget):
         outline_layout.setContentsMargins(0, 0, 0, 0)
         outline_layout.setSpacing(0)
         self.questions_title = QLabel("Questions", outline)
-        self.questions_title.setContentsMargins(14, 14, 14, 12)
+        self.questions_title.setContentsMargins(14, 14, 14, 8)
         mark_text_role(self.questions_title, "sectionTitle")
         outline_layout.addWidget(self.questions_title)
         self.question_list = _QuestionOutline(outline)
@@ -579,30 +574,43 @@ class DemographicsSetupStep(QWidget):
         self.question_list.setAccessibleName("Questions in presentation order")
         self.question_list.setToolTip("Drag questions to reorder them.")
         self.question_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.question_list.setFrameShape(QFrame.Shape.NoFrame)
+        self.question_list.setUniformItemSizes(True)
+        self.question_list.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.question_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.question_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.question_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.question_list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         self.question_list.setDropIndicatorShown(True)
         self.question_list.currentRowChanged.connect(self._select_question)
         self.question_list.order_changed.connect(self._sync_outline_order)
         outline_layout.addWidget(self.question_list, 1)
-        workspace.addWidget(outline, 1, 0)
-
-        footer = QFrame(self)
-        footer.setObjectName("demographics_footer")
-        workspace.addWidget(footer, 2, 0, 1, 3)
+        outline_actions = QVBoxLayout()
+        outline_actions.setContentsMargins(12, 8, 12, 12)
+        outline_actions.setSpacing(8)
+        self.add_button = QPushButton("Add question", outline)
+        self.add_button.setObjectName("demographics_add_question")
+        mark_primary_action(self.add_button)
+        mark_compact_action(self.add_button)
+        self.add_button.clicked.connect(self._add_question)
+        outline_actions.addWidget(self.add_button)
         move_buttons = QHBoxLayout()
-        move_buttons.setContentsMargins(14, 10, 8, 10)
         move_buttons.setSpacing(8)
-        self.move_up_button = QPushButton("Move up", self)
-        self.move_down_button = QPushButton("Move down", self)
+        self.move_up_button = QPushButton("Move up", outline)
+        self.move_down_button = QPushButton("Move down", outline)
         for button, offset in ((self.move_up_button, -1), (self.move_down_button, 1)):
             mark_secondary_action(button)
             mark_compact_action(button)
-            move_buttons.addWidget(button)
+            move_buttons.addWidget(button, 1)
             button.clicked.connect(lambda _checked=False, direction=offset: self._move(direction))
-        move_buttons.addStretch(1)
-        workspace.addLayout(move_buttons, 2, 0)
+        outline_actions.addLayout(move_buttons)
+        outline_layout.addLayout(outline_actions)
+        outline_layout.addStretch()
+        workspace.addWidget(outline, 1, 0, 2, 1)
+
+        footer = QFrame(self)
+        footer.setObjectName("demographics_footer")
+        workspace.addWidget(footer, 2, 1, 1, 2)
 
         self.editor = _QuestionEditor(self)
         self.editor.changed.connect(self._question_changed)
@@ -619,6 +627,10 @@ class DemographicsSetupStep(QWidget):
         self.editor.kind_combo.currentIndexChanged.connect(self.preview.refresh)
         workspace.addWidget(self.preview, 1, 2)
         workspace.addWidget(self.editor.action_bar, 2, 1, 1, 2)
+        self.setTabOrder(self.question_list, self.add_button)
+        self.setTabOrder(self.add_button, self.move_up_button)
+        self.setTabOrder(self.move_up_button, self.move_down_button)
+        self.setTabOrder(self.move_down_button, self.editor.prompt_edit)
         self._discard_draft()
 
     @staticmethod
@@ -661,6 +673,9 @@ class DemographicsSetupStep(QWidget):
 
     def _rebuild_outline(self, row: int) -> None:
         self.questions_title.setText(f"Questions ({len(self._draft)})")
+        self.question_list.set_question_count(len(self._draft))
+        self.move_up_button.setVisible(len(self._draft) > 1)
+        self.move_down_button.setVisible(len(self._draft) > 1)
         self.question_list.reset_move_feedback()
         with QSignalBlocker(self.question_list):
             self.question_list.clear()
@@ -679,7 +694,7 @@ class DemographicsSetupStep(QWidget):
         required = "Required" if draft.required else "Optional"
         detail = f"{_RESPONSE_TYPES[draft.kind]} · {required}"
         item.setText(label)
-        item.setSizeHint(QSize(0, 54))
+        item.setSizeHint(QSize(0, _QUESTION_ROW_HEIGHT))
         item.setData(Qt.ItemDataRole.UserRole, draft.id)
         item.setData(NAME_ROLE, label)
         item.setData(SUMMARY_ROLE, detail)
@@ -726,6 +741,7 @@ class DemographicsSetupStep(QWidget):
     def _add_question(self) -> None:
         self._draft.append(_QuestionDraft(id=uuid4().hex, required=False))
         self._rebuild_outline(len(self._draft) - 1)
+        self.question_list.confirm_insertion()
         self.editor.prompt_edit.setFocus()
         self._update_draft_actions()
 
@@ -735,6 +751,7 @@ class DemographicsSetupStep(QWidget):
         duplicate = replace(draft, id=uuid4().hex, options=list(draft.options))
         self._draft.insert(row + 1, duplicate)
         self._rebuild_outline(row + 1)
+        self.question_list.confirm_insertion()
         self.editor.prompt_edit.setFocus()
         self.editor.prompt_edit.selectAll()
         self._update_draft_actions()

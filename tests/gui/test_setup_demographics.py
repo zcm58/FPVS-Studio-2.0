@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -23,7 +23,11 @@ from fpvs_studio.core.demographics import (
     DEMOGRAPHICS_OPTION_COUNT_LIMIT,
     default_demographics_questions,
 )
-from fpvs_studio.gui.components import apply_setup_wizard_theme, apply_studio_theme
+from fpvs_studio.gui.components import (
+    apply_setup_wizard_theme,
+    apply_studio_reduce_motion,
+    apply_studio_theme,
+)
 from fpvs_studio.gui.demographics_form import DemographicsForm
 from fpvs_studio.gui.demographics_setup_step import DemographicsSetupStep
 from fpvs_studio.gui.document import ProjectDocument
@@ -202,10 +206,7 @@ def test_rehearsal_preference_survives_project_switch_without_saving_drafts(
     toggle = step.test_demographics_checkbox
     assert toggle.isVisible() and not toggle.isChecked()
     assert not document.show_test_demographics
-    assert any(
-        "skips demographics by default" in label.text() and label.isVisible()
-        for label in step.findChildren(QLabel)
-    )
+    assert "skips demographics by default" in toggle.toolTip()
     original = document.project_file_path.read_bytes()
     step.editor.prompt_edit.setText("Unapplied draft wording")
     toggle.click()
@@ -238,3 +239,85 @@ def test_rehearsal_preference_write_failure_restores_check(qtbot, tmp_path, monk
     assert messages == ["Settings unavailable"]
     assert not step.test_demographics_checkbox.isChecked()
     assert not document.show_test_demographics and not step.has_pending_edits()
+
+
+def test_demographics_outline_scrolls_only_on_overflow_and_keeps_add_reachable(qtbot, tmp_path):
+    document, root, step = _workspace(qtbot, tmp_path)
+    questions = step.question_list
+    scrollbar = questions.verticalScrollBar()
+    assert scrollbar.maximum() == 0 and not scrollbar.isVisible()
+    assert questions.height() == sum(
+        questions.visualItemRect(questions.item(index)).height()
+        for index in range(questions.count())
+    )
+    last = questions.visualItemRect(questions.item(questions.count() - 1))
+    bottom = questions.viewport().mapTo(step, last.bottomLeft()).y()
+    assert 0 < step.add_button.mapTo(step, QPoint()).y() - bottom < 16
+
+    questions.setFocus()
+    qtbot.keyClick(questions, Qt.Key.Key_Tab)
+    assert root.focusWidget() is step.add_button
+    qtbot.keyClick(step.add_button, Qt.Key.Key_Space)
+    assert root.focusWidget() is step.editor.prompt_edit
+    step.editor.prompt_edit.setText("Background question")
+    for index in range(7):
+        step.add_button.click()
+        step.editor.prompt_edit.setText(f"Background question {index + 2}")
+        QApplication.processEvents()
+    assert scrollbar.maximum() > 0 and scrollbar.isVisible()
+    assert questions.currentRow() == questions.count() - 1
+    assert questions.viewport().rect().contains(questions.visualItemRect(questions.currentItem()))
+    button_y = step.add_button.mapTo(step, QPoint()).y()
+    questions.scrollToTop()
+    assert scrollbar.value() == 0
+    assert step.add_button.mapTo(step, QPoint()).y() == button_y
+    _check_fit(step)
+
+    step.discard_button.click()
+    QApplication.processEvents()
+    assert scrollbar.maximum() == 0 and not scrollbar.isVisible()
+    assert document.project.demographics_questions == default_demographics_questions()
+    while questions.count():
+        step.editor.remove_button.click()
+    QApplication.processEvents()
+    assert questions.isHidden() and step.empty_label.isVisible()
+    assert step.add_button.isVisible() and root.focusWidget() is step.add_button
+    assert step.move_down_button.isHidden() and step.move_up_button.isHidden()
+    _check_fit(step)
+
+
+def test_added_and_duplicated_questions_use_existing_row_feedback(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    monkeypatch.setattr("fpvs_studio.gui.components._system_motion_enabled", lambda: True)
+    _, root, step = _workspace(qtbot, tmp_path)
+    previous = qapp.property("studioReduceMotion")
+    outline = step.question_list
+    animation = outline._accent_animation
+    try:
+        apply_studio_reduce_motion(qapp, False)
+        step.add_button.click()
+        assert animation.state() == QAbstractAnimation.State.Running
+        assert outline.currentRow() == outline.count() - 1
+        animation.pause()
+        animation.setCurrentTime(animation.duration() // 3)
+        assert 0 < outline._accent_opacity < 1
+        step.editor.duplicate_button.click()
+        assert animation.state() == QAbstractAnimation.State.Running
+        assert outline._accent_opacity == 1
+
+        apply_studio_reduce_motion(qapp, True)
+        assert animation.state() == QAbstractAnimation.State.Stopped
+        step.add_button.click()
+        assert animation.state() == QAbstractAnimation.State.Stopped
+        assert outline.currentRow() == outline.count() - 1
+        assert step.editor.prompt_edit.hasFocus()
+        assert outline._accent_opacity == 0
+
+        apply_studio_reduce_motion(qapp, False)
+        step.add_button.click()
+        assert animation.state() == QAbstractAnimation.State.Running
+        root.hide()
+        assert animation.state() == QAbstractAnimation.State.Stopped
+    finally:
+        qapp.setProperty("studioReduceMotion", previous)

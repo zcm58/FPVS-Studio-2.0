@@ -10,6 +10,10 @@ from tests.gui.helpers import assert_visible_children_within_parent
 from tests.platform_adapters import set_module_platform
 
 from fpvs_studio.gui import monitor_selection_dialog as selection
+from fpvs_studio.gui.display_preferences import (
+    StudioDisplayPreferences,
+    set_preferred_experiment_display,
+)
 from fpvs_studio.runtime.macos_display import MacOSMonitor
 from fpvs_studio.runtime.windows_display import WindowsDisplayMode, WindowsMonitor
 
@@ -409,3 +413,32 @@ def test_mac_detection_failure_blocks_and_retry_uses_changed_primary(display_gat
     dialog.accept()
     proceed.assert_called_once_with("macos:73")
     windows_probe.assert_not_called()
+
+
+def test_saved_experiment_display_confirms_current_mode_and_requires_missing_replacement(
+    display_gate, qtbot,
+):
+    parent, probe, errors = display_gate
+    proceed = Mock()
+    preferred, primary = _monitors()
+    set_preferred_experiment_display(
+        parent, StudioDisplayPreferences(experiment_display=preferred.device_name),
+    )
+    selection.choose_experiment_display(parent, proceed)
+    dialog = parent.findChild(selection.MonitorSelectionDialog)
+    assert dialog.selected_device_name == preferred.device_name
+    proceed.assert_not_called()
+    dialog.continue_button.click()
+    proceed.assert_called_once_with(preferred.device_name)
+    qtbot.waitUntil(lambda: parent.findChild(selection.MonitorSelectionDialog) is None)
+
+    probe.return_value = (primary,)
+    selection.choose_experiment_display(parent, proceed)
+    dialog = parent.findChild(selection.MonitorSelectionDialog)
+    assert not dialog.continue_button.isEnabled()
+    assert "unavailable" in dialog.monitor_combo.placeholderText()
+    dialog.monitor_combo.setCurrentIndex(0)
+    dialog.continue_button.click()
+    assert proceed.call_count == 2
+    assert proceed.call_args.args == (primary.device_name,)
+    errors.assert_not_called()

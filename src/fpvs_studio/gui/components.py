@@ -1660,8 +1660,8 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         font-size: {FONT_SIZE_CONTROL}px;
     }}
     QListWidget#settings_navigation::item {{
-        padding: 4px 14px;
-        margin: 2px 0;
+        padding: 3px 14px;
+        margin: 0;
         border: 1px solid transparent;
         border-radius: 6px;
     }}
@@ -1674,6 +1674,12 @@ def dialog_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
     }}
     QListWidget#settings_navigation::item:selected:focus {{
         border-color: {theme.focus_ring};
+    }}
+    QLineEdit[displaySettingsField="true"],
+    QComboBox[displaySettingsField="true"],
+    QSpinBox[displaySettingsField="true"] {{
+        min-height: 24px;
+        max-height: 24px;
     }}
     QStackedWidget#settings_pages,
     QScrollArea[settingsPageScroll="true"],

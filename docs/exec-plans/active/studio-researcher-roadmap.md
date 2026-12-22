@@ -1551,6 +1551,35 @@ Review edits. The focused Qt selections passed 62 cases at 100% and 11 at 150%.
 Coverage included saved-order repair and compiled fixation schedule parity.
 Repository precommit passed 7,778 tests and 24 subtests with 43 skips.
 
+### 8L. Studio display defaults
+
+- [x] Add a Settings display inventory and persist authoring and experiment
+  screen choices in the local user profile.
+- [x] Seed new projects with the saved pixel dimensions, target refresh rate and
+  optional measured width. Restore those fields through the study's usual edit path.
+- [x] Open Windows Display settings from the monitor list and preview the Studio
+  display assignment with a small window that follows the current selection.
+- [x] Keep the launch confirmation and fullscreen checks, including an explicit
+  replacement when the saved display is missing.
+- [ ] Qualify a physical multiple-monitor setup with mixed refresh rates in the
+  built Windows installer.
+
+Windows source checks detected the workstation's 1920 × 1080, 60 Hz mode.
+Synthetic display profiles covered restart persistence, explicit selection after
+disconnect, new-project seeding, and restoring resolution and refresh defaults
+for profiles with no saved screen width. The original visible Settings and Setup checks passed 66 cases at
+100% and 19 at 150%, including minimum and default sizes in light and dark.
+Focused GUI contract verification passed 215 tests. Repository precommit
+passed 7,778 tests and 24 subtests with 43 environment skips.
+
+The follow-up verified equal action sizes and consistent field sizing at 100%
+and 150% Windows scaling. Tests covered saved width inheritance, preserving
+the project's width when the preference is blank, and preview placement and
+disconnect with synthetic monitor geometry. Native detection and the preview
+were checked on the workstation's single connected monitor.
+
+[Settings and Setup workflow](../../GUI_WORKFLOW.md#studio-display-defaults)
+
 ### 8B. Gaussian backgrounds (superseded preview)
 
 Historical checks follow. New studies use the image apertures described

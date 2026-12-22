@@ -60,6 +60,8 @@ from fpvs_studio.gui.components import (
     widget_animation_duration,
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
+from fpvs_studio.gui.display_preferences import StudioDisplayPreferences
+from fpvs_studio.gui.display_settings_page import DisplaySettingsPage
 from fpvs_studio.gui.gamepad_panel import GamepadPanel
 from fpvs_studio.gui.recording_companion_dialog import ExperimentalRecordingCheckbox
 from fpvs_studio.gui.recording_dialog import (
@@ -337,6 +339,8 @@ class AppSettingsDialog(QDialog):
         on_theme_mode_changed: Callable[[str], None] | None = None,
         reduce_motion: bool = False,
         on_reduce_motion_changed: Callable[[bool], None] | None = None,
+        display_preferences: StudioDisplayPreferences | None = None,
+        on_save_display_preferences: Callable[[StudioDisplayPreferences], None] | None = None,
         default_recording_configuration: dict[str, object] | None = None,
         on_default_recording_configuration_changed: Callable[[dict[str, object]], None]
         | None = None,
@@ -939,9 +943,13 @@ class AppSettingsDialog(QDialog):
         account_layout.addWidget(connection_row)
         account_layout.addStretch(1)
 
+        self.display_page = DisplaySettingsPage(
+            display_preferences or StudioDisplayPreferences(), on_save_display_preferences, self,
+        )
         categories: list[tuple[str, QWidget, QWidget]] = [
             ("General", general, self.detailed_run_exports_checkbox),
             ("Recording", recording, self.recording_editor.backend_combo),
+            ("Display", self.display_page, self.display_page.detect_button),
             ("Appearance", appearance, self.theme_buttons["light"]),
             ("Workspace", workspace, self.root_folder_setup_button),
         ]
@@ -1000,9 +1008,22 @@ class AppSettingsDialog(QDialog):
         self.button_box.setObjectName("settings_button_box")
         self._close_button = self.button_box.button(QDialogButtonBox.StandardButton.Close)
         mark_secondary_action(self._close_button)
+        self._close_button_size_limits = (
+            self._close_button.minimumSize(), self._close_button.maximumSize(),
+        )
         self.button_box.rejected.connect(self.reject)
 
-        content_layout.addWidget(self.button_box)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.setSpacing(12)
+        footer.addWidget(self.display_page.footer, 1)
+        footer.addWidget(self.button_box)
+        content_layout.addLayout(footer)
+        QWidget.setTabOrder(
+            self.display_page.use_detected_button, self.display_page.screen_width_edit,
+        )
+        QWidget.setTabOrder(self.display_page.screen_width_edit, self.display_page.save_button)
+        QWidget.setTabOrder(self.display_page.save_button, self._close_button)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
@@ -1033,6 +1054,19 @@ class AppSettingsDialog(QDialog):
         self.page_title.setText(category)
         first_control = self._category_focus_controls[index]
         QWidget.setTabOrder(self.navigation, first_control)
+        is_display = category == "Display"
+        self.display_page.footer.setVisible(is_display)
+        mark_compact_action(self._close_button, enabled=is_display)
+        if is_display:
+            size = self.display_page.save_button.minimumSize()
+            self.button_box.setMinimumWidth(size.width())
+            self._close_button.setFixedSize(size)
+            self.display_page.start_detection()
+        else:
+            self.button_box.setMinimumWidth(0)
+            minimum, maximum = self._close_button_size_limits
+            self._close_button.setMaximumSize(maximum)
+            self._close_button.setMinimumSize(minimum)
         if category == "Diagnostics":
             QWidget.setTabOrder(self.crash_reports_checkbox, self.report_disclosure)
         if category == "Gamepad & Input":

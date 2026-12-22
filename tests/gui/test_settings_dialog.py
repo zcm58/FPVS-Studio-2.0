@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
 
 import pytest
-from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRectF, Qt
+from PySide6.QtCore import QAbstractAnimation, QPoint, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QDesktopServices, QImage, QPalette, QWheelEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -19,8 +20,10 @@ from PySide6.QtWidgets import (
 )
 from tests.gui.helpers import assert_visible_children_within_parent, select_settings_category
 
+from fpvs_studio.gui import display_settings_page
 from fpvs_studio.gui.components import SectionCard, apply_studio_reduce_motion
 from fpvs_studio.gui.design_system import contrast_ratio, resolve_studio_theme
+from fpvs_studio.gui.display_preferences import ProjectDisplayDefaults, StudioDisplayPreferences
 from fpvs_studio.gui.settings_dialog import AppSettingsDialog
 
 
@@ -198,7 +201,7 @@ def test_settings_categories_fit_minimum_and_default_sizes(
     QApplication.processEvents()
 
     assert [dialog.navigation.item(index).text() for index in range(dialog.navigation.count())] == [
-        "General", "Recording", "Appearance", "Workspace",
+        "General", "Recording", "Display", "Appearance", "Workspace",
         *(["Gamepad & Input"] if sys.platform == "win32" else []),
         "Diagnostics", "Advanced", "Experimental", "Account",
     ]
@@ -472,11 +475,14 @@ def test_settings_navigation_supports_mouse_keyboard_and_keeps_saved_choices(qtb
     qtbot.mouseClick(dialog.theme_buttons["dark"], Qt.MouseButton.LeftButton)
     dialog.navigation.setFocus()
     qtbot.keyClick(dialog.navigation, Qt.Key.Key_Up)
+    assert dialog.page_title.text() == "Display"
+    qtbot.keyClick(dialog.navigation, Qt.Key.Key_Up)
     assert dialog.page_title.text() == "Recording"
     qtbot.keyClick(dialog.navigation, Qt.Key.Key_Up)
     assert dialog.page_title.text() == "General"
     assert dialog.pages.currentIndex() == 0
     assert dialog.detailed_run_exports_checkbox.isChecked()
+    qtbot.keyClick(dialog.navigation, Qt.Key.Key_Down)
     qtbot.keyClick(dialog.navigation, Qt.Key.Key_Down)
     qtbot.keyClick(dialog.navigation, Qt.Key.Key_Down)
     assert dialog.page_title.text() == "Appearance"
@@ -800,4 +806,187 @@ def test_companion_unavailable_preserves_saved_preference(qtbot, tmp_path, backe
     checkbox = dialog.findChild(QCheckBox, "recording_companion_enabled")
     assert not checkbox.isEnabled() and not checkbox.isChecked()
     dialog.accept()
+    assert not saves
+
+
+@pytest.mark.parametrize("size", [(860, 560), (1000, 680)])
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_display_settings_detect_save_and_reopen(qtbot, qapp, tmp_path, monkeypatch, size, theme):
+    displays = (
+        display_settings_page.DetectedDisplay(r"\\.\DISPLAY1", "Display 1", 1920, 1080, 59.94,
+                                             primary=True),
+        display_settings_page.DetectedDisplay(r"\\.\DISPLAY3", "Display 3", 3840, 2160, 120.0),
+        display_settings_page.DetectedDisplay(r"\\.\DISPLAY4", "Display 4", 2560, 1440, 144.0,
+                                             variable=True),
+    )
+    monkeypatch.setattr(display_settings_page, "detect_displays", lambda: displays)
+    saves = []
+    studio_key = display_settings_page.studio_screen_key(qapp.primaryScreen())
+    dialog = AppSettingsDialog(
+        fpvs_root_dir=tmp_path, initial_category="Display",
+        on_save_display_preferences=saves.append,
+    )
+    qtbot.addWidget(dialog)
+    palette = dialog.palette()
+    palette.setColor(QPalette.ColorRole.Window, QColor("#202124" if theme == "dark" else "#f4f7fb"))
+    dialog.setPalette(palette)
+    dialog.resize(*size)
+    dialog.show()
+    page = dialog.display_page
+    qtbot.waitUntil(lambda: page.displays.rowCount() == 3 and page.detect_button.isEnabled())
+    assert page.displays.item(1, 1).text() == "3,840 × 2,160 px"
+    assert page.displays.item(1, 2).text() == "120 Hz"
+    assert page.displays.item(2, 2).text() == "144 Hz (dynamic)"
+    _assert_visible_settings_text_fits(dialog)
+    for column in range(page.displays.columnCount()):
+        header = page.displays.horizontalHeaderItem(column).text()
+        assert page.displays.columnWidth(column) > page.displays.fontMetrics().horizontalAdvance(
+            header,
+        )
+    assert not page.save_button.isEnabled()
+    assert page.save_button.isVisible()
+    buttons = (
+        page.detect_button, page.identify_button, page.use_detected_button,
+        page.save_button, dialog._close_button,
+    )
+    assert len({widget.size().toTuple() for widget in buttons if widget.isVisible()}) == 1
+    fields = (page.width_spin, page.height_spin, page.refresh_combo, page.screen_width_edit)
+    assert len({field.size().toTuple() for field in fields}) == 1
+    assert page.studio_combo.size() == page.experiment_combo.size()
+    assert page.studio_combo.height() == page.width_spin.height()
+    assert page.refresh_combo.geometry().right() < page.use_detected_button.geometry().left()
+    assert page.save_button.mapTo(dialog, page.save_button.rect().center()).y() == (
+        dialog._close_button.mapTo(dialog, dialog._close_button.rect().center()).y()
+    )
+
+    studio_index = next(
+        i for i in range(page.studio_combo.count()) if page.studio_combo.itemData(i) == studio_key
+    )
+    page.studio_combo.setCurrentIndex(studio_index)
+    page.experiment_combo.setCurrentIndex(page.experiment_combo.findData(displays[2].device))
+    page.use_defaults.setChecked(True)
+    page.use_detected_button.click()
+    assert page.width_spin.value() == 2560
+    assert page.refresh_combo.currentData() is None
+    assert "fixed refresh rate" in page.save_status.text()
+    width_text = page._width_validator.locale().toString(54.25, "f", 2)
+    page.screen_width_edit.setText("0")
+    assert not page.save_button.isEnabled()
+    assert "1 to 500 cm" in page.save_status.text()
+    page.screen_width_edit.setText(width_text)
+
+    page.experiment_combo.setCurrentIndex(page.experiment_combo.findData(displays[1].device))
+    page.use_detected_button.click()
+    assert page.width_spin.value() == 3840
+    assert page.height_spin.value() == 2160
+    assert page.refresh_combo.currentData() == 120.0
+    assert page.screen_width_edit.text() == width_text
+    assert not saves
+    page.use_detected_button.setFocus()
+    qtbot.keyClick(page.use_detected_button, Qt.Key.Key_Tab)
+    assert dialog.focusWidget() is page.screen_width_edit
+    qtbot.keyClick(page.screen_width_edit, Qt.Key.Key_Tab)
+    assert dialog.focusWidget() is page.save_button
+    qtbot.keyClick(page.save_button, Qt.Key.Key_Tab)
+    assert dialog.focusWidget() is dialog._close_button
+    page.save_button.click()
+    assert saves == [StudioDisplayPreferences(
+        studio_display=studio_key,
+        experiment_display=displays[1].device,
+        project_defaults=ProjectDisplayDefaults(
+            screen_width_px=3840, screen_height_px=2160, preferred_refresh_hz=120.0,
+            screen_width_cm=54.25,
+        ),
+    )]
+    assert not page.save_button.isEnabled()
+    dialog.close()
+
+    monkeypatch.setattr(display_settings_page, "detect_displays", lambda: displays[:1])
+    reopened = AppSettingsDialog(
+        fpvs_root_dir=tmp_path, initial_category="Display", display_preferences=saves[0],
+        on_save_display_preferences=saves.append,
+    )
+    qtbot.addWidget(reopened)
+    reopened.show()
+    page = reopened.display_page
+    qtbot.waitUntil(lambda: page.displays.rowCount() == 1 and page.detect_button.isEnabled())
+    assert page.studio_combo.currentData() == studio_key
+    assert page.experiment_combo.currentData() == displays[1].device
+    assert page.experiment_combo.currentText() == "Display 3 (Disconnected)"
+    assert page.screen_width_edit.text() == width_text
+    assert not page.use_detected_button.isEnabled()
+    assert not page.save_button.isEnabled()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows Display settings shortcut")
+def test_display_identification_opens_windows_system_display(qtbot, tmp_path, monkeypatch):
+    urls = []
+    monkeypatch.setattr(display_settings_page, "detect_displays", lambda: ())
+    def unavailable(url):
+        urls.append(url.toString())
+        return False
+
+    monkeypatch.setattr(QDesktopServices, "openUrl", unavailable)
+    dialog = AppSettingsDialog(fpvs_root_dir=tmp_path, initial_category="Display")
+    qtbot.addWidget(dialog)
+    dialog.show()
+    page = dialog.display_page
+    qtbot.waitUntil(page.detect_button.isEnabled)
+    page.identify_button.click()
+    assert urls == ["ms-settings:display"]
+    assert "System > Display" in page.detection_status.text()
+
+
+def test_display_preview_follows_draft_selection_and_hides_when_display_goes_away(
+    qtbot, qapp, tmp_path, monkeypatch,
+):
+    area = qapp.primaryScreen().availableGeometry()
+    first_key = ("Display one", "", "", "")
+    second_key = ("Display two", "", "", "")
+    left_half = QRect(area.left(), area.top(), area.width() // 2, area.height())
+    screens = {
+        first_key: SimpleNamespace(availableGeometry=lambda: left_half),
+        second_key: SimpleNamespace(availableGeometry=lambda: area),
+    }
+    monkeypatch.setattr(display_settings_page, "detect_displays", lambda: ())
+    monkeypatch.setattr(display_settings_page, "resolve_studio_screen", screens.get)
+    monkeypatch.setattr(
+        display_settings_page.DisplaySettingsPage, "_studio_displays",
+        lambda _page: (("Display one", first_key), ("Display two", second_key)),
+    )
+    saves = []
+    dialog = AppSettingsDialog(
+        fpvs_root_dir=tmp_path, initial_category="Display",
+        on_save_display_preferences=saves.append,
+    )
+    qtbot.addWidget(dialog)
+    dialog.show()
+    page = dialog.display_page
+    qtbot.waitUntil(page.detect_button.isEnabled)
+    page.studio_combo.setCurrentIndex(1)
+    page.preview_toggle.click()
+    preview = page._preview
+    assert preview is not None and preview.isVisible()
+    assert preview.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    assert not preview.isFullScreen()
+    first_position = preview.pos()
+
+    page.studio_combo.setCurrentIndex(2)
+    assert page._preview is preview and preview.isVisible()
+    assert preview.pos().x() - first_position.x() == area.right() - left_half.right()
+    assert preview.display_name.text() == "Display two"
+    assert not saves
+
+    del screens[second_key]
+    page._schedule_topology_refresh(None)
+    qtbot.waitUntil(lambda: not preview.isVisible())
+    assert not page.preview_toggle.isEnabled()
+    assert not page.preview_toggle.isChecked()
+
+    page.studio_combo.setCurrentIndex(1)
+    page.preview_toggle.click()
+    assert preview.isVisible()
+    select_settings_category(dialog, "General")
+    assert not preview.isVisible()
+    assert not page.preview_toggle.isChecked()
     assert not saves

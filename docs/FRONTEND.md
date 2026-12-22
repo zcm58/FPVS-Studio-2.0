@@ -264,11 +264,12 @@ one of those groups.
   Setup navigation. Check the populated Timing table, including disabled and
   active frequency resets, in Light and Dark. On Character Size, verify that
   hidden image-only rows leave the character height beside the viewing geometry.
-- Demographics puts **Add question** above the question outline. **Move up**,
-  **Move down**, option actions and question management share one compact row
-  beneath the outline and editor. **Required** sits beside the response type.
-  The outline and answer options scroll independently while actions stay visible
-  at `1120x820`.
+- Demographics places **Add question** directly below the question outline.
+  The outline follows its content height and scrolls only when the available
+  space is full. Add and reorder controls stay in view while scrolling. The
+  editor keeps option and question actions together, with **Required** beside
+  response type. Adding, duplicating or moving a question highlights its
+  destination row using Studio's motion preference.
 - Project uses one left-aligned column for the name and optional internal
   description, with category and folder below. A blank name shows an inline
   error and focuses the field when the user selects **Next**. Refresh preserves
@@ -357,10 +358,11 @@ one of those groups.
   actiCHamp parallel output has a separate hexadecimal address selector with
   metadata-only Windows detection and shared sampling-rate/pulse controls.
   Other serial parameters and fullscreen policy remain backend/runtime contract
-  values. Windows and Mac launch offer a monitor selector only when multiple
-  independent displays are connected; the operating system's current primary monitor
-  is selected by default. See
-  [Launch](GUI_WORKFLOW.md#launch) for selection and refresh-check behavior.
+  values. Settings > Display shows reported modes, saves local display roles and
+  lets projects inherit a target resolution and refresh rate. The experiment
+  display preference preselects the monitor in the launch confirmation. See
+  [Display defaults](GUI_WORKFLOW.md#studio-display-defaults) and
+  [Launch](GUI_WORKFLOW.md#launch).
 
 ## Verification
 

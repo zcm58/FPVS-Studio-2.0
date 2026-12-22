@@ -35,7 +35,7 @@ def demographics_styles(theme: StudioTheme) -> str:
     }}
     QListWidget#demographics_questions {{
         background-color: {theme.surface}; color: {theme.text_primary};
-        border: none; border-top: 1px solid {theme.border_soft};
+        border: none;
         padding: 0; outline: none;
     }}
     QListWidget#demographics_questions::item {{ padding: 0; margin: 0; border: none; }}

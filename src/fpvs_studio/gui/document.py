@@ -221,6 +221,7 @@ class ProjectDocument(
         condition_template_profile: ConditionTemplateProfile | None = None,
         experiment_category: ExperimentCategory = ExperimentCategory.FPVS_ODDBALL,
         randomized_blocks: bool = False,
+        display_overrides: dict[str, object] | None = None,
     ) -> ProjectDocument:
         """Scaffold a new project and open it as a live document."""
 
@@ -229,6 +230,7 @@ class ProjectDocument(
             project_name,
             condition_template_profile=condition_template_profile,
             experiment_category=experiment_category,
+            display_overrides=display_overrides,
         )
         manifest = read_stimulus_manifest(scaffold.project_root)
         document = cls(

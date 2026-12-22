@@ -513,13 +513,15 @@ dimensions and a **Primary** marker. Windows also shows the current native rate
 when available and labels dynamic modes. These are mode readings. The live
 fullscreen measurement happens separately.
 
-The initial choice is the operating system's primary display. Windows preselects
-the last confirmed output in this Studio window across Setup, Image Size preview,
-Home, Run and retries. **Continue** confirms it. **Cancel** keeps the prior
-choice and stops the action. If that output disappears, explicitly select a
-replacement even when only one monitor remains. Otherwise one display proceeds
-automatically. Discovery errors block the action with retry guidance.
-No selection is stored in a project or applied to Windows display settings.
+Studio preselects the experiment display saved in **Settings > Display** and
+asks for confirmation even if only one display is connected. Without a saved
+preference, Windows uses the last confirmed display in this Studio window, and
+the operating system's primary display is the initial choice. The same picker
+serves Setup, Image Size preview, Home, Run and retries. **Continue** confirms
+the output; **Cancel** stops the action. If the preferred or last-used output
+disappears, choose a replacement explicitly. A single display proceeds
+automatically when no confirmation is needed. Discovery errors block the action
+with retry guidance. Display assignments stay in Studio's local preferences.
 The dialog has a `520x220` minimum and a `560x240` default size.
 
 **Check refresh rate** uses the same selector to verify the intended monitor and
@@ -754,9 +756,43 @@ on close/failure. Corrected Retina coordinates keep task text and controls in vi
 Mac update UI instructs users to
 pull changes from the remote repository and rerun the source setup helper.
 
+## Studio display defaults
+
+Open **Settings > Display** to see connected displays, their pixel dimensions
+and reported refresh rates. **Refresh list** reads the current system mode.
+**Windows Display settings** opens System > Display, where **Identify** labels
+the physical monitors and **Detect** can look for a missing display.
+
+**Studio display** sets where Studio opens its windows. When **Show preview**
+is on, the small preview window follows the current selection before you save.
+It hides if the selected monitor disappears or when you leave the Display page.
+**Experiment display** preselects the screen at launch confirmation. Studio
+stores both roles in the local user profile.
+
+Enable **Apply these settings to new projects**, enter the resolution and
+refresh target or choose **Use detected mode**. Studio copies the selected
+experiment display's reported mode, or the system primary display's mode when
+using **Choose at launch**. For **Screen width**, measure the visible width of
+the experiment display in centimeters, excluding the bezel. Leave the field
+blank to keep the project's width. Select **Save display settings**. The
+fullscreen **Check refresh rate** action in Setup verifies frame timing.
+
+New projects start with a copy of the saved values. In **Setup > Display**,
+**Restore Studio defaults** applies the saved resolution, refresh target and
+any measured width to the open project. The usual project save and version
+review still apply. Viewing distance, background and participant records are
+preserved.
+
+For a visible smoke check at the Settings minimum and default sizes, refresh
+the display list, open Windows Display settings, and switch the Studio display
+with its preview enabled. Save a measured width and open a new project.
+Confirm the value in Display calibration. In an existing project, edit the
+width and restore Studio defaults. Verify that the launch picker still asks
+for a new selection when the preferred experiment display is unavailable.
+
 ## Settings appearance and layout
 
-Settings lists General, Recording, Appearance, Workspace, Gamepad & Input
+Settings lists General, Recording, Display, Appearance, Workspace, Gamepad & Input
 (Windows), Diagnostics, Advanced and Experimental. Account sits below a divider
 at the bottom, above the version. One native `QListWidget` supports mouse and
 keyboard selection across the divider. The gap cannot select Account. The
@@ -780,7 +816,7 @@ has its own subsection for **Manage Library Access…**.
 
 Recording groups saved project and computer settings above the hardware editor.
 Inline port actions are 32 logical pixels high. The 36-pixel project and default
-actions share a width. Close stays the same size on every page. In Settings,
+actions share a width. Display matches Save and Close to its other actions. In Settings,
 **Trigger support** reads **Verified** for BioSemi, Unicorn and BrainVision.
 EGI and ANT indicate software verification with hardware verification pending.
 The first-run picker keeps the full labels. Each recording still needs its own

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QComboBox, QDialog, QDialogButtonBox, QVBoxLayout,
 from shiboken6 import isValid
 
 from fpvs_studio.gui.components import DialogHeader, apply_dialog_theme, mark_primary_action
+from fpvs_studio.gui.display_preferences import preferred_experiment_display
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
 from fpvs_studio.gui.workers import BackgroundTask
@@ -67,10 +68,13 @@ def windows_monitor_screen(monitor: WindowsMonitor) -> QScreen:
     return matches[0]
 
 
+def monitor_display_name(monitor: ConnectedMonitor, position: int) -> str:
+    return windows_display_label(monitor.device_name) or f"Display {position + 1}"
+
+
 def _monitor_label(monitor: ConnectedMonitor, position: int) -> str:
-    display = windows_display_label(monitor.device_name) or f"Display {position + 1}"
-    primary = " (Primary)" if monitor.primary else ""
-    label = f"{display} · {monitor.pixel_width} × {monitor.pixel_height}"
+    name = monitor_display_name(monitor, position)
+    label = f"{name} · {monitor.pixel_width} × {monitor.pixel_height}"
     if isinstance(monitor, WindowsMonitor):
         mode = monitor.mode
         if mode is None:
@@ -80,7 +84,7 @@ def _monitor_label(monitor: ConnectedMonitor, position: int) -> str:
             label += f" · {hz:.6g} Hz"
             if mode.dynamic_refresh_enabled:
                 label += " dynamic"
-    return label + primary
+    return f"{label} (Primary)" if monitor.primary else label
 
 
 class MonitorSelectionDialog(QDialog):
@@ -213,9 +217,10 @@ def choose_experiment_display(
                 f"connections and {settings}, then try again.",
             )
             return
+        preferred = preferred_experiment_display(parent)
         remembered = None if is_macos else selected_windows_monitor(owner)
-        previous = remembered.device_name if remembered else None
-        if len(monitors) == 1 and (
+        previous = preferred or (remembered.device_name if remembered else None)
+        if len(monitors) == 1 and preferred is None and (
             not previous or previous.casefold() == monitors[0].device_name.casefold()
         ):
             resume(monitors[0].device_name)
