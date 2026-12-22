@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
@@ -45,6 +45,7 @@ from fpvs_studio.core.project_bundle import (
     PROJECT_BUNDLE_SUFFIX,
     BundleExportStage,
     ProjectBundleManifest,
+    export_locked_project_bundle,
     project_bundle_filename,
 )
 from fpvs_studio.core.project_bundle import (
@@ -146,6 +147,7 @@ LOGGER = logging.getLogger(__name__)
 class _BundleExportTaskResult:
     path: Path
     manifest: ProjectBundleManifest
+    setup_recovery_code: str | None = field(default=None, repr=False)
 
 
 def _ensure_config_suffix(path: Path) -> Path:
@@ -195,8 +197,11 @@ class StudioMainWindow(QMainWindow):
         super().__init__()
         self.setObjectName("studio_main_window")
         self.document = document
+        from fpvs_studio.gui.setup_lock_workflow import SetupLockController
         from fpvs_studio.gui.study_versions import StudyVersionController
+
         self._study_versions = StudyVersionController(self, on_open_study_path)
+        self._setup_lock = SetupLockController(self)
         self.document.setup_save_handler = self._study_versions.save
         self._on_request_new_project = on_request_new_project
         self._on_request_new_blink = on_request_new_blink
@@ -305,6 +310,7 @@ class StudioMainWindow(QMainWindow):
             )
         )
         self.home_page.project_update_button.setEnabled(self.project_update_action.isEnabled())
+        self.home_page.lock_setup_button.clicked.connect(self._setup_lock.lock_current)
         self._create_menu_and_toolbar()
         completed_exports = QMenu(self)
         completed_exports.addAction(self.export_group_summary_action)
@@ -421,6 +427,18 @@ class StudioMainWindow(QMainWindow):
             return
         if not self.flush_pending_edits():
             return
+        if self.document.setup_edit_authorization is not None:
+            if self._has_unsaved_changes():
+                answer = QMessageBox.question(
+                    self, "Discard Setup Changes?",
+                    "Discard these edits and return to the locked setup?",
+                    QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                )
+                if answer != QMessageBox.StandardButton.Discard:
+                    return
+            if not self._setup_lock.discard_edits():
+                return
         self.home_page.refresh()
         self._set_home_chrome_visible(True, status_visible=False)
         self._apply_compact_window_size()
@@ -436,7 +454,11 @@ class StudioMainWindow(QMainWindow):
     ) -> None:
         if self._project_update_reload_failed:
             return
+        if self.document.setup_locked and self.document.setup_edit_authorization is None:
+            if not self._setup_lock.view_setup():
+                return
         setup_wizard_page = self.setup_wizard_page
+        setup_wizard_page.set_setup_lock_editing(self.document.setup_edit_authorization is not None)
         self._set_home_chrome_visible(True)
         self._apply_setup_window_size()
         self.main_stack.setCurrentWidget(setup_wizard_page)
@@ -991,6 +1013,16 @@ class StudioMainWindow(QMainWindow):
         self.project_menu.addAction(
             "Experiment version history…", self.show_experiment_version_history
         )
+        lock_setup = self.project_menu.addAction("Lock Setup…", self._setup_lock.lock_current)
+        change_passcode = self.project_menu.addAction(
+            "Change Setup Passcode…", self._setup_lock.change_passcode,
+        )
+        self.project_menu.aboutToShow.connect(
+            lambda: lock_setup.setVisible(not self.document.setup_locked)
+        )
+        self.project_menu.aboutToShow.connect(
+            lambda: change_passcode.setVisible(self.document.setup_locked)
+        )
         self.save_state_label = StatusBadgeLabel(parent=self.menuBar())
         self.save_state_label.setObjectName("project_save_state")
         self.save_state_label.setWordWrap(False)
@@ -1004,6 +1036,17 @@ class StudioMainWindow(QMainWindow):
         self.export_menu = QMenu("Export", self.file_menu)
         self.export_menu.setObjectName("file_export_menu")
         self.export_menu.addAction(self.export_project_bundle_action)
+        export_locked = self.export_menu.addAction(
+            "Locked Project Bundle…", lambda: self.export_project_bundle(locked=True),
+        )
+        def refresh_bundle_actions() -> None:
+            locked = self.document.setup_locked
+            export_locked.setVisible(locked)
+            self.export_project_bundle_action.setText(
+                "Editable Project Bundle…" if locked else "Project Bundle..."
+            )
+
+        self.export_menu.aboutToShow.connect(refresh_bundle_actions)
         self.export_menu.addAction(self.export_project_config_action)
         self.export_menu.addAction(self.export_completed_project_config_action)
         self.export_menu.addAction(self.export_study_action)
@@ -1315,8 +1358,9 @@ class StudioMainWindow(QMainWindow):
                 "Finish or correct the highlighted setup fields, then save.",
             )
             return False
+        locking = self.document.setup_edit_authorization is not None
         try:
-            if completed_setup:
+            if completed_setup or locking:
                 self.document.save(completed_setup=True)
             else:
                 self.document.save()
@@ -1330,6 +1374,9 @@ class StudioMainWindow(QMainWindow):
             )
             _show_error_dialog(self, "Save Error", error)
             return False
+        if locking:
+            self.document.setup_edit_authorization = None
+            self.show_home()
         return True
 
     def _refresh_companion_action(self) -> None:
@@ -1358,6 +1405,7 @@ class StudioMainWindow(QMainWindow):
             QMessageBox.warning(self, "Recording not verified", blocker)
             return
         try:
+            self.document.check_setup_lock_for_launch()
             self.document.check_collection_open()
             if not configure_brainproducts_for_launch(self, self.document):
                 return
@@ -1847,12 +1895,25 @@ class StudioMainWindow(QMainWindow):
     def export_completed_project_config(self) -> bool:
         return self._export_config(include_completed=True)
 
-    def export_project_bundle(self, *, bundle_project_name: str | None = None) -> bool:
+    def export_project_bundle(
+        self, *, bundle_project_name: str | None = None, locked: bool = False,
+    ) -> bool:
         if self._active_bundle_export_task is not None:
             self.statusBar().showMessage("Project bundle export is already running.", 3000)
             return False
         if not self.flush_pending_edits():
             return False
+        if locked:
+            if self._has_unsaved_changes() or self.document.setup_edit_authorization is not None:
+                QMessageBox.information(
+                    self, "Save Setup First", "Save and relock before exporting.",
+                )
+                return False
+            if not self.document.setup_locked or not self._setup_lock.authorize(
+                keep_for_edit=False,
+            ):
+                return False
+            bundle_project_name = self.document.project.meta.name
         if bundle_project_name is None:
             options_dialog = BundleExportOptionsDialog(
                 current_project_name=self.document.project.meta.name,
@@ -1862,30 +1923,42 @@ class StudioMainWindow(QMainWindow):
                 return False
             bundle_project_name = options_dialog.export_project_name
         default_name = project_bundle_filename(bundle_project_name)
+        if locked:
+            default_name = f"{Path(default_name).stem}-locked{PROJECT_BUNDLE_SUFFIX}"
         selected_path, _selected_filter = QFileDialog.getSaveFileName(
             self,
-            "Export FPVS Project Bundle",
+            "Export Locked Project Bundle (Studio 4.0)" if locked else "Export FPVS Project Bundle",
             str(self.document.project_root / default_name),
             "FPVS Project Bundles (*.fpvsbundle);;All Files (*)",
         )
         if not selected_path:
             return False
         path = _ensure_bundle_suffix(Path(selected_path))
-        try:
-            self.document.save()
-        except Exception as error:
-            _show_error_dialog(self, "Export Project Bundle Error", error)
-            return False
-        self._start_bundle_export(path, project_name=bundle_project_name)
+        if locked:
+            self._start_bundle_export(path, project_name=bundle_project_name, locked=True)
+        else:
+            try:
+                self.document.save()
+            except Exception as error:
+                _show_error_dialog(self, "Export Project Bundle Error", error)
+                return False
+            self._start_bundle_export(path, project_name=bundle_project_name)
         return True
 
-    def _start_bundle_export(self, path: Path, *, project_name: str) -> None:
+    def _start_bundle_export(self, path: Path, *, project_name: str, locked: bool = False) -> None:
         project_root = self.document.project_root
         progress_bridge = ProgressSignalBridge(self)
         progress_bridge.stage_changed.connect(self._on_bundle_export_stage_changed)
         self._bundle_export_progress_bridge = progress_bridge
 
         def _write_bundle() -> _BundleExportTaskResult:
+            if locked:
+                manifest, code = export_locked_project_bundle(
+                    project_root, path, progress_callback=progress_bridge.stage_changed.emit,
+                )
+                return _BundleExportTaskResult(
+                    path=path, manifest=manifest, setup_recovery_code=code,
+                )
             manifest = write_project_bundle(
                 project_root,
                 path,
@@ -2049,8 +2122,10 @@ class StudioMainWindow(QMainWindow):
                 RuntimeError("FPVS Studio received an unexpected bundle export result."),
             )
             return
-        self._bundle_export_completed_result = result
+        self._bundle_export_completed_result = _BundleExportTaskResult(result.path, result.manifest)
         self.statusBar().showMessage(f"Project bundle exported: {result.path}")
+        if result.setup_recovery_code:
+            self._setup_lock.show_recovery_code(result.setup_recovery_code, for_transfer=True)
 
     @Slot(object)
     def _on_bundle_export_failed(self, error: object) -> None:
@@ -2342,7 +2417,7 @@ class StudioMainWindow(QMainWindow):
             return True
         flushed = self.flush_pending_edits()
         if flushed and not self._has_unsaved_changes():
-            return True
+            return self._setup_lock.discard_edits()
         result = QMessageBox.question(
             self,
             "Unsaved Changes",
@@ -2356,7 +2431,7 @@ class StudioMainWindow(QMainWindow):
             return self.save_project()
         if result == QMessageBox.StandardButton.Cancel:
             return False
-        return True
+        return self._setup_lock.discard_edits()
 
     def update_blocked_by_session(self) -> bool:
         """Keep checks and prompts out of participant preparation and playback."""

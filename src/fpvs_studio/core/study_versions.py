@@ -35,6 +35,13 @@ from .serialization import (
     same_project_revision,
     save_project_file,
 )
+from .setup_lock import (
+    SetupEditAuthorization,
+    SetupLockError,
+    advance_setup_lock,
+    read_setup_lock,
+    require_setup_edit,
+)
 from .study_lifecycle import (
     StudyState,
     _read_optional_study,
@@ -304,6 +311,9 @@ def set_version_archived(root: Path, version_id: str, *, archived: bool) -> None
             ).fetchone()[0]
             if version_id == latest:
                 raise ValueError("Save a newer version before archiving this one.")
+            lock = read_setup_lock(root, db=db)
+            if lock is not None and version_id == lock.version_id:
+                raise ValueError("The locked setup uses this version.")
             db.execute(
                 "CREATE TABLE IF NOT EXISTS archived_versions(version_id TEXT PRIMARY KEY)"
             )
@@ -904,6 +914,84 @@ def _proposed_media(
     return known
 
 
+def checkpoint_for_setup_lock(
+    root: Path, db: sqlite3.Connection, rollback: ExitStack, *,
+    expected_version_id: str | None,
+) -> str:
+    """Reuse or archive the exact saved setup before making the lock durable."""
+    from .run_stimulus_identity import read_run_stimulus_observation
+
+    _tables(db)
+    row = _active(db)
+    active_id = row["version_id"] if row is not None else None
+    if expected_version_id is not None and active_id != expected_version_id:
+        raise SetupLockError("The saved setup changed. Review it before locking.")
+    project_path = root / "project.json"
+    before = _document_digest(project_path)
+    protocol = _protocol(load_project_file(project_path))
+    manifest = _manifest_json(root)
+    known = _declared_media(manifest)
+    if row is not None:
+        if protocol != json.loads(row["protocol"]) or manifest != _saved_manifest(root, row):
+            raise SetupLockError("Review and save the current setup before locking it.")
+        if "pending" in row.keys() and row["pending"]:
+            raise SetupLockError("Finish Review and save the setup before locking it.")
+        observed, pending = read_run_stimulus_observation(db, row["version_id"])
+        if pending:
+            raise SetupLockError("Review the changed stimulus files before locking setup.")
+        known = _known_media(row) | (observed or {})
+
+    assets = _assets(root, db, rollback=rollback)
+    if before != _document_digest(project_path) or manifest != _manifest_json(root):
+        raise SetupLockError("The saved setup changed. Review it before locking.")
+    if any(assets.get(path.removeprefix("stimuli/")) != digest for path, digest in known.items()):
+        raise SetupLockError("Stimulus files changed. Review and save setup before locking.")
+    if row is not None and row["assets"] is not None:
+        if assets != json.loads(row["assets"]):
+            raise SetupLockError("Stimulus files changed. Review and save setup before locking.")
+        return str(row["version_id"])
+
+    if row is None:
+        draft = ProtocolDraft(None, protocol, assets, ("First saved protocol",))
+        return _record(db, draft).version_id
+
+    # A visit can already reference this exact working revision. Capture its
+    # rollback bytes under the same identity so an interrupted visit can resume.
+    version_id = str(row["version_id"])
+    db.execute(
+        "INSERT INTO versions(version_id,saved_at,label,reason,changes,protocol,assets) "
+        "SELECT version_id,saved_at,'',reason,changes,protocol,? "
+        "FROM working_revisions WHERE version_id=?",
+        (json.dumps(assets), version_id),
+    )
+    db.execute("DELETE FROM working_revisions WHERE version_id=?", (version_id,))
+    return version_id
+
+
+def verify_setup_lock_checkpoint(
+    root: Path, db: sqlite3.Connection, version_id: str, *, verify_stimuli: bool,
+) -> None:
+    """Check disk and revision identity while leaving as-run capture unchanged."""
+    row = _active(db)
+    if (
+        row is None
+        or row["version_id"] != version_id
+        or row["assets"] is None
+        or _protocol(load_project_file(root / "project.json")) != json.loads(row["protocol"])
+        or _manifest_json(root) != _saved_manifest(root, row)
+    ):
+        raise SetupLockError("Setup differs from the locked version. Review it before continuing.")
+    if verify_stimuli:
+        current = _read_assets(root)
+        accepted = json.loads(row["assets"])
+        current.pop("manifest.json", None)
+        accepted.pop("manifest.json", None)
+        if current != accepted:
+            raise SetupLockError(
+                "Stimulus files differ from the locked setup. Restore or review them."
+            )
+
+
 def commit_setup_change(
     root: Path,
     project: ProjectFile,
@@ -913,8 +1001,9 @@ def commit_setup_change(
     *,
     save_version: bool,
     completed_setup: bool = True,
+    setup_authorization: SetupEditAuthorization | None = None,
 ) -> None:
-    """Save an accepted setup. Only the first or explicitly requested checkpoint captures bytes."""
+    """Save an accepted setup and repin a locked study on a completed edit."""
     discovered: dict[str, str | None] = {}
     with study_transaction(root) as db, ExitStack() as rollback:
         _tables(db)
@@ -925,8 +1014,14 @@ def commit_setup_change(
             raise ValueError("The experiment changed after review. Review its settings again.")
         active = _active(db)
         pending = active is not None and "pending" in active.keys() and active["pending"]
+        locked = read_setup_lock(root, db=db)
+        reseal = locked is not None and (
+            bool(draft.changes) or active is None or active["version_id"] != locked.version_id
+        )
+        if draft.changes or (completed_setup and reseal):
+            require_setup_edit(root, setup_authorization, db=db)
         if completed_setup and (
-            _latest(db) is None or ((draft.changes or pending) and save_version)
+            reseal or _latest(db) is None or ((draft.changes or pending) and save_version)
         ):
             assets = _assets(root, db, rollback=rollback)
             actual = {f"stimuli/{p}": key for p, key in assets.items() if p != "manifest.json"}
@@ -936,7 +1031,7 @@ def commit_setup_change(
                 for path, digest in expected.items()
                 if actual.get(path) != digest
             }
-            if unexplained and visits(root):
+            if unexplained and (locked is not None or visits(root)):
                 discovered.update(unexplained)
             for path, reviewed_digest in draft.observed_changes:
                 if (
@@ -963,11 +1058,13 @@ def commit_setup_change(
                     db, active["version_id"], dict(draft.observed_changes) | discovered
                 )
             else:
-                _record(
+                checkpoint = _record(
                     db,
                     replace(draft, assets=assets, changes=changes),
                     reason or (active["reason"] if pending and active else ""),
                 )
+                if locked is not None:
+                    advance_setup_lock(db, checkpoint.version_id)
         elif draft.changes:
             known = _proposed_media(root, active, manifest, draft, db)
             needs_decision = not completed_setup
@@ -1093,6 +1190,8 @@ def commit_change(
 ) -> None:
     with study_transaction(root) as db:
         _check_current(db, draft)
+        if draft.changes:
+            require_setup_edit(root, db=db)
         _require_reason(root, draft, reason, visits)
         if _protocol(project) != draft.protocol or _assets(root, db) != draft.assets:
             raise ValueError(
@@ -1143,6 +1242,7 @@ def record_library_update(
 ) -> None:
     """Accept installed bytes as a working revision while the Library backup is available."""
     with study_transaction(root) as db:
+        require_setup_edit(root, db=db)
         _tables(db)
         _check_current(db, draft)
         _require_reason(root, draft, reason, visits)
@@ -1280,10 +1380,12 @@ def _install_stimuli(
 
 
 def restore_version(
-    root: Path, draft: ProtocolDraft, reason: str, visits: StudyVisitLookup
+    root: Path, draft: ProtocolDraft, reason: str, visits: StudyVisitLookup,
+    *, setup_authorization: SetupEditAuthorization | None = None,
 ) -> ProjectFile:
     with study_transaction(root) as db:
         _check_current(db, draft)
+        locked = require_setup_edit(root, setup_authorization, db=db) if draft.changes else None
         _require_reason(root, draft, reason, visits)
         saved = load_project_file(root / "project.json")
         if draft.working_protocol is not None and draft.working_protocol != _protocol(saved):
@@ -1305,10 +1407,65 @@ def restore_version(
             stage = Path(work)
             _materialize(root, stage / "restored", draft.assets)
             with _install_stimuli(root, stage / "restored", expected_original=draft.working_assets):
-                _record(db, draft, reason)
+                checkpoint = _record(db, draft, reason)
+                if locked is not None:
+                    advance_setup_lock(db, checkpoint.version_id)
                 _save_project_and_revision(
                     root, restored, db, expected_digest=draft.document_digest
                 )
+        return restored
+
+
+def discard_locked_setup(
+    root: Path, authorization: SetupEditAuthorization,
+) -> ProjectFile:
+    """Restore the locked working setup and retain any unpublished working bytes."""
+    from .run_stimulus_identity import record_pending_stimulus_changes
+
+    with study_transaction(root) as db:
+        locked = require_setup_edit(root, authorization, db=db)
+        if locked is None:
+            raise SetupLockError("This experiment has no setup lock.")
+        checkpoint = db.execute(
+            "SELECT * FROM versions WHERE version_id=?", (locked.version_id,)
+        ).fetchone()
+        if checkpoint is None:
+            raise SetupLockError("The locked setup version is unavailable.")
+        project_path = root / "project.json"
+        before = _document_digest(project_path)
+        saved = load_project_file(project_path)
+        approved = json.loads(checkpoint["protocol"])
+        restored = ProjectFile.model_validate({
+            **approved,
+            "meta": saved.meta,
+            "manual_removed_electrodes": saved.manual_removed_electrodes,
+        })
+        accepted = json.loads(checkpoint["assets"])
+        working = _read_assets(root)
+        active = _active(db)
+        with ExitStack() as restore_media:
+            if working != accepted:
+                temp = restore_media.enter_context(
+                    TemporaryDirectory(dir=database_path(root).parent)
+                )
+                staging = Path(temp) / "saved"
+                _materialize(root, staging, accepted, available_assets=working)
+                restore_media.enter_context(
+                    _install_stimuli(root, staging, keep_original=True, expected_original=working)
+                )
+            if active is None or active["version_id"] != locked.version_id:
+                restored_checkpoint = _record(
+                    db, ProtocolDraft(
+                        active["version_id"] if active is not None else None,
+                        approved,
+                        accepted,
+                        ("Restored locked setup after discarding edits",),
+                    ),
+                    checkpoint["reason"],
+                )
+                advance_setup_lock(db, restored_checkpoint.version_id)
+            record_pending_stimulus_changes(db, locked.version_id, {})
+            _save_project_and_revision(root, restored, db, expected_digest=before)
         return restored
 
 

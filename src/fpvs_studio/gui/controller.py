@@ -1572,7 +1572,7 @@ class StudioController(QObject):
                 bundle_path,
                 root_dir,
                 parent,
-                project_name=manifest.project.name,
+                reviewed_manifest=manifest,
             )
             return
 
@@ -1632,7 +1632,7 @@ class StudioController(QObject):
             resolved_bundle_path,
             root_dir,
             parent,
-            project_name=manifest.project.name,
+            reviewed_manifest=manifest,
             on_finished=on_finished,
             library_origin=library_origin,
         )
@@ -1684,10 +1684,11 @@ class StudioController(QObject):
         root_dir: Path,
         parent: QWidget | None,
         *,
-        project_name: str,
+        reviewed_manifest: ProjectBundleManifest,
         on_finished: Callable[[Path | None], None] | None = None,
         library_origin: LibraryProjectOrigin | None = None,
     ) -> None:
+        project_name = reviewed_manifest.project.name
         task_parent = parent or self.main_window or self.welcome_window
         if task_parent is None:
             raise RuntimeError("Project bundle import requires an active Studio window.")
@@ -1726,6 +1727,7 @@ class StudioController(QObject):
                     progress_callback=progress_bridge.stage_changed.emit,
                     cancel_event=cancel,
                     library_origin=library_origin,
+                    expected_manifest=reviewed_manifest,
                 ),
                 keep_success_on_cancel=True,
             )
@@ -1739,6 +1741,7 @@ class StudioController(QObject):
                 root_dir,
                 progress_callback=progress_bridge.stage_changed.emit,
                 library_origin=library_origin,
+                expected_manifest=reviewed_manifest,
             )
 
         task = BackgroundTask(parent_widget=task_parent, callback=_import_bundle)
@@ -1811,12 +1814,14 @@ class StudioController(QObject):
                 progress_dialog.finish()
                 if self.welcome_window is not None:
                     self.welcome_window.set_import_busy(False)
+            from fpvs_studio.core.setup_lock import read_setup_lock
+
             document = ProjectDocument.open_existing(result.project_root)
-            display_confirmed = self._confirm_imported_display_settings(
-                document,
-                parent=window or self.welcome_window,
-            )
-            if not display_confirmed:
+            if read_setup_lock(result.project_root) is None and not (
+                self._confirm_imported_display_settings(
+                    document, parent=window or self.welcome_window,
+                )
+            ):
                 self._finish_project_bundle_import_processing(restore_previous=True)
                 return
         except Exception as error:

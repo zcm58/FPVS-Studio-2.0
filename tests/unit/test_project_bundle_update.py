@@ -146,6 +146,18 @@ def _update(case, **kwargs):
     )
 
 
+def test_setup_locked_study_cannot_be_updated_in_place(update_case):
+    from fpvs_studio.core.setup_lock import lock_setup
+
+    case = update_case
+    original = (case.root / "project.json").read_bytes()
+    lock_setup(case.root, "072951")
+
+    with pytest.raises(ProjectBundleError, match="setup is locked"):
+        _update(case)
+    assert (case.root / "project.json").read_bytes() == original
+
+
 def test_collected_study_reviews_library_changes_before_install(update_case):
     from fpvs_studio.core.study_versions import current_version
 

@@ -442,12 +442,11 @@ class ExplicitDetectionDialog(QDialog):
         mark_compact_action(self.event_markers, inline=True)
         self.event_markers.clicked.connect(self._edit_event_markers)
         heading.addWidget(self.event_markers)
-        self.gamepad_setup = QPushButton("Gamepad setup…", self)
+        self.gamepad_setup = QPushButton("Yes / No buttons…", self)
         mark_secondary_action(self.gamepad_setup)
         mark_compact_action(self.gamepad_setup, inline=True)
         self.gamepad_setup.setAutoDefault(False)
         self.gamepad_setup.clicked.connect(self._setup_gamepad)
-        heading.addWidget(self.gamepad_setup)
         layout.addLayout(heading)
         self._separate(layout)
 
@@ -530,7 +529,7 @@ class ExplicitDetectionDialog(QDialog):
         editor = GamepadDialog(self)
         try:
             if editor.exec():
-                self.options["gamepad"].setChecked(True)
+                self.options["gamepad"].setChecked(not editor.cleared)
         finally:
             editor.deleteLater()
 
@@ -614,6 +613,7 @@ class ExplicitDetectionDialog(QDialog):
         methods.addWidget(self._option(initial, "keyboard", "Keyboard (Y / N)"))
         methods.addWidget(self._option(initial, "mouse", "Mouse (Yes / No)"))
         methods.addWidget(self._option(initial, "gamepad", "Gamepad"))
+        methods.addWidget(self.gamepad_setup)
         methods.addStretch()
         response.addLayout(methods)
         self.options["gamepad"].setToolTip(

@@ -355,6 +355,42 @@ def _write_result_tables(
         "responses.csv", _RESPONSES_HEADER + extra,
         lambda run: scored_rows(run, run.response_log, _response_fields),
     )
+    if any(run.gamepad_sampling for run in runs):
+        def sampling_rows(run: RunExecutionSummary) -> Iterable[tuple[object, ...]]:
+            coverage = run.gamepad_sampling
+            if coverage is not None:
+                yield (
+                    coverage.source, coverage.button, coverage.read_count,
+                    round(coverage.gap_start_s, 6), round(coverage.longest_gap_s * 1000, 3),
+                    coverage.disconnected,
+                )
+
+        write_table(
+            "gamepad_sampling.csv",
+            ["source", "button", "read_count", "gap_start_s", "longest_gap_ms", "disconnected"],
+            sampling_rows,
+        )
+    if any(record.gamepad for run in runs for record in run.response_log):
+        def observation_rows(run: RunExecutionSummary) -> Iterable[tuple[object, ...]]:
+            for record in run.response_log:
+                sample = record.gamepad
+                if sample is not None:
+                    yield (
+                        record.response_index, record.frame_index, sample.source, sample.button,
+                        round(sample.observed_s, 6),
+                        round(sample.poll_gap_s * 1000, 3)
+                        if sample.poll_gap_s is not None else None,
+                        record.matched_event_index, record.outcome,
+                        round(sample.observed_rt_s * 1000, 3)
+                        if sample.observed_rt_s is not None else None,
+                    )
+
+        write_table(
+            "gamepad_responses.csv",
+            ["response_index", "frame_index", "source", "button", "observed_s",
+             "poll_gap_ms", "matched_event_index", "outcome", "observed_rt_ms"],
+            observation_rows,
+        )
     write_table("frame_intervals.csv", _FRAME_INTERVALS_HEADER,
                 lambda run: map(_frame_interval_row, run.frame_intervals))
     write_table("trigger_log.csv", _TRIGGER_LOG_HEADER,

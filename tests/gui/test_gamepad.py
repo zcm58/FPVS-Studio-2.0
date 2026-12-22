@@ -60,6 +60,9 @@ def _palette(widget, background):
 @pytest.mark.parametrize("size", [(860, 560), (1000, 680)])
 def test_gamepad_settings_monitor_and_reset(qtbot, pad, monkeypatch, tmp_path, background, size):
     answers, navigation = pad.assign()
+    device, = gamepad.xinput_gamepads()
+    gamepad.set_response_button(task_key=None, device=device, button=4)
+    gamepad.set_response_button(task_key="f", device=device, button=5)
     settings = AppSettingsDialog(fpvs_root_dir=tmp_path)
     qtbot.addWidget(settings)
     _palette(settings, background)
@@ -71,13 +74,15 @@ def test_gamepad_settings_monitor_and_reset(qtbot, pad, monkeypatch, tmp_path, b
     select_settings_category(settings, "Gamepad & Input")
     assert panel.timer.isActive()
     assert settings.navigation.verticalScrollBar().maximum() == 0
+    assert settings.pages.currentWidget().horizontalScrollBar().maximum() == 0
     assert settings.pages.currentWidget().verticalScrollBar().maximum() == 0
     assert panel.selector.combo.count() == 1 and pad.joystick_reads == 0
-    assert [v.text() for v in panel.values] == ["X", "A", "B"]
+    assert [v.text() for v in panel.values] == ["X", "Y", "D-pad up"]
     assert "Connected" in panel.status.text()
     for mask, expected, index in (
-        (0x1000, "Detection Yes", 1), (0x2000, "Detection No", 2),
-        (0x4000, "Continue", 0), (0x8000, "Unassigned", None),
+        (0x8000, "Fixation response", 1), (0x0001, "Key F", 2),
+        (0x4000, "Continue", 0), (0x1000, "Specialized Paradigms", None),
+        (0x200, "Unassigned", None),
         (0x5000, "Multiple", None), (0, "Connected", None),
     ):
         pad.mask = mask
@@ -115,12 +120,15 @@ def test_gamepad_settings_monitor_and_reset(qtbot, pad, monkeypatch, tmp_path, b
     monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
     panel.clear[0].click()
     assert "Keyboard only" in panel.values[0].text()
-    assert "Set gamepad" in settings.continue_setup.text()
-    pad.path.write_text("invalid", encoding="utf-8")
+    assert not hasattr(settings, "continue_setup")
+    panel.clear[2].click()
+    assert gamepad.load_responses().fixation == 4 and len(panel.roles) == 2
+    pad.path.with_name("responses.json").write_text("invalid", encoding="utf-8")
     panel.selector.retry.click()
     assert "Unreadable" in panel.values[1].text()
     panel.clear[1].click()
-    assert gamepad.optional_mapping() is gamepad.load_continue() is None
+    assert gamepad.load_responses() is gamepad.load_continue() is None
+    assert gamepad.load_mapping() == answers
     select_settings_category(settings, "General")
     assert not panel.timer.isActive()
 
@@ -140,7 +148,7 @@ def test_gamepad_check_disconnect_and_fresh_verification(qtbot, pad, monkeypatch
     qtbot.addWidget(dialog)
     monkeypatch.setattr(dialog, "isActiveWindow", lambda: True)
     dialog.show()
-    assert "Set up" in dialog.prompt.text() and not dialog.proceed.isEnabled()
+    assert "Yes and No" in dialog.prompt.text() and not dialog.proceed.isEnabled()
     dialog.accept()
     assert not dialog.result()
     answers, _ = pad.assign()
@@ -191,8 +199,10 @@ def test_gamepad_mapping_to_checked_launch(qtbot, pad, monkeypatch, tmp_path):
         dialog = QApplication.activeModalWidget()
         try:
             dialog.timer.stop()
-            if dialog.navigation:
-                _press(dialog, pad, 0, 0x4000, 0, 0x4000)
+            if dialog.single:
+                assert "Yes" not in dialog.diagram.assignments
+                mask = 0x4000 if dialog.navigation else 0x0001 if dialog.task_key else 0x8000
+                _press(dialog, pad, 0, mask, 0, mask)
             else:
                 _press(dialog, pad, 0, 0x1000, 0, 0x2000, 0, 0x1000, 0, 0x2000)
             dialog.save.click()
@@ -203,7 +213,20 @@ def test_gamepad_mapping_to_checked_launch(qtbot, pad, monkeypatch, tmp_path):
     for row in (0, 1):
         QTimer.singleShot(0, assign)
         panel.change[row].click()
-    assert [v.text() for v in panel.values] == ["X", "A", "B"]
+    panel.key.setEditText("escape")
+    panel.add.click()
+    assert "reserved" in panel.feedback.text()
+    panel.key.clearEditText()
+    qtbot.keyClicks(panel.key.lineEdit(), "d")
+    assert panel.key.currentText() == "d"
+    panel.key.setEditText("F")
+    QTimer.singleShot(0, assign)
+    panel.add.click()
+    assert gamepad.optional_mapping() is None
+    detection = GamepadDialog(settings)
+    QTimer.singleShot(0, assign)
+    assert detection.exec()
+    assert [v.text() for v in panel.values] == ["X", "Y", "D-pad up"]
     settings.hide()
     monkeypatch.setattr(GamepadCheckDialog, "isActiveWindow", lambda _: True)
 
@@ -218,6 +241,7 @@ def test_gamepad_mapping_to_checked_launch(qtbot, pad, monkeypatch, tmp_path):
 
     QTimer.singleShot(0, check)
     visit = check_gamepads(settings, True)
+    assert visit.responses.fixation == 4 and visit.responses.tasks == {"f": 5}
     assert visit.answers == gamepad.load_mapping() and visit.navigation == gamepad.load_continue()
 
     def worker():
@@ -451,7 +475,8 @@ def test_gamepad_prevents_conflicting_assignment_immediately(qtbot, monkeypatch,
     editor.show()
     assert editor.diagram.face.model == "Generic gamepad"
     _press(editor, pad, 0, 0x1000 if navigation else 0x4000)
-    assert "assigned to" in editor.prompt.text() and not editor.presses
+    assert ("Explicit Detection" if navigation else "Continue") in editor.prompt.text()
+    assert not editor.presses
     assert not editor.save.isEnabled()
     _press(editor, pad, 0, 0x8000)
     assert editor.presses == [4]
@@ -673,3 +698,93 @@ def test_visit_progress_tracks_input_without_delaying_release(qtbot, pad, monkey
         assert dialog.stage.steps == 0
     finally:
         app.setProperty("studioReduceMotion", previous)
+
+
+def test_specialized_paradigm_can_clear_pair_without_touching_general_keys(
+    qtbot, pad, monkeypatch,
+):
+    from fpvs_studio.gui.special_condition_dialog import ExplicitDetectionDialog
+
+    answers, navigation = pad.assign()
+    device, = gamepad.xinput_gamepads()
+    gamepad.set_response_button(task_key=None, device=device, button=4)
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    editor = ExplicitDetectionDialog(parent)
+    qtbot.addWidget(editor)
+    editor.show()
+    editor.options["gamepad"].setChecked(True)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.StandardButton.Yes)
+
+    def clear():
+        dialog = QApplication.activeModalWidget()
+        try:
+            assert not dialog.single and gamepad.load_mapping() == answers
+            assert "Fixation" not in dialog.diagram.assignments
+            dialog.clear_answers.click()
+        finally:
+            if dialog.isVisible():
+                dialog.reject()
+
+    QTimer.singleShot(0, clear)
+    editor.gamepad_setup.click()
+    assert not editor.options["gamepad"].isChecked()
+    assert gamepad.optional_mapping() is None and gamepad.load_continue() == navigation
+    assert gamepad.load_responses().fixation == 4
+
+
+def test_long_task_keys_keep_actions_accessible_when_offline(qtbot, tmp_path, pad):
+    pad.assign()
+    device, = gamepad.xinput_gamepads()
+    longest = "w" * 24
+    for button, key in enumerate(("f", "j", "space", "left", "right", "return", longest), 5):
+        gamepad.set_response_button(task_key=key, device=device, button=button)
+    dialog = AppSettingsDialog(fpvs_root_dir=tmp_path, initial_category="Gamepad & Input")
+    qtbot.addWidget(dialog)
+    dialog.resize(860, 560)
+    dialog.show()
+    panel = dialog.gamepad_panel
+    page = dialog.pages.currentWidget()
+    for online in (True, False, True):
+        pad.connected = online
+        panel.selector.retry.click()
+        qtbot.waitUntil(lambda: page.verticalScrollBar().maximum() > 0)
+        QApplication.processEvents()
+        page.verticalScrollBar().setValue(page.verticalScrollBar().maximum())
+        assert page.horizontalScrollBar().maximum() == 0
+        label = panel.grid.itemAtPosition(len(panel.roles) - 1, 0).widget()
+        assert longest.upper() in label.toolTip() and longest.upper() in label.accessibleName()
+        assert label.text() != label.accessibleName()
+        for control in (panel.clear[-1], panel.add):
+            corner = control.mapTo(page.viewport(), control.rect().bottomRight())
+            assert page.viewport().rect().contains(corner)
+        _assert_visible_settings_text_fits(dialog)
+
+
+def test_gamepad_tab_order_follows_added_assignments(qtbot, tmp_path, pad):
+    from PySide6.QtCore import Qt
+
+    pad.assign()
+    device, = gamepad.xinput_gamepads()
+    gamepad.set_response_button(task_key=None, device=device, button=4)
+    dialog = AppSettingsDialog(fpvs_root_dir=tmp_path, initial_category="Gamepad & Input")
+    qtbot.addWidget(dialog)
+    dialog.resize(860, 560)
+    dialog.show()
+    panel = dialog.gamepad_panel
+    for key, button in [("f", 5), ("j", 6)]:
+        gamepad.set_response_button(task_key=key, device=device, button=button)
+        panel.selector.retry.click()
+        panel.key.setEditText("right")
+        panel.selector.source.setFocus()
+        QApplication.processEvents()
+        expected = [panel.selector.combo, panel.selector.retry, panel.test_controller,
+                    panel.diagnostics]
+        for change, clear in zip(panel.change, panel.clear, strict=True):
+            expected.extend((change, clear))
+        expected.extend((panel.key, panel.add, dialog._close_button))
+        for control in expected:
+            qtbot.keyClick(dialog.focusWidget(), Qt.Key.Key_Tab)
+            assert control.hasFocus() or dialog.focusWidget() is control.focusProxy()
+        select_settings_category(dialog, "General")
+        select_settings_category(dialog, "Gamepad & Input")

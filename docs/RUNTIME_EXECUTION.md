@@ -1284,6 +1284,62 @@ Scoring semantics for the fixation accuracy task:
   researcher can press Space to continue without tutorial completion or Escape to abort,
   and continuing records a session warning
 
+### Windows controller timing
+
+Continue, fixation, task keys and Explicit Detection operate independently.
+Studio snapshots local button assignments for a GUI visit. The optional
+`responses.json` sits beside `continue.json` and `gamepad.json` under the
+Windows user's local FPVS Studio settings. Project files, compiled plans,
+trial order and task answers on other computers do not inherit these bindings.
+A disconnected optional device stays disabled for the visit and the keyboard
+remains available. A required detection device still has its own checks.
+
+The [XInput state](https://learn.microsoft.com/en-us/windows/win32/api/xinput/ns-xinput-xinput_state)
+and [Windows joystick state](https://learn.microsoft.com/en-us/windows/win32/api/joystickapi/ns-joystickapi-joyinfoex)
+contain button states without a timestamp for physical switch closure. For
+fixation, a separate thread requests a 2 ms wait between reads. Driver calls,
+Windows scheduling and Python can lengthen the actual interval. A press
+entirely between polls can go undetected. The device, radio, USB and display
+also contribute uncertainty. Never subtract a fixed latency or half a poll.
+
+A `gamepad-fixation` record leaves the hardware `time_s` and `rt_s` empty.
+One such press selects the existing whole-run frame scoring path, including
+any keyboard responses. Keyboard timestamps remain in the raw response log.
+The additional `gamepad` observation and run `gamepad_onsets_s` use one
+monotonic software clock with zero at the first stimulus flip return. Scoring
+links each observation to its actual matched event. Controller observations
+do not affect the hit window or the reported frame-based summary.
+
+Detailed exports add `gamepad_sampling.csv` for runs that actually displayed
+frames with the fixation sampler enabled, including runs without a press.
+`read_count` counts successful reads during the stream. `gap_start_s` locates
+the longest period without a successful observation. `longest_gap_ms` covers
+the worst gap between reads or at the first or terminal flip boundary. On
+disconnect the final gap includes the remaining stream. A long gap can hide
+a complete press. Review `disconnected` and the timing evidence before
+interpreting misses. The summary retains only these counters and the longest
+gap, without storing a trace of every device sample.
+
+Detailed exports with controller fixation presses add `gamepad_responses.csv`
+at run and session level. Join by `response_index` within a run and by
+`run_id` plus `response_index` across the session. `source` identifies
+`xinput` or `joystick`. `button` uses the one-based Studio number.
+
+- `observed_s` measures time to the first sample showing a fresh press.
+- `poll_gap_ms` measures the gap from the previous sample, when available.
+  It does not bound the total input delay.
+- `observed_rt_ms` measures time from the matched cue's flip return to the
+  observation. A linked distractor can have a time and a false alarm.
+  Unmatched presses have no reaction time.
+- Other task keys keep their existing task clock and logical key. Detection
+  keeps its separate question log. Neither uses the fixation sampler.
+
+For studies that depend on absolute latency, compare repeated wired and
+wireless trials against an independent timing reference measuring actual
+screen onset and switch closure together. Record the display, controller,
+input mode, connection, polling gaps, bias and spread. A software check alone
+cannot establish physical reaction-time accuracy.
+
 ## Fixation task accuracy query and export
 
 The GUI-neutral runtime reporting query for `View > Fixation Task Accuracy...` reads only

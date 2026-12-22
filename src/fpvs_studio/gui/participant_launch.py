@@ -10,7 +10,7 @@ from fpvs_studio.core.models import DisplaySettings
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.gui.document import LaunchSummary, ProjectDocument
 from fpvs_studio.gui.monitor_selection_dialog import selected_display_options
-from fpvs_studio.runtime.gamepad import CONTINUE_WARNING, GamepadVisit
+from fpvs_studio.runtime.gamepad import CONTINUE_WARNING, RESPONSE_WARNING, GamepadVisit
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,8 @@ def checked_launch(
             result = launch()
         if visit.lost_navigation:
             result.summary.warnings.append(CONTINUE_WARNING)
+        if visit.lost_responses and RESPONSE_WARNING not in result.summary.warnings:
+            result.summary.warnings.append(RESPONSE_WARNING)
         return result
 
     return run

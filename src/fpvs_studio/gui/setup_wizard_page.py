@@ -1058,6 +1058,12 @@ class SetupWizardPage(QWidget):
         self._active_normalization_task = None
         self.refresh()
 
+    def set_setup_lock_editing(self, editing: bool) -> None:
+        self.review_save_button.setText("Save and Relock" if editing else "Save and Return Home")
+        self.review_return_home_button.setText(
+            "Discard Changes and Relock" if editing else "Return Home Without Saving"
+        )
+
     def _return_home(self) -> None:
         if self._next_navigation_busy():
             return
@@ -1066,6 +1072,10 @@ class SetupWizardPage(QWidget):
             self.refresh()
             return
         if not self.flush_pending_edits():
+            return
+        if self._document.setup_edit_authorization is not None:
+            if self._on_return_home is not None:
+                self._on_return_home()
             return
         if self._current_step_key() == "review":
             answer = QMessageBox.question(

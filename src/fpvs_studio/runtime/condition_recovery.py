@@ -368,6 +368,69 @@ def _bounded_read(
     return model.model_validate_json(payload)
 
 
+@dataclass(frozen=True)
+class StudyRunProgress:
+    continuation: VisitContinuation | None
+    started_run_ids: frozenset[str]
+    completed_run_ids: frozenset[str]
+    ended: bool
+    restart_offset: int | None
+
+
+def study_run_progress(root: Path, evidence: AcquisitionEvidence) -> StudyRunProgress | None:
+    """Read corroborating occurrence progress without altering execution evidence."""
+    execution_id = evidence.execution_id
+    if not re.fullmatch(r"[0-9a-f]{32}", execution_id):
+        return None
+    try:
+        path = resolve_project_relative_path(root, f"{_DIRECTORY}/{execution_id}.json")
+        checkpoint = _bounded_read(path, _Checkpoint, limit=1024 * 1024)
+    except (OSError, ValueError):
+        return None
+    if (
+        checkpoint.execution_id != execution_id
+        or checkpoint.project_id != evidence.project_id
+        or checkpoint.participant_number != evidence.participant_number
+        or checkpoint.participant_session_number != evidence.participant_session_number
+        or checkpoint.session_id != evidence.session_id
+        or [(run.run_id, run.condition_id, run.condition_name) for run in checkpoint.runs]
+        != [(run.run_id, run.condition_id, run.condition_name) for run in evidence.runs]
+    ):
+        return None
+
+    link = checkpoint.continuation
+    if link and (
+        execution_id != _child_id(link.parent_execution_id)
+        or not re.fullmatch(
+            f"continuation-{link.parent_execution_id}-[0-9a-f]{{32}}", checkpoint.session_id,
+        )
+    ):
+        return None
+    started = frozenset(checkpoint.started_run_ids)
+    if any(run.state != "not_started" and run.run_id not in started for run in evidence.runs):
+        return None
+
+    ended = checkpoint.state != "running" or evidence.state in {
+        "completed", "aborted", "interrupted",
+    }
+    if not ended:
+        try:
+            ended = _inactive(root, path)
+        except (OSError, ValueError):
+            pass  # Missing lifetime evidence cannot establish that an active attempt ended.
+    completed = set(checkpoint.completed_run_ids)
+    if checkpoint.stage == "post_condition" and checkpoint.current_run_id is not None:
+        completed.discard(checkpoint.current_run_id)
+    resumable = (
+        ended and checkpoint.state in {"running", "stopped", "interrupted"}
+        and evidence.state != "completed"
+    )
+    return StudyRunProgress(
+        link, started, frozenset(completed), ended,
+        _resume_index(checkpoint) if resumable else None,
+    )
+
+
 def _labels(runs: list[_Run], ids: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(
         f"Run {index}: {run.condition_name} ({run.run_id})"

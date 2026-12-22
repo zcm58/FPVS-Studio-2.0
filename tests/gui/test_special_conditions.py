@@ -700,7 +700,7 @@ def test_continue_setup_separate_verification(qtbot, monkeypatch, background):
 
 
 @pytest.mark.parametrize("background", ["#ffffff", "#222222"])
-def test_continue_setup_in_general_settings(qtbot, monkeypatch, tmp_path, background):
+def test_continue_setup_only_in_gamepad_settings(qtbot, monkeypatch, tmp_path, background):
     import sys
 
     from fpvs_studio.gui import settings_dialog
@@ -719,21 +719,19 @@ def test_continue_setup_in_general_settings(qtbot, monkeypatch, tmp_path, backgr
     dialog.setPalette(palette)
     apply_dialog_theme(dialog)
     dialog.show()
-    assert "Set gamepad" in dialog.continue_setup.text()
+    assert not hasattr(dialog, "continue_setup")
+    assert not dialog.gamepad_panel.isVisible()
+    from tests.gui.helpers import select_settings_category
 
-    def verify(binding):
-        assert binding.navigation
-        binding.timer.stop()
-        gamepad.save_continue(gamepad.ContinueMapping(slot=15, device="sample", button=32))
-        return 1
-
-    monkeypatch.setattr(settings_dialog.GamepadDialog, "exec", verify)
     monkeypatch.setattr("fpvs_studio.gui.gamepad_dialog.connected_gamepads", lambda: [])
-    dialog.continue_setup.click()
+    monkeypatch.setattr("fpvs_studio.gui.gamepad_dialog.xinput_gamepads", lambda: [])
+    gamepad.save_continue(gamepad.ContinueMapping(slot=15, device="sample", button=32))
+    select_settings_category(dialog, "Gamepad & Input")
     for size in [(860, 560), (1000, 680)]:
         dialog.resize(*size)
         QApplication.processEvents()
-        button = dialog.continue_setup
-        assert button.isVisible() and "Device 16, button 32" in button.text()
-        assert button.width() >= button.sizeHint().width()
+        panel = dialog.gamepad_panel
+        assert panel.isVisible() and panel.roles == ["Continue", "Fixation response"]
+        assert "32" in panel.values[0].text() and not panel.change[0].isEnabled()
+        assert not panel.test_controller.isEnabled()
         assert_visible_children_within_parent(dialog)

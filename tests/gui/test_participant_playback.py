@@ -347,3 +347,33 @@ def test_gamepad_loss_hands_live_page_to_keyboard(qtbot, tmp_path, monkeypatch):
         QTest.keyClick(prompt, Qt.Key.Key_Space)
         qtbot.waitUntil(future.done)
         assert future.result() is False
+
+
+def test_gamepad_task_key_handoff_rearms_for_next_screen(qtbot, tmp_path, monkeypatch):
+    from fpvs_studio.runtime import gamepad
+
+    device = gamepad.Gamepad(0, "Test pad", "test", 10)
+    visit = gamepad.GamepadVisit(
+        responses=gamepad.ResponseBindings(slot=0, device="test", fixation=2, tasks={"f": 1}),
+        response_device=device,
+    )
+    original = QtPresenter.open
+    masks = iter([1, 0, 2, 0, 1, 1, 0, 1])
+
+    def checked_open(self, *args, **kwargs):
+        with visit.activate():
+            return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(QtPresenter, "open", checked_open)
+    monkeypatch.setattr(gamepad.Gamepad, "read", lambda _: next(masks))
+
+    def run(presenter):
+        return [presenter.show_task(ResolvedTaskStep(
+            task_id="task", step_id=f"answer-{i}", kind="raw_key",
+            response_kind="raw_key", allowed_keys=("f",), body="Press F.",
+        ), tmp_path).key for i in range(2)]
+
+    with _running(qtbot, run) as (future, _, _presenter):
+        qtbot.waitUntil(future.done, timeout=7500)
+        assert future.result() == ["f", "f"]
+        assert not list(masks)

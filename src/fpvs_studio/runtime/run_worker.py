@@ -42,6 +42,7 @@ from fpvs_studio.runtime.data_sharing import SharingCapture
 from fpvs_studio.runtime.explicit_detection import DetectionRecorder
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
 from fpvs_studio.runtime.fixation import build_fixation_task_summary, score_fixation_responses
+from fpvs_studio.runtime.gamepad_input import fixation_button_name
 from fpvs_studio.runtime.image_order_exports import record_session_orders, record_standalone_order
 from fpvs_studio.runtime.masking_report import write_masking_plan_checkpoint
 from fpvs_studio.runtime.participant_results import capture_participant_results
@@ -388,6 +389,7 @@ class RuntimeWorker:
             session_id=session_plan.session_id,
             participant_metadata=participant_metadata,
             execution_id=recovery.execution_id,
+            session_plan=session_plan,
         )
         try:
             session_codes: dict[int, str] = {}
@@ -1141,6 +1143,7 @@ class RuntimeWorker:
                 response_key=run_spec.fixation.response_key,
                 response_window_frames=run_spec.fixation.response_window_frames,
                 fixation_target_onsets=run_summary.fixation_target_onsets,
+                gamepad_onsets_s=run_summary.gamepad_onsets_s,
                 refresh_hz=run_spec.display.refresh_hz,
                 completed_frames=run_summary.completed_frames,
                 scoring_enabled=(
@@ -1274,7 +1277,10 @@ class RuntimeWorker:
     ) -> _TutorialOutcome:
         fixation = run_spec.fixation
         settings = fixation.tutorial
+
         response_key_label = _format_key_label(fixation.response_key)
+        if button := fixation_button_name():
+            response_key_label += f" or {button} on the controller"
         task = fixation.peripheral
         instructions = _peripheral_instructions(task, response_key_label) if task else ""
         practice = _practice_cues(task) if task else ()

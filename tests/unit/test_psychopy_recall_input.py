@@ -638,3 +638,26 @@ def test_navigation_releases_and_disconnects(monkeypatch, tmp_path):
     assert not show_text_screen(**options, **dict(gate, heading="Researcher check"))
     gamepad.save_continue(None)
     assert gamepad.load_continue() is None
+
+
+def test_controller_raw_key_requires_its_own_press_and_escape_wins(monkeypatch, tmp_path):
+    from fpvs_studio.runtime import gamepad
+
+    device = gamepad.Gamepad(0, "Logitech", "test", 10)
+    bindings = gamepad.ResponseBindings(slot=0, device="test", tasks={"f": 1, "g": 2})
+    visit = gamepad.GamepadVisit(responses=bindings, response_device=device)
+    step = ResolvedTaskStep("task", "pick", "raw_key", response_kind="raw_key",
+                            allowed_keys=("f",), body="Press F.")
+    for abort in [False, True]:
+        screen = _Screen()
+        values = iter([1, 0, 2, 0, 1])
+        monkeypatch.setattr(gamepad.Gamepad, "read", lambda _, seq=values: next(seq))
+        screen.actions = [None] * 4 + [("key", "escape") if abort else None]
+        with visit.activate():
+            result = render_task_step(
+                visual=screen.visual, core=screen.core, event=screen.event,
+                window=screen, keyboard=screen.keyboard, project_root=tmp_path,
+                step=step, is_aborted=lambda: False, set_aborted=lambda: None,
+            )
+        assert result.aborted is abort and result.key == ("escape" if abort else "f")
+        assert screen.flips == 5

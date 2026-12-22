@@ -324,6 +324,20 @@ loss, transition screens give keyboard guidance and the visit disables
 further Continue polling. Detection answer input retains its own preflight
 and disconnect failure behavior.
 
+The optional workstation response map is separate from Continue and detection.
+A task button passes its assigned logical key to Qt or PsychoPy only when
+the current raw-key, choice or rating step accepts that key. Both engines
+preserve auxiliary key semantics. No operating-system key events are generated.
+
+During scored fixation and its tutorial a visit-scoped sampler reads the
+controller off the presentation thread. A read must begin after the first
+stimulus flip and finish before the terminal boundary to qualify. The engine
+stores a monotonic clock reading immediately after each flip returns in a
+preallocated buffer. It resolves the displayed frame for each observation
+after the timed loop. No input callback runs on flip. The existing keyboard
+clock, terminal flip, trigger path and compiled response windows stay intact.
+See [Windows controller timing](RUNTIME_EXECUTION.md#windows-controller-timing).
+
 ## Windows Studio participant pages
 
 Experimental Windows GUI launches use `ParticipantEngine` with a per-visit

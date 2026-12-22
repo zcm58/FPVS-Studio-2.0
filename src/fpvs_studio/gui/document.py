@@ -55,6 +55,10 @@ from fpvs_studio.core.randomization import (
 )
 from fpvs_studio.core.serialization import load_project_file, save_project_file
 from fpvs_studio.core.session_plan import SessionPlan
+from fpvs_studio.core.setup_lock import (
+    SetupEditAuthorization,
+    read_setup_lock,
+)
 from fpvs_studio.core.study_lifecycle import database_path, read_study
 from fpvs_studio.core.study_versions import (
     ProtocolDraft,
@@ -174,6 +178,7 @@ class ProjectDocument(
         self._project_root = Path(project_root)
         self._automatic_session_seed: int | None = None
         self.setup_save_handler: Callable[[ProjectFile, bool], None] | None = None
+        self.setup_edit_authorization: SetupEditAuthorization | None = None
         self._display_resolution_save_requested.connect(
             self._save_display_resolution_for_launch, Qt.ConnectionType.BlockingQueuedConnection,
         )
@@ -942,6 +947,19 @@ class ProjectDocument(
     def _save_protocol(self, project: ProjectFile, *, completed_setup: bool = False) -> None:
         from fpvs_studio.runtime.participant_results import research_visits_by_version
 
+        # Legacy launch seeds live in memory. Persist participant prefills without
+        # changing the authored seed in the accepted setup.
+        if (
+            self._saved_project is not None
+            and self._automatic_session_seed == project.settings.session.session_seed
+            and self.setup_locked
+        ):
+            session = _validated_copy(
+                project.settings.session,
+                session_seed=self._saved_project.settings.session.session_seed,
+            )
+            settings = _validated_copy(project.settings, session=session)
+            project = _validated_copy(project, settings=settings)
         if not self.project_file_path.exists():
             if (self._saved_project is not None or database_path(self.project_root).exists()
                     or research_visits_by_version(self.project_root)):
@@ -957,6 +975,7 @@ class ProjectDocument(
             commit_setup_change(
                 self.project_root, project, draft, "", research_visits_by_version,
                 save_version=False, completed_setup=completed_setup,
+                setup_authorization=self.setup_edit_authorization,
             )
         self._saved_project = project.model_copy(deep=True)
 
@@ -1065,9 +1084,19 @@ class ProjectDocument(
         project = _validated_copy(self._project, **updates)
         self._replace_project(project)
 
+    @property
+    def setup_locked(self) -> bool:
+        return read_setup_lock(self.project_root) is not None
+
     def _replace_project(self, project: ProjectFile) -> None:
         if project.settings.triggers.marker_mode == "every_image":
             project = self._with_new_image_marker_codes(project)
+        if any(
+            getattr(project, field) != getattr(self._project, field)
+            for field in ProjectFile.model_fields
+            if field not in {"meta", "manual_removed_electrodes"}
+        ):
+            self.require_setup_edit()
         if project.experiment_category != self._project.experiment_category:
             raise DocumentError("Experiment type is locked. Create a new experiment to change it.")
         try:

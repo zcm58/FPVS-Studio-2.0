@@ -4823,3 +4823,55 @@ def test_peripheral_colors_share_the_existing_flip_and_marker(
     assert result.fixation_target_onsets[0].time_s == pytest.approx(0.2)
     assert backend.records[0]["time_s"] == pytest.approx(0.2)
     assert result.completed_frames == 2
+
+
+@pytest.mark.parametrize("disconnect", [False, True])
+def test_oddball_gamepad_evidence_preserves_trigger_and_terminal_flips(
+    monkeypatch, sample_project, sample_project_root, disconnect,
+):
+    from fpvs_studio.runtime import gamepad, gamepad_input
+
+    spec = _two_event_run_spec(sample_project, sample_project_root, duplicate_image=True)
+    spec.fixation = spec.fixation.model_copy(update={"accuracy_task_enabled": True})
+    spec.fixation_events = [FixationEvent(event_index=0, start_frame=1, duration_frames=1)]
+    spec.trigger_events = [TriggerEvent(frame_index=1, code=55, label="oddball_onset")]
+    captures = {}
+    engine = PsychoPyEngine()
+    _patch_fake_psychopy(
+        monkeypatch, engine, _build_fake_psychopy(captures, flip_times=[.1, .2, .3]),
+    )
+    device = gamepad.Gamepad(0, "Synthetic", "test", 10)
+    sampler = gamepad_input.FixationSampler(
+        gamepad_input.ResponsePress(gamepad.GamepadVisit(), device, {4: "fixation"}), 2,
+    )
+    ticks = iter([5.0, 5.1, 5.2])
+    monkeypatch.setattr(gamepad_input, "perf_counter", lambda: next(ticks))
+    monkeypatch.setattr(gamepad_input.FixationSampler, "start", lambda frames: sampler)
+    monkeypatch.setattr(sampler._thread, "join", lambda timeout: None)
+    sampler._presses = [(5.12, .005), (5.21, .002)]
+    sampler.reader.visit.lost_responses = disconnect
+    backend = _RecordingTriggerBackend()
+    try:
+        result = engine.run_condition(
+            spec, sample_project_root, trigger_backend=backend,
+            runtime_options={"experiment_test_mode": True, "timing_warmup_frames": 0},
+        )
+    finally:
+        engine.close_session()
+    assert captures["window"].callback_names == ["_emit_trigger"]
+    assert backend.records[0]["time_s"] == pytest.approx(.2)
+    assert result.completed_frames == 2 and result.gamepad_onsets_s[0] == pytest.approx(.1)
+    press, = result.response_log
+    assert press.frame_index == 1 and press.time_s is None
+    assert press.gamepad.button == 4 and press.gamepad.observed_s == pytest.approx(.12)
+    assert (gamepad.RESPONSE_WARNING in result.warnings) is disconnect
+    from fpvs_studio.runtime.run_worker import RuntimeWorker
+
+    finalized = RuntimeWorker(engine)._finalize_run_summary(
+        result, spec, runtime_options={"experiment_test_mode": True},
+        relative_output_dir=None, session_id="visit", participant_number="0",
+        participant_metadata=None, trigger_backend=backend, trigger_start_index=0, warnings=[],
+    )
+    assert finalized.runtime_metadata.fixation_rt_scoring_source == "frame_fallback"
+    assert finalized.response_log[0].gamepad.observed_rt_s == pytest.approx(.02)
+    assert finalized.fixation_responses[0].rt_s is None

@@ -136,6 +136,13 @@ class ResolvedTaskStep:
     authored_item_ids: tuple[str, ...] = ()
 
     @property
+    def controller_response_keys(self) -> tuple[str, ...]:
+        """Only keys accepted as answers on this screen. Never type or submit."""
+        if self.response_kind in {"raw_key", "single_choice", "multiple_choice", "rating"}:
+            return self.allowed_keys
+        return ()
+
+    @property
     def allows_controller_continue(self) -> bool:
         return (
             self.kind in ("instruction", "study") and self.response_kind in ("continue", "none")

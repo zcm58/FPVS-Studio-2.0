@@ -500,3 +500,29 @@ def test_repeated_memory_round_ignores_previous_targets_and_resets(
             [key] for key in reversed(words[:4])
         ]
         assert all(r.valid and r.correct for r in outcome.responses[::2])
+
+
+def test_controller_key_only_on_armed_matching_task(qtbot, tmp_path):
+    step = ResolvedTaskStep(
+        "task", "ready", "raw_key", response_kind="raw_key", allowed_keys=("left", "f"),
+        body="Choose a side.",
+    )
+    with _shown(qtbot, tmp_path, step, arm=False) as (view, _, answers):
+        view.controller_response("f")
+        view.start_input()
+        view.controller_continue()
+        view.controller_response("right")
+        assert not answers
+        view.controller_response("left")
+        assert [answer.key for answer in answers] == ["left"]
+
+    step = _question("single_choice", items=_choices(), allowed_keys=("f",))
+    with _shown(qtbot, tmp_path, step) as (view, cells, answers):
+        view.controller_response("f")
+        assert not answers
+        _click(view, cells["option-2"])
+        result, = answers
+        assert result.key == "f" and result.selected_item_ids == ("2",)
+    with _shown(qtbot, tmp_path, _question("short_text")) as (view, _, answers):
+        view.controller_response("f")
+        assert not answers and not view.controller_response_keys

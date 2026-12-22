@@ -44,6 +44,7 @@ from fpvs_studio.core.paths import (
 )
 from fpvs_studio.core.project_service import create_project
 from fpvs_studio.core.serialization import load_project_file, write_json_file
+from fpvs_studio.core.setup_lock import install_transferred_setup_lock, issue_setup_recovery
 from fpvs_studio.gui import controller as controller_module
 from fpvs_studio.gui.application import create_application
 from fpvs_studio.gui.components import welcome_window_stylesheet
@@ -75,6 +76,13 @@ class _DeferredBackgroundTask(QObject):
     def run_successfully(self) -> None:
         self.succeeded.emit(self._callback())
         self.finished.emit()
+
+
+def _settings_controller(qapp: QApplication) -> StudioController:
+    # Match the shared controller fixture when the test must choose its own root.
+    controller = StudioController(qapp)
+    controller.startup_update_checks_enabled = False
+    return controller
 
 
 def test_existing_welcome_window_follows_application_palette(qtbot, qapp) -> None:
@@ -381,17 +389,24 @@ def test_controller_rejects_relative_legacy_root_setting(
     assert controller._settings.value("paths/fpvs_root_dir", "", type=str) == ""
 
 
+@pytest.mark.parametrize("locked", [False, True], ids=["editable", "locked"])
 def test_welcome_bundle_drop_starts_project_bundle_import(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
     monkeypatch,
+    locked: bool,
 ) -> None:
     root_dir = controller.load_fpvs_root_dir()
     assert root_dir is not None
     bundle_path = tmp_path / "incoming.fpvsbundle"
     bundle_path.write_bytes(b"placeholder")
     captured: dict[str, Path] = {}
+    display_checks: list[Path] = []
+
+    def confirm_display(document, parent) -> bool:
+        display_checks.append(document.project_root)
+        return True
 
     def _fake_import_project_bundle(
         selected_bundle_path: Path,
@@ -399,11 +414,17 @@ def test_welcome_bundle_drop_starts_project_bundle_import(
         *,
         progress_callback=None,
         library_origin=None,
+        expected_manifest=None,
     ):
         assert library_origin is None
+        assert expected_manifest is not None
         captured["bundle_path"] = selected_bundle_path
         captured["root_dir"] = selected_root_dir
-        return create_project(selected_root_dir, "Dropped Bundle Project")
+        scaffold = create_project(selected_root_dir, "Dropped Bundle Project")
+        if locked:
+            _code, verifier = issue_setup_recovery()
+            install_transferred_setup_lock(scaffold.project_root, verifier)
+        return scaffold
 
     monkeypatch.setattr(
         "fpvs_studio.gui.controller.import_project_bundle",
@@ -417,7 +438,7 @@ def test_welcome_bundle_drop_starts_project_bundle_import(
     monkeypatch.setattr(
         controller,
         "_confirm_imported_display_settings",
-        lambda document, parent: True,
+        confirm_display,
     )
     monkeypatch.setattr(
         controller,
@@ -447,6 +468,7 @@ def test_welcome_bundle_drop_starts_project_bundle_import(
     assert controller.main_window is not None
     qtbot.addWidget(controller.main_window)
     assert controller.main_window.document.project.meta.name == "Dropped Bundle Project"
+    assert bool(display_checks) is not locked
     assert controller.welcome_window.import_project_button.isEnabled() is True
     assert controller.welcome_window.root_folder_setup_button.isEnabled() is True
 
@@ -510,7 +532,7 @@ def test_manage_projects_uses_projects_discovered_under_configured_root(
     qapp,
     tmp_path: Path,
 ) -> None:
-    controller = StudioController(qapp)
+    controller = _settings_controller(qapp)
     root_dir = tmp_path / "fpvs-root"
     root_dir.mkdir(parents=True, exist_ok=True)
     controller.save_fpvs_root_dir(root_dir)
@@ -538,7 +560,7 @@ def test_manage_projects_excludes_recent_projects_outside_configured_root(
     qapp,
     tmp_path: Path,
 ) -> None:
-    controller = StudioController(qapp)
+    controller = _settings_controller(qapp)
     root_dir = tmp_path / "fpvs-root"
     root_dir.mkdir(parents=True, exist_ok=True)
     controller.save_fpvs_root_dir(root_dir)
@@ -559,7 +581,7 @@ def test_manage_projects_rejects_discovered_paths_resolving_outside_root(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    controller = StudioController(qapp)
+    controller = _settings_controller(qapp)
     root_dir = tmp_path / "fpvs-root"
     root_dir.mkdir(parents=True, exist_ok=True)
     controller.save_fpvs_root_dir(root_dir)
@@ -1115,7 +1137,7 @@ def test_show_welcome_requires_fpvs_root_and_cancel_path_exits_app(
     qapp,
     monkeypatch,
 ) -> None:
-    controller = StudioController(qapp)
+    controller = _settings_controller(qapp)
 
     setup_dialogs: list[RootFolderSetupDialog] = []
     quit_calls = 0
@@ -1147,7 +1169,7 @@ def test_show_welcome_prompts_for_missing_root_then_persists_selection(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    controller = StudioController(qapp)
+    controller = _settings_controller(qapp)
     selected_root = tmp_path / "selected-fpvs-root"
     selected_root.mkdir(parents=True, exist_ok=True)
 
@@ -1186,7 +1208,7 @@ def test_show_welcome_canceling_root_picker_returns_to_setup_dialog(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    controller = StudioController(qapp)
+    controller = _settings_controller(qapp)
     selected_root = tmp_path / "selected-after-cancel"
     selected_root.mkdir(parents=True, exist_ok=True)
     setup_dialog_count = 0
@@ -1217,7 +1239,7 @@ def test_invalid_saved_root_is_reprompted_on_startup(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
-    controller = StudioController(qapp)
+    controller = _settings_controller(qapp)
     deleted_root = tmp_path / "missing-root"
     deleted_root.mkdir(parents=True, exist_ok=True)
     controller.save_fpvs_root_dir(deleted_root)
@@ -1273,7 +1295,7 @@ def test_settings_dialog_uses_root_setup_without_direct_root_picker(
     assert root_value_label is None
     assert change_button is None
     assert setup_button is not None
-    assert setup_button.text() == "Root Folder Setup..."
+    assert setup_button.text() == "Change folder…"
 
 
 def test_settings_dialog_displays_app_version(qtbot, tmp_path: Path) -> None:

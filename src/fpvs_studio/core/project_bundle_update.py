@@ -40,6 +40,7 @@ from fpvs_studio.core.project_bundle import (
 )
 from fpvs_studio.core.project_service import ProjectScaffold
 from fpvs_studio.core.serialization import atomic_text_write, load_project_file, save_project_file
+from fpvs_studio.core.setup_lock import read_setup_lock
 from fpvs_studio.core.study_versions import (
     ProtocolDraft,
     StudyVisitLookup,
@@ -212,6 +213,10 @@ def capture_project_update_snapshot(
     try:
         root = _root(project_root)
         _cancelled(cancel_event)
+        if read_setup_lock(root) is not None:
+            raise ProjectBundleError(
+                "This experiment’s setup is locked. Download the Library version separately."
+            )
         project = load_project_file(
             root / "project.json", maximum_bytes=MAX_BUNDLE_PROJECT_JSON_BYTES
         )

@@ -16,11 +16,13 @@ from fpvs_studio.runtime.image_order_exports import (
 
 
 def launch_notice(warnings: list[str]) -> str:
-    from fpvs_studio.runtime.gamepad import CONTINUE_WARNING
+    from fpvs_studio.runtime.gamepad import CONTINUE_WARNING, RESPONSE_WARNING
 
     notice = image_order_notice(warnings)
     if CONTINUE_WARNING in warnings:
         notice += f"\n\n{CONTINUE_WARNING}"
+    if RESPONSE_WARNING in warnings:
+        notice += f"\n\n{RESPONSE_WARNING}"
     return notice
 
 

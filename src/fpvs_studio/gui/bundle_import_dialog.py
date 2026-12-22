@@ -80,7 +80,9 @@ class BundleImportReviewDialog(QDialog):
         self.manifest_badge = StatusBadgeLabel(parent=self)
         self.manifest_badge.setObjectName("bundle_import_review_status")
         self.manifest_badge.setMinimumWidth(110)
-        self.manifest_badge.set_state("ready", "File list read")
+        self.manifest_badge.set_state(
+            "ready", "Setup locked" if manifest.is_setup_locked else "File list read",
+        )
 
         file_layout.addLayout(file_text_layout, 1)
         file_layout.addWidget(self.manifest_badge, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -99,8 +101,13 @@ class BundleImportReviewDialog(QDialog):
         collision_note.setWordWrap(True)
 
         safety_note = QLabel(
-            "You’ll import the original stimuli, project settings and source information. "
-            "Participant runs, logs and temporary files stay out of the new project.",
+            "The setup stays locked on this computer. "
+            "This copy starts with an empty participant roster."
+            if manifest.is_setup_locked
+            else (
+                "You’ll import the original stimuli, project settings and source information. "
+                "Participant runs, logs and temporary files stay out of the new project."
+            ),
             self,
         )
         safety_note.setObjectName("bundle_import_review_safety_note")

@@ -30,6 +30,7 @@ from fpvs_studio.runtime.gamepad import (
     GamepadMapping,
     GamepadVisit,
     button_name,
+    load_responses,
     matching_device,
     navigation_binding,
     open_gamepad,
@@ -201,12 +202,12 @@ class GamepadCheckDialog(QDialog):
 
 def _use_keyboard(parent: QWidget, reason: str) -> bool:
     warning = QMessageBox(parent)
-    warning.setWindowTitle("Continue controller unavailable")
+    warning.setWindowTitle("Controller unavailable")
     warning.setIcon(QMessageBox.Icon.Warning)
     warning.setText(reason)
     warning.setInformativeText(
-        "Use the keyboard for Continue throughout this visit, or cancel to fix the mapping "
-        "in Settings > Gamepad & Input. Detection answers keep their own controls."
+        "Use the keyboard for the unavailable buttons this visit, or cancel and check "
+        "Settings > Gamepad & Input."
     )
     keyboard = warning.addButton("Use keyboard", QMessageBox.ButtonRole.AcceptRole)
     warning.addButton(QMessageBox.StandardButton.Cancel)
@@ -227,13 +228,27 @@ def check_gamepads(parent: QWidget, required: bool) -> GamepadVisit | None:
             visit.answers = dialog.binding
         finally:
             dialog.deleteLater()
+    problems = []
     try:
         mapping = navigation_binding()
         if mapping:
             matching_device(mapping).read()
             visit.navigation = mapping
-    except (ControllerError, OSError) as error:
-        reason = str(error) if isinstance(error, ControllerError) else "Cannot read Continue."
-        if not _use_keyboard(parent, reason):
-            return None
+    except (ControllerError, OSError) as exc:
+        problems.append(f"Continue — {exc}")
+    try:
+        responses = load_responses()
+        if responses:
+            if visit.navigation:
+                responses.check_other(visit.navigation)
+            if visit.answers:
+                responses.check_other(visit.answers)
+            device = matching_device(responses)
+            device.read()
+            visit.responses = responses
+            visit.response_device = device
+    except (ControllerError, OSError) as exc:
+        problems.append(f"Response buttons — {exc}")
+    if problems and not _use_keyboard(parent, "\n".join(problems)):
+        return None
     return visit

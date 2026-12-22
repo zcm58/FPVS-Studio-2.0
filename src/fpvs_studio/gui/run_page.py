@@ -972,6 +972,7 @@ class RunPage(QWidget):
             QMessageBox.warning(self, "Recording not verified", blocker)
             return
         try:
+            self._document.check_setup_lock_for_launch()
             self._document.check_collection_open()
         except Exception as error:
             _show_runtime_error_dialog(self, "Launch Blocked", error)

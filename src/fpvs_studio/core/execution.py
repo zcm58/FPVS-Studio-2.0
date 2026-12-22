@@ -324,6 +324,27 @@ class AttentionalBlinkOnsetRecord(FPVSBaseModel):
     time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class GamepadSamplingSummary(FPVSBaseModel):
+    """Longest interval without a successful controller read during scored playback."""
+
+    source: Literal["xinput", "joystick"]
+    button: int = Field(ge=1, le=32)
+    read_count: int = Field(ge=0)
+    gap_start_s: float = Field(ge=0, allow_inf_nan=False)
+    longest_gap_s: float = Field(ge=0, allow_inf_nan=False)
+    disconnected: bool
+
+
+class GamepadObservation(FPVSBaseModel):
+    """Software observations on a monotonic clock, relative to the first flip return."""
+
+    source: Literal["xinput", "joystick"]
+    button: int = Field(ge=1, le=32)
+    observed_s: float = Field(ge=0, allow_inf_nan=False)
+    poll_gap_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    observed_rt_s: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+
+
 class _CuedRecord(FPVSBaseModel):
     """Keep the original wire shape for responses without a peripheral cue."""
 
@@ -334,6 +355,8 @@ class _CuedRecord(FPVSBaseModel):
         data: dict[str, Any] = handler(self)
         if self.cue is None:
             data.pop("cue", None)
+        if data.get("gamepad") is None:
+            data.pop("gamepad", None)
         return data
 
 
@@ -349,6 +372,7 @@ class ResponseRecord(_CuedRecord):
     rt_s: float | None = Field(default=None, ge=0)
     correct: bool | None = None
     outcome: ResponseOutcome | None = None
+    gamepad: GamepadObservation | None = None
 
     @field_validator("key")
     @classmethod
@@ -670,6 +694,8 @@ class RunExecutionSummary(FPVSBaseModel):
     playback_cadence: PlaybackCadence | None = None
     frame_intervals: list[FrameIntervalRecord] = Field(default_factory=list)
     fixation_target_onsets: list[FixationTargetOnsetRecord] = Field(default_factory=list)
+    gamepad_onsets_s: dict[int, float] = Field(default_factory=dict)
+    gamepad_sampling: GamepadSamplingSummary | None = None
     detection: DetectionSummary | None = None
     attentional_blink_onsets: list[AttentionalBlinkOnsetRecord] | None = None
     fixation_responses: list[FixationResponseRecord] = Field(default_factory=list)
@@ -688,6 +714,10 @@ class RunExecutionSummary(FPVSBaseModel):
             payload.pop("randomization", None)
         if self.detection is None:
             payload.pop("detection", None)
+        if self.gamepad_sampling is None:
+            payload.pop("gamepad_sampling", None)
+        if not self.gamepad_onsets_s:
+            payload.pop("gamepad_onsets_s", None)
         if self.playback_cadence is None:
             payload.pop("playback_cadence", None)
         return payload

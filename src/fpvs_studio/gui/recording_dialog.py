@@ -1142,6 +1142,8 @@ def configure_brainproducts_for_launch(parent: QWidget, document: ProjectDocumen
 
     if not document.needs_project_brainproducts_setup():
         return True
+    if document.setup_locked:
+        raise ValueError("Ask the study lead to configure and relock the recording setup.")
     dialog = RecordingSetupDialog(
         document.recording_configuration, parent,
         biosemi_serial_port=document.project.settings.triggers.serial_port,

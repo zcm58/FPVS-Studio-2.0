@@ -142,11 +142,14 @@ this Windows user on this computer and stay out of the project and bundle.
    changed, close, refresh and check the assignments. Wireless receivers
    may stay visible after the pad is switched off. Disconnect the receiver
    for this optional test if needed.
-4. Choose **Assign…** or **Change…** beside Continue or the Yes/No pair.
-   Release all buttons, press the requested buttons, then repeat to verify.
-   Keep Continue separate from both answers on the same controller.
-   **Clear** removes only the specified assignment on this computer.
-   The **General** shortcut still opens the Continue editor.
+4. Choose **Assign…** beside **Continue** for navigation or **Fixation response**
+   for practice and scored fixation changes, including FPVS Oddball. For a task
+   that accepts a key like F or Left, choose or enter that key under **Task key**
+   and select **Assign button…**. Release the controls, press the button, then
+   release and press it again to verify. Save each assignment separately.
+   **Change…** replaces a binding. **Clear** removes that assignment on this PC.
+   Use distinct buttons for each action, including any Explicit Detection
+   answers configured in **Specialized Paradigms**.
 5. Recheck after changing USB ports, wireless receivers or connected
    controllers. Device numbers can move. Identical pads may look the same
    to Windows. Test each physical pad you intend to use.
@@ -177,15 +180,27 @@ pressing a system key or touching a pad may send no button.
 **Test reconnect** is optional and only available in Settings. It never
 replaces the quick Yes/No check before a gamepad-enabled detection visit.
 
-Release the controller between screens. If the optional Continue pad is
-unavailable, choose **Use keyboard** for this visit or cancel to repair the
-mapping. After a disconnect during navigation, use the displayed keyboard
-shortcut for the rest of the visit. Reconnect and test before the next one.
-Gamepad-enabled detection still requires its own verified input.
+Release the controller between screens. When a saved controller is unavailable,
+choose **Use keyboard** for this visit or cancel to check the mapping. After a
+disconnect use the keyboard for the affected controls. Reconnect and test
+before the next visit. Gamepad-enabled detection requires its own verified input.
 
 Continue advances untimed participant instructions, practice prompts,
 condition starts, feedback and breaks. It cannot bypass a timed page, answer
 a question, report a fixation change or authorize a researcher override.
+
+**Fixation response** follows the study's existing cross, bar or border rules.
+A press on a single bar still counts as a false alarm when the task requires
+both. Windows controller reaction times include delivery and polling delays.
+For button times in `gamepad_responses.csv` and the longest interval between
+observations in `gamepad_sampling.csv`, turn on
+**Settings > General > Save detailed timing, event and trigger CSVs** before
+the visit. See [Windows controller timing](RUNTIME_EXECUTION.md#windows-controller-timing).
+
+**Task key** only works on screens that accept that key. It answers a raw-key
+prompt. On choice or rating screens that also record a key, the participant
+still selects the answer. Buttons cannot type text, fill in numbers, submit a
+form or send Escape. The keyboard continues to work.
 
 In **Setup > Project**, choose **Edit…** beside **Enable participant tutorial**.
 Leave the introduction blank for standard instructions or enter up to
@@ -1367,6 +1382,36 @@ The eight-step wizard must fit
 Registered GUI coverage is not a claim of visual acceptance until run in an approved
 visible environment.
 
+### Lock a saved experiment setup
+
+After piloting, finish **Review → Save and Return Home**. On a ready study,
+choose **Lock Setup…** on Home or under **File → Project**. Enter a project-specific
+six-digit passcode, select **Continue**, enter the same passcode again and select
+**Set Passcode to Lock This Experiment**. Save the separate recovery code with the
+study lead. Studio binds the lock to the saved settings and stimulus checkpoint.
+
+On locked Home, **View Setup** opens a read-only summary. **Unlock Setup…** opens
+the keypad for an editing session. Use the keyboard or click the keys. Backspace
+removes the last digit, Enter activates the enabled action and Escape cancels.
+Key feedback respects Reduce Motion. An incorrect or mismatched passcode stays
+in the dialog for correction. The final Review action **Save and Relock** commits
+the setup using the existing warnings when research data already exists. Discarding
+returns to the approved checkpoint and preserves unapplied stimulus changes.
+
+Use **File → Project → Change Setup Passcode…** to change a known passcode or
+**Use Recovery Code** from Unlock Setup to replace it. A replacement keeps the
+setup locked and gives the lead a new recovery code. Participant entry, result
+access, ordinary launch and eligible interrupted visits require no passcode.
+Resolve any authored display or recording changes as the study lead. A locked
+project can download a Library update separately. Updating that folder in place
+is blocked while its setup is locked.
+
+For a visible smoke check, use a disposable ready study in each theme. Lock it
+from Home, reopen it, view the summary, cancel an incorrect or abandoned entry,
+unlock and change one setting, then save and relock. Confirm the locked study
+still offers **Launch Experiment**. For a receiving PC see the
+[locked bundle workflow](PROJECT_CONFIG.md#locked-project-bundles).
+
 ### Existing Home and Setup flow
 
 The authoring window is organized around two user-facing modes:
@@ -1678,7 +1723,8 @@ The authoring window is organized around two user-facing modes:
     suggests an unused code. Select a condition to preview the order and lead-in
     duration. A blank or zero-duration lead-in skips the pulse. Apply stages the
     map, and the final Setup save records it in the experiment version.
-    On Windows, compare both modes at 620×475 and 750×530, select a condition with a long
+    A locked study offers the map from **View Setup** for review. On Windows,
+    compare both modes at 620×475 and 750×530, select a condition with a long
     name, and enable the fixation marker. Enter an occupied code to check the
     Apply blocker. Switch to a condition with no lead-in to check its preview.
     Check link-back focus and opening with Windows animation effects enabled
@@ -2999,11 +3045,13 @@ apply the condition, then save Setup. An unchecked map uses the condition start
 and targets.
 
 On Windows, connect the controller before launch. In **Explicit
-detection**, open **Gamepad setup…** and select the device. Press and release
+detection** under **Specialized Paradigms**, open **Yes / No buttons…**
+and select the device. Press and release
 the button for Yes, then a different button for No. Each indicator fills
 halfway when assigned and fully when you repeat the press to verify it.
 After verifying both, choose **Save buttons**. This enables Gamepad in the editor. Apply the
-condition and save the project. Button assignments stay on this computer.
+condition and save the project. **Clear buttons** removes the local pair.
+Button assignments stay on this computer.
 If the device is missing, reconnect it, choose **Refresh** and verify the
 buttons. A project with Gamepad enabled requires that controller at preflight.
 Before recording confirmation, **Check gamepad** asks for a fresh Yes,

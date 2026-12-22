@@ -136,8 +136,8 @@ unchanged. Clearing a mixed selection applies to its assigned visits.
 
 Select **Archive** on an older saved version to hide it from the regular
 history and assignment list. **Show archived** reveals it for inspection
-or **Unarchive**. The newest saved version stays available. Archived versions
-retain their version numbers, snapshots,
+or **Unarchive**. The newest saved version and the setup lock's pinned version
+stay available. Archived versions retain their version numbers, snapshots,
 existing assignments, and associated research visits.
 
 Retain the settings and exact stimuli needed to restore a saved version,

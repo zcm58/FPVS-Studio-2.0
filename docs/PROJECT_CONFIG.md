@@ -134,6 +134,23 @@ root. FPVS stimulus image libraries remain separate; hashed modular-task media
 retain their existing portable import behavior. See the
 [GUI workflow](GUI_WORKFLOW.md) for the config and bundle actions.
 
+### Locked project bundles
+
+For a second Studio 4.0 workstation, use **File → Export → Locked Project
+Bundle…** on a locked setup. Authorize the export and keep the receiving
+computer's recovery code in a private lab vault. The receiving operator can
+import and run the approved setup without entering a passcode. The study lead
+uses the recovery code there to set the local six-digit passcode. Future
+passcode changes apply to that local study copy.
+
+The protected bundle has its own format revision and carries the approved
+setup, media and a verifier for its receiving recovery code. It starts a new
+local study with an empty roster. Participant results and electrode prefills,
+the source passcode verifier and the source study database stay with the
+original. Standard editable bundles retain their format. Use Studio 4.0 on
+the receiving PC. Verify its display and recorder before collection, and
+authorize any changes to saved calibration as the study lead.
+
 ### Moving participant screens between computers
 
 Use a **Project Bundle** to preserve project styles, individual screen layouts,
@@ -328,6 +345,16 @@ parent execution ID after the `continuation-` prefix. Only occurrences actually
 completed in the new visit enter its completed handoff. Preserve the original
 aborted or interrupted recording as an exception. Never join raw marker clocks,
 copy completed rows forward or infer completion of an earlier visit.
+
+Individual run entries can include a one-based `presentation_number` within
+the condition, a one-based `attempt_number` within that planned presentation,
+and a `completion_status` of `not_started`, `interrupted`, or `completed`.
+The completion status covers the occurrence, including its required tasks.
+The separate run `state` describes playback. A linked retry keeps its planned
+presentation number. A later presentation starts at attempt 1 when it is
+first attempted. Fields with insufficient evidence are omitted. Toolbox
+shows the details in cohort import review. Toolbox uses the EEG recording
+for sample positions and marker review.
 
 The optional `session_markers` array in the acquisition receipt, completed
 handoff acquisition evidence and study visit records local sender attempts.

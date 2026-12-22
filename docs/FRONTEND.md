@@ -325,8 +325,9 @@ one of those groups.
   can assign a distinct project name to the portable copy without changing the open
   project, and imports always target the configured absolute FPVS Studio Root Folder.
 - Settings uses a left category column and a right content page with a category heading
-  and plain sections. General, Recording, Appearance, Workspace, Advanced, Diagnostics and Account
-  support mouse and keyboard navigation. The content scrolls vertically when needed
+  and plain sections. The single keyboard list includes Gamepad & Input on Windows.
+  Advanced and Experimental end the main list. Account sits below a divider above
+  the version. The content scrolls vertically when needed
   while navigation and Close remain reachable. Its exclusive Light/Dark/Auto toggle
   on Appearance applies a persisted computer preference immediately.
   Auto follows the OS theme. Existing root/template, run export, Recording Reminder,

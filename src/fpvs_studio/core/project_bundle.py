@@ -27,7 +27,7 @@ from pathlib import Path, PurePosixPath
 from threading import Event
 from typing import Any, BinaryIO, Literal, cast
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import ConfigDict, Field, ValidationError, field_validator
 
 from fpvs_studio import __version__
 from fpvs_studio.core.compiler import CompileError, compile_session_plan
@@ -88,6 +88,18 @@ from fpvs_studio.core.serialization import (
     save_project_file,
 )
 from fpvs_studio.core.session_ordering import effective_condition_presentation_count
+from fpvs_studio.core.setup_lock import (
+    SetupLockError,
+    install_transferred_setup_lock,
+    is_valid_recovery_verifier,
+    issue_setup_recovery,
+    require_locked_setup_ready,
+)
+from fpvs_studio.core.study_versions import (
+    _protocol,
+    accepted_stimulus_digests,
+    read_version_protocol,
+)
 from fpvs_studio.core.task_assets import SUPPORTED_TASK_ASSET_SUFFIXES, owned_image_references
 from fpvs_studio.preprocessing.inspection import (
     MAX_BUNDLE_IMAGE_BYTES,
@@ -101,6 +113,8 @@ from fpvs_studio.preprocessing.source_files import is_finder_metadata_file
 
 PROJECT_BUNDLE_SUFFIX = ".fpvsbundle"
 BUNDLE_MANIFEST_FILENAME = "fpvs_bundle.json"
+_SETUP_LOCK_FILENAME = "fpvs_setup_lock.json"
+_MAX_SETUP_LOCK_BYTES = 4096
 IMPORT_STAGING_DIRNAME = "import-staging"
 LOGGER = logging.getLogger(__name__)
 _BUNDLE_FILENAME_RE = re.compile(r"[^a-z0-9]+")
@@ -209,12 +223,61 @@ class ProjectBundleValidation(FPVSBaseModel):
 class ProjectBundleManifest(FPVSBaseModel):
     """Top-level manifest stored as `fpvs_bundle.json` inside a bundle."""
 
-    schema_version: Literal["1.0.0"] = "1.0.0"
+    schema_version: Literal["1.0.0", "2.0.0"] = "1.0.0"
     producer: ProjectBundleProducer = Field(default_factory=ProjectBundleProducer)
     project: ProjectBundleProject
     validation: ProjectBundleValidation
     files: list[ProjectBundleFileRecord]
     participant_fonts: Literal["open-sans-v1"] | None = None
+
+    @property
+    def is_setup_locked(self) -> bool:
+        return self.schema_version == "2.0.0"
+
+
+class _BundleSetupLock(FPVSBaseModel):
+    """Credentials metadata for a new local locked study, without a passcode verifier."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    source_version_id: uuid.UUID
+    recovery_verifier: str
+
+    @field_validator("recovery_verifier")
+    @classmethod
+    def validate_recovery_verifier(cls, value: str) -> str:
+        if not is_valid_recovery_verifier(value):
+            raise ValueError("Invalid setup recovery verifier.")
+        return value
+
+
+def export_locked_project_bundle(
+    project_root: Path,
+    bundle_path: Path,
+    *,
+    project_name: str | None = None,
+    refresh_hz: float | None = None,
+    progress_callback: BundleExportProgressCallback | None = None,
+    cancel_event: Event | None = None,
+) -> tuple[ProjectBundleManifest, str]:
+    """Export the approved setup after the app has authorized this author action."""
+
+    _check_cancelled(cancel_event)
+    try:
+        lock = require_locked_setup_ready(project_root, verify_stimuli=True)
+    except SetupLockError as exc:
+        raise ProjectBundleError(str(exc)) from exc
+    if lock is None:
+        raise ProjectBundleError("Lock the saved setup before exporting a locked project bundle.")
+    code, verifier = issue_setup_recovery()
+    setup_lock = _BundleSetupLock(
+        source_version_id=uuid.UUID(lock.version_id), recovery_verifier=verifier,
+    )
+    bundle_manifest = export_project_bundle(
+        project_root, bundle_path, project_name=project_name, refresh_hz=refresh_hz,
+        progress_callback=progress_callback, cancel_event=cancel_event, _setup_lock=setup_lock,
+    )
+    return bundle_manifest, code
 
 
 def export_project_bundle(
@@ -226,6 +289,7 @@ def export_project_bundle(
     progress_callback: BundleExportProgressCallback | None = None,
     cancel_event: Event | None = None,
     library_safe: bool = False,
+    _setup_lock: _BundleSetupLock | None = None,
 ) -> ProjectBundleManifest:
     """Validate and write a portable `.fpvsbundle` for one saved project."""
 
@@ -235,6 +299,9 @@ def export_project_bundle(
     _check_cancelled(cancel_event)
     project = _load_project_for_bundle(project_root)
     manifest = _load_manifest_for_bundle(project_root)
+    locked_snapshot = (
+        (str(_setup_lock.source_version_id), manifest) if _setup_lock is not None else None
+    )
     paths = _collect_bundle_file_paths(project_root)
     try:
         fonts = participant_font_payloads(project, project_root)
@@ -247,12 +314,21 @@ def export_project_bundle(
     if library_safe:
         _validate_library_inventory(project, manifest, set(relative_paths))
     payload_overrides = fonts.copy()
+    if _setup_lock is not None:
+        if library_safe:
+            raise ProjectBundleError("Locked setup bundles are for private workstation transfer.")
+        approved = read_version_protocol(project_root, str(_setup_lock.source_version_id))
+        if approved != _protocol(project):
+            raise ProjectBundleError("The setup changed during export. Review the locked setup.")
+        payload_overrides[_SETUP_LOCK_FILENAME] = _setup_lock.model_dump_json().encode("utf-8")
+        project = project.model_copy(update={"manual_removed_electrodes": {}})
     if project_name is not None:
         project, manifest = _bundle_identity_override(
             project,
             manifest,
             project_name=project_name,
         )
+    if project_name is not None or _setup_lock is not None:
         payload_overrides.update(_bundle_contract_payloads(project, manifest))
     validation_refresh_hz = refresh_hz or project.settings.display.preferred_refresh_hz
     if validation_refresh_hz is None:
@@ -268,6 +344,7 @@ def export_project_bundle(
     )
     _notify_export_progress(progress_callback, "stimuli")
     bundle_manifest = ProjectBundleManifest(
+        schema_version="2.0.0" if _setup_lock is not None else "1.0.0",
         participant_fonts="open-sans-v1" if fonts else None,
         project=ProjectBundleProject(
             project_id=project.meta.project_id,
@@ -291,10 +368,13 @@ def export_project_bundle(
         project_root,
         bundle_path,
         bundle_manifest,
-        relative_paths=relative_paths,
+        relative_paths=(
+            relative_paths if _setup_lock is None else [*relative_paths, _SETUP_LOCK_FILENAME]
+        ),
         payload_overrides=payload_overrides,
         cancel_event=cancel_event,
         library_safe=library_safe,
+        locked_snapshot=locked_snapshot,
     )
     _notify_export_progress(progress_callback, "complete")
     return bundle_manifest
@@ -424,6 +504,7 @@ def import_project_bundle(
     cancel_event: Event | None = None,
     library_origin: LibraryProjectOrigin | None = None,
     library_safe: bool = False,
+    expected_manifest: ProjectBundleManifest | None = None,
 ) -> ProjectScaffold:
     """Import a `.fpvsbundle` into a new project folder under the FPVS Studio root."""
 
@@ -447,6 +528,7 @@ def import_project_bundle(
         bundle_manifest = _extract_bundle_to_staging(
             bundle_path, staged_project_root, cancel_event=cancel_event,
             library_safe=library_safe or library_origin is not None,
+            expected_manifest=expected_manifest,
         )
         project = _load_project_for_bundle(staged_project_root)
         manifest = _load_manifest_for_bundle(staged_project_root)
@@ -495,6 +577,24 @@ def import_project_bundle(
                 project_id=project_id,
             )
         _ensure_import_project_structure(staged_project_root)
+        if bundle_manifest.is_setup_locked:
+            setup_lock_path = staged_project_root / _SETUP_LOCK_FILENAME
+            try:
+                setup_lock = read_json_file(
+                    setup_lock_path, _BundleSetupLock, maximum_bytes=_MAX_SETUP_LOCK_BYTES,
+                )
+            except (ValueError, OSError) as exc:
+                raise ProjectBundleError(
+                    "The locked project bundle recovery record is invalid."
+                ) from exc
+            setup_lock_path.unlink()
+            try:
+                install_transferred_setup_lock(
+                    staged_project_root, setup_lock.recovery_verifier,
+                    source_version_id=str(setup_lock.source_version_id),
+                )
+            except SetupLockError as exc:
+                raise ProjectBundleError(str(exc)) from exc
         if library_origin is not None:
             save_library_origin(
                 staged_project_root, origin_for_import(library_origin, project.meta.project_id),
@@ -599,11 +699,16 @@ def _extract_bundle_to_staging(
     *,
     cancel_event: Event | None = None,
     library_safe: bool = False,
+    expected_manifest: ProjectBundleManifest | None = None,
 ) -> ProjectBundleManifest:
     try:
         with open_project_bundle_archive(bundle_path) as archive:
             archive_paths = _validated_archive_file_paths(archive)
             bundle_manifest = _read_bundle_manifest_from_archive(archive)
+            if expected_manifest is not None and bundle_manifest != expected_manifest:
+                raise ProjectBundleError(
+                    "The bundle changed after review. Review it again before importing."
+                )
             expected_paths = {
                 BUNDLE_MANIFEST_FILENAME,
                 *(record.path for record in bundle_manifest.files),
@@ -622,6 +727,10 @@ def _extract_bundle_to_staging(
                 )
             _validate_bundle_resource_limits(archive, bundle_manifest)
             if library_safe:
+                if bundle_manifest.is_setup_locked:
+                    raise ProjectBundleError(
+                        "Locked setup bundles are for private workstation transfer."
+                    )
                 _validate_library_archive(archive, bundle_manifest, cancel_event=cancel_event)
             for record in bundle_manifest.files:
                 _check_cancelled(cancel_event)
@@ -726,6 +835,10 @@ def _validate_bundle_manifest_resource_limits(
     if len(record_paths) != len(set(record_paths)):
         raise ProjectBundleError("Project bundle manifest contains duplicate payload paths.")
     _validate_portable_bundle_paths(record_paths)
+    if (_SETUP_LOCK_FILENAME in record_paths) != bundle_manifest.is_setup_locked:
+        raise ProjectBundleError(
+            "Project bundle setup lock record does not match its format version."
+        )
     if BUNDLE_MANIFEST_FILENAME in record_paths:
         raise ProjectBundleError(
             "Project bundle manifest may not list fpvs_bundle.json as a payload file."
@@ -803,7 +916,7 @@ def _validate_archive_member_name(name: str) -> str:
         validate_portable_relative_path(normalized)
     except ValueError as error:
         raise ProjectBundleError(str(error)) from error
-    if normalized == BUNDLE_MANIFEST_FILENAME:
+    if normalized in {BUNDLE_MANIFEST_FILENAME, _SETUP_LOCK_FILENAME}:
         return normalized
     validate_project_relative_path(normalized)
     if normalized != PROJECT_FILENAME and not normalized.startswith("stimuli/"):
@@ -819,6 +932,8 @@ def _validate_archive_member_name(name: str) -> str:
 
 
 def _payload_byte_limit(path: str) -> int:
+    if path == _SETUP_LOCK_FILENAME:
+        return _MAX_SETUP_LOCK_BYTES
     if path in FONT_DIGESTS:
         return MAX_FONT_FILE_BYTES
     if path == PROJECT_FILENAME:
@@ -1301,6 +1416,7 @@ def _write_bundle_archive(
     payload_overrides: dict[str, bytes],
     cancel_event: Event | None = None,
     library_safe: bool = False,
+    locked_snapshot: tuple[str, StimulusManifest] | None = None,
 ) -> ProjectBundleManifest:
     """Record hashes from the same bounded reads that supply archive payload bytes."""
 
@@ -1361,6 +1477,8 @@ def _write_bundle_archive(
             _validate_bundle_resource_limits(archive, written_manifest)
             if library_safe:
                 _validate_library_archive(archive, written_manifest, cancel_event=cancel_event)
+        if locked_snapshot is not None:
+            _verify_approved_bundle_media(project_root, *locked_snapshot, records)
         _check_cancelled(cancel_event)
         replace_file_atomically(temp_path, bundle_path)
         return bundle_manifest
@@ -1368,6 +1486,38 @@ def _write_bundle_archive(
         if created:
             temp_path.unlink(missing_ok=True)
         raise
+
+
+def _verify_approved_bundle_media(
+    root: Path, version_id: str, source_manifest: StimulusManifest,
+    records: list[ProjectBundleFileRecord],
+) -> None:
+    # These are digests of the actual ZIP payload, including data read while export ran.
+    def exports_media(path: str) -> bool:
+        return (
+            path.startswith(f"{STIMULI_DIRNAME}/")
+            and path != f"{STIMULI_DIRNAME}/{MANIFEST_FILENAME}"
+            and path not in FONT_DIGESTS
+            and not is_finder_metadata_file(filesystem_path(root / path))
+        )
+
+    expected = {
+        portable_path_spelling(path): digest
+        for path, digest in accepted_stimulus_digests(root).items()
+        if exports_media(path)
+    }
+    written = {
+        portable_path_spelling(record.path): record.sha256 for record in records
+        if exports_media(record.path)
+    }
+    try:
+        lock = require_locked_setup_ready(root, version_id=version_id)
+    except SetupLockError as exc:
+        raise ProjectBundleError(str(exc)) from exc
+    if lock is None or expected != written or _load_manifest_for_bundle(root) != source_manifest:
+        raise ProjectBundleError(
+            "Setup media changed during export. Review the locked setup before exporting again."
+        )
 
 
 def _unique_import_project_dir(parent_dir: Path, source_project_id: str) -> tuple[Path, str]:

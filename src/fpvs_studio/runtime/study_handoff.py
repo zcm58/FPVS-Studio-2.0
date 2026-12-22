@@ -22,6 +22,7 @@ from fpvs_studio.core.project_config_storage import (
 )
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.serialization import atomic_text_write, load_project_file, read_json_file
+from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.study_lifecycle import get_study, study_transaction
 from fpvs_studio.core.study_visit_versions import (
     VisitVersionDecision,
@@ -29,6 +30,7 @@ from fpvs_studio.core.study_visit_versions import (
     read_visit_version_decisions,
     record_visit_version_decisions,
 )
+from fpvs_studio.runtime.condition_recovery import StudyRunProgress, study_run_progress
 from fpvs_studio.runtime.participant_history import _iter_session_history_summaries
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 
@@ -83,6 +85,11 @@ def _setup(config: ProjectConfigFile) -> dict[str, Any]:
     ) | {"kind": "setup"}
 
 
+def _is_root_session(session_id: str | None) -> bool:
+    # Standalone reruns have no retained link to the recording being repeated.
+    return bool(session_id and not session_id.startswith(("continuation-", "recovery-")))
+
+
 def capture_study_run(
     root: Path,
     evidence: AcquisitionEvidence,
@@ -90,6 +97,8 @@ def capture_study_run(
     config: ProjectConfigFile | None,
     options: Mapping[str, object],
     removed_electrodes: tuple[str, ...] | None,
+    *,
+    session_plan: SessionPlan | None = None,
 ) -> None:
     """Freeze the effective settings before presentation, including incomplete visits."""
     if not evidence.session_id or evidence.recording.effective_backend == "null":
@@ -100,6 +109,16 @@ def capture_study_run(
     if options.get("studio_study_id") not in (None, study_id):
         raise ValueError("Launch study identity does not match the active Studio project.")
     version = options.get("studio_protocol_version_id")
+    presentation_numbers: dict[str, int] = {}
+    if session_plan is not None:
+        fallback_to_order = _is_root_session(session_plan.session_id)
+        occurrences: Counter[str] = Counter()
+        for entry in session_plan.ordered_entries():
+            occurrences[entry.condition_id] += 1
+            if entry.condition_presentation_index is not None:
+                presentation_numbers[entry.run_id] = entry.condition_presentation_index
+            elif fallback_to_order:
+                presentation_numbers[entry.run_id] = occurrences[entry.condition_id]
     payload = {
         "format_version": 1,
         "study_id": study_id,
@@ -117,6 +136,8 @@ def capture_study_run(
             {
                 "run_id": spec.run_id,
                 "condition_id": spec.condition.condition_id,
+                **({"presentation_number": presentation_numbers[spec.run_id]}
+                   if spec.run_id in presentation_numbers else {}),
                 "display": spec.display.model_dump(mode="json"),
                 "random_seed": spec.random_seed,
                 "randomization": spec.randomization.model_dump(mode="json")
@@ -247,7 +268,72 @@ def _add_history(
     identities[identity] += 1
 
 
-def _build_study_evidence(project_root: Path) -> dict[str, Any]:
+def _annotate_run_occurrences(
+    visits: Mapping[str, dict[str, Any]], progress: Mapping[str, StudyRunProgress],
+) -> None:
+    """Project confirmed condition completion and count attempts within each restart chain."""
+    verified_roots: dict[str, str] = {}
+    attempt_counts: Counter[tuple[str, str]] = Counter()
+    for key, visit in sorted(
+        visits.items(), key=lambda item: item[1]["participant_session_number"] or 0,
+    ):
+        record = progress.get(key)
+        completed_visit = "incomplete_or_unverified_completion" not in visit["issues"]
+        if record and record.continuation:
+            link = record.continuation
+            parent = visits.get(link.parent_execution_id)
+            previous = progress.get(link.parent_execution_id)
+            if (
+                parent and previous and previous.restart_offset is not None
+                and verified_roots.get(link.parent_execution_id) == link.root_execution_id
+                and parent["participant_number"] == visit["participant_number"]
+                and parent["participant_session_number"] == link.parent_visit
+                and link.parent_visit < (visit["participant_session_number"] or 0)
+                and link.original_offset == previous.restart_offset + (
+                    previous.continuation.original_offset if previous.continuation else 0
+                )
+                and [(row["run_id"], row["condition_id"]) for row in visit["runs"]]
+                == [(row["run_id"], row["condition_id"])
+                    for row in parent["runs"][previous.restart_offset:]]
+            ):
+                verified_roots[key] = link.root_execution_id
+                for run, earlier in zip(
+                    visit["runs"], parent["runs"][previous.restart_offset:], strict=True,
+                ):
+                    if "presentation_number" in earlier:
+                        run["presentation_number"] = earlier["presentation_number"]
+        elif _is_root_session(visit["session_id"]) and (record or completed_visit):
+            if record:
+                verified_roots[key] = key
+            presentations: Counter[str] = Counter()
+            for run in visit["runs"]:
+                condition_id = run["condition_id"]
+                presentations[condition_id] += 1
+                run.setdefault("presentation_number", presentations[condition_id])
+
+        root = verified_roots.get(key)
+        for run in visit["runs"]:
+            run_id, state = run["run_id"], run["state"]
+            if record and run_id in record.started_run_ids:
+                if root is not None:
+                    attempt = root, run_id
+                    attempt_counts[attempt] += 1
+                    run["attempt_number"] = attempt_counts[attempt]
+                if state == "completed" and run_id in record.completed_run_ids:
+                    run["completion_status"] = "completed"
+                elif record.ended or state in {"aborted", "interrupted"}:
+                    run["completion_status"] = "interrupted"
+            elif state == "not_started":
+                run["completion_status"] = "not_started"
+            elif state in {"aborted", "interrupted"}:
+                run["completion_status"] = "interrupted"
+            elif state == "completed" and completed_visit:
+                run["completion_status"] = "completed"
+
+
+def _build_study_evidence(
+    project_root: Path, *, include_occurrence_progress: bool = True,
+) -> dict[str, Any]:
     from fpvs_studio.data_sharing.library_scope import verified_handoff_scope
 
     root = Path(project_root)
@@ -256,6 +342,7 @@ def _build_study_evidence(project_root: Path) -> dict[str, Any]:
     project_id = project.meta.project_id
     visits: dict[str, dict[str, Any]] = {}
     setups: dict[str, dict[str, Any]] = {}
+    progress: dict[str, StudyRunProgress] = {}
     tests_and_pilots: set[tuple[Any, ...]] = set()
     excluded_executions: set[str] = set()
     directory = "logs/acquisition"
@@ -408,6 +495,10 @@ def _build_study_evidence(project_root: Path) -> dict[str, Any]:
                             )
                         }
                     )
+                    if include_occurrence_progress:
+                        presentation = entry.get("presentation_number")
+                        if type(presentation) is int and presentation > 0:
+                            run["presentation_number"] = presentation
                 refresh = {r["display"]["refresh_hz"] for r in compiled}
                 visit.update(
                     {
@@ -432,6 +523,12 @@ def _build_study_evidence(project_root: Path) -> dict[str, Any]:
             if not setup or not visit["protocol_version_id"]:
                 visit["issues"].append("missing_as_run_protocol")
             visits[key] = visit
+            if include_occurrence_progress:
+                record = study_run_progress(root, evidence)
+                if record is not None:
+                    progress[key] = record
+        if include_occurrence_progress:
+            _annotate_run_occurrences(visits, progress)
         identities = Counter(_identity(visit) for visit in visits.values())
         for path in _local_files(root, "logs/.participant-results", "*.json"):
             record = json.loads(path.read_text(encoding="utf-8"))
@@ -516,7 +613,7 @@ class ReviewableVisitVersion:
 
 
 def reviewable_visit_versions(project_root: Path) -> list[ReviewableVisitVersion]:
-    evidence = _build_study_evidence(project_root)
+    evidence = _build_study_evidence(project_root, include_occurrence_progress=False)
     decisions = read_visit_version_decisions(project_root)
     return [
         ReviewableVisitVersion(
@@ -542,7 +639,7 @@ def decide_visit_versions(
 ) -> dict[str, VisitVersionDecision]:
     if not expected_decisions:
         raise ValueError("Select at least one visit.")
-    evidence = _build_study_evidence(project_root)
+    evidence = _build_study_evidence(project_root, include_occurrence_progress=False)
     eligible = {
         visit["visit_id"] for visit in evidence["visits"] if not visit["protocol_version_id"]
     }

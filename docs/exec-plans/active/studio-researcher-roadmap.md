@@ -1388,19 +1388,43 @@ December 19, 2026. Keep the release decision open. The latest visual
 comparison led to **8A and the 8B revision** below. Marker authoring and
 image-onset scheduling are tracked in **8D**.
 
+### 8C. Lock a study after piloting
+
+- [x] Protect the validated, saved setup with a project-specific six-digit
+  passcode. Require two entries and an explicit final confirmation.
+- [x] Protect setup writes and the exact accepted stimulus checkpoint.
+  Keep launch, recovery, participant entry and result access independent.
+- [x] Prepare locked, setup-only transfer for a second Studio 4.0 installation.
+  Keep the short passcode verifier local and give the lead a recovery code
+  for the receiving copy.
+- [ ] Repeat locked transfer, display and recorder checks using the installed
+  Preview on both lab PCs before the pilot.
+
+**December 21 source evidence** · Native Windows Qt covered setup, confirmation,
+keyboard and keypad feedback, read-only Home review, author edits and relocking
+in both themes. The Home workflow preserved the participant electrode prefill
+without changing the approved protocol or seed. Protected bundle tests matched
+the synthetic compiled plan and excluded source credentials and participant
+records. An unchanged working revision keeps its original identity when locked,
+including for interrupted visits. Verification passed 22 visible Qt cases,
+214 focused GUI checks, and repository precommit with 7,726 tests, 43 skips
+and 24 passing subtests. Repeat the transfer and recorder checks on the two
+installed lab PCs.
+
 ### 8D. Event markers
 
 Status: Active
 
 - [x] Add **Conditions → All conditions → Event markers** with a shared oddball code, a condition map and a five-image preview.
 - [x] Preserve condition starts and oddballs as the default. In **Every image**, use the condition-start code on the first image, the shared oddball code on oddballs and a dedicated code for subsequent base images.
-- [x] Prevent a code from being assigned to distinct roles. Keep repeat and linked-restart codes stable, and preserve the accepted map through Setup saves and exports.
+- [x] Prevent a code from being assigned to distinct roles. Keep repeat and linked-restart codes stable, and preserve the accepted map through Setup locks and exports.
 - [x] Exercise native layouts, the marker schedule, pulse-spacing validation, exact sender evidence and Toolbox import with synthetic data.
 - [ ] Qualify physical marker receipt and trigger-to-light timing on the lab recorder and display. Confirm the study-specific emotion code map with Katie.
 
 **Source verification** · In Windows Qt, inspected 750×530 light and 620×475
 dark dialogs and the source-anchored entrance. Five visible GUI checks covered
-the preview, editing, collision feedback and the reduced-motion path. Two additional document tests covered save/reopen
+the preview, editing, collision feedback, the reduced-motion path and read-only
+access from a locked study. Two additional document tests covered save/reopen
 and code allocation when conditions are added, duplicated or switched back to
 images.
 
@@ -1418,7 +1442,34 @@ stream and the anchor-only stream. The new Studio handoff retains the full
 sender evidence. These checks used no physical recorder or display.
 
 Repository precommit passed 7,745 tests and 24 subtests with 43 platform
-or permission skips. The final Windows Qt selection covered the marker dialog and Setup layout.
+or permission skips. The final Windows Qt selection passed 11 checks
+across the marker dialog, locked Setup, document changes and Setup layout.
+
+### 8G. Presentation and attempt review in Toolbox
+
+Status: Active
+
+- [x] Include the planned presentation number within each condition, the
+  attempt number within that presentation and Studio's completion status in
+  the whole-study roster when supported by retained evidence.
+- [x] Keep linked attempts tied to the same planned occurrence, including
+  interruptions during required tasks. Preserve the original recording and
+  show unknown fields when evidence is missing.
+- [x] Show the selected participant's presentations across visits in Toolbox
+  cohort import review. Recording selection and EEG windows use their existing
+  review workflows.
+- [x] Verify a synthetic repeat and linked retry across the Studio and Toolbox
+  checkouts, including an older handoff without these fields.
+- [ ] Qualify the workflow with the rebuilt installed Studio and Toolbox pair.
+
+**Source verification** · Both full and compact exports passed a paired test
+with four conditions, three planned presentations each, and two linked retries
+across three visits. Toolbox reviewed 31 occurrence rows per export and
+reopened the same labels after confirmation. Two interrupted visits stayed in
+review while the final visit admitted one synthetic recording. The unannotated
+handoff produced the same review decisions. Reapplying the same roster left
+the project manifest byte-identical. The Qt presentation table passed visible
+Windows checks at minimum and default dialog sizes and at 125% scaling.
 
 ### 8H. Fixation lead-in marker
 
@@ -1442,6 +1493,20 @@ Toolbox import reviewed two presentations with 86 analysis anchors. Using
 paired BrainVision recordings with identical signal samples, Toolbox chose
 the same crop windows and exported identical FFT tables with the supplemental
 markers present or absent.
+
+**December 21 post-push stress sweep** · Marker work was published at
+Studio commit `64462f5`. The local 4.0 sweep covered 272 compiled
+marker configurations and 544 TriggerBox and parallel preflight checks.
+The 96 pulse-gap rejections matched the configured timing limits.
+Four three-visit restart chains retained their schedules and earlier
+recording evidence in both compact and full exports. Protected transfers
+preserved the compiled schedules in both marker modes. Twenty-five bulk
+batches and 24 stale-batch rejections left all 132 source visit records
+byte-identical. The targeted suites passed 696 Studio and 152 Toolbox
+tests, plus 27 visible Windows Qt cases. Two Studio symlink checks were
+skipped because of Windows permissions. The paired BrainVision inputs
+produced identical Toolbox crop windows and FFT tables for codes 55 and
+100. Installed builds and lab hardware still need qualification.
 
 ### 8B. Gaussian backgrounds (superseded preview)
 
@@ -1680,8 +1745,8 @@ for the remaining desktop and installer checks.
 
 In Experiment version history, **Archive** hides an older version from the
 default list and new assignments. **Show archived** reveals it for inspection
-and **Unarchive**. The newest saved version stays available. Archiving retains
-snapshots, version numbers, and visit evidence.
+and **Unarchive**. The newest saved version and the setup lock's pinned version
+stay available. Archiving retains snapshots, version numbers, and visit evidence.
 
 **Review visits** supports **Select unassigned**, Shift ranges, and individual
 selection. The count identifies existing assignments in the selection. Studio

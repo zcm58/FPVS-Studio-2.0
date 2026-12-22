@@ -25,6 +25,7 @@ from fpvs_studio.core.models import (
 from fpvs_studio.core.project_config import export_project_config
 from fpvs_studio.core.randomization import RandomizationSeeds
 from fpvs_studio.core.session_plan import SessionPlan
+from fpvs_studio.core.setup_lock import SetupEditAuthorization, require_locked_setup_ready
 from fpvs_studio.core.validation import (
     APPROVED_MONITOR_REFRESH_RATES_HZ,
     ConditionFixationGuidance,
@@ -123,6 +124,8 @@ def _toolbox_handoff_config(
 
 class DocumentRuntimeMixin:
     """Validation, compilation, preflight, and launch methods for `ProjectDocument`."""
+
+    setup_edit_authorization: SetupEditAuthorization | None = None
 
     if TYPE_CHECKING:
         from fpvs_studio.core.study_versions import ProtocolDraft
@@ -364,6 +367,17 @@ class DocumentRuntimeMixin:
 
         check_research_collection_open(self._project_root, local_testing=self.local_testing_enabled)
 
+    def check_setup_lock_for_launch(self, *, verify_stimuli: bool = False) -> None:
+        if self.setup_edit_authorization is not None:
+            raise DocumentError("Save and relock Setup before launching an experiment.")
+        lock = require_locked_setup_ready(self._project_root, verify_stimuli=verify_stimuli)
+        if lock is not None and self.prepare_protocol_change(
+            self._project, include_run_observations=False,
+        ).changes:
+            raise DocumentError(
+                "The setup differs from the locked version. Review it before launch."
+            )
+
     def launch_compiled_session(
         self,
         session_plan: SessionPlan,
@@ -384,6 +398,7 @@ class DocumentRuntimeMixin:
         """Launch an already-prepared session plan through the runtime boundary."""
 
         try:
+            self.check_setup_lock_for_launch(verify_stimuli=self.local_testing_enabled)
             if (
                 not self.experiment_test_mode_enabled
                 and not self._project.settings.allow_repeated_participant_sessions

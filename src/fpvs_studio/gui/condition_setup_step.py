@@ -1708,6 +1708,10 @@ class ConditionSetupStep(QWidget):
         dialog = EventMarkersDialog(
             self._document,
             selected_condition_id=self.selected_condition_id(),
+            editable=(
+                not self._document.setup_locked
+                or self._document.setup_edit_authorization is not None
+            ),
             parent=self,
         )
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from fpvs_studio.core.enums import StimulusModality
 from fpvs_studio.core.models import Condition, ProjectFile, StimulusSet
 from fpvs_studio.core.paths import filesystem_path
+from fpvs_studio.core.setup_lock import SetupEditAuthorization, require_setup_edit
 from fpvs_studio.core.study_versions import ensure_working_setup
 from fpvs_studio.gui.document_support import DocumentError, validated_copy
 from fpvs_studio.preprocessing.importer import (
@@ -47,6 +48,8 @@ def condition_image_set_requires_normalization(
 class DocumentStimulusMixin:
     """Stimulus and preprocessing-manifest methods for `ProjectDocument`."""
 
+    setup_edit_authorization: SetupEditAuthorization | None = None
+
     if TYPE_CHECKING:
         _project: ProjectFile
         _project_root: Path
@@ -63,6 +66,12 @@ class DocumentStimulusMixin:
         def get_condition(self, condition_id: str) -> Condition | None: ...
         def _replace_project(self, project: ProjectFile) -> None: ...
 
+    def require_setup_edit(self) -> None:
+        try:
+            require_setup_edit(self._project_root, self.setup_edit_authorization)
+        except ValueError as error:
+            raise DocumentError(str(error)) from error
+
     def import_condition_stimulus_folder(
         self,
         condition_id: str,
@@ -75,6 +84,7 @@ class DocumentStimulusMixin:
         stimulus_set = self.get_condition_stimulus_set(condition_id, role)
         if stimulus_set.modality != StimulusModality.IMAGE:
             raise DocumentError("Image folders can only be imported for image-based conditions.")
+        self.require_setup_edit()
         summary, imported_set = import_fresh_stimulus_source_directory(
             source_dir=Path(source_dir),
             project_root=self._project_root,
@@ -90,6 +100,7 @@ class DocumentStimulusMixin:
     def refresh_stimulus_inspection(self) -> None:
         """Re-inspect all imported source folders and refresh project metadata."""
 
+        self.require_setup_edit()
         updated_sets: list[StimulusSet] = []
         manifest = self._manifest or create_empty_manifest(self._project.meta.project_id)
 
@@ -138,6 +149,7 @@ class DocumentStimulusMixin:
         summary: StimulusSetInspectionSummary,
     ) -> None:
         """Attach an independently imported source; called on the GUI thread."""
+        self.require_setup_edit()
         fields = {
             "base": "base_stimulus_set_id",
             "t1": "oddball_stimulus_set_id",
@@ -212,6 +224,7 @@ class DocumentStimulusMixin:
 
     def materialize_assets(self) -> StimulusManifest:
         """Materialize configured stimulus variants via the preprocessing pipeline."""
+        self.require_setup_edit()
 
         manifest = materialize_project_assets(self._project, project_root=self._project_root)
         self._manifest = manifest
@@ -281,6 +294,7 @@ class DocumentStimulusMixin:
             return ("missing-directory", None)
 
     def normalize_condition_images(self, *, target_size: int = 512) -> ImageNormalizationResult:
+        self.require_setup_edit()
         """Normalize only condition sets that cannot remain compiler-ready as authored."""
 
         stimulus_sets = self._condition_stimulus_sets()

@@ -73,6 +73,8 @@ tests/gui/test_setup_conditions.py
 tests/gui/test_setup_dashboard_sync.py
 tests/gui/test_setup_demographics.py
 tests/gui/test_setup_experiment_display.py
+tests/gui/test_setup_lock_workflow.py
+tests/gui/test_setup_passcode_dialog.py
 tests/gui/test_setup_project_details.py
 tests/gui/test_setup_review.py
 tests/gui/test_setup_wizard_shell.py

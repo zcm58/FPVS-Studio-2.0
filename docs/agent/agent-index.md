@@ -30,8 +30,9 @@ follow the owning sibling repository's guidance instead of loading desktop contr
 For Tools > Recording Companion, installer transfer, pairing checks or the EEG recording
 interlock, use `gui` and the [standalone companion contract](../../companion/README.md).
 For [Windows controller input](../GUI_WORKFLOW.md#participant-navigation-and-practice),
-use `gui`, `runtime` and `engine`. Include the registered `tests/gui/test_gamepad.py`
-and `tests/unit/test_detection_playback.py` for both input sources.
+use `gui`, `runtime`, `engine` and `core` for execution results. Include the registered
+`tests/gui/test_gamepad.py`, `tests/unit/test_gamepad_responses.py` and
+`tests/unit/test_detection_playback.py` for both input sources.
 For Settings > Account, use `gui`; for Studio connection and upload linking, also use `library`.
 The [account portal plan](../exec-plans/active/fpvs-account-portal.md) links the website
 workflow to its separate owner.
@@ -58,7 +59,6 @@ Audits require PowerShell (`pwsh` on macOS). Non-Qt tiers support `-Workers 4`
 (default one). See [test performance](../ENVIRONMENT.md#test-performance) for
 isolation, Windows test paths and `-Durations`.
 
-## Performance and output parity
 ### Single-screen visual checks
 
 Use the registered Qt module for the screen you changed. Add `-Match` to select
@@ -73,6 +73,7 @@ default sizes. Include consumers when changing a shared widget, stylesheet,
 font or navigation component. Use the normal verification tiers for changes
 to shared behavior.
 
+## Performance and output parity
 
 Run [fingerprint_compiler.py](../../scripts/fingerprint_compiler.py) with the same Python
 environment and project roots on both checkouts to compare full plans, selected-condition

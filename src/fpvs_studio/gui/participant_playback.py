@@ -40,6 +40,7 @@ from fpvs_studio.gui.participant_screen import _register_fonts
 from fpvs_studio.gui.participant_transition import TransitionView
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.runtime.gamepad import ContinuePress, current_visit
+from fpvs_studio.runtime.gamepad_input import ResponsePress
 
 
 @dataclass(frozen=True)
@@ -110,8 +111,9 @@ class _Stage(QObject):
         self._swapped = False
         self._gamepad_visit = current_visit()
         self._navigation: ContinuePress | None = None
+        self._answers: ResponsePress | None = None
         self._buttons = QTimer(self)
-        self._buttons.setInterval(12)
+        self._buttons.setTimerType(Qt.TimerType.PreciseTimer)
         self._buttons.timeout.connect(self._poll_continue)
         self._deadline = QTimer(self)
         self._deadline.setSingleShot(True)
@@ -135,6 +137,7 @@ class _Stage(QObject):
         self._deadline.stop()
         self._buttons.stop()
         self._navigation = None
+        self._answers = None
         if pending is not None:
             pending.set_result(result)
 
@@ -144,6 +147,7 @@ class _Stage(QObject):
         self._deadline.stop()
         self._buttons.stop()
         self._navigation = None
+        self._answers = None
         self._clear()
         if pending is not None:
             # Never pass an exception traceback retaining a view to the worker.
@@ -275,8 +279,12 @@ class _Stage(QObject):
                 )
                 if self._gamepad_visit and self._gamepad_visit.lost_navigation:
                     self._keyboard_notice()
-                if self._navigation:
-                    self._buttons.start()
+            elif isinstance(view, TaskView):
+                self._answers = ResponsePress.for_task(
+                    view.controller_response_keys, self._gamepad_visit,
+                )
+            if self._answers or self._navigation:
+                self._buttons.start(4 if self._answers else 12)
             if self._duration is not None:
                 self._deadline.start(ceil(self._duration * 1000))
         except Exception as exc:
@@ -285,7 +293,16 @@ class _Stage(QObject):
     @Slot()
     def _poll_continue(self) -> None:
         view = self._view
-        if not (self._ready and self._navigation and view and view.isActive()):
+        if not (self._ready and view and view.isActive()):
+            return
+        if self._answers and isinstance(view, TaskView):
+            key = self._answers.poll()
+            if key:
+                view.controller_response(key)
+            elif self._answers.visit.lost_responses:
+                self._buttons.stop()
+            return
+        if not self._navigation:
             return
         if self._navigation.poll():
             if isinstance(view, TransitionView):

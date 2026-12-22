@@ -815,18 +815,23 @@ def test_import_project_bundle_cancel_leaves_current_project_unchanged(
 
 @pytest.mark.parametrize("size", [(720, 560), (780, 610)], ids=["minimum", "default"])
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"], ids=["light", "dark"])
+@pytest.mark.parametrize("locked", [False, True], ids=["editable", "locked"])
 def test_bundle_import_review_dialog_shows_manifest_destination_and_choices(
     qtbot,
     tmp_path: Path,
     size,
     background,
+    locked,
 ) -> None:
     bundle_path = tmp_path / ("semantic-categories-" * 8 + "experiment.fpvsbundle")
     root_dir = tmp_path / " - ".join(["Lab project root"] * 7)
+    manifest = _sample_bundle_manifest()
+    if locked:
+        manifest = manifest.model_copy(update={"schema_version": "2.0.0"})
     dialog = BundleImportReviewDialog(
         bundle_path=bundle_path,
         root_dir=root_dir,
-        manifest=_sample_bundle_manifest(),
+        manifest=manifest,
     )
     qtbot.addWidget(dialog)
     dialog.setPalette(QPalette(QColor(background)))
@@ -834,7 +839,7 @@ def test_bundle_import_review_dialog_shows_manifest_destination_and_choices(
     dialog.show()
     QApplication.processEvents()
 
-    assert dialog.manifest_badge.text() == "File list read"
+    assert dialog.manifest_badge.text() == ("Setup locked" if locked else "File list read")
     assert dialog.size().toTuple() == size
     assert not any(
         widget.property("bundleWorkflowCard") == "true" for widget in dialog.findChildren(QWidget)

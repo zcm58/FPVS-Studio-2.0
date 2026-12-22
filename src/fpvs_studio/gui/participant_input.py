@@ -116,6 +116,19 @@ class TaskView(ScreenView):
     def allows_controller_continue(self) -> bool:
         return self._step.allows_controller_continue
 
+    @property
+    def controller_response_keys(self) -> tuple[str, ...]:
+        return self._step.controller_response_keys
+
+    def controller_response(self, key: str) -> None:
+        if not self.form.accepting or key not in self.controller_response_keys:
+            return
+        if self._step.response_kind == "raw_key":
+            self._finish(TaskEngineInput(key=key, key_reaction_time_s=self._elapsed()))
+        else:
+            # Keyed choices retain the auxiliary key. Only a real selection can submit.
+            self._response_key, self._key_rt, self._key_duration = key, self._elapsed(), None
+
     def controller_continue(self) -> None:
         if self.form.accepting and self.allows_controller_continue:
             self._finish(TaskEngineInput(key="gamepad-continue"))

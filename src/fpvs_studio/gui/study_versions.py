@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.models import ProjectFile
+from fpvs_studio.core.setup_lock import read_setup_lock
 from fpvs_studio.core.study_versions import (
     ProtocolDraft,
     StudyVersion,
@@ -311,12 +312,15 @@ class StudyVersionController:
         raise ProtocolReviewCancelled("Setup is still open.")
 
     def save(self, project: ProjectFile, completed_setup: bool) -> None:
+        authorization = self.document.setup_edit_authorization
+
         def prepare() -> tuple[ProtocolDraft, bool, bool, bool] | None:
             draft = self.document.prepare_protocol_change(project)
             if not completed_setup and not draft.changes:
                 commit_setup_change(
                     self.root, project, draft, "", research_visits_by_version,
                     save_version=False, completed_setup=False,
+                    setup_authorization=authorization,
                 )
                 return None
             collected = bool(draft.changes) and bool(research_visits_by_version(self.root))
@@ -344,13 +348,15 @@ class StudyVersionController:
                     self.window.statusBar().showMessage(f"Unapplied stimulus files: {recovered}")
                 raise
         checkpoint = first_version or (
-            completed_setup and (bool(draft.changes) or pending) and self._choose_checkpoint()
+            completed_setup and (bool(draft.changes) or pending)
+            and (authorization is not None or self._choose_checkpoint())
         )
 
         def persist() -> None:
             commit_setup_change(
                 self.root, project, draft, reason, research_visits_by_version,
                 save_version=checkpoint, completed_setup=completed_setup,
+                setup_authorization=authorization,
             )
 
         if checkpoint:
@@ -456,16 +462,17 @@ class StudyVersionController:
 
     def _history(self) -> None:
         def load() -> tuple[
-            list[StudyVersion], list[StudyVersion], dict[str, set[str]],
+            list[StudyVersion], list[StudyVersion], dict[str, set[str]], str | None,
             _VisitAssignmentSummary,
         ]:
+            lock = read_setup_lock(self.root)
             return (
                 list_versions(self.root)[::-1], list_working_revisions(self.root)[::-1],
-                research_visits_by_version(self.root),
+                research_visits_by_version(self.root), lock.version_id if lock else None,
                 self._saved_visit_assignments(),
             )
 
-        versions, revisions, visits, assignments = self._work(
+        versions, revisions, visits, locked_version, assignments = self._work(
             "Reading experiment history…", load,
         )
         dialog = QDialog(self.window)
@@ -656,13 +663,17 @@ class StudyVersionController:
             row = items.currentRow()
             is_snapshot = 0 <= row < len(versions)
             version = versions[row] if is_snapshot else None
-            archivable = bool(version and row > 0)
+            archivable = bool(version and row > 0 and version.version_id != locked_version)
             archived = bool(version and version.archived)
             archive_action.setText("Unarchive" if archived else "Archive")
             archive_action.setAccessibleName("Unarchive version" if archived else "Archive version")
             archive_action.setEnabled(archivable or archived)
             if version and not archivable and not archived:
-                archive_action.setToolTip("Save a newer version before archiving this one.")
+                archive_action.setToolTip(
+                    "This version is pinned by the setup lock."
+                    if version.version_id == locked_version
+                    else "Save a newer version before archiving this one."
+                )
             else:
                 archive_action.setToolTip(
                     "Return this version to the saved list." if archived else
@@ -818,6 +829,14 @@ class StudyVersionController:
             self._copy(draft, version_id=version.version_id)
             return
         if draft.changes:
+            authorization = None
+            if self.document.setup_locked:
+                if self.document.setup_edit_authorization is not None:
+                    raise DocumentError("Save or discard setup edits before restoring a version.")
+                if not self.window._setup_lock.authorize(keep_for_edit=True):
+                    return
+                authorization = self.document.setup_edit_authorization
+                self.document.setup_edit_authorization = None
             if not visits and draft.previous not in {v.version_id for v in versions}:
                 number = len(versions) - row
                 answer = QMessageBox.question(
@@ -832,7 +851,10 @@ class StudyVersionController:
             reason = self.review(draft, version_id=version.version_id) if visits else ""
             self._work(
                 "Restoring the saved experiment…",
-                lambda: restore_version(self.root, draft, reason, research_visits_by_version),
+                lambda: restore_version(
+                    self.root, draft, reason, research_visits_by_version,
+                    setup_authorization=authorization,
+                ),
             )
             self._reload()
 

@@ -1255,11 +1255,13 @@ def test_recording_companion_settings_and_launch_gate(qtbot, controller, tmp_pat
     assert enabled.isVisible() and enabled.isChecked() and address.isEnabled()
     enabled.setChecked(False)
     assert not controller.recording_companion_settings()[0]
+    assert not address.isVisible() and not key.isVisible()
     from PySide6.QtWidgets import QMessageBox
     for choice in (QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes):
         monkeypatch.setattr(QMessageBox, "question", lambda *_, reply=choice: reply)
         enabled.click()
         assert enabled.isChecked() == (choice == QMessageBox.StandardButton.Yes)
+        assert address.isVisible() == key.isVisible() == enabled.isChecked()
     assert not home.launch_button.isEnabled() and not run.launch_button.isEnabled()
     assert not window.launch_action.isEnabled()
     answer = [

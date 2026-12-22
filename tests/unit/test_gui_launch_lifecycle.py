@@ -91,7 +91,7 @@ def test_setup_places_demographics_after_project_and_combines_display_and_sessio
         ("project", "Project"), ("demographics", "Demographics"),
         ("conditions", "Conditions"), ("experiment", "Timing"),
         ("session", "Display & Session"), ("image_size", "Image Size"),
-        ("fixation", "Fixation"), ("response", "Response"), ("review", "Review"),
+        ("fixation", "Fixation"), ("review", "Review"),
     )
 
 

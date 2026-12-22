@@ -108,6 +108,8 @@ from fpvs_studio.engines.windows_graphics_budget import (
     WindowsGraphicsBudgetObserver,
     activate_renderer_candidates_conservatively,
 )
+from fpvs_studio.runtime.gamepad import RESPONSE_WARNING
+from fpvs_studio.runtime.gamepad_input import FIXATION_BUTTON, FixationSampler
 from fpvs_studio.triggers.base import TriggerBackend
 
 LOGGER = logging.getLogger(__name__)
@@ -386,6 +388,7 @@ class PsychoPyEngine(PresentationEngine):
         window.recordFrameIntervals = False
         if hasattr(window, "frameIntervals"):
             window.frameIntervals = []
+        sampler = None
         prepared = None
 
         def draw_practice_image(frame: int) -> None:
@@ -407,6 +410,8 @@ class PsychoPyEngine(PresentationEngine):
                     run_spec, project_root, target_delay_frames + response_window_frames,
                     cycle_frames,
                 )
+            if run_spec.fixation.accuracy_task_enabled:
+                sampler = FixationSampler.start(response_window_frames)
             keyboard.clearEvents()
             if practice_cue is None:
                 fixation_stim.lineColor = run_spec.fixation.default_color
@@ -432,6 +437,8 @@ class PsychoPyEngine(PresentationEngine):
                 else:
                     fixation_stim.draw()
                 window.flip()
+                if sampler:
+                    sampler.present(frame_index)
                 keys = keyboard.getKeys(
                     keyList=key_list,
                     waitRelease=False,
@@ -453,8 +460,15 @@ class PsychoPyEngine(PresentationEngine):
                             hit=True,
                             reaction_time_s=reaction_time_s,
                         )
+                if sampler and (rt := sampler.practice_rt()) is not None:
+                    return FixationTutorialAttemptResult(
+                        hit=True,
+                        reaction_time_s=rt,
+                    )
             return FixationTutorialAttemptResult(hit=False)
         finally:
+            if sampler:
+                sampler.close()
             if prepared is not None:
                 prepared.playback_plan.clear()
                 prepared.resources.release()
@@ -740,6 +754,11 @@ class PsychoPyEngine(PresentationEngine):
                 # are already synchronized; an ordinary warmup would inject blanks.
                 pre_stream_frame_count = 0
             keyboard_clock_armed = False
+            sampler = (
+                FixationSampler.start(trial_frames)
+                if run_spec.fixation.accuracy_task_enabled and run_spec.detection is None
+                else None
+            )
             gc_was_enabled = gc.isenabled()
             if gc_was_enabled:
                 gc.disable()
@@ -859,6 +878,8 @@ class PsychoPyEngine(PresentationEngine):
                                     frame_index,
                                 )
                             flip_time = flip()
+                            if sampler:
+                                sampler.present(frame_index)
                             current_has_timestamp = flip_time is not None
                             if current_has_timestamp:
                                 current_time_s = float(flip_time)
@@ -932,6 +953,8 @@ class PsychoPyEngine(PresentationEngine):
                             if default_fixation_stim is not None:
                                 default_fixation_stim.draw()
                             terminal_flip_time = flip()
+                            if sampler:
+                                sampler.finish()
                             terminal_has_timestamp = terminal_flip_time is not None
                             if terminal_has_timestamp:
                                 terminal_time_s = float(terminal_flip_time)
@@ -976,8 +999,14 @@ class PsychoPyEngine(PresentationEngine):
             finally:
                 if gc_was_enabled:
                     gc.enable()
+                if sampler:
+                    sampler.close()
 
             finished_at = datetime.now(timezone.utc)
+            observations = sampler.observations() if sampler else []
+            if observations:
+                raw_responses.extend((FIXATION_BUTTON, frame, None) for frame, _ in observations)
+                raw_responses.sort(key=lambda response: response[1])
             preparation_succeeded = True
         except BaseException as error:
             release_failed_graphics_frames(error)
@@ -1014,9 +1043,11 @@ class PsychoPyEngine(PresentationEngine):
             frame_intervals=frame_intervals,
             flip_timestamps_complete=flip_timestamps_complete,
         )
+        observed = iter(sample for _, sample in observations)
         response_log = [
             ResponseRecord(
                 response_index=response_index,
+                gamepad=next(observed) if key == FIXATION_BUTTON and observations else None,
                 key=key,
                 frame_index=frame_index,
                 time_s=time_s,
@@ -1089,6 +1120,9 @@ class PsychoPyEngine(PresentationEngine):
             stream_onset_interval_s=stream_onset_interval_s,
             frame_intervals=frame_intervals,
         )
+        warnings = self._graphics_readiness_warnings(graphics_readiness)
+        if sampler and sampler.reader.visit.lost_responses:
+            warnings.append(RESPONSE_WARNING)
         return RunExecutionSummary(
             project_id=run_spec.project_id,
             session_id=None,
@@ -1102,11 +1136,15 @@ class PsychoPyEngine(PresentationEngine):
             completed_frames=completed_frames,
             aborted=self._aborted,
             abort_reason=(abort_reason or self._interruption) if self._aborted else None,
-            warnings=self._graphics_readiness_warnings(graphics_readiness),
+            warnings=warnings,
             runtime_metadata=runtime_metadata,
             playback_cadence=playback_cadence,
             frame_intervals=frame_intervals,
             fixation_target_onsets=fixation_target_onsets,
+            gamepad_sampling=sampler.sampling() if sampler else None,
+            gamepad_onsets_s=(
+                sampler.onsets(run_spec.fixation_events) if sampler and observations else {}
+            ),
             attentional_blink_onsets=attentional_blink_onsets,
             fixation_responses=[],
             response_log=response_log,

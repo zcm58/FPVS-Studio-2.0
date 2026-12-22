@@ -397,6 +397,11 @@ def test_older_session_is_readable_and_mismatched_local_evidence_blocks_export(t
     assert visit["protocol_version_id"] is None and visit["setup_id"]
     assert visit["issues"] == ["missing_as_run_protocol"]
     assert visit["manual_removed_electrodes"] == ["P9", "P10"]
+    assert visit["runs"][0]["presentation_number"] == 1
+    assert all(
+        run["completion_status"] == "completed" and "attempt_number" not in run
+        for run in visit["runs"]
+    )
     evidence.participant_number = "unrelated"
     write_json_file(folder / f"{key}.acquisition-v1.json", evidence)
     with pytest.raises(ValueError, match="conflicts"):

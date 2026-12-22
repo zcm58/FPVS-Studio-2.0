@@ -27,6 +27,7 @@ from fpvs_studio.engines.psychopy_stimuli import (
 )
 from fpvs_studio.engines.psychopy_task_cursor import TaskCursor
 from fpvs_studio.runtime.gamepad import ContinuePress
+from fpvs_studio.runtime.gamepad_input import ResponsePress
 
 _TEXT_RESPONSE_KINDS = frozenset({"short_text", "long_text", "numeric"})
 _CHOICE_RESPONSE_KINDS = frozenset({"single_choice", "multiple_choice", "rating"})
@@ -255,6 +256,7 @@ def _render_prepared_task_step(
             else None
         )
         navigation = ContinuePress.open() if step.allows_controller_continue else None
+        answers = ResponsePress.for_task(step.controller_response_keys)
         while True:
             elapsed_s = float(task_clock.getTime())
             if is_aborted():
@@ -294,6 +296,16 @@ def _render_prepared_task_step(
                 native_text_input=text_box is not None,
                 passive_key_list=passive_key_list,
             )
+            if answers:
+                button = answers.poll()
+                if (button and not key_result["aborted"] and not key_result["submitted_key"]
+                        and not key_result["response_key"]):
+                    if step.response_kind == "raw_key":
+                        key_result["submitted_key"] = button
+                    else:
+                        key_result["response_key"] = button
+                    key_result["key_rt"] = float(task_clock.getTime())
+                    key_result["key_duration"] = None
             response_text = _text_box_value(text_box, fallback=str(key_result["response_text"]))
             response_text = response_text[: step.maximum_text_length]
             if text_box is not None and _text_box_value(text_box) != response_text:

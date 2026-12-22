@@ -24,7 +24,7 @@ from fpvs_studio.core.data_sharing import (
 )
 from fpvs_studio.core.enums import EngineName
 from fpvs_studio.core.library_origin import LibraryProjectOrigin, save_library_origin
-from fpvs_studio.core.models import ProjectRecordingSettings
+from fpvs_studio.core.models import ProjectFile, ProjectRecordingSettings
 from fpvs_studio.core.paths import filesystem_path, project_json_path
 from fpvs_studio.core.project_config import export_project_config
 from fpvs_studio.core.project_service import discover_project_roots
@@ -44,6 +44,8 @@ from fpvs_studio.data_sharing.storage import (
     load_settings,
     save_settings,
 )
+from fpvs_studio.gui.document_runtime import DocumentRuntimeMixin
+from fpvs_studio.gui.document_stimuli import DocumentStimulusMixin
 from fpvs_studio.support.error_explanations import describe_error
 
 
@@ -1217,9 +1219,14 @@ def test_comparison_keeps_cohort_rules_separate_from_current_notice(state, messa
     assert "Reports from this enrollment are excluded" in values["scope"]
 
 
+class _LaunchDocument(DocumentRuntimeMixin, DocumentStimulusMixin, SimpleNamespace):
+    pass
+
+
 def _document_launch_methods(namespace):
     from fpvs_studio.core.trigger_codes import require_available_codes
 
+    namespace.setdefault("ProjectFile", ProjectFile)
     namespace.setdefault("require_available_codes", require_available_codes)
     namespace.setdefault("nullcontext", nullcontext)
     namespace.setdefault("sys", SimpleNamespace(platform="win32"))
@@ -1405,7 +1412,7 @@ def test_launch_hash_and_layouts_belong_to_current_compiled_plan_only(
         "supports_independent_randomization": supports_independent_randomization,
         "needs_detection_draw": needs_detection_draw,
     })
-    document = SimpleNamespace(
+    document = _LaunchDocument(
         _project=sample_project, _project_root=sample_project_root, _last_session_plan=None,
         experiment_test_mode_enabled=local, local_testing_enabled=local, companion_required=False,
         recording_configuration={"recording_backend": "serial"},

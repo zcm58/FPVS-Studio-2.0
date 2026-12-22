@@ -15,6 +15,7 @@ from fpvs_studio.core.execution import (
     ResponseRecord,
 )
 from fpvs_studio.core.run_spec import FixationEvent
+from fpvs_studio.runtime.gamepad_input import FIXATION_BUTTON
 
 
 def score_fixation_responses(
@@ -27,6 +28,7 @@ def score_fixation_responses(
     refresh_hz: float | None = None,
     completed_frames: int | None = None,
     scoring_enabled: bool = True,
+    gamepad_onsets_s: dict[int, float] | None = None,
 ) -> tuple[list[FixationResponseRecord], list[ResponseRecord]]:
     """Score responses against actual target times, with a frame-only fallback.
 
@@ -91,7 +93,7 @@ def score_fixation_responses(
     matching_order = ordered_events[::-1] if peripheral else ordered_events
     for response_index in response_indices:
         response = ordered_responses[response_index]
-        if response.key != response_key:
+        if response.key not in (response_key, FIXATION_BUTTON):
             continue
         for event in matching_order:
             if onset_lookup is not None:
@@ -189,16 +191,28 @@ def score_fixation_responses(
             rt_frames = None
             rt_s = None
         hit = matched_event is not None and matched_event.is_target
-        is_false_alarm = not hit and response.key == response_key
+        response_button = response.key in (response_key, FIXATION_BUTTON)
+        is_false_alarm = not hit and response_button
+        observation = response.gamepad
+        if observation is not None:
+            onset = (gamepad_onsets_s or {}).get(matched_event_index) if (
+                matched_event_index is not None
+            ) else None
+            observed_rt = (
+                observation.observed_s - onset
+                if onset is not None and 0 <= onset <= observation.observed_s else None
+            )
+            observation = observation.model_copy(update={"observed_rt_s": observed_rt})
         scored_responses.append(
             response.model_copy(
                 update={
                     "response_index": index,
+                    "gamepad": observation,
                     "matched_event_index": matched_event_index,
                     "rt_frames": rt_frames,
                     "rt_s": rt_s,
                     "cue": matched_event.cue if matched_event else None,
-                    "correct": hit if response.key == response_key else None,
+                    "correct": hit if response_button else None,
                     "outcome": "hit"
                     if hit
                     else ("false_alarm" if is_false_alarm else None),
@@ -241,7 +255,11 @@ def _complete_timestamp_onset_lookup(
         for event in fixation_events
     ):
         return None
-    if any(response.key == response_key and response.time_s is None for response in response_log):
+    if any(
+        response.key == FIXATION_BUTTON
+        or (response.key == response_key and response.time_s is None)
+        for response in response_log
+    ):
         return None
     return onset_lookup
 

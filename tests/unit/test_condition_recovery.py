@@ -1409,10 +1409,11 @@ def test_stop_resume_twice_with_recordings_and_handoff(
     from fpvs_studio.core.study_versions import current_version, ensure_working_setup
     from fpvs_studio.runtime.condition_recovery import build_continuation_session_plan
     from fpvs_studio.runtime.launcher import LaunchSettings, launch_session
-    from fpvs_studio.runtime.study_handoff import export_study_handoff
+    from fpvs_studio.runtime.study_handoff import build_study_handoff, export_study_handoff
 
     root, project = multi_condition_project_root, multi_condition_project
     project.settings.allow_repeated_participant_sessions = True
+    project.settings.session.block_count = 3
     project.settings.session.condition_ordering = "randomized_blocks"
     for index, condition in enumerate(project.conditions, start=1):
         condition.trigger_code = index
@@ -1479,7 +1480,7 @@ def test_stop_resume_twice_with_recordings_and_handoff(
     preserved = {path: path.read_bytes() for path in (root / "logs").rglob("*.json")
                  if first.execution_id in path.name}
     resumed = build_continuation_session_plan(root, first)
-    assert resumed.continuation.parent_visit == 1 and resumed.total_runs == 6
+    assert resumed.continuation.parent_visit == 1 and resumed.total_runs == 10
     for old, new in zip(entries[2:], resumed.ordered_entries(), strict=True):
         assert old.run_spec.model_dump_json() == new.run_spec.model_dump_json()
         assert old.pre_tasks == new.pre_tasks and old.post_tasks == new.post_tasks
@@ -1529,10 +1530,81 @@ def test_stop_resume_twice_with_recordings_and_handoff(
     assert visits[1]["execution_id"] in visits[2]["session_id"]
     assert not visits[2]["issues"]
     assert visits[0]["issues"] and visits[1]["issues"]
+    original_runs, first_retry, final_retry = [visit["runs"] for visit in visits]
+    assert [run["presentation_number"] for run in original_runs] == [1] * 4 + [2] * 4 + [3] * 4
+    assert [run["presentation_number"] for run in first_retry] == [1] * 2 + [2] * 4 + [3] * 4
+    assert [run["presentation_number"] for run in final_retry] == [1] + [2] * 4 + [3] * 4
+    assert [run.get("attempt_number") for run in original_runs] == [1, 1, 1] + [None] * 9
+    assert [run.get("attempt_number") for run in first_retry] == [2, 1] + [None] * 8
+    assert [run["attempt_number"] for run in final_retry] == [2] + [1] * 8
+    assert [run["completion_status"] for run in original_runs] == [
+        "completed", "completed", "interrupted", *(["not_started"] * 9),
+    ]
+    assert [run["completion_status"] for run in first_retry] == [
+        "completed", "interrupted", *(["not_started"] * 8),
+    ]
+    assert all(run["completion_status"] == "completed" for run in final_retry)
+
+    # A missing ancestor in a copied study leaves the retry number unknown.
+    checkpoint = root / "logs" / ".condition-recovery" / f"{visits[0]['execution_id']}.json"
+    snapshot = checkpoint.read_bytes()
+    checkpoint.unlink()
+    try:
+        reopened = build_study_handoff(root)
+        retry = next(
+            visit for visit in reopened["visits"] if visit["session_id"] == final.session_id
+        )
+        assert all(run["completion_status"] == "completed" for run in retry["runs"])
+        assert all("attempt_number" not in run for run in retry["runs"])
+    finally:
+        checkpoint.write_bytes(snapshot)
     records = [json.loads(path.read_text()) for path in
                (root / "logs/.participant-results").glob("*.json")]
     assert len(records) == 3
     assert sum("continuation" in record for record in records) == 2
+
+
+def test_study_handoff_marks_interrupted_post_task_as_an_unfinished_attempt(
+    execution, multi_condition_project,
+):
+    from fpvs_studio.core.serialization import save_project_file
+    from fpvs_studio.runtime.study_handoff import build_study_handoff
+
+    root, plan = execution
+    save_project_file(multi_condition_project, root / "project.json")
+    first, second, *_ = plan.ordered_entries()
+    first.post_tasks.append(TaskModuleSpec(
+        task_id="followup", name="Follow-up", phase="post_condition", occurrence="every_entry",
+        random_seed=17, steps=[TaskStepSpec(
+            step_id="response", kind="instruction", text="Continue to the next condition.",
+            random_seed=18, continue_key="space",
+        )],
+    ))
+    recorder = ConditionRecoveryRecorder(
+        root, plan, participant_number="007", participant_session_number=1,
+    )
+    receipt = AcquisitionEvidenceRecorder(
+        root, [entry.run_spec for entry in plan.ordered_entries()], project_id=plan.project_id,
+        runtime_options={"serial_port": "COM3"}, participant_number="007",
+        participant_session_number=1, session_id=plan.session_id,
+        execution_id=recorder.execution_id, session_plan=plan,
+    )
+    try:
+        recorder.start_run(first.run_id)
+        receipt.start_run(first.run_id, 0)
+        receipt.record_run(StubEngine({}).run_condition(first.run_spec, root))
+        recorder.playback_finished(first.run_id, aborted=False)
+        recorder.finish("interrupted")
+        receipt.finish(interrupted=True)
+    finally:
+        recorder.close()
+
+    visit, = build_study_handoff(root)["visits"]
+    stopped, unstarted, *_ = visit["runs"]
+    assert first.run_id == stopped["run_id"] and second.run_id == unstarted["run_id"]
+    assert stopped["state"] == "completed"
+    assert stopped["attempt_number"] == 1 and stopped["completion_status"] == "interrupted"
+    assert "attempt_number" not in unstarted and unstarted["completion_status"] == "not_started"
 
 
 def test_recovery_snapshot_matches_native_json_and_skips_absent_pre_tasks(execution, tmp_path):

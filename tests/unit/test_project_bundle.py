@@ -38,6 +38,7 @@ from fpvs_studio.core.project_bundle import (
     PROJECT_BUNDLE_SUFFIX,
     ProjectBundleCancelled,
     ProjectBundleError,
+    export_locked_project_bundle,
     export_project_bundle,
     import_project_bundle,
     project_bundle_filename,
@@ -45,6 +46,7 @@ from fpvs_studio.core.project_bundle import (
     validate_project_bundle,
 )
 from fpvs_studio.core.serialization import load_project_file, save_project_file
+from fpvs_studio.core.setup_lock import lock_setup, read_setup_lock
 from fpvs_studio.core.task_models import (
     TaskBinding,
     TaskDisplayItem,
@@ -88,6 +90,78 @@ def _replace_bundle_payloads(bundle_path, replacements, *, special_mode=None):
 def test_project_bundle_filename_uses_compact_project_title() -> None:
     assert project_bundle_filename("Semantic Categories") == "semanticcategories.fpvsbundle"
     assert project_bundle_filename("   ") == f"fpvsproject{PROJECT_BUNDLE_SUFFIX}"
+
+
+def test_locked_bundle_transfers_approved_setup_without_local_credentials(
+    tmp_path, sample_project, sample_project_root,
+) -> None:
+    sample_project.manual_removed_electrodes = {"123": ["A1"]}
+    _save_bundle_ready_project(sample_project_root, sample_project)
+    source_code = lock_setup(sample_project_root, "072951")
+    source_lock = read_setup_lock(sample_project_root)
+    assert source_lock is not None
+    log_folder = sample_project_root / "logs"
+    log_folder.mkdir(exist_ok=True)
+    (log_folder / "source-result.csv").write_bytes(b"synthetic participant result")
+
+    path = tmp_path / "locked.fpvsbundle"
+    transferred, transfer_code = export_locked_project_bundle(sample_project_root, path)
+    assert transferred.is_setup_locked
+    assert transferred == read_project_bundle_manifest(path)
+    assert transfer_code != source_code
+    with zipfile.ZipFile(path) as archive:
+        names = archive.namelist()
+        raw = archive.read("fpvs_setup_lock.json").decode()
+        assert set(json.loads(raw)) == {"source_version_id", "recovery_verifier"}
+        assert "072951" not in raw and transfer_code not in raw and source_code not in raw
+        assert not any(name.startswith(("logs/", ".fpvs-study/")) for name in names)
+
+    imported = import_project_bundle(path, tmp_path / "receiver", expected_manifest=transferred)
+    destination_lock = read_setup_lock(imported.project_root)
+    assert destination_lock is not None and not destination_lock.has_passcode
+    assert destination_lock.source_version_id == source_lock.version_id
+    assert imported.project.manual_removed_electrodes == {}
+    assert load_project_file(project_json_path(sample_project_root)).manual_removed_electrodes == {
+        "123": ["A1"]
+    }
+    assert not (imported.project_root / "fpvs_setup_lock.json").exists()
+    assert not list((imported.project_root / "logs").iterdir())
+
+    seeds = RandomizationSeeds(condition_order_seed=17, stimulus_seed=22, fixation_seed=35)
+    expected = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60, resolved_seeds=seeds,
+    )
+    actual = compile_session_plan(
+        imported.project, project_root=imported.project_root, refresh_hz=60, resolved_seeds=seeds,
+    )
+    assert actual.model_dump_json() == expected.model_dump_json()
+
+    editable_path = tmp_path / "ordinary.fpvsbundle"
+    editable = export_project_bundle(sample_project_root, editable_path)
+    assert editable.schema_version == "1.0.0"
+    with zipfile.ZipFile(editable_path) as archive:
+        assert "fpvs_setup_lock.json" not in archive.namelist()
+    with pytest.raises(ProjectBundleError, match="changed after review"):
+        import_project_bundle(editable_path, tmp_path / "replaced", expected_manifest=transferred)
+    with pytest.raises(ProjectBundleError, match="private workstation transfer"):
+        validate_project_bundle(path)
+
+
+def test_invalid_locked_transfer_never_publishes_an_editable_project(
+    tmp_path, sample_project, sample_project_root,
+) -> None:
+    _save_bundle_ready_project(sample_project_root, sample_project)
+    lock_setup(sample_project_root, "072951")
+    locked_path = tmp_path / "locked.fpvsbundle"
+    export_locked_project_bundle(sample_project_root, locked_path)
+    _replace_bundle_payloads(
+        locked_path, {"fpvs_setup_lock.json": b'{"recovery_verifier":"invalid"}'},
+    )
+
+    receiver = tmp_path / "receiver"
+    with pytest.raises(ProjectBundleError, match="recovery record is invalid"):
+        import_project_bundle(locked_path, receiver)
+    assert not (receiver / sample_project.meta.project_id).exists()
 
 
 def test_bundle_preserves_custom_profile_snapshot_without_its_library(

@@ -21,7 +21,8 @@ reason for the selection. A stale or ineligible visit cancels the batch.
 Archive an older saved version from Experiment version history. Show archived
 versions to inspect them or unarchive one. Archived versions retain their
 numbers, snapshots and existing visit associations. They are unavailable
-for new manual assignments. The latest saved version stays available.
+for new manual assignments. The latest saved version and the version pinned
+by a setup lock stay available.
 
 In **Version details**, select the manual assignment count to see the
 participants and visits for that saved version. Back returns to the same

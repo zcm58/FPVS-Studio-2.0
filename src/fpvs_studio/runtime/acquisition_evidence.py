@@ -44,6 +44,7 @@ class AcquisitionEvidenceRecorder:
         session_id: str | None = None,
         participant_metadata: ParticipantMetadata | None = None,
         execution_id: str | None = None,
+        session_plan: SessionPlan | None = None,
     ) -> None:
         self.path: Path | None = None
         self.evidence: AcquisitionEvidence | None = None
@@ -94,7 +95,7 @@ class AcquisitionEvidenceRecorder:
         self._write()
         capture_study_run(
             project_root, self.evidence, run_specs, self._config, runtime_options or {},
-            self._manual_removed_electrodes,
+            self._manual_removed_electrodes, session_plan=session_plan,
         )
 
     def write_completed_handoff(self, session_plan: SessionPlan) -> Path | None:
