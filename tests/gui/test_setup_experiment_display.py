@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QStyle,
     QStyleOptionComboBox,
+    QVBoxLayout,
+    QWidget,
 )
 from tests.gui.helpers import (
     _assert_balanced_setup_stepper,
@@ -58,6 +60,7 @@ from fpvs_studio.gui.runtime_settings_page import (
     ImageSizePreview,
     ImageSizePreviewDialog,
 )
+from fpvs_studio.gui.setup_wizard_page import SetupWizardPage
 from fpvs_studio.runtime.display_mode import NativeDisplayMode
 from fpvs_studio.runtime.display_refresh import DisplayRefreshVerification
 
@@ -109,9 +112,6 @@ def test_mac_failed_probe_preserves_rate_and_can_be_retried(
     assert "macOS System Settings > Displays" in editor.timing_status_label.text()
     assert "timed out" in editor.timing_status_label.toolTip()
     _assert_visible_children_within_parent(editor)
-    window.setup_wizard_page.display_calibration_button.click()
-    QApplication.processEvents()
-    _assert_visible_children_within_parent(editor)
     calibration = window.setup_wizard_page.image_display_size_editor.calibration_card
     assert calibration.isVisible()
     _assert_visible_children_within_parent(calibration)
@@ -121,9 +121,6 @@ def test_mac_failed_probe_preserves_rate_and_can_be_retried(
         Qt.TextFlag.TextWordWrap, label.text(),
     )
     assert label.contentsRect().height() >= required.height()
-    window.setup_wizard_page.display_calibration_button.click()
-    QApplication.processEvents()
-    _assert_setup_wizard_vertical_scrolling_disabled(window.setup_wizard_page)
     fail[0] = False
     editor.detect_refresh_button.click()
     QApplication.processEvents()
@@ -243,7 +240,8 @@ def test_setup_wizard_keeps_display_and_session_compact_and_independent(
                 for other_key, _, other_editors in pages for other_editor in other_editors
                 if other_key != key
             )
-            _assert_setup_wizard_vertical_scrolling_disabled(guide)
+            if key != "display":
+                _assert_setup_wizard_vertical_scrolling_disabled(guide)
             _assert_balanced_setup_stepper(guide)
             assert guide.shell.page_container.scroll_area.horizontalScrollBar().maximum() == 0
             assert guide.shell.page_container.scroll_area.verticalScrollBar().maximum() == 0
@@ -274,11 +272,64 @@ def test_setup_wizard_keeps_display_and_session_compact_and_independent(
     assert not session.show_condition_title_checkbox.isVisible()
     guide.open_wizard(step_key="display")
     editor.runtime_background_color_combo.setFocus()
-    qtbot.keyClick(editor.runtime_background_color_combo, Qt.Key.Key_Tab)
-    assert guide.display_calibration_button.hasFocus()
-    assert guide.display_calibration_summary.isVisible()
-    assert "80 cm" in guide.display_calibration_summary.text()
-    assert "1920 by 1080" in guide.display_calibration_button.accessibleDescription()
+    size = guide.image_display_size_editor
+    controls = (
+        editor.runtime_background_color_combo, size.viewing_distance_spin,
+        size.screen_width_spin, size.use_current_resolution_checkbox,
+        size.screen_width_px_spin, size.screen_height_px_spin,
+    )
+    for previous, following in zip(controls[:-1], controls[1:], strict=True):
+        qtbot.keyClick(previous, Qt.Key.Key_Tab)
+        assert following.hasFocus()
+    assert size.viewing_distance_spin.value() == 80
+    assert size.screen_width_px_spin.value() == 1920
+    assert size.screen_height_px_spin.value() == 1080
+
+
+
+def test_display_calibration_shows_effective_resolution_and_scrolls_when_needed(
+    qtbot, tmp_path, monkeypatch,
+):
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Compact calibration")
+    document.update_display_settings(screen_width_px=2560, screen_height_px=1440)
+    themed_window = QWidget()
+    qtbot.addWidget(themed_window)
+    themed_window.setStyleSheet(studio_theme_stylesheet(themed_window.palette()))
+    guide = SetupWizardPage(document, parent=themed_window)
+    layout = QVBoxLayout(themed_window)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.addWidget(guide)
+    themed_window.resize(1120, 640)
+    themed_window.show()
+    guide.show()
+    guide.open_wizard(step_key="display")
+    size = guide.image_display_size_editor
+    scroll = guide.shell.page_container.scroll_area
+    assert size.calibration_card.isVisible()
+    assert not size.calibration_resolution_label.isVisible()
+
+    monkeypatch.setattr(runtime_settings_page, "display_pixel_size", lambda *_: (1600, 900))
+    size.use_current_resolution_checkbox.click()
+    qtbot.waitUntil(size.calibration_resolution_label.isVisible)
+    assert "1,600 × 900 px" in size.calibration_resolution_label.text()
+    assert not size.screen_width_px_spin.isEnabled()
+    assert not size.screen_height_px_spin.isEnabled()
+    assert size.screen_width_px_spin.value() == 2560
+    assert size.screen_height_px_spin.value() == 1440
+    size.use_current_resolution_checkbox.click()
+    qtbot.waitUntil(lambda: not size.calibration_resolution_label.isVisible())
+    assert size.screen_width_px_spin.isEnabled()
+    assert size.screen_height_px_spin.isEnabled()
+    qtbot.waitUntil(lambda: scroll.verticalScrollBar().maximum() == 0)
+
+    footer_geometry = guide.navigation_row.geometry()
+    notice = guide.runtime_settings_editor.refresh_verification_notice
+    notice.setFixedHeight(320)
+    qtbot.waitUntil(lambda: scroll.verticalScrollBar().maximum() > 0)
+    scroll.ensureWidgetVisible(size.screen_height_px_spin)
+    visible_y = size.screen_height_px_spin.mapTo(scroll.viewport(), QPoint()).y()
+    assert 0 <= visible_y <= scroll.viewport().height() - size.screen_height_px_spin.height()
+    assert guide.navigation_row.geometry() == footer_geometry
 
 
 @pytest.mark.parametrize("background", ["#f4f7fb", "#202124"])
@@ -623,7 +674,7 @@ def test_image_size_groups_stimulus_and_display_calibration_without_clipping(
     editor.geometry_mode_combo.setCurrentIndex(editor.geometry_mode_combo.findData(mode))
     QApplication.processEvents()
     assert window.width() == 1120
-    assert guide.image_size_step_surface.content.maximumWidth() == 1040
+    assert editor.size_card.width() == guide.image_size_step_surface.width()
     assert editor.size_card.title_label.text() == "Stimulus size"
     assert editor.calibration_card.title_label.text() == "Display calibration"
     for form, fields in (
@@ -666,18 +717,15 @@ def test_image_size_groups_stimulus_and_display_calibration_without_clipping(
         )
     assert not editor.calibration_card.isVisible()
     window.show_setup_wizard(step_key="display_session")
-    guide.display_calibration_button.click()
     QApplication.processEvents()
     assert editor.calibration_card.isVisible()
     assert editor.use_current_resolution_checkbox.isVisible()
-    assert guide.display_settings_card.isAncestorOf(editor.calibration_card)
+    assert editor.calibration_card.parentWidget() is guide.display_settings_card.parentWidget()
     _assert_visible_children_within_parent(editor.calibration_card)
-    assert not guide.display_calibration_summary.isVisible()
     assert guide.step_stack.currentWidget() is guide.display_step_surface
-    guide.display_calibration_button.click()
-    assert not editor.calibration_card.isVisible()
     window.show_setup_wizard(step_key="image_size")
     QApplication.processEvents()
+    assert not editor.calibration_card.isVisible()
     for control in (editor.width_degrees_spin, editor.height_degrees_spin):
         if not control.isEnabled():
             assert control.value() == control.minimum()
@@ -1362,7 +1410,7 @@ def test_timing_labels_are_grouped_and_design_recap_is_not_visible(
     _assert_visible_children_within_parent(guide.display_step_surface)
     editor.runtime_background_color_combo.setFocus()
     qtbot.keyClick(editor.runtime_background_color_combo, Qt.Key.Key_Tab)
-    assert guide.display_calibration_button.hasFocus()
+    assert guide.image_display_size_editor.viewing_distance_spin.hasFocus()
 
     guide.open_wizard(step_key="session", allow_step_jumps=True)
     QApplication.processEvents()

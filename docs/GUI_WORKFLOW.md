@@ -318,13 +318,11 @@ The highlighted number identifies the current step. Jumping ahead leaves the
 skipped steps unvalidated.
 
 The common heading shows the active step and, outside Project, the study name.
-The main content uses an 8 px vertical inset and up to 1040 px of width. Native
-AB Timing uses 880 px and Character Size uses 760 px. Display, Session and
-Tutorial share the page heading’s left edge and cap their forms at 680, 760
-and 640 px. The action row stays at the bottom, separate from independently
-scrolling lists and tables. The normal
-1120 × 820 window uses a shorter layout on scaled desktops down to a 640 px
-client height. When opening or switching between Home and Setup, Studio fits the
+Each step uses the full width between the heading’s side margins, with an 8 px
+top inset. Labels and related controls stay grouped within the cards. Back and
+Next share a common size. The action row stays at the bottom while lists,
+tables or long Display content scroll. The normal 1120 × 820 window uses a
+shorter layout on scaled desktops down to a 640 px client height. When opening or switching between Home and Setup, Studio fits the
 window frame within the current monitor's work area where the minimum size allows.
 Studio preserves maximized windows and restores a custom Home size when it fits.
 The Fixation step groups behavior and timing on the left, with response and
@@ -342,15 +340,17 @@ condition source and catalog. Finish an active import before closing or changing
 experiments.
 The older Conditions editor is created on request and retains its draft handling.
 
-Project uses a left-aligned column up to 640 px wide. The project name and
-optional internal description sit above the read-only category and folder. The
+Project uses a single column. The project name and optional internal
+description sit above the read-only category and folder. The
 full folder path is available through its tooltip and accessible description.
 Selecting **Next** with a blank name focuses the name field and shows an inline
 error. Entering a name clears it. Edit participant-facing instructions for each
 condition in Conditions.
 
 For a visible check, recover from a blank name, select the display rate before
-Timing, and toggle **Allow repeat visits** in Session. Open the fixation preview
+Timing, and Tab through calibration in Display. At a short window height,
+check that long Display status messages can scroll while Back and Next stay
+visible. Toggle **Allow repeat visits** in Session. Open the fixation preview
 with normal and reduced motion. In Tutorial, open the practice editor and apply
 or cancel. Confirm Review shows the same counts on both views. Edit a completed
 step, choose **Back to Review**, and check that Studio returns to the same tab.
@@ -376,9 +376,11 @@ at 1120x820 in both themes, check 5 and 1000 stimuli, Tab from frequency to cade
 Discard/Apply timing, then change cadence and save/reopen. Registered coverage is in
 `tests/gui/test_setup_experiment_display.py`; visible Qt checks remain opt-in.
 **Display** has the monitor refresh target, optional fullscreen check, and
-background. The collapsed **Display calibration** row shows viewing distance
-and effective resolution. Expand it to edit viewing distance, physical screen
-width, and resolution.
+background. **Display calibration** is always visible below those controls.
+Set viewing distance, physical screen width and resolution there. With
+**Use experiment display resolution** enabled, the estimated resolution
+appears beside the checkbox and the saved manual values remain visible.
+**Restore Studio defaults** follows both sections when defaults are saved.
 
 **Session** has compact order, presentation, and visit settings. **Edit condition
 order…** sits beside **Condition order**. Managed Attentional Blink and Masking

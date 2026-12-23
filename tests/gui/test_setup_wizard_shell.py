@@ -298,15 +298,10 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.step_stack.count() == 11
     assert wizard.project_step_surface.property("setupStepSurface") == "true"
     assert wizard.conditions_step_surface.property("setupStepSurface") == "true"
-    assert wizard.conditions_step_surface.content.maximumWidth() == 1040
-    assert wizard.project_step_surface.content.maximumWidth() == 1040
-    assert wizard.image_size_step_surface.content.maximumWidth() == 1040
-    assert wizard.review_step_surface.content.maximumWidth() == 1040
     assert not hasattr(wizard, "design_step_surface")
     assert not hasattr(wizard, "design_setup_step")
     assert wizard.experiment_step_surface.property("setupStepSurface") == "true"
     assert wizard.display_step_surface.property("setupStepSurface") == "true"
-    assert wizard.display_step_surface.content.maximumWidth() == 680
     assert wizard.session_step_surface.property("setupStepSurface") == "true"
     assert wizard.tutorial_step_surface.property("setupStepSurface") == "true"
     assert wizard.fixation_step_surface.property("setupStepSurface") == "true"
@@ -392,17 +387,23 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
         ("project", "Project"),
         ("demographics", "Demographics"),
         ("conditions", "Conditions"),
+        ("event_markers", "Event Markers"),
         ("display", "Display"),
+        ("image_size", "Image Size"),
         ("experiment", "Timing"),
         ("session", "Session"),
-        ("image_size", "Image Size"),
         ("fixation", "Fixation"),
         ("tutorial", "Tutorial"),
         ("review", "Review"),
     ):
         wizard.open_wizard(step_key=step_key)
         QApplication.processEvents()
-        _assert_setup_wizard_vertical_scrolling_disabled(wizard)
+        if step_key == "display":
+            scroll = wizard.shell.page_container.scroll_area
+            assert scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            assert scroll.verticalScrollBar().maximum() == 0
+        else:
+            _assert_setup_wizard_vertical_scrolling_disabled(wizard)
         heading = wizard.shell.title_label
         assert heading.isVisible() and heading.text() == title
         assert heading.contentsRect().width() >= heading.fontMetrics().horizontalAdvance(title)
@@ -511,8 +512,12 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
         assert wizard.step_count_label.isVisible()
         assert wizard.shell.title_label.alignment() & Qt.AlignmentFlag.AlignLeft
         assert not isinstance(wizard.step_workspace, QFrame)
-        _assert_setup_wizard_vertical_scrolling_disabled(wizard)
-        assert wizard.shell.page_container.scroll_area.verticalScrollBar().maximum() == 0
+        scroll = wizard.shell.page_container.scroll_area
+        if step_key == "display":
+            assert scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        else:
+            _assert_setup_wizard_vertical_scrolling_disabled(wizard)
+        assert scroll.verticalScrollBar().maximum() == 0
         _assert_visible_children_within_parent(
             wizard.step_stack.currentWidget(), allow_scroll_content=step_key in {
                 "event_markers", "review",
@@ -537,6 +542,17 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             checkbox.setChecked(True)
             QApplication.processEvents()
             _assert_visible_children_within_parent(wizard.session_step_surface)
+            editor = wizard.session_structure_editor.randomization_editor
+            assert len({combo.width() for combo in editor.mode_combos.values()}) == 1
+            for domain, combo in editor.mode_combos.items():
+                assert combo.isVisible()
+                text_width = combo.fontMetrics().horizontalAdvance(combo.currentText())
+                assert combo.width() >= text_width + 32
+                heading = editor.heading_labels[domain]
+                assert heading.width() >= heading.fontMetrics().horizontalAdvance(heading.text())
+            order_combo = editor.mode_combos["condition_order"]
+            gap = editor.condition_order_button.x() - order_combo.geometry().right()
+            assert 0 < gap <= 12
         elif step_key == "conditions":
             step = wizard.condition_setup_step
             assert step.add_special_button.isVisible()
@@ -596,56 +612,55 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             assert timing_table.visualItemRect(timing_table.item(4, 0)).bottom() <= (
                 timing_table.viewport().rect().bottom()
             )
-        elif step_key == "session":
-            assert wizard.runtime_settings_editor.isVisible()
-            assert not wizard.runtime_settings_editor.timing_controls.isVisible()
-            assert not wizard.condition_timing_table.isVisible()
-            assert wizard.display_settings_card.title_label.isVisible()
-            assert wizard.session_settings_card.title_label.isVisible()
-            for card in (wizard.display_settings_card, wizard.session_settings_card):
+        elif step_key == "display":
+            editor = wizard.runtime_settings_editor
+            calibration = wizard.image_display_size_editor.calibration_card
+            assert editor.isVisible()
+            assert not editor.timing_controls.isVisible()
+            assert not wizard.session_settings_card.isVisible()
+            for card in (wizard.display_settings_card, calibration):
                 assert card.property("sectionCard") == "true"
+                assert card.title_label.isVisible()
                 assert card.card_layout.contentsMargins().left() == 16
-                assert card.card_layout.contentsMargins().top() == 16
-                assert card.title_label.font().weight() > (
-                    wizard.runtime_settings_editor.refresh_hz_combo.font().weight()
-                )
-            assert (wizard.display_settings_card.geometry().right()
-                    < wizard.session_settings_card.geometry().left())
-            assert (wizard.display_settings_card.geometry().top()
-                    == wizard.session_settings_card.geometry().top())
-            assert (wizard.display_settings_card.geometry().bottom()
-                    == wizard.session_settings_card.geometry().bottom())
-            check_button = wizard.runtime_settings_editor.detect_refresh_button
-            assert check_button.text() == "Check refresh rate"
-            assert check_button.width() >= check_button.sizeHint().width()
-            assert check_button.height() < wizard.setup_wizard_next_button.height()
-            assert wizard.session_structure_editor.isVisible()
-            assert not wizard.condition_timing_table.isVisible()
-            assert wizard.runtime_settings_editor.isVisible()
-            editor = wizard.session_structure_editor.randomization_editor
-            for domain, combo in editor.mode_combos.items():
-                assert combo.isVisible()
-                text_width = combo.fontMetrics().horizontalAdvance(combo.currentText())
-                assert combo.width() >= text_width + 32
-                heading = editor.heading_labels[domain]
-                assert heading.font().weight() > combo.font().weight()
-                assert heading.width() >= heading.fontMetrics().horizontalAdvance(heading.text())
-                assert combo.toolTip()
+            assert wizard.display_settings_card.width() == calibration.width()
+            assert wizard.display_settings_card.geometry().bottom() < calibration.geometry().top()
+            assert editor.refresh_hz_combo.width() == editor.runtime_background_color_combo.width()
+            assert editor.detect_refresh_button.height() == editor.refresh_hz_combo.height()
         elif step_key == "image_size":
             assert wizard.image_display_size_editor.configure_presentation_button.isVisible()
             assert wizard.image_display_size_editor.presentation_summary_label.isVisible()
-            assert wizard.image_size_step_surface.content.maximumWidth() == 1040
             size_editor = wizard.image_display_size_editor
             assert size_editor.size_card.isVisible()
+            assert size_editor.size_card.width() == size_editor.width()
             assert not size_editor.calibration_card.isVisible()
         elif step_key == "fixation":
             assert wizard.fixation_settings_editor.pre_stream_fixation_spin.isVisible()
             assert wizard.fixation_settings_editor.pre_stream_fixation_note.isVisible()
+        elif step_key == "tutorial":
+            tutorial = wizard.tutorial_setup_step
+            checkbox_edge = tutorial.participant_tutorial_checkbox.geometry().right()
+            assert 0 < tutorial.edit_tutorial.x() - checkbox_edge <= 16
 
         if step_key == "fixation":
             response_action = wizard.fixation_settings_editor.response_key_button
             assert response_action.height() < wizard.setup_wizard_next_button.height()
         surface = wizard.step_stack.currentWidget()
+        assert surface.content.width() == surface.width()
+        assert surface.content.mapTo(surface, QPoint()).x() == 0
+        left_edge = surface.content.mapTo(wizard, QPoint()).x()
+        assert wizard.shell.title_label.mapTo(wizard, QPoint()).x() == left_edge
+        if step_key == "review":
+            return_action = wizard.review_return_home_button
+            next_action = wizard.review_save_button
+        else:
+            return_action = wizard.setup_wizard_return_home_button
+            next_action = wizard.setup_wizard_next_button
+        assert return_action.mapTo(wizard, QPoint()).x() == left_edge
+        assert next_action.mapTo(wizard, next_action.rect().topRight()).x() == (
+            surface.content.mapTo(wizard, surface.content.rect().topRight()).x()
+        )
+        if step_key != "review":
+            assert next_action.size() == wizard.setup_wizard_back_button.size()
         if step_key == "review":
             wizard.review_pane.tabs.setCurrentIndex(1)
             QApplication.processEvents()
@@ -1591,7 +1606,9 @@ def test_saved_studio_display_defaults_seed_new_projects_and_restore_only_displa
     )
     assert wizard.image_display_size_editor.screen_width_spin.value() == restored.screen_width_cm
     assert wizard.runtime_settings_editor.current_refresh_hz() == 120.0
-    assert "2,560 × 1,440 px" in wizard.display_calibration_summary.text()
+    assert wizard.image_display_size_editor.screen_width_px_spin.value() == 2560
+    assert wizard.image_display_size_editor.screen_height_px_spin.value() == 1440
+    assert not wizard.image_display_size_editor.calibration_resolution_label.isVisible()
     assert not wizard.runtime_settings_editor.refresh_is_verified()
     assert load_project_file(original.project_file_path).settings.display == initial
     _assert_visible_children_within_parent(wizard.display_settings_card)

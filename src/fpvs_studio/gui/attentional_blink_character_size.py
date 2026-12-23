@@ -60,7 +60,7 @@ class AttentionalBlinkCharacterSizeEditor(ImageDisplaySizeEditor):
         self.configure_presentation_button.hide()
         self.presentation_summary_label.setText(
             "The same fixed height is used for distractors, T1 and T2. "
-            "Viewing geometry below determines the size in visual degrees."
+            "Calibrate viewing geometry on the Display step."
         )
         self.character_height_edit.setToolTip(self.presentation_summary_label.text())
         self.presentation_summary_label.hide()

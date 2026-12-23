@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QFormLayout,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLayout,
@@ -59,6 +60,7 @@ from fpvs_studio.gui.components import (
     apply_image_size_preview_dialog_theme,
     configure_setup_form,
     mark_secondary_action,
+    mark_text_role,
     refresh_widget_style,
 )
 from fpvs_studio.gui.components import (
@@ -1275,36 +1277,49 @@ class ImageDisplaySizeEditor(QWidget):
         )
         self.calibration_card = SectionCard(
             title="Display calibration", subtitle=None,
-            object_name="display_calibration_card", framed=False, parent=self,
+            object_name="display_calibration_card", parent=self,
         )
         for card in (self.size_card, self.calibration_card):
             card.card_layout.setContentsMargins(16, 16, 16, 16)
             card.card_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
             card.body_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
             card.body_layout.setSpacing(12)
-        self.calibration_card.card_layout.setContentsMargins(0, 4, 0, 0)
-        self.calibration_card.body_layout.setSpacing(6)
         self.form_layout = QFormLayout()
         self.form_layout.setContentsMargins(0, 0, 0, 0)
-        self.form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        self.form_layout.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.geometry_mode_combo.setMaximumWidth(220)
         self.form_layout.addRow("Image sizing", self.geometry_mode_combo)
         self.form_layout.addRow("Image width (deg)", self.width_degrees_spin)
         self.form_layout.addRow("Image height (deg)", self.height_degrees_spin)
         configure_setup_form(self.form_layout, stacked=True)
-        calibration_fields = QHBoxLayout()
-        calibration_fields.setSpacing(12)
-        for fields in (
-            (("Viewing distance (cm)", self.viewing_distance_spin),
-             ("Resolution width (px)", self.screen_width_px_spin)),
-            (("Screen width (cm)", self.screen_width_spin),
-             ("Resolution height (px)", self.screen_height_px_spin)),
+        calibration_fields = QGridLayout()
+        calibration_fields.setHorizontalSpacing(16)
+        calibration_fields.setVerticalSpacing(12)
+        calibration_fields.setColumnStretch(0, 1)
+        calibration_fields.setColumnStretch(1, 1)
+        for row, column, label, control in (
+            (0, 0, "Viewing distance (cm)", self.viewing_distance_spin),
+            (0, 1, "Screen width (cm)", self.screen_width_spin),
+            (2, 0, "Resolution width (px)", self.screen_width_px_spin),
+            (2, 1, "Resolution height (px)", self.screen_height_px_spin),
         ):
             form = QFormLayout()
             form.setContentsMargins(0, 0, 0, 0)
-            for label, control in fields:
-                form.addRow(label, control)
+            form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+            form.addRow(label, control)
             configure_setup_form(form, stacked=True)
-            calibration_fields.addLayout(form, 1)
+            calibration_fields.addLayout(form, row, column)
+
+        self.calibration_resolution_label = QLabel(self.calibration_card)
+        self.calibration_resolution_label.setObjectName("display_calibration_resolution")
+        mark_text_role(self.calibration_resolution_label, "metadata")
+        self.calibration_resolution_label.hide()
+        resolution_mode = QHBoxLayout()
+        resolution_mode.setSpacing(12)
+        resolution_mode.addWidget(self.use_current_resolution_checkbox)
+        resolution_mode.addWidget(self.calibration_resolution_label)
+        resolution_mode.addStretch(1)
+        calibration_fields.addLayout(resolution_mode, 1, 0, 1, 2)
         for control in (
             self.width_degrees_spin, self.height_degrees_spin, self.viewing_distance_spin,
             self.screen_width_spin, self.screen_width_px_spin, self.screen_height_px_spin,
@@ -1323,26 +1338,29 @@ class ImageDisplaySizeEditor(QWidget):
         actions.addWidget(self.configure_presentation_button)
         actions.addStretch(1)
         self.size_card.body_layout.addLayout(actions)
-        self.calibration_card.body_layout.addWidget(self.use_current_resolution_checkbox)
         self.calibration_card.body_layout.addLayout(calibration_fields)
         QWidget.setTabOrder(self.geometry_mode_combo, self.width_degrees_spin)
         QWidget.setTabOrder(self.width_degrees_spin, self.height_degrees_spin)
         QWidget.setTabOrder(self.height_degrees_spin, self.full_screen_preview_button)
-        QWidget.setTabOrder(self.use_current_resolution_checkbox, self.viewing_distance_spin)
-        QWidget.setTabOrder(self.viewing_distance_spin, self.screen_width_spin)
-        QWidget.setTabOrder(self.screen_width_spin, self.screen_width_px_spin)
-        QWidget.setTabOrder(self.screen_width_px_spin, self.screen_height_px_spin)
         QWidget.setTabOrder(self.full_screen_preview_button, self.configure_presentation_button)
-        layout = QHBoxLayout(self)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(16)
-        layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        layout.addWidget(self.size_card, 1)
-        self.calibration_card.hide()
+        layout.addWidget(self.size_card)
         layout.addStretch(1)
+        self.calibration_card.hide()
 
         self._document.project_changed.connect(self.refresh)
         self.refresh()
+
+    def refresh_calibration_resolution(self) -> None:
+        display = self._document.project.settings.display
+        reading = ""
+        if display.use_current_screen_resolution:
+            width, height = display_pixel_size(display, self)
+            reading = f"Estimated resolution · {width:,} × {height:,} px"
+        self.calibration_resolution_label.setText(reading)
+        self.calibration_resolution_label.setVisible(bool(reading))
+        self.use_current_resolution_checkbox.setAccessibleDescription(reading)
 
     def refresh(self) -> None:
         display = self._document.project.settings.display

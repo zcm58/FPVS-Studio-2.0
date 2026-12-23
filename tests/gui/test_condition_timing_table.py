@@ -471,7 +471,7 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
         assert wizard.has_pending_edits()
     QApplication.processEvents()
     assert wizard.size().toTuple() == (1120, 820)
-    assert wizard.experiment_step_surface.content.maximumWidth() == 1040
+    assert table.width() == wizard.experiment_step_surface.width()
     assert table.isVisible()
     assert not wizard.runtime_settings_editor.base_hz_spin.isVisible()
     assert not wizard.runtime_settings_editor.isVisible()

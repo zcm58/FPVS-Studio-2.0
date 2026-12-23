@@ -275,9 +275,10 @@ one of those groups.
   description, with category and folder below. A blank name shows an inline
   error and focuses the field when the user selects **Next**. Refresh preserves
   pending edits. Other existing setup gates retain their recovery paths.
-- Display shows calibration measurements in its collapsed row. Session aligns
-  order and visit controls and shows the fixed start key as a value. Tutorial
-  holds the practice controls. Both Review views share the protocol counts.
+- Display keeps calibration controls visible beneath the monitor and background
+  controls. Session aligns the order fields and shows the fixed start key as a
+  value. Tutorial places **Edit tutorial…** beside its toggle. Both Review views
+  share the protocol counts.
 - Conditions provides the organizer, names, instructions, modality selection,
   image and word source authoring, and image normalization. It uses compact rows
   and source cards. Event Markers owns the marker map and previews the first
@@ -385,11 +386,11 @@ one of those groups.
 Apply the [shared text hierarchy](#shared-text-hierarchy) throughout Setup. Preserve
 participant-authored instructions and information needed for the current decision.
 
-Use one task heading per step. Top-aligned content shares an 8 px inset and uses
-bounded workspaces. Project, Review and ordinary image geometry use the same 1040 px
-cap as the wider setup pages. Field labels belong close
-to their controls: Project and Timing use stacked labels, while denser forms align
-labels consistently against the input column. Shared form treatment lives in
+Use one task heading per step. Content shares an 8 px top inset and fills the
+available width between the sidebar and the right margin. The heading and
+footer actions align with the body. Keep related labels and controls close.
+Project and Timing use stacked labels. Denser forms align labels consistently
+against the input column. Shared form treatment lives in
 `components.configure_setup_form`; retain the frameless shell and bottom navigation.
 
 Visible descriptive text must help with the current field, explain a consequential

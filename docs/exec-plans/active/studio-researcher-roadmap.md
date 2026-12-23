@@ -1919,3 +1919,16 @@ of the committed baseline. Full and Compact saved the failed oddball against
 its original frame and preserved the earlier completed condition. Both routes
 retained identical analysis anchors in the Studio handoff. Evidence is retained
 under `%LOCALAPPDATA%/FPVS-QA/studio-actichamp-bug-hunt-20261223`.
+
+### Setup workspace and persistent calibration
+
+- [x] Put viewing distance, physical screen width and resolution directly on Display.
+- [x] Align the heading, page content and navigation to shared side margins.
+  Keep the same widths for related buttons and controls within each step.
+- [x] Complete visible checks at regular and short heights in Light and Dark,
+  including keyboard order, desktop scaling and refresh-rate recovery.
+
+Windows checks covered all eleven steps at 100% and 150% scaling, the native
+Character Size and Masking workflows, manual and automatic calibration, saved
+Studio defaults and scrolling with a long Display notice. Screenshots and
+test logs are retained under `%LOCALAPPDATA%/FPVS-QA/studio-setup-layout-20261223`.

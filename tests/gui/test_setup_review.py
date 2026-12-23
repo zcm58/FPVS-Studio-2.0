@@ -277,7 +277,7 @@ def test_review_aligns_compact_summary_rows_and_reveals_order_details(
     window.show_setup_wizard(step_key="review", allow_step_jumps=True)
     guide.review_pane.tabs.setCurrentIndex(1)
     QApplication.processEvents()
-    assert guide.review_step_surface.content.maximumWidth() == 1040
+    assert guide.review_pane.width() == guide.review_step_surface.width()
     assert guide.review_step_surface.content is guide.review_pane
     assert guide.review_checklist_container.isVisible()
     assert guide.review_checklist_container.property('reviewSummaryPanel') == 'true'

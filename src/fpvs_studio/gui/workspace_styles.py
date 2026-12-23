@@ -237,6 +237,6 @@ def workspace_styles(theme: StudioTheme) -> str:
         background: {theme.surface}; border-top: 1px solid {theme.border_soft};
     }}
     QWidget#setup_wizard_navigation_row QPushButton {{
-        border-radius: 5px; min-width: 64px; padding: 5px 13px;
+        border-radius: 5px; min-width: 104px; padding: 5px 13px;
     }}
     """

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from math import ceil
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import (
     QDialog,
@@ -117,11 +117,8 @@ _WIZARD_STEPS: tuple[tuple[str, str], ...] = (
     ("review", "Review"),
 )
 _ESTIMATED_INTER_CONDITION_BREAK_SECONDS = 30
-_SETUP_STEP_SURFACE_MAX_WIDTH = 880
-_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH = 1040
-_SETUP_DISPLAY_WIDTH = 680
-_SETUP_SESSION_WIDTH = 760
-_SETUP_TUTORIAL_WIDTH = 640
+_SETUP_SIDE_INSET = 18
+_SETUP_DISPLAY_FIELD_WIDTH = 220
 _SETUP_STEP_SURFACE_MIN_HEIGHT = 360
 _SETUP_STEP_WORKSPACE_MAX_HEIGHT = 552
 
@@ -207,16 +204,14 @@ class _NaturalSizePanel(QWidget):
 
 
 class _SetupStepSurface(_NaturalSizePanel):
-    """Shared sizing and alignment surface for compact setup wizard steps."""
+    """Give each guided step the full Setup workspace width."""
 
     def __init__(
         self,
         content: QWidget,
         *,
         object_name: str,
-        max_width: int = _SETUP_STEP_SURFACE_MAX_WIDTH,
         expand_vertical: bool = False,
-        align_left: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -228,25 +223,13 @@ class _SetupStepSurface(_NaturalSizePanel):
             QSizePolicy.Policy.Expanding if expand_vertical else QSizePolicy.Policy.Preferred
         )
         self.setSizePolicy(QSizePolicy.Policy.Expanding, vertical_policy)
-        content.setMaximumWidth(max_width)
         content.setSizePolicy(QSizePolicy.Policy.Expanding, vertical_policy)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        row = QWidget(self)
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.setSpacing(0)
-        if not align_left:
-            row_layout.addStretch(1)
-        row_layout.addWidget(content, 10000)
-        row_layout.addStretch(1)
         layout.setContentsMargins(0, 8, 0, 8)
-        if expand_vertical:
-            layout.addWidget(row, 1)
-        else:
-            layout.addWidget(row, 0, Qt.AlignmentFlag.AlignTop)
+        layout.setSpacing(0)
+        layout.addWidget(content, int(expand_vertical))
+        if not expand_vertical:
             layout.addStretch(1)
 
     def refresh(self) -> None:
@@ -367,10 +350,9 @@ class SetupWizardPage(QWidget):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.shell.page_container.scroll_area.verticalScrollBar().setEnabled(False)
-        self.shell.set_page_margins(18, 14, 18, 8)
+        self.shell.set_page_margins(_SETUP_SIDE_INSET, 14, _SETUP_SIDE_INSET, 8)
         self.shell.set_content_spacing(8)
         heading = QWidget(self)
-        heading.setMaximumWidth(_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH)
         title_row = QHBoxLayout(heading)
         title_row.setContentsMargins(0, 0, 0, 0)
         self.shell.page_container.header_layout.removeWidget(self.shell.title_label)
@@ -387,12 +369,7 @@ class SetupWizardPage(QWidget):
         self.step_count_label.setObjectName("setup_wizard_step_count")
         mark_text_role(self.step_count_label, "metadata")
         title_row.addWidget(self.step_count_label)
-        header = QHBoxLayout()
-        header.setSpacing(0)
-        header.addStretch(1)
-        header.addWidget(heading, 10000)
-        header.addStretch(1)
-        self.shell.page_container.header_layout.insertLayout(0, header)
+        self.shell.page_container.header_layout.insertWidget(0, heading)
 
         self.progress_steps = SetupNavigation(
             tuple(
@@ -499,7 +476,7 @@ class SetupWizardPage(QWidget):
         button_row.setObjectName("setup_wizard_navigation_row")
         self.navigation_row = button_row
         button_layout = QHBoxLayout(button_row)
-        button_layout.setContentsMargins(18, 10, 18, 10)
+        button_layout.setContentsMargins(_SETUP_SIDE_INSET, 10, _SETUP_SIDE_INSET, 10)
         button_layout.setSpacing(PAGE_SECTION_GAP)
         button_layout.addWidget(self.setup_wizard_return_home_button)
         button_layout.addWidget(self.review_return_home_button)
@@ -541,13 +518,25 @@ class SetupWizardPage(QWidget):
         # Recover space on short work areas without changing form geometry or focus order.
         compact = event.size().height() < 660
         if compact != (event.oldSize().height() < 660) or not event.oldSize().isValid():
-            self.shell.set_page_margins(18, 5 if compact else 14, 18, 0 if compact else 8)
+            self.shell.set_page_margins(
+                _SETUP_SIDE_INSET, 5 if compact else 14, _SETUP_SIDE_INSET, 0 if compact else 8,
+            )
             footer = self.navigation_row.layout()
             assert footer is not None
             inset = 5 if compact else 10
-            footer.setContentsMargins(18, inset, 18, inset)
+            footer.setContentsMargins(_SETUP_SIDE_INSET, inset, _SETUP_SIDE_INSET, inset)
         self._sync_guided_panel_height()
         QTimer.singleShot(0, self, self._sync_guided_panel_height)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
+        if (
+            event.type() == QEvent.Type.LayoutRequest
+            and getattr(self, "display_step_surface", None) is not None
+            and watched is self.display_step_surface.content
+            and self._current_step_key() == "display"
+        ):
+            QTimer.singleShot(0, self, self._sync_guided_panel_height)
+        return super().eventFilter(watched, event)
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -672,29 +661,24 @@ class SetupWizardPage(QWidget):
         self.project_step_surface = _SetupStepSurface(
             self.project_overview_editor,
             object_name="setup_wizard_project_surface",
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             parent=self,
         )
         self.demographics_step_surface = _SetupStepSurface(
             self.demographics_setup_step,
             object_name="setup_wizard_demographics_surface",
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             expand_vertical=True,
             parent=self,
         )
         self.conditions_step_surface = _SetupStepSurface(
             self.condition_setup_step,
             object_name="setup_wizard_conditions_surface",
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             expand_vertical=True,
             parent=self,
         )
         self.event_markers_step_surface = _SetupStepSurface(
             self.event_markers_editor,
             object_name="setup_wizard_event_markers_surface",
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             expand_vertical=True,
-            align_left=True,
             parent=self,
         )
         self.experiment_step_surface = _SetupStepSurface(
@@ -703,23 +687,14 @@ class SetupWizardPage(QWidget):
             expand_vertical=(
                 self._document.project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK
             ),
-            max_width=(
-                880
-                if (
-                    self._document.project.experiment_category
-                    == ExperimentCategory.ATTENTIONAL_BLINK
-                )
-                else _SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH
-            ),
             parent=self,
         )
         self.display_step_surface = _SetupStepSurface(
             self._display_step_page(),
             object_name="setup_wizard_display_surface",
-            max_width=_SETUP_DISPLAY_WIDTH,
-            align_left=True,
             parent=self,
         )
+        self.display_step_surface.content.installEventFilter(self)
         self.session_settings_card = self._settings_step_card(
             self.session_structure_editor,
             title="Order and visits",
@@ -729,35 +704,27 @@ class SetupWizardPage(QWidget):
         self.session_step_surface = _SetupStepSurface(
             self.session_settings_card,
             object_name="setup_wizard_session_surface",
-            max_width=_SETUP_SESSION_WIDTH,
-            align_left=True,
             parent=self,
         )
         self.image_size_step_surface = _SetupStepSurface(
             self.image_display_size_editor,
             object_name="setup_wizard_image_size_surface",
-            max_width=(760 if is_letter_stream_project(self._document)
-                       else _SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH),
             parent=self,
         )
         self.fixation_step_surface = _SetupStepSurface(
             self.fixation_settings_editor,
             object_name="setup_wizard_fixation_surface",
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             parent=self,
         )
         self.tutorial_step_surface = _SetupStepSurface(
             self.tutorial_setup_step,
             object_name="setup_wizard_tutorial_surface",
-            max_width=_SETUP_TUTORIAL_WIDTH,
-            align_left=True,
             parent=self,
         )
         self.review_step_surface = _SetupStepSurface(
             self._review_step_page(),
             object_name="setup_wizard_review_surface",
             expand_vertical=True,
-            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             parent=self,
         )
         self.step_stack.addWidget(self.project_step_surface)
@@ -772,7 +739,7 @@ class SetupWizardPage(QWidget):
         self.step_stack.addWidget(self.tutorial_step_surface)
         self.step_stack.addWidget(self.review_step_surface)
 
-    def _display_step_page(self) -> SectionCard:
+    def _display_step_page(self) -> QWidget:
         editor = self.runtime_settings_editor
         editor.form_layout.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
         configure_setup_form(editor.form_layout)
@@ -784,59 +751,54 @@ class SetupWizardPage(QWidget):
             label = item.widget() if item is not None else None
             if isinstance(label, QLabel):
                 label.setAlignment(editor.form_layout.labelAlignment())
-        editor.refresh_hz_combo.setMinimumWidth(110)
-        editor.refresh_hz_combo.setMaximumWidth(144)
-        editor.runtime_background_color_combo.setMaximumWidth(300)
+        for combo in (editor.refresh_hz_combo, editor.runtime_background_color_combo):
+            combo.setMinimumWidth(180)
+            combo.setMaximumWidth(_SETUP_DISPLAY_FIELD_WIDTH)
+            combo.setSizePolicy(QSizePolicy.Policy.Expanding, combo.sizePolicy().verticalPolicy())
 
         card = self._settings_step_card(
             editor, title="Monitor and background",
             object_name="setup_wizard_display_settings_card",
         )
         self.display_settings_card = card
-        self.restore_display_defaults_button = QPushButton("Restore Studio defaults", card)
+        page = QWidget(self)
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(PAGE_SECTION_GAP)
+        layout.addWidget(card)
+
+        size_editor = self.image_display_size_editor
+        layout.addWidget(size_editor.calibration_card)
+        size_editor.calibration_card.show()
+
+        self.restore_display_defaults_button = QPushButton("Restore Studio defaults", page)
         self.restore_display_defaults_button.setObjectName("restore_studio_display_defaults")
         self.restore_display_defaults_button.setToolTip(
             "Apply the resolution, refresh rate and any screen width saved in Settings > Display."
         )
         mark_secondary_action(self.restore_display_defaults_button)
+        mark_compact_action(self.restore_display_defaults_button)
         self.restore_display_defaults_button.clicked.connect(self._restore_display_defaults)
         self.restore_display_defaults_button.hide()
-        calibration = self.image_display_size_editor.calibration_card
-        calibration.title_label.hide()
-        self.display_calibration_button = QToolButton(self)
-        self.display_calibration_button.setProperty("setupDisclosure", "true")
-        self.display_calibration_button.setText("Display calibration")
-        self.display_calibration_button.setToolButtonStyle(
-            Qt.ToolButtonStyle.ToolButtonTextBesideIcon,
-        )
-        self.display_calibration_button.setArrowType(Qt.ArrowType.RightArrow)
-        self.display_calibration_button.setCheckable(True)
-        self.display_calibration_button.toggled.connect(self._toggle_display_calibration)
-        self.display_calibration_summary = QLabel(self)
-        mark_text_role(self.display_calibration_summary, "metadata")
-        header = QFrame(card)
-        header.setProperty("setupCalibrationRow", "true")
-        calibration_line = QHBoxLayout(header)
-        calibration_line.setContentsMargins(0, 6, 0, 0)
-        calibration_line.addWidget(self.display_calibration_button)
-        calibration_line.addStretch()
-        calibration_line.addWidget(self.display_calibration_summary)
-        card.body_layout.addWidget(header)
-        card.body_layout.addWidget(calibration)
         restore_row = QHBoxLayout()
         restore_row.addStretch(1)
         restore_row.addWidget(self.restore_display_defaults_button)
-        card.body_layout.addLayout(restore_row)
-        QWidget.setTabOrder(editor.runtime_background_color_combo, self.display_calibration_button)
-        QWidget.setTabOrder(
-            self.display_calibration_button,
-            self.image_display_size_editor.use_current_resolution_checkbox,
-        )
-        QWidget.setTabOrder(
-            self.image_display_size_editor.use_current_resolution_checkbox,
+        layout.addLayout(restore_row)
+
+        display_tab_order = (
+            editor.refresh_hz_combo,
+            editor.detect_refresh_button,
+            editor.runtime_background_color_combo,
+            size_editor.viewing_distance_spin,
+            size_editor.screen_width_spin,
+            size_editor.use_current_resolution_checkbox,
+            size_editor.screen_width_px_spin,
+            size_editor.screen_height_px_spin,
             self.restore_display_defaults_button,
         )
-        return card
+        for previous, following in zip(display_tab_order[:-1], display_tab_order[1:], strict=True):
+            QWidget.setTabOrder(previous, following)
+        return page
 
     def refresh_display_defaults(self) -> None:
         defaults = self._load_display_defaults() if self._load_display_defaults else None
@@ -860,7 +822,6 @@ class SetupWizardPage(QWidget):
         self, editor: QWidget, *, title: str, object_name: str
     ) -> SectionCard:
         card = SectionCard(title=title, object_name=object_name, parent=self)
-        card.setMaximumWidth(_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH)
         card.setMinimumWidth(0)
         card.card_layout.setContentsMargins(16, 16, 16, 16)
         card.card_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
@@ -1317,19 +1278,12 @@ class SetupWizardPage(QWidget):
             self._refresh_current_editor_page()
         if step_key == "display":
             self.refresh_display_defaults()
-            display = self._document.project.settings.display
+            self.image_display_size_editor.refresh_calibration_resolution()
             editor = self.runtime_settings_editor
             check_opens_fullscreen = "The refresh check opens fullscreen."
             editor.refresh_verification_notice.setText(
                 check_opens_fullscreen if editor.refresh_is_verified()
                 else f"Not checked on this display. {check_opens_fullscreen}"
-            )
-            size = display_pixel_size(display, self)
-            summary = f"{display.viewing_distance_cm:g} cm · {size[0]:,} × {size[1]:,} px"
-            self.display_calibration_summary.setText(summary)
-            self.display_calibration_button.setAccessibleDescription(
-                f"Viewing distance {display.viewing_distance_cm:g} cm. "
-                f"Resolution {size[0]} by {size[1]} pixels."
             )
         elif step_key == "experiment":
             self.stimulus_planning.refresh(self.condition_setup_step.selected_condition_id())
@@ -1398,28 +1352,22 @@ class SetupWizardPage(QWidget):
         QTimer.singleShot(0, self, self._sync_guided_panel_height)
         self._ensure_condition_image_prescan_started()
 
-    def _toggle_display_calibration(self, expanded: bool) -> None:
-        self.display_calibration_button.setArrowType(
-            Qt.ArrowType.DownArrow if expanded else Qt.ArrowType.RightArrow,
-        )
-        self.image_display_size_editor.calibration_card.setVisible(expanded)
-        self.display_calibration_summary.setVisible(not expanded)
-        self._sync_guided_panel_height()
-
     def _sync_guided_panel_height(self) -> None:
         scroll = self.shell.page_container.scroll_area
         step = self._current_step_key()
-        allow_overflow = (
-            (step == "display" and self.display_calibration_button.isChecked())
-            or (step == "experiment" and not self.stimulus_planning.isHidden()
-                and self.stimulus_planning.disclosure.isChecked())
+        timing_overflow = (
+            step == "experiment"
+            and not self.stimulus_planning.isHidden()
+            and self.stimulus_planning.disclosure.isChecked()
         )
+        allow_overflow = step == "display" or timing_overflow
         scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded if allow_overflow
             else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         scroll.verticalScrollBar().setEnabled(allow_overflow)
-        if allow_overflow:
+        if timing_overflow:
+            self.step_workspace.setMinimumHeight(0)
             for widget in (self.step_workspace, self.step_content_anchor, self.content_stack,
                            self.guided_panel):
                 widget.setMaximumHeight(16777215)
@@ -1427,8 +1375,18 @@ class SetupWizardPage(QWidget):
         viewport_height = scroll.viewport().height()
         if viewport_height <= 0:
             return
-        maximum = _SETUP_STEP_WORKSPACE_MAX_HEIGHT + 100 + max(0, self.height() - 800)
-        viewport_height = min(viewport_height, maximum)
+        if step == "display":
+            surface = self.display_step_surface
+            natural_height = surface.heightForWidth(scroll.viewport().width())
+            if natural_height < 0:
+                natural_height = surface.sizeHint().height()
+            display_height = max(natural_height, surface.minimumSizeHint().height())
+            self.step_workspace.setMinimumHeight(display_height)
+            viewport_height = max(viewport_height, display_height)
+        else:
+            self.step_workspace.setMinimumHeight(0)
+            maximum = _SETUP_STEP_WORKSPACE_MAX_HEIGHT + 100 + max(0, self.height() - 800)
+            viewport_height = min(viewport_height, maximum)
 
         workspace_margins = self.step_workspace_layout.contentsMargins()
         content_height = max(0, viewport_height - workspace_margins.top()

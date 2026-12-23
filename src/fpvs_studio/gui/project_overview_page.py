@@ -5,7 +5,6 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, QSignalBlocker, QSize, Qt
 from PySide6.QtWidgets import (
     QFormLayout,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QSizePolicy,
@@ -119,7 +118,6 @@ class ProjectOverviewEditor(QWidget):
         )
         self.project_workspace = QWidget(self)
         self.project_workspace.setObjectName("project_details_workspace")
-        self.project_workspace.setMaximumWidth(640)
         column = QVBoxLayout(self.project_workspace)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(20)
@@ -139,10 +137,9 @@ class ProjectOverviewEditor(QWidget):
         configure_setup_form(details, stacked=True)
         column.addLayout(details)
 
-        layout = QHBoxLayout(self)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(self.project_workspace, 1, Qt.AlignmentFlag.AlignTop)
+        layout.addWidget(self.project_workspace)
         layout.addStretch()
         QWidget.setTabOrder(self.project_name_edit, self.project_description_edit)
 

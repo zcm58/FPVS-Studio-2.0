@@ -64,7 +64,7 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     assert tutorial_editor.participant_tutorial_checkbox is not None
     assert tutorial_editor.participant_tutorial_checkbox.text() == "Enable participant tutorial"
     assert tutorial_editor.participant_tutorial_checkbox.toolTip()
-    assert project_editor.project_workspace.maximumWidth() == 640
+    assert project_editor.project_workspace.width() == project_editor.width()
     setup_icon = project_editor.findChild(QLabel, "setup_project_icon")
     assert setup_icon is None
     assert project_editor.findChild(QLabel, "project_overview_title") is None

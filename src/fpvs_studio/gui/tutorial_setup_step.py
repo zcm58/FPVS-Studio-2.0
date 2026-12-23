@@ -59,8 +59,8 @@ class TutorialSetupStep(SectionCard):
 
         row = QHBoxLayout()
         row.addWidget(self.participant_tutorial_checkbox)
-        row.addStretch()
         row.addWidget(self.edit_tutorial)
+        row.addStretch(1)
         self.body_layout.addLayout(row)
 
         self.status = QLabel(self)

@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 
 
 SESSION_FORM_LABEL_WIDTH = 216
+_SESSION_ORDER_FIELD_WIDTH = 340
 
 
 class RandomizationEditor(QWidget):
@@ -95,6 +96,7 @@ class RandomizationEditor(QWidget):
             combo.setObjectName(f"{domain}_randomization_mode_combo")
             combo.setAccessibleName(title)
             populate_order_choices(combo, images=domain == "stimulus")
+            combo.setFixedWidth(_SESSION_ORDER_FIELD_WIDTH)
             label.setBuddy(combo)
             self.mode_combos[domain] = combo
             self.heading_labels[domain] = label
@@ -107,8 +109,9 @@ class RandomizationEditor(QWidget):
                 group.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
                 controls = QHBoxLayout()
                 controls.setSpacing(8)
-                controls.addWidget(combo, 1)
+                controls.addWidget(combo)
                 controls.addWidget(self.condition_order_button)
+                controls.addStretch(1)
                 group.addLayout(controls)
                 group.addWidget(self.saved_order_status_label)
                 group.addWidget(

@@ -814,18 +814,17 @@ def test_all_stream_setup_steps_fit_default_window(
     window.show()
     wizard = window.setup_wizard_page
     for step_key in (
-        "project", "demographics", "conditions", "experiment", "session", "image_size",
-        "fixation", "review",
+        "project", "demographics", "conditions", "event_markers", "display",
+        "image_size", "experiment", "session", "fixation", "tutorial", "review",
     ):
         wizard.open_wizard(step_key=step_key, allow_step_jumps=True)
         QApplication.processEvents()
         assert wizard._current_step_key() == step_key
         assert window.width() == 1120 and window.height() <= 820, step_key
-        assert wizard.step_count_label.text() == f"Step {wizard._active_step_index + 1} of 8"
+        assert wizard.step_count_label.text() == f"Step {wizard._active_step_index + 1} of 11"
         assert wizard.step_count_label.isVisible()
         assert wizard.shell.title_label.alignment() & Qt.AlignmentFlag.AlignLeft
         assert not isinstance(wizard.step_workspace, QFrame)
-        assert not isinstance(wizard.review_checklist_container, QFrame)
         assert not isinstance(wizard.project_overview_editor.project_workspace, QFrame)
         assert wizard.image_size_step_surface.content is wizard.image_display_size_editor
         for card in (wizard.display_settings_card, wizard.session_settings_card):
@@ -837,9 +836,13 @@ def test_all_stream_setup_steps_fit_default_window(
             assert wizard.native_timing_summary_label.isVisible()
             assert wizard.native_timing_summary_label.text()
             assert not wizard.runtime_settings_editor.isVisible()
-        elif step_key == "session":
+        elif step_key == "display":
             assert wizard.runtime_settings_editor.isVisible()
+            assert wizard.image_display_size_editor.calibration_card.isVisible()
             assert not wizard.runtime_settings_editor.timing_controls.isVisible()
+        elif step_key == "session":
+            assert wizard.session_structure_editor.isVisible()
+            assert not wizard.runtime_settings_editor.isVisible()
         content = surface.content
         assert abs(content.mapTo(surface, content.rect().center()).x()
                    - surface.rect().center().x()) <= 2, step_key
@@ -847,11 +850,13 @@ def test_all_stream_setup_steps_fit_default_window(
         scroll = wizard.shell.page_container.scroll_area
         assert scroll.verticalScrollBar().maximum() == 0, step_key
         assert scroll.horizontalScrollBar().maximum() == 0, step_key
-        assert_visible_children_within_parent(wizard.step_stack.currentWidget())
+        assert_visible_children_within_parent(
+            surface, allow_scroll_content=step_key in {"event_markers", "review"},
+        )
         if step_key == "image_size":
             size_index = wizard._step_index_for_key("image_size")
             assert wizard.progress_step_labels[size_index].text() == "Character Size"
-            assert surface.content.maximumWidth() == 760
+            assert surface.content.width() == surface.width()
             editor = wizard.image_display_size_editor
             assert editor.character_height_edit.isVisible()
             assert not editor.width_degrees_spin.isVisible()
