@@ -339,6 +339,7 @@ class SetupWizardPage(QWidget):
         mark_form_field_action(self.fixation_settings_editor.response_key_button)
         self.fixation_cross_settings_page = self.fixation_settings_editor
         self.tutorial_setup_step = TutorialSetupStep(document, self)
+        self.tutorial_setup_step.editor.draft_changed.connect(self.pending_edits_changed)
         self.shell = NonHomePageShell(
             title="Setup Wizard",
             subtitle="",
@@ -529,13 +530,11 @@ class SetupWizardPage(QWidget):
         QTimer.singleShot(0, self, self._sync_guided_panel_height)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
-        if (
-            event.type() == QEvent.Type.LayoutRequest
-            and getattr(self, "display_step_surface", None) is not None
-            and watched is self.display_step_surface.content
-            and self._current_step_key() == "display"
-        ):
-            QTimer.singleShot(0, self, self._sync_guided_panel_height)
+        if event.type() == QEvent.Type.LayoutRequest:
+            stack = getattr(self, "step_stack", None)
+            current = stack.currentWidget() if stack is not None else None
+            if isinstance(current, _SetupStepSurface) and watched is current.content:
+                QTimer.singleShot(0, self, self._sync_guided_panel_height)
         return super().eventFilter(watched, event)
 
     def changeEvent(self, event: QEvent) -> None:  # noqa: N802
@@ -614,6 +613,7 @@ class SetupWizardPage(QWidget):
             or self.condition_setup_step.has_pending_edits()
             or self.event_markers_editor.has_pending_edits()
             or self.condition_timing_table.has_pending_edits()
+            or self.tutorial_setup_step.editor.has_pending_edits()
             or self.session_structure_editor.randomization_editor.has_pending_edits()
         )
 
@@ -624,6 +624,12 @@ class SetupWizardPage(QWidget):
             self._select_step(self._step_index_for_key("event_markers"))
             self.refresh()
             self.event_markers_editor.focus_error()
+            return False
+        tutorial = self.tutorial_setup_step.editor
+        if not tutorial.apply_pending_edits():
+            self._select_step(self._step_index_for_key("tutorial"))
+            self.refresh()
+            tutorial.focus_error()
             return False
         if not self.session_structure_editor.randomization_editor.apply_pending_edits():
             self._active_step_index = self._step_index_for_key("session")
@@ -721,6 +727,7 @@ class SetupWizardPage(QWidget):
             object_name="setup_wizard_tutorial_surface",
             parent=self,
         )
+        self.tutorial_step_surface.content.installEventFilter(self)
         self.review_step_surface = _SetupStepSurface(
             self._review_step_page(),
             object_name="setup_wizard_review_surface",
@@ -982,7 +989,7 @@ class SetupWizardPage(QWidget):
             )
         )
         if not self.flush_pending_edits(defer_timing=defer_timing):
-            if self._current_step_key() in {"demographics", "event_markers"}:
+            if self._current_step_key() in {"demographics", "event_markers", "tutorial"}:
                 return
             error_label = (
                 self.session_structure_editor.randomization_editor.error_label
@@ -1360,7 +1367,7 @@ class SetupWizardPage(QWidget):
             and not self.stimulus_planning.isHidden()
             and self.stimulus_planning.disclosure.isChecked()
         )
-        allow_overflow = step == "display" or timing_overflow
+        allow_overflow = step in {"display", "tutorial"} or timing_overflow
         scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded if allow_overflow
             else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
@@ -1375,14 +1382,14 @@ class SetupWizardPage(QWidget):
         viewport_height = scroll.viewport().height()
         if viewport_height <= 0:
             return
-        if step == "display":
-            surface = self.display_step_surface
+        if step in {"display", "tutorial"}:
+            surface = self.display_step_surface if step == "display" else self.tutorial_step_surface
             natural_height = surface.heightForWidth(scroll.viewport().width())
             if natural_height < 0:
                 natural_height = surface.sizeHint().height()
-            display_height = max(natural_height, surface.minimumSizeHint().height())
-            self.step_workspace.setMinimumHeight(display_height)
-            viewport_height = max(viewport_height, display_height)
+            content_height_hint = max(natural_height, surface.minimumSizeHint().height())
+            self.step_workspace.setMinimumHeight(content_height_hint)
+            viewport_height = max(viewport_height, content_height_hint)
         else:
             self.step_workspace.setMinimumHeight(0)
             maximum = _SETUP_STEP_WORKSPACE_MAX_HEIGHT + 100 + max(0, self.height() - 800)

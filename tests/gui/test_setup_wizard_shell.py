@@ -398,7 +398,7 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     ):
         wizard.open_wizard(step_key=step_key)
         QApplication.processEvents()
-        if step_key == "display":
+        if step_key in {"display", "tutorial"}:
             scroll = wizard.shell.page_container.scroll_area
             assert scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
             assert scroll.verticalScrollBar().maximum() == 0
@@ -513,11 +513,22 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
         assert wizard.shell.title_label.alignment() & Qt.AlignmentFlag.AlignLeft
         assert not isinstance(wizard.step_workspace, QFrame)
         scroll = wizard.shell.page_container.scroll_area
-        if step_key == "display":
+        if step_key in {"display", "tutorial"}:
             assert scroll.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAsNeeded
         else:
             _assert_setup_wizard_vertical_scrolling_disabled(wizard)
-        assert scroll.verticalScrollBar().maximum() == 0
+        tutorial_scrolls = step_key == "tutorial" and scroll.verticalScrollBar().maximum() > 0
+        if tutorial_scrolls:
+            footer = wizard.navigation_row.geometry()
+            apply = wizard.tutorial_setup_step.editor.apply_button
+            scroll.ensureWidgetVisible(apply)
+            assert scroll.viewport().rect().contains(
+                apply.rect().translated(apply.mapTo(scroll.viewport(), QPoint())),
+            )
+            assert wizard.navigation_row.geometry() == footer
+            scroll.verticalScrollBar().setValue(0)
+        else:
+            assert scroll.verticalScrollBar().maximum() == 0
         _assert_visible_children_within_parent(
             wizard.step_stack.currentWidget(), allow_scroll_content=step_key in {
                 "event_markers", "review",
@@ -638,8 +649,10 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             assert wizard.fixation_settings_editor.pre_stream_fixation_note.isVisible()
         elif step_key == "tutorial":
             tutorial = wizard.tutorial_setup_step
-            checkbox_edge = tutorial.participant_tutorial_checkbox.geometry().right()
-            assert 0 < tutorial.edit_tutorial.x() - checkbox_edge <= 16
+            assert tutorial.editor.instructions.isVisible()
+            assert tutorial.editor.preview.isVisible()
+            assert tutorial.editor.apply_button.height() < wizard.setup_wizard_next_button.height()
+            assert tutorial.findChild(QPushButton, "edit_participant_tutorial") is None
 
         if step_key == "fixation":
             response_action = wizard.fixation_settings_editor.response_key_button
@@ -656,8 +669,10 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
             return_action = wizard.setup_wizard_return_home_button
             next_action = wizard.setup_wizard_next_button
         assert return_action.mapTo(wizard, QPoint()).x() == left_edge
+        content_right = surface.content.mapTo(wizard, surface.content.rect().topRight()).x()
+        scrollbar_width = scroll.width() - scroll.viewport().width()
         assert next_action.mapTo(wizard, next_action.rect().topRight()).x() == (
-            surface.content.mapTo(wizard, surface.content.rect().topRight()).x()
+            content_right + scrollbar_width
         )
         if step_key != "review":
             assert next_action.size() == wizard.setup_wizard_back_button.size()
@@ -691,7 +706,8 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
         first_visible_tops.append(first_panel.mapTo(wizard, first_panel.rect().topLeft()).y())
         assert surface.layout().contentsMargins().top() == 8
         assert surface.layout().contentsMargins().bottom() == 8
-        workspace_heights.append(wizard.step_workspace.height())
+        if not tutorial_scrolls:
+            workspace_heights.append(wizard.step_workspace.height())
         workspace_tops.append(wizard.step_workspace.mapTo(wizard, QPoint()).y())
         progress_tops.append(wizard.progress_steps.mapTo(wizard, QPoint()).y())
         if step_key != "review":

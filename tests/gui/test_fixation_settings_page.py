@@ -410,7 +410,7 @@ def test_appearance_edit_preserves_disabled_task_and_unrelated_values(qtbot, tmp
 
 def test_peripheral_task_choices_preview_and_restore_the_custom_cross(qtbot, tmp_path):
     from fpvs_studio.core.models import TutorialCross, TutorialSettings
-    from fpvs_studio.gui.tutorial_dialog import TutorialDialog
+    from fpvs_studio.gui.tutorial_editor import TutorialEditor
 
     document, editor = _build_editor(qtbot, tmp_path)
     original = TutorialSettings(cross=TutorialCross(
@@ -433,12 +433,13 @@ def test_peripheral_task_choices_preview_and_restore_the_custom_cross(qtbot, tmp
     assert fixation.peripheral.rule == "single"
     assert fixation.peripheral.target_percent == 30 and fixation.peripheral.thickness_px == 26
     assert "2 targets and 5 distractors" in editor.rule_note.text()
-    dialog = TutorialDialog(document, editor)
-    qtbot.addWidget(dialog)
-    dialog.show()
-    assert dialog.inherit.isHidden() and dialog.fields.isHidden()
-    assert dialog.preview.peripheral == fixation.peripheral
-    dialog._apply()
+    tutorial = TutorialEditor(document)
+    qtbot.addWidget(tutorial)
+    tutorial.show()
+    assert tutorial.inherit.isHidden() and tutorial.fields.isHidden()
+    assert tutorial.preview.peripheral == fixation.peripheral
+    tutorial.rounds.setValue(2)
+    assert tutorial.apply_pending_edits()
     editor.rule_combo.setCurrentIndex(editor.rule_combo.findData("any"))
     assert editor.target_share.isHidden()
     editor.task_combo.setCurrentIndex(editor.task_combo.findData("border"))
@@ -446,5 +447,6 @@ def test_peripheral_task_choices_preview_and_restore_the_custom_cross(qtbot, tmp
     assert document.project.settings.fixation_task.peripheral.rule == "any"
     editor.task_combo.setCurrentIndex(editor.task_combo.findData("cross"))
     assert editor.cross_size_spin.isVisible() and editor.thickness.isHidden()
-    assert document.project.settings.fixation_task.tutorial == original
+    expected_tutorial = original.model_copy(update={"rounds": 2})
+    assert document.project.settings.fixation_task.tutorial == expected_tutorial
     assert "peripheral" not in document.project.settings.fixation_task.model_dump()

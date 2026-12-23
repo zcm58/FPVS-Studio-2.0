@@ -1,18 +1,18 @@
 """Author the participant practice that runs before a standard FPVS condition."""
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QCheckBox, QLabel, QVBoxLayout, QWidget
 
 from fpvs_studio.core.masking import is_masking_project
-from fpvs_studio.core.models import ProjectFile, TutorialSettings
+from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.gui.components import (
+    PAGE_SECTION_GAP,
     SectionCard,
-    mark_compact_action,
     mark_error_text,
-    mark_secondary_action,
     mark_text_role,
 )
 from fpvs_studio.gui.document import ProjectDocument
+from fpvs_studio.gui.tutorial_editor import TutorialEditor
 
 
 def tutorial_unavailable_reason(project: ProjectFile) -> str:
@@ -36,71 +36,57 @@ def tutorial_review_text(project: ProjectFile) -> str:
     return f"On · {fixation.tutorial.summary(include_cross=fixation.peripheral is None)}"
 
 
-class TutorialSetupStep(SectionCard):
-    """Edit practice settings without altering the fixation task used during collection."""
+class TutorialSetupStep(QWidget):
+    """Offer practice settings directly in Setup when the experiment supports them."""
 
     def __init__(self, document: ProjectDocument, parent: QWidget | None = None) -> None:
-        super().__init__(
-            title="Participant practice", object_name="setup_tutorial_card", parent=parent,
-        )
+        super().__init__(parent)
         self._document = document
-        self.card_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.participant_tutorial_checkbox = QCheckBox("Enable participant tutorial", self)
+        practice = SectionCard(
+            title="Participant tutorial", object_name="setup_tutorial_card", parent=self,
+        )
+        self.participant_tutorial_checkbox = QCheckBox("Enable participant tutorial", practice)
         self.participant_tutorial_checkbox.setObjectName("participant_tutorial_checkbox")
         self.participant_tutorial_checkbox.setToolTip(
             "Practice runs before the first condition when fixation accuracy tracking is enabled."
         )
         self.participant_tutorial_checkbox.toggled.connect(self._toggle)
-        self.edit_tutorial = QPushButton("Edit tutorial…", self)
-        self.edit_tutorial.setObjectName("edit_participant_tutorial")
-        mark_secondary_action(self.edit_tutorial)
-        mark_compact_action(self.edit_tutorial)
-        self.edit_tutorial.clicked.connect(self._edit)
-
-        row = QHBoxLayout()
-        row.addWidget(self.participant_tutorial_checkbox)
-        row.addWidget(self.edit_tutorial)
-        row.addStretch(1)
-        self.body_layout.addLayout(row)
-
-        self.status = QLabel(self)
+        practice.body_layout.addWidget(self.participant_tutorial_checkbox)
+        self.status = QLabel(practice)
         self.status.setObjectName("tutorial_setup_status")
         self.status.setWordWrap(True)
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         mark_text_role(self.status, "body")
-        self.body_layout.addWidget(self.status)
-
-        self.error = QLabel(self)
+        practice.body_layout.addWidget(self.status)
+        self.error = QLabel(practice)
         self.error.setWordWrap(True)
         mark_error_text(self.error)
         self.error.hide()
-        self.body_layout.addWidget(self.error)
+        practice.body_layout.addWidget(self.error)
+
+        self.editor = TutorialEditor(document, self)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(PAGE_SECTION_GAP)
+        layout.addWidget(practice)
+        layout.addWidget(self.editor)
         self.refresh()
 
     def refresh(self) -> None:
         project = self._document.project
         fixation = project.settings.fixation_task
         unavailable = tutorial_unavailable_reason(project)
-        for control in (self.participant_tutorial_checkbox, self.edit_tutorial):
-            control.setVisible(not unavailable)
-            control.setEnabled(fixation.show_cross)
+        self.participant_tutorial_checkbox.setVisible(not unavailable)
+        self.participant_tutorial_checkbox.setEnabled(fixation.show_cross)
         with QSignalBlocker(self.participant_tutorial_checkbox):
             self.participant_tutorial_checkbox.setChecked(fixation.participant_tutorial_enabled)
-
-        if unavailable:
-            text = unavailable
-        elif not fixation.accuracy_task_enabled:
-            text = "Enable fixation accuracy tracking on the Fixation step to run the tutorial."
-        else:
-            settings = fixation.tutorial or TutorialSettings()
-            rounds = f"{settings.rounds} practice round" + ("s" if settings.rounds != 1 else "")
-            key = fixation.response_key.title()
-            text = f"{rounds} · 3 correct responses per round · {key} to respond"
-            if settings.use_condition_images:
-                text += "\nUses base and oddball images when the first condition supports them."
-            if settings.allow_repeat:
-                text += "\nParticipants can press R to repeat practice."
-        self.status.setText(text)
+        message = unavailable
+        if not message and not fixation.accuracy_task_enabled:
+            message = "Enable fixation accuracy tracking on the Fixation step to run the tutorial."
+        self.status.setText(message)
+        self.status.setVisible(bool(message))
+        self.editor.setVisible(not unavailable and fixation.show_cross)
+        self.editor.refresh()
 
     def _toggle(self, enabled: bool) -> None:
         try:
@@ -111,9 +97,3 @@ class TutorialSetupStep(SectionCard):
             self.refresh()
         else:
             self.error.hide()
-
-    def _edit(self) -> None:
-        from fpvs_studio.gui.tutorial_dialog import TutorialDialog
-
-        TutorialDialog(self._document, self).exec()
-        self.refresh()

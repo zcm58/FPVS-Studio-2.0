@@ -270,6 +270,9 @@ def test_failed_timing_flush_routes_order_repair_to_its_single_session_entry(
     wizard = SimpleNamespace(
         _active_step_index=step_keys.index("session"), _next_navigation_busy=lambda: False,
         event_markers_editor=SimpleNamespace(flush_pending_edits=lambda: True),
+        tutorial_setup_step=SimpleNamespace(
+            editor=SimpleNamespace(apply_pending_edits=lambda: True),
+        ),
         condition_timing_table=table,
         session_structure_editor=SimpleNamespace(randomization_editor=SimpleNamespace(
             apply_pending_edits=lambda: True,

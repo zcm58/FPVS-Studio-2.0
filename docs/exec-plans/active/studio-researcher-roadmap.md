@@ -494,7 +494,7 @@ scores and counting baselines are local to the recording. See the
   `main_window.py`, `participant_input.py`, `participant_playback.py`,
   `participant_transition.py`, `project_overview_page.py`,
   `review_flow_model.py`, `run_page.py`, `settings_dialog.py`,
-  `setup_wizard_page.py`, `tutorial_dialog.py`
+  `setup_wizard_page.py`, `tutorial_editor.py`
 - `src/fpvs_studio/runtime/`
   `condition_recovery.py`, `data_sharing.py`, `gamepad.py`, `launcher.py`,
   `participant_results.py`, `run_worker.py`, `task_runner.py`
@@ -1932,3 +1932,18 @@ Windows checks covered all eleven steps at 100% and 150% scaling, the native
 Character Size and Masking workflows, manual and automatic calibration, saved
 Studio defaults and scrolling with a long Display notice. Screenshots and
 test logs are retained under `%LOCALAPPDATA%/FPVS-QA/studio-setup-layout-20261223`.
+
+### Inline Tutorial and condition frequency controls
+
+- [x] Embed the existing tutorial fields and preview in Setup. Preserve draft
+  validation, discard, project save and fixation inheritance.
+- [x] Show a single default frequency and a Custom toggle in each Timing row.
+  Check persisted overrides, inheritance, keyboard access and short windows.
+- [x] Keep the saved oddball interval and clarify its label. Discuss the
+  proposed cadence controls before changing the workflow.
+
+Visible Windows checks covered Tutorial drafts, fixation preview inheritance,
+Timing switches and compact layouts in both themes at 100% and 150% scaling.
+The proposed cadence UI would show the number of base stimuli before an
+oddball and a one-cycle preview. With four base stimuli and a 6 Hz presentation
+rate the preview would show one oddball at 1.2 Hz.

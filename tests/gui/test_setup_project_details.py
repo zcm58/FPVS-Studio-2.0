@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QMessageBox,
     QPushButton,
+    QVBoxLayout,
     QWidget,
 )
 from tests.gui.helpers import (
@@ -679,7 +680,7 @@ def test_repeat_participant_sessions_setting_persists_and_fits_setup(qtbot, cont
 @pytest.mark.parametrize("background", ["#ffffff", "#151515"])
 def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
     from fpvs_studio.gui.design_system import contrast_ratio
-    from fpvs_studio.gui.tutorial_dialog import TutorialDialog
+    from fpvs_studio.gui.tutorial_editor import TutorialEditor
 
     document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Tutorial")
     parent = QWidget()
@@ -688,45 +689,48 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
     palette.setColor(QPalette.ColorRole.Window, QColor(background))
     parent.setPalette(palette)
     parent.setStyleSheet(studio_theme_stylesheet(palette))
-    dialog = TutorialDialog(document, parent)
-    qtbot.addWidget(dialog)
-    assert dialog.inherit.isChecked()
-    assert dialog.count.text() == "0 / 600"
-    assert not dialog.practice_images.isChecked()
-    dialog.practice_images.click()
-    dialog.inherit.setChecked(False)
-    dialog.size_px.setValue(70)
-    dialog.rounds.setValue(2)
-    dialog.repeat.setChecked(True)
-    dialog.instructions.setPlainText("Watch carefully. " * 40)
-    dialog.show()
-    dialog._apply()
-    assert dialog.error.isVisible()
-    for size in [(600, 480), (680, 520)]:
-        dialog.resize(*size)
+    layout = QVBoxLayout(parent)
+    editor = TutorialEditor(document, parent)
+    layout.addWidget(editor)
+    parent.show()
+    assert editor.inherit.isChecked()
+    assert editor.count.text() == "0 / 600"
+    assert not editor.practice_images.isChecked()
+    editor.practice_images.click()
+    editor.inherit.setChecked(False)
+    editor.size_px.setValue(70)
+    editor.rounds.setValue(2)
+    editor.repeat.setChecked(True)
+    editor.instructions.setPlainText("Watch carefully. " * 40)
+    assert not editor.apply_pending_edits()
+    assert editor.introduction_error.isVisible()
+    for size in [(880, 560), (1100, 620)]:
+        parent.resize(*size)
         QApplication.processEvents()
-        assert_visible_children_within_parent(dialog)
-        for control in [dialog.repeat, dialog.inherit, dialog.practice_images]:
+        assert_visible_children_within_parent(editor)
+        for control in [editor.repeat, editor.inherit, editor.practice_images]:
             assert control.width() >= control.sizeHint().width()
-        assert dialog.preview.cross_size_px == 70
-    field = dialog.instructions.palette()
+        assert editor.preview.cross_size_px == 70
+    field = editor.instructions.palette()
     hint = field.placeholderText().color()
     assert hint.alpha() == 255
     assert contrast_ratio(hint.name(), field.base().color().name()) >= 4.5
-    assert dialog.count.text() == "679 / 600"
-    dialog.instructions.setPlainText("x" * 600 + " ")
-    assert dialog.count.text() == "600 / 600" and not dialog.error.isVisible()
-    dialog.instructions.setPlainText("Watch carefully.")
-    dialog._apply()
-    assert dialog.result() == 1
+    assert editor.count.text() == "679 / 600"
+    editor.instructions.setPlainText("x" * 600 + " ")
+    assert editor.count.text() == "600 / 600" and not editor.introduction_error.isVisible()
+    editor.instructions.setPlainText("Watch carefully.")
+    assert editor.apply_pending_edits()
+    assert not editor.has_pending_edits()
     document.save()
     reopened = ProjectDocument.open_existing(document.project_root)
     fixation = reopened.project.settings.fixation_task
     assert fixation.cross_size_px != 70
     assert fixation.tutorial.cross.cross_size_px == 70
     assert fixation.tutorial.allow_repeat and fixation.tutorial.rounds == 2
-    again = TutorialDialog(reopened, parent)
-    qtbot.addWidget(again)
+    editor.hide()
+    again = TutorialEditor(reopened, parent)
+    layout.addWidget(again)
+    again.show()
     assert fixation.tutorial.use_condition_images and again.practice_images.isChecked()
     again.practice_images.click()
     again.width_px.setValue(9)
@@ -742,24 +746,61 @@ def test_tutorial_edit_apply_and_cancel(qtbot, tmp_path, background):
     assert again.fields.isEnabled()
     assert again.preview.preview_state() == custom
     assert again.base.currentData() == custom[1]
-    again.reject()
+    assert again.has_pending_edits()
+    again.discard_button.click()
+    assert not again.has_pending_edits()
+    assert again.practice_images.isChecked()
     assert reopened.project.settings.fixation_task.tutorial == fixation.tutorial
 
 
+def test_tutorial_draft_validates_on_next_and_applies_inline(qtbot, tmp_path, monkeypatch):
+    from fpvs_studio.gui.setup_wizard_page import SetupWizardPage
+
+    document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Inline tutorial")
+    messages = record_setup_validation_dialogs(monkeypatch)
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    wizard.resize(1120, 640)
+    wizard.show()
+    wizard.open_wizard(step_key="tutorial", allow_step_jumps=True)
+    editor = wizard.tutorial_setup_step.editor
+    assert editor.isVisible() and not editor.isWindow()
+    assert editor.preview.isVisible()
+
+    editor.instructions.setPlainText("x" * 601)
+    assert wizard.has_pending_edits()
+    wizard.setup_wizard_next_button.click()
+    assert wizard.step_stack.currentWidget() is wizard.tutorial_step_surface
+    assert editor.introduction_error.isVisible()
+    assert document.project.settings.fixation_task.tutorial is None
+    assert not messages
+
+    editor.instructions.setPlainText("Keep looking at the fixation cross.")
+    editor.rounds.setValue(3)
+    wizard.setup_wizard_next_button.click()
+    assert wizard.step_stack.currentWidget() is wizard.review_step_surface
+    assert not wizard.has_pending_edits()
+    assert document.project.settings.fixation_task.tutorial.rounds == 3
+    assert not messages
+
+
 def test_long_tutorial_response_key_keeps_full_name(qtbot, tmp_path):
-    from fpvs_studio.gui.tutorial_dialog import TutorialDialog
+    from fpvs_studio.gui.tutorial_editor import TutorialEditor
 
     document = ProjectDocument.create_new(parent_dir=tmp_path, project_name="Key")
     key = "custom_device_response_" * 5
     document.project.settings.fixation_task.response_key = key
     parent = QWidget()
     qtbot.addWidget(parent)
-    dialog = TutorialDialog(document, parent)
-    dialog.resize(600, 480)
-    dialog.show()
+    layout = QVBoxLayout(parent)
+    editor = TutorialEditor(document, parent)
+    layout.addWidget(editor)
+    parent.resize(900, 600)
+    parent.show()
     QApplication.processEvents()
-    label = next(w for w in dialog.findChildren(QLabel) if key.title() in w.accessibleName())
+    label = editor.prompt
+    assert key.title() in label.accessibleName()
     assert label.toolTip() == label.accessibleName()
     assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
-    assert dialog.size().toTuple() == (600, 480)
-    assert_visible_children_within_parent(dialog)
+    assert not editor.isWindow()
+    assert_visible_children_within_parent(editor)

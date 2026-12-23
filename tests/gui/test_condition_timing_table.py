@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
 from tests.gui.helpers import assert_visible_children_within_parent, record_setup_validation_dialogs
@@ -44,8 +44,11 @@ def test_timing_compact_display_preserves_frequency_and_duration_precision(qtbot
     QApplication.processEvents()
 
     frequency = editor.frequency_spins[first]
-    assert frequency.cleanText() == "6"
+    assert frequency.isHidden()
     assert editor.duration_labels[first].text() == "10 s"
+    editor.custom_frequency_checks[first].click()
+    assert frequency.isVisible()
+    assert frequency.cleanText() == "6"
     frequency.setValue(5.1234)
     assert frequency.decimals() == 4
     assert frequency.valueFromText(frequency.text()) == frequency.value()
@@ -244,6 +247,7 @@ def test_frequency_override_requires_exact_warning_and_preserves_other_condition
     qtbot.addWidget(editor)
     editor.resize(880, 240)
     editor.show()
+    editor.custom_frequency_checks[target].click()
     editor.frequency_spins[target].setValue(4)
     assert document.project == original
     assert editor.apply_pending_edits() == (answer == QMessageBox.StandardButton.Yes)
@@ -255,14 +259,15 @@ def test_frequency_override_requires_exact_warning_and_preserves_other_condition
         assert changed.base_hz == 4
         assert changed.oddball_cycle_repeats_per_sequence == 12
         assert editor.duration_labels[target].text() == "15 s"
-        assert editor.reset_buttons[target].text() == "Use shared"
+        assert editor.custom_frequency_checks[target].isChecked()
         other = second if target == first else first
         assert document.get_condition(other) == next(
             item for item in original.conditions if item.condition_id == other
         )
     else:
         assert document.project == original
-        assert editor.frequency_spins[target].value() == 6
+        assert not editor.custom_frequency_checks[target].isChecked()
+        assert editor.frequency_spins[target].isHidden()
         assert not editor.has_pending_edits()
 
 
@@ -273,6 +278,7 @@ def test_shared_frequency_preserves_custom_values_and_reset_restores_inheritance
     monkeypatch.setattr(QMessageBox, "question", lambda *_args: QMessageBox.StandardButton.Yes)
     editor = ConditionTimingTable(document)
     qtbot.addWidget(editor)
+    editor.custom_frequency_checks[first].click()
     editor.frequency_spins[first].setValue(4)
     assert editor.apply_pending_edits()
     editor.shared_frequency_spin.setValue(3)
@@ -282,11 +288,36 @@ def test_shared_frequency_preserves_custom_values_and_reset_restores_inheritance
     assert document.get_condition(first).oddball_cycle_repeats_per_sequence == 12
     assert document.get_condition(second).base_hz is None
     assert document.get_condition(second).oddball_cycle_repeats_per_sequence == 12
-    editor.reset_buttons[first].click()
+    editor.custom_frequency_checks[first].click()
     assert editor.apply_pending_edits()
     assert document.get_condition(first).base_hz is None
     assert document.get_condition(first).oddball_cycle_repeats_per_sequence == 12
-    assert editor.reset_buttons[first].text() == "Shared"
+    assert editor.frequency_spins[first].isHidden()
+
+
+def test_custom_toggle_can_pin_the_default_without_a_rate_change_warning(
+    qtbot, monkeypatch, tmp_path,
+):
+    document, first, second = _document(tmp_path)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: pytest.fail("Rate did not change"))
+    editor = ConditionTimingTable(document)
+    qtbot.addWidget(editor)
+
+    editor.custom_frequency_checks[first].click()
+    assert editor.frequency_spins[first].value() == 6
+    assert editor.apply_pending_edits()
+    assert document.get_condition(first).base_hz == 6
+    editor.shared_frequency_spin.setValue(3)
+    assert editor.apply_pending_edits()
+    assert editor.frequency_spins[first].value() == 6
+    assert editor.frequency_spins[second].isHidden()
+    assert editor.duration_labels[first].text() == "10 s"
+    assert editor.duration_labels[second].text() == "20 s"
+
+    editor.custom_frequency_checks[first].click()
+    editor.custom_frequency_checks[first].click()
+    assert not editor.has_pending_edits()
+    assert editor.frequency_spins[first].value() == 6
 
 
 def test_invalid_frequency_draft_has_no_partial_edits_and_can_be_discarded(
@@ -373,7 +404,7 @@ def test_frequency_and_seconds_are_one_atomic_draft(qtbot, monkeypatch, tmp_path
     assert document.project == original
     assert editor.frequency_spins[first].value() == 7
     assert editor.duration_labels[first].text() == "10.5 s"
-    editor.frequency_spins[second].setValue(6)
+    editor.custom_frequency_checks[second].click()
     assert editor.apply_pending_edits()
     assert document.get_condition(first).base_hz == 7
     assert document.get_condition(first).stream_duration_seconds is None
@@ -470,7 +501,7 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
         assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
         assert wizard.has_pending_edits()
     QApplication.processEvents()
-    assert wizard.size().toTuple() == (1120, 820)
+    assert wizard.width() == 1120 and 640 <= wizard.height() <= 820
     assert table.width() == wizard.experiment_step_surface.width()
     assert table.isVisible()
     assert not wizard.runtime_settings_editor.base_hz_spin.isVisible()
@@ -484,8 +515,8 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
             else:
                 assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
     assert table.table.item(0, 0).toolTip() == document.get_condition(first).name
-    assert table.reset_buttons[second].text() == "Shared"
-    assert table.table.columnCount() == 7
+    assert table.frequency_spins[second].isHidden()
+    assert table.table.columnCount() == 6
     assert not wizard.session_structure_editor.block_count_spin.isVisible()
     assert table.table.horizontalScrollBar().maximum() == 0
     for column in range(table.table.columnCount()):
@@ -564,7 +595,7 @@ def test_populated_timing_rows_fit_on_first_themed_show(
         document.create_condition(
             name=f"Additional condition {index + 1} with matched image characteristics",
         )
-    document.update_condition_frequencies(overrides={first: 4})
+    document.update_condition_frequencies(overrides={second: 4})
     wizard = SetupWizardPage(document)
     qtbot.addWidget(wizard)
     palette = wizard.palette()
@@ -578,7 +609,7 @@ def test_populated_timing_rows_fit_on_first_themed_show(
     timing = wizard.condition_timing_table
     QApplication.processEvents()
     table = timing.table
-    assert wizard.size().toTuple() == (1120, 820)
+    assert wizard.width() == 1120 and 640 <= wizard.height() <= 820
     assert table.rowCount() == row_count
     assert not table.wordWrap()
     assert table.columnWidth(0) >= table.fontMetrics().horizontalAdvance("Natural scenes") + 16
@@ -588,14 +619,18 @@ def test_populated_timing_rows_fit_on_first_themed_show(
         item = table.item(row, 0)
         assert item.toolTip() == condition.name
         assert item.data(Qt.ItemDataRole.AccessibleTextRole) == condition.name
-        button = timing.reset_buttons[condition.condition_id]
-        assert button.isVisible()
-        assert table.rowHeight(row) >= button.sizeHint().height()
-        assert button.height() >= button.sizeHint().height()
-        top_left = button.mapTo(table.viewport(), button.rect().topLeft())
-        bottom_right = button.mapTo(table.viewport(), button.rect().bottomRight())
-        assert table.viewport().rect().contains(top_left)
-        assert table.viewport().rect().contains(bottom_right)
+        key = condition.condition_id
+        toggle = timing.custom_frequency_checks[key]
+        spin = timing.frequency_spins[key]
+        assert toggle.isVisible()
+        assert toggle.isChecked() == spin.isVisible() == (condition.base_hz is not None)
+        assert toggle.height() >= toggle.sizeHint().height()
+        if spin.isVisible():
+            assert spin.width() >= spin.minimumWidth()
+        for control in (toggle, spin):
+            if control.isVisible():
+                bounds = control.rect().translated(control.mapTo(table.viewport(), QPoint()))
+                assert table.visualRect(table.model().index(row, 1)).contains(bounds)
         assert table.visualItemRect(item).bottom() <= table.viewport().rect().bottom()
     assert_visible_children_within_parent(wizard.experiment_step_surface)
 

@@ -277,8 +277,8 @@ one of those groups.
   pending edits. Other existing setup gates retain their recovery paths.
 - Display keeps calibration controls visible beneath the monitor and background
   controls. Session aligns the order fields and shows the fixed start key as a
-  value. Tutorial places **Edit tutorial…** beside its toggle. Both Review views
-  share the protocol counts.
+  value. Tutorial embeds the introduction, practice settings and fixation
+  preview below its toggle. Both Review views share the protocol counts.
 - Conditions provides the organizer, names, instructions, modality selection,
   image and word source authoring, and image normalization. It uses compact rows
   and source cards. Event Markers owns the marker map and previews the first
@@ -400,8 +400,9 @@ the participant-instructions dialog. Timing owns ordinary FPVS shared frequency 
 confirmed per-condition overrides, stream-only seconds and presentation counts.
 Display comes first and holds the refresh target, optional check, background and
 calibration. Timing uses that target to resolve durations. **Open Display** is
-available from Timing when a saved study has no target. The Timing toolbar groups
-shared frequency and cadence above the table. Native AB retains its own summary.
+available from Timing when a saved study has no target. The Timing toolbar
+groups the default frequency and oddball interval. Each row reveals its frequency
+input through the **Custom frequency** switch. Native AB retains its own summary.
 
 Use content-height panels on Display, Session and Tutorial. Session aligns the
 reuse controls and places **Edit condition order…** beside its order choice.

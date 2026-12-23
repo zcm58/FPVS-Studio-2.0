@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QDoubleSpinBox,
     QHBoxLayout,
     QHeaderView,
@@ -82,11 +83,11 @@ class ConditionTimingTable(QWidget):
         self._presentation_counts: dict[str, int] = {}
         self._display_cycles: dict[str, int] = {}
         self.frequency_spins: dict[str, QDoubleSpinBox] = {}
+        self.custom_frequency_checks: dict[str, QCheckBox] = {}
         self.cycle_spins: dict[str, QSpinBox] = {}
         self.duration_labels: dict[str, QLabel] = {}
         self.presentation_count_spins: dict[str, QSpinBox] = {}
         self.total_stimulation_labels: dict[str, QLabel] = {}
-        self.reset_buttons: dict[str, QPushButton] = {}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
@@ -95,12 +96,12 @@ class ConditionTimingTable(QWidget):
         shared = QHBoxLayout(toolbar)
         shared.setContentsMargins(14, 12, 14, 14)
         shared.setSpacing(14)
-        heading = QLabel("Shared stimulus frequency", self)
+        heading = QLabel("Default stimulus frequency", self)
         heading.setProperty("setupMetricValue", "true")
         self.shared_frequency_spin = self._frequency_spin("shared_stimulus_frequency_spin")
         self.shared_frequency_spin.setValue(self._shared_hz)
         self._display_shared_hz = self.shared_frequency_spin.value()
-        self.shared_frequency_spin.setAccessibleName("Shared stimulus presentation frequency")
+        self.shared_frequency_spin.setAccessibleName("Default stimulus presentation frequency")
         self.shared_frequency_spin.setToolTip(
             "Stimuli per second, independent of monitor refresh.\n"
             "Changing this rate adjusts duration and keeps the cycle count.\n"
@@ -135,10 +136,10 @@ class ConditionTimingTable(QWidget):
         shared.addWidget(self.discard_button, 0, Qt.AlignmentFlag.AlignBottom)
         shared.addWidget(self.apply_button, 0, Qt.AlignmentFlag.AlignBottom)
         layout.addWidget(toolbar)
-        self.table = QTableWidget(0, 7, self)
+        self.table = QTableWidget(0, 6, self)
         self.table.setObjectName("condition_frequency_table")
         self.table.setHorizontalHeaderLabels([
-            "Condition", "Frequency", "Oddball cycles", "Duration", "Presentations", "Total", "",
+            "Condition", "Custom frequency", "Oddball cycles", "Duration", "Presentations", "Total",
         ])
         name_header = self.table.horizontalHeaderItem(0)
         assert name_header is not None
@@ -152,7 +153,7 @@ class ConditionTimingTable(QWidget):
         self.table.verticalHeader().setDefaultSectionSize(44)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        for column in (1, 2, 3, 4, 5, 6):
+        for column in range(1, self.table.columnCount()):
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         layout.addWidget(self.table, 1)
@@ -216,12 +217,12 @@ class ConditionTimingTable(QWidget):
         conditions = self._document.ordered_conditions()
         self.table.setRowCount(len(conditions))
         self.frequency_spins.clear()
+        self.custom_frequency_checks.clear()
         self.cycle_spins.clear()
         self.duration_labels.clear()
         self.presentation_count_spins.clear()
         self.total_stimulation_labels.clear()
         self._display_cycles.clear()
-        self.reset_buttons.clear()
         for row, condition in enumerate(conditions):
             name = QTableWidgetItem(condition.name)
             name.setToolTip(condition.name)
@@ -239,7 +240,28 @@ class ConditionTimingTable(QWidget):
                 self._condition_frequency_changed(key, value),
             )
             self.frequency_spins[condition.condition_id] = spin
-            self.table.setCellWidget(row, 1, spin)
+            custom = QCheckBox(self)
+            custom.setObjectName(f"condition_custom_frequency_{condition.condition_id}")
+            custom.setAccessibleName(f"Custom stimulus frequency for {condition.name}")
+            custom.setToolTip("Enable a separate rate. Clear to use the default rate.")
+            custom.toggled.connect(
+                lambda checked, key=condition.condition_id:
+                self._custom_frequency_toggled(key, checked),
+            )
+            self.custom_frequency_checks[condition.condition_id] = custom
+            frequency_cell = QWidget(self.table)
+            frequency_cell.setFocusProxy(custom)
+            frequency_layout = QHBoxLayout(frequency_cell)
+            frequency_layout.setContentsMargins(6, 0, 6, 0)
+            frequency_layout.setSpacing(8)
+            frequency_layout.addWidget(custom)
+            frequency_layout.addWidget(spin, 1)
+            custom.ensurePolished()
+            spin.ensurePolished()
+            # Reserve the editor's width even if the first row inherits the default.
+            frequency_cell.setMinimumWidth(frequency_layout.sizeHint().width())
+            self.table.setCellWidget(row, 1, frequency_cell)
+            QWidget.setTabOrder(custom, spin)
             cycles = QSpinBox(self)
             cycles.setObjectName(f"condition_cycles_{condition.condition_id}")
             cycles.setAccessibleName(f"Oddball cycles per presentation for {condition.name}")
@@ -287,20 +309,7 @@ class ConditionTimingTable(QWidget):
             total_label.setMinimumWidth(100)
             self.total_stimulation_labels[condition.condition_id] = total_label
             self.table.setCellWidget(row, 5, total_label)
-            reset = QPushButton("Use shared", self)
-            reset.setAutoDefault(False)
-            reset.setToolTip("Use the shared frequency again.")
-            reset.setAccessibleName(f"Use shared frequency for {condition.name}")
-            reset.clicked.connect(
-                lambda _checked=False, key=condition.condition_id: self._reset(key),
-            )
-            mark_secondary_action(reset)
-            mark_compact_action(reset, inline=True)
-            self.reset_buttons[condition.condition_id] = reset
-            self.table.setCellWidget(row, 6, reset)
-            self.table.setRowHeight(
-                row, max(44, spin.sizeHint().height() + 2, reset.sizeHint().height() + 2),
-            )
+            self.table.setRowHeight(row, max(44, spin.sizeHint().height() + 2))
         self._fit_timing_columns()
         self.table.setMinimumHeight(
             self.table.horizontalHeader().sizeHint().height()
@@ -421,22 +430,21 @@ class ConditionTimingTable(QWidget):
             spin.setValue(self._cycles.get(key, count))
         self._syncing = False
 
+    def _default_frequency(self) -> float:
+        return self.shared_frequency_spin.value() if self._shared_dirty else self._shared_hz
+
     def _sync_rows(self) -> None:
         self._syncing = True
+        default = self._default_frequency()
         for condition in self._document.ordered_conditions():
-            if condition.condition_id not in self.frequency_spins:
+            key = condition.condition_id
+            if key not in self.frequency_spins:
                 continue
-            override = self._overrides.get(condition.condition_id, condition.base_hz)
-            self.frequency_spins[condition.condition_id].setValue(
-                self.shared_frequency_spin.value() if override is None else override,
-            )
-            reset = self.reset_buttons[condition.condition_id]
-            reset.setText("Shared" if override is None else "Use shared")
-            reset.setEnabled(override is not None)
-            reset.setToolTip(
-                "Already using the shared frequency." if override is None else
-                "Use the shared frequency again."
-            )
+            override = self._overrides.get(key, condition.base_hz)
+            self.custom_frequency_checks[key].setChecked(override is not None)
+            spin = self.frequency_spins[key]
+            spin.setValue(default if override is None else override)
+            spin.setVisible(override is not None)
         self._syncing = False
 
     def _shared_frequency_changed(self) -> None:
@@ -446,27 +454,31 @@ class ConditionTimingTable(QWidget):
         self._sync_rows()
         self._draft_changed()
 
-    def _condition_frequency_changed(self, condition_id: str, value: float) -> None:
+    def _custom_frequency_toggled(self, condition_id: str, checked: bool) -> None:
         if self._syncing:
             return
         condition = self._document.get_condition(condition_id)
         if condition is None:
             return
-        if (condition.base_hz is None and value == self.shared_frequency_spin.value()) or (
-            condition.base_hz == value
-        ):
+        value = None
+        if checked:
+            # Restore a saved override if the researcher reverses a draft reset.
+            value = (condition.base_hz if condition.base_hz is not None
+                     else self._default_frequency())
+        self._condition_frequency_changed(condition_id, value)
+        if checked and self.custom_frequency_checks[condition_id].hasFocus():
+            self.frequency_spins[condition_id].setFocus()
+
+    def _condition_frequency_changed(self, condition_id: str, value: float | None) -> None:
+        if self._syncing:
+            return
+        condition = self._document.get_condition(condition_id)
+        if condition is None:
+            return
+        if value == condition.base_hz:
             self._overrides.pop(condition_id, None)
         else:
             self._overrides[condition_id] = value
-        self._sync_rows()
-        self._draft_changed()
-
-    def _reset(self, condition_id: str) -> None:
-        condition = self._document.get_condition(condition_id)
-        if condition is not None and condition.base_hz is not None:
-            self._overrides[condition_id] = None
-        else:
-            self._overrides.pop(condition_id, None)
         self._sync_rows()
         self._draft_changed()
 
@@ -504,7 +516,7 @@ class ConditionTimingTable(QWidget):
             refresh = project.settings.display.preferred_refresh_hz
             cycles = self.cycle_spins[key].value()
             override = self._overrides.get(key, condition.base_hz)
-            shared = self.shared_frequency_spin.value() if self._shared_dirty else self._shared_hz
+            shared = self._default_frequency()
             duration = self.duration_labels[key]
             seconds = None
             detail = self.cycle_spins[key].toolTip()
@@ -640,6 +652,9 @@ class ConditionTimingTable(QWidget):
                 continue
             condition = self._document.get_condition(condition_id)
             assert condition is not None
+            current = effective_condition_base_hz(self._document.project, condition)
+            if value in (current, self._default_frequency()):
+                continue
             answer = QMessageBox.question(
                 self, f"Condition frequency: {condition.name}", FREQUENCY_OVERRIDE_WARNING,
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

@@ -463,7 +463,11 @@ class DisplaySettingsEditor(QWidget):
         self.timing_controls.setVisible(self._editable and not stream)
         cadence_label = self.timing_form_layout.labelForField(self.oddball_every_n_spin)
         if isinstance(cadence_label, QLabel):
-            cadence_label.setText("Target pair every" if ab else "Show an oddball every")
+            cadence_label.setText("Target pair every" if ab else "Oddball interval")
+        self.oddball_every_n_spin.setToolTip(
+            "" if ab else
+            "Counts the oddball itself. An interval of 5 shows four base stimuli and one oddball.",
+        )
         summary_label = self.summary_layout.labelForField(self.summary_value_labels["oddball"])
         if isinstance(summary_label, QLabel):
             summary_label.setText(

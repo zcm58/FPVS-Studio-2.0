@@ -969,7 +969,8 @@ def test_setup_fixation_and_response_have_aligned_compact_sections(
         tutorial_page = wizard.tutorial_setup_step
         tutorial = tutorial_page.participant_tutorial_checkbox
         assert tutorial.isVisible()
-        assert tutorial.isEnabled() == tutorial_page.edit_tutorial.isEnabled() == show_cross
+        assert tutorial.isEnabled() == show_cross
+        assert tutorial_page.editor.isVisible() == show_cross
         assert tutorial.isChecked() == show_cross
         assert_visible_children_within_parent(wizard.tutorial_step_surface)
         wizard.open_wizard(step_key="fixation")

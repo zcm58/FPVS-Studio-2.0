@@ -202,7 +202,7 @@ prompt. On choice or rating screens that also record a key, the participant
 still selects the answer. Buttons cannot type text, fill in numbers, submit a
 form or send Escape. The keyboard continues to work.
 
-In **Setup > Fixation**, choose **Edit tutorial…** beside **Enable participant tutorial**.
+Open **Setup > Tutorial** to enable and configure participant practice.
 Leave the introduction blank for standard instructions or enter up to
 600 characters. Studio always gives the configured response key.
 Choose 1–10 practice rounds, each requiring three correct attempts.
@@ -220,7 +220,9 @@ future experiment edits. While the editor is open, switching back restores
 the practice draft. Applying with the box checked discards the override.
 Bar and border practice follows the experimental layout, colors and response rule.
 The editor keeps an existing practice cross for a later switch back to the cross task.
-Apply, check **Review**, and save Setup. Cancel discards the draft.
+Choose **Apply tutorial** to stage the edits, or continue with the Setup
+navigation to stage them and leave the step. **Discard** restores the last
+applied settings. Check **Review**, then save Setup.
 The participant's accessible color preset takes precedence in both practice
 and playback. Practice requires fixation accuracy and an eligible condition.
 
@@ -351,8 +353,9 @@ For a visible check, recover from a blank name, select the display rate before
 Timing, and Tab through calibration in Display. At a short window height,
 check that long Display status messages can scroll while Back and Next stay
 visible. Toggle **Allow repeat visits** in Session. Open the fixation preview
-with normal and reduced motion. In Tutorial, open the practice editor and apply
-or cancel. Confirm Review shows the same counts on both views. Edit a completed
+with normal and reduced motion. In Tutorial, edit the introduction and check
+the preview, then apply or discard the draft. Confirm Review shows the same
+counts on both views. Edit a completed
 step, choose **Back to Review**, and check that Studio returns to the same tab.
 
 Conditions places a searchable organizer beside the selected condition. The editor
@@ -362,11 +365,12 @@ appearance, participant screens and instructions. The list and word editors grow
 with the window. At smaller heights, spacing tightens to keep the controls in view.
 
 Timing owns FPVS frequency, oddball cycles, derived duration, presentations and cadence.
-For FPVS and masking, **Shared stimulus frequency** and **Show an oddball every**
-share one toolbar above the expanding condition table. **Discard** and **Apply timing**
-sit beside the fields. The table reserves room for condition names, numeric editors,
-total stimulation and **Use shared**. **Shared** indicates an inherited frequency.
-Long names retain their full text on hover. Duration tooltips show the frame calculation.
+For FPVS and Masking, **Default stimulus frequency** and **Oddball interval**
+share the toolbar above the condition table. Enable **Custom frequency** in a
+row to edit its rate, or clear it to inherit the default. A custom rate can
+also pin the current default value for that condition. **Discard** and
+**Apply timing** sit beside the toolbar fields. Long condition names retain
+their full text on hover. Duration tooltips show the frame calculation.
 Masking timing and RGB fields use the same compact display, preserving eight
 decimal places and the system decimal separator.
 Cadence keeps its existing document binding and persists immediately; changing its
@@ -387,8 +391,10 @@ order…** sits beside **Condition order**. Managed Attentional Blink and Maskin
 repeats stay in Session. **Participant visits** contains **Allow repeat visits**.
 The fixed start key is displayed as a value.
 
-**Tutorial** owns the practice toggle and editor. Practice depends on fixation
-accuracy tracking and a supported condition. **Review** opens **Experiment flow**.
+**Tutorial** places the practice toggle, introduction, round settings and
+fixation preview on the page. On short windows, Tutorial scrolls with Back and
+Next anchored. Practice depends on fixation accuracy tracking and a supported
+condition. **Review** opens **Experiment flow**.
 Both Review views share condition, presentation, and authored before/after task
 counts. **Settings summary** uses one row per section with repeat-visit status
 and expandable Session order details. Edit a completed step directly and choose
@@ -1526,8 +1532,8 @@ The authoring window is organized around two user-facing modes:
     only show information needed for the current decision
   - Project puts the required name and optional internal description above the
     read-only category and folder in one column. Refresh preserves pending name edits.
-  - Tutorial owns **Enable participant tutorial** and **Edit tutorial…**. Practice
-    requires an eligible condition and fixation accuracy tracking.
+  - Tutorial embeds its enable toggle, introduction, practice settings and
+    fixation preview. Practice requires an eligible condition and fixation accuracy tracking.
   - Review has counts above both views, compact Settings summary rows, and Edit
     shortcuts with a direct return.
   - Image Size retains **Configure Presentation…** for the draft-based presentation editor.
@@ -1537,11 +1543,11 @@ The authoring window is organized around two user-facing modes:
     fades to the selected color, including when an aperture is active. Earlier
     preview projects may still have a saved condition background.
     Canceling the picker preserves the previous value.
-    Timing owns `Show an oddball every` for image and word experiments,
-    the shared stimulus presentation frequency and inherited/custom rates for image
-    and word conditions. A condition override
-    requires the explicit Yes/No warning (No by default); Use shared restores inheritance.
-    Shared edits preserve custom rates. Apply validates every affected condition before
+    Timing owns **Oddball interval**, the default stimulus frequency, and the
+    custom frequency switches for image and word conditions. Changes to a different
+    custom rate ask for explicit confirmation with No selected. Clearing the switch
+    restores inheritance. Default edits preserve custom rates. Apply validates every affected
+    condition before
     committing, preserving its oddball cycles when the frequency changes. Invalid
     changes retain the project and the draft for correction. Setup can advance
     without running the optional fullscreen refresh check; a visible notice explains its

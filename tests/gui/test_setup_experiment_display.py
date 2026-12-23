@@ -356,7 +356,7 @@ def test_oddball_cadence_is_directly_editable_and_survives_reopen(
         assert editor.oddball_every_n_spin.isVisible()
         assert editor.oddball_every_n_spin.isEnabled()
         label = editor.timing_form_layout.labelForField(editor.oddball_every_n_spin)
-        assert label.text() == "Show an oddball every"
+        assert label.text() == "Oddball interval"
         assert label.contentsRect().width() >= label.fontMetrics().horizontalAdvance(label.text())
         table = window.setup_wizard_page.condition_timing_table
         frequency = table.shared_frequency_spin
