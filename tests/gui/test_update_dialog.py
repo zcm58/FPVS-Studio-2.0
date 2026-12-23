@@ -110,7 +110,7 @@ def test_main_window_menu_groups_fit(
         ]),
         (window.project_menu, [
             "Data Collection Complete", None, "Update Project Version...",
-            "Experiment version history…", "Lock Setup…",
+            "Experiment version history…",
         ]),
         (window.diagnostics_menu, [
             *(["Display Timing…"] if sys.platform == "win32" else []),

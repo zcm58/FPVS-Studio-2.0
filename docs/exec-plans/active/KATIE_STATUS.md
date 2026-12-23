@@ -32,7 +32,7 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | --- | --- |
 | 8A · Contrast preview | In Image aperture, compare black, dark gray and neutral gray at a chosen contrast. Set the playback color in Display. |
 | 8B · Image apertures | Setup → Conditions → Image aperture offers Gaussian and Soft edge. Studio stops a run if the aperture erases an image. Pilot the width and radius with the study images. |
-| 8C · Lock a study after piloting | Six-digit setup lock and protected bundle transfer in source. Qualify the rebuilt Preview on both lab PCs. |
+| 8C · Lock a study after piloting | Set the six-digit passcode from Setup → Review. Locked studies require the passcode before Setup opens. Protected bundle transfer is in source. Qualify the rebuilt Preview on both lab PCs. |
 | 8D · EEG event markers | Event Markers follows Conditions and offers opt-in markers at every standard FPVS image onset. Confirm the study-specific emotion assignments and qualify BrainVision receipt and optical timing with the rebuilt preview. |
 | 8E · Review missing visit versions | Use **Review visits** in Experiment version history. Assign or clear a saved version with a reason. Toolbox labels the assignment during cohort review. |
 | 8F · Version archiving and bulk assignment | Archive older saved versions from history. In **Review visits**, select unassigned visits at once or choose a range, then apply one version and reason. |

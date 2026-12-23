@@ -250,6 +250,8 @@ class SetupWizardPage(QWidget):
         load_display_defaults: Callable[[], ProjectDisplayDefaults | None] | None = None,
         on_return_home: Callable[[], None] | None = None,
         on_save_project: Callable[[], bool] | None = None,
+        on_save_and_lock: Callable[[], None] | None = None,
+        on_change_setup_passcode: Callable[[], None] | None = None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -259,6 +261,9 @@ class SetupWizardPage(QWidget):
         self._on_return_home = on_return_home
         self._load_display_defaults = load_display_defaults
         self._on_save_project = on_save_project
+        self._on_save_and_lock = on_save_and_lock
+        self._on_change_setup_passcode = on_change_setup_passcode
+        self._editing_locked_setup = False
         self._active_step_index = 0
         self._completed_steps: set[int] = set()
         self._readiness_cache: tuple[tuple[int, float, bool], LauncherReadinessReport] | None = None
@@ -451,6 +456,16 @@ class SetupWizardPage(QWidget):
         self.review_save_button.setObjectName("setup_wizard_review_save_button")
         self.review_save_button.clicked.connect(self._save_from_review)
         mark_primary_action(self.review_save_button)
+        self.review_lock_button = QPushButton("Save and Lock Setup…", self)
+        self.review_lock_button.setObjectName("review_save_and_lock")
+        mark_secondary_action(self.review_lock_button)
+        if on_save_and_lock is not None:
+            self.review_lock_button.clicked.connect(on_save_and_lock)
+        self.review_change_passcode_button = QPushButton("Change Setup Passcode…", self)
+        self.review_change_passcode_button.setObjectName("review_change_setup_passcode")
+        mark_secondary_action(self.review_change_passcode_button)
+        if on_change_setup_passcode is not None:
+            self.review_change_passcode_button.clicked.connect(on_change_setup_passcode)
         self.review_return_home_button = QPushButton("Return Home Without Saving", self)
         self.review_return_home_button.setObjectName("setup_wizard_review_return_home_button")
         self.review_return_home_button.clicked.connect(self._return_home)
@@ -483,6 +498,8 @@ class SetupWizardPage(QWidget):
         button_layout.addWidget(self.setup_wizard_next_hint_container, 1)
         button_layout.addWidget(self.setup_wizard_back_button)
         button_layout.addWidget(self.setup_wizard_next_button)
+        button_layout.addWidget(self.review_lock_button)
+        button_layout.addWidget(self.review_change_passcode_button)
         button_layout.addWidget(self.review_save_button)
 
         self.shell.add_content_widget(self.step_workspace, stretch=1)
@@ -1220,6 +1237,7 @@ class SetupWizardPage(QWidget):
         self.refresh()
 
     def set_setup_lock_editing(self, editing: bool) -> None:
+        self._editing_locked_setup = editing
         self.review_save_button.setText("Save and Relock" if editing else "Save and Return Home")
         self.review_return_home_button.setText(
             "Discard Changes and Relock" if editing else "Return Home Without Saving"
@@ -1345,6 +1363,16 @@ class SetupWizardPage(QWidget):
         self.setup_wizard_return_home_button.setEnabled(not navigation_busy)
         self.setup_wizard_return_home_button.setVisible(step_key != "review")
         self.review_save_button.setVisible(step_key == "review")
+        self.review_lock_button.setVisible(
+            step_key == "review" and self._on_save_and_lock is not None
+            and not self._document.setup_locked
+        )
+        self.review_change_passcode_button.setVisible(
+            step_key == "review" and self._on_change_setup_passcode is not None
+            and self._editing_locked_setup
+        )
+        self.review_lock_button.setEnabled(not navigation_busy)
+        self.review_change_passcode_button.setEnabled(not navigation_busy)
         self.review_return_home_button.setVisible(step_key == "review")
         self.review_save_button.setEnabled(not navigation_busy)
         self.review_return_home_button.setEnabled(not navigation_busy)

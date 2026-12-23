@@ -313,7 +313,6 @@ class StudioMainWindow(QMainWindow):
             )
         )
         self.home_page.project_update_button.setEnabled(self.project_update_action.isEnabled())
-        self.home_page.lock_setup_button.clicked.connect(self._setup_lock.lock_current)
         self._create_menu_and_toolbar()
         completed_exports = QMenu(self)
         completed_exports.addAction(self.export_group_summary_action)
@@ -345,6 +344,8 @@ class StudioMainWindow(QMainWindow):
                 load_display_defaults=self._load_display_defaults,
                 on_return_home=self.show_home,
                 on_save_project=lambda: self.save_project(completed_setup=True),
+                on_save_and_lock=self._setup_lock.save_and_lock,
+                on_change_setup_passcode=self._setup_lock.change_passcode,
             )
             self._setup_wizard_page = page
             if self._on_request_new_blink is not None:
@@ -465,7 +466,7 @@ class StudioMainWindow(QMainWindow):
         if self._project_update_reload_failed:
             return
         if self.document.setup_locked and self.document.setup_edit_authorization is None:
-            if not self._setup_lock.view_setup():
+            if not self._setup_lock.authorize(keep_for_edit=True):
                 return
         setup_wizard_page = self.setup_wizard_page
         setup_wizard_page.set_setup_lock_editing(self.document.setup_edit_authorization is not None)
@@ -1049,16 +1050,6 @@ class StudioMainWindow(QMainWindow):
         self.project_menu.addAction(self.project_update_action)
         self.project_menu.addAction(
             "Experiment version history…", self.show_experiment_version_history
-        )
-        lock_setup = self.project_menu.addAction("Lock Setup…", self._setup_lock.lock_current)
-        change_passcode = self.project_menu.addAction(
-            "Change Setup Passcode…", self._setup_lock.change_passcode,
-        )
-        self.project_menu.aboutToShow.connect(
-            lambda: lock_setup.setVisible(not self.document.setup_locked)
-        )
-        self.project_menu.aboutToShow.connect(
-            lambda: change_passcode.setVisible(self.document.setup_locked)
         )
         self.save_state_label = StatusBadgeLabel(parent=self.menuBar())
         self.save_state_label.setObjectName("project_save_state")

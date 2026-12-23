@@ -1452,23 +1452,21 @@ visible environment.
 
 ### Lock a saved experiment setup
 
-After piloting, finish **Review → Save and Return Home**. On a ready study,
-choose **Lock Setup…** on Home or under **File → Project**. Enter a project-specific
-six-digit passcode, select **Continue**, enter the same passcode again and select
-**Set Passcode to Lock This Experiment**. Save the separate recovery code with the
-study lead. Studio binds the lock to the saved settings and stimulus checkpoint.
+After piloting, open **Setup → Review** and choose **Save and Lock Setup…**.
+Enter and confirm a project-specific six-digit passcode. Studio saves and locks
+the validated version and shows a separate recovery code for the study lead.
+Canceling the keypad keeps you on Review.
 
-On locked Home, **View Setup** opens a read-only summary. **Unlock Setup…** opens
-the keypad for an editing session. Use the keyboard or click the keys. Backspace
-removes the last digit, Enter activates the enabled action and Escape cancels.
-Key feedback respects Reduce Motion. An incorrect or mismatched passcode stays
-in the dialog for correction. The final Review action **Save and Relock** commits
-the setup using the existing warnings when research data already exists. Discarding
-returns to the approved checkpoint and preserves unapplied stimulus changes.
+Home shows **Setup locked**. Choose **Unlock Setup…** and enter the passcode
+before Setup opens. Use the keyboard or click the keypad. Backspace removes the
+last digit, Enter activates the enabled action, and Escape cancels. Key feedback
+respects Reduce Motion. **Save and Relock** saves authorized edits with the
+existing research-data safeguards. Discarding returns to the approved checkpoint.
 
-Use **File → Project → Change Setup Passcode…** to change a known passcode or
-**Use Recovery Code** from Unlock Setup to replace it. A replacement keeps the
-setup locked and gives the lead a new recovery code. Participant entry, result
+In an unlocked editing session, choose **Change Setup Passcode…** on Review and
+enter the current passcode before setting a new one. If you forget it, use
+**Use Recovery Code** from the entry keypad. A replacement keeps the setup
+locked and gives the study lead a new recovery code. Participant entry, result
 access, ordinary launch and eligible interrupted visits require no passcode.
 Resolve any authored display or recording changes as the study lead. A locked
 project can download a Library update separately. Updating that folder in place
@@ -1788,7 +1786,7 @@ The authoring window is organized around two user-facing modes:
     row to see its sequence and lead-in. A blank or zero-duration lead-in skips
     the pulse. Leaving the step stages a valid map for the final Setup save.
     Conflicts stay inline and **Discard marker edits** restores the previous
-    map. Locked studies show a read-only map in **View Setup**.
+    map. Locked studies require the setup passcode before opening this page.
   - For visible acceptance, check Conditions → Event Markers → Display at
     default and compact Setup sizes. Use long condition names, a late first
     oddball, optional fixation with and without a timed lead-in, and a shared

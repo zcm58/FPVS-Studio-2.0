@@ -76,6 +76,8 @@ Proposals are not implemented behavior. Start in `planned/` and move a plan to
   adds two independently timed image streams on one display with explicit counterbalancing.
 - [OpenFPVS Launcher](exec-plans/planned/openfpvs-launcher.md) is a low-priority
   C# and .NET proposal to install and launch Studio, Toolbox or both on Windows.
+- [Experiment Runner](exec-plans/planned/experiment-runner.md) gives operators an app-wide mode
+  for opening and running existing experiments, with a Studio passcode to exit.
 
 The November 22 optimization review identified the first three proposals.
 

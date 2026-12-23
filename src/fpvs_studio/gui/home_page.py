@@ -307,10 +307,6 @@ class HomePage(QWidget):
         self.setup_lock_label.setObjectName("home_setup_locked")
         mark_text_role(self.setup_lock_label, "supporting")
         identity_text_layout.addWidget(self.setup_lock_label)
-        self.lock_setup_button = QPushButton("Lock Setup…", identity_text)
-        self.lock_setup_button.setObjectName("home_lock_setup")
-        mark_secondary_action(self.lock_setup_button)
-        identity_text_layout.addWidget(self.lock_setup_button, alignment=Qt.AlignmentFlag.AlignLeft)
         identity_layout.addWidget(
             self.project_icon,
             0,
@@ -751,9 +747,6 @@ class HomePage(QWidget):
     def _set_status_indicator(self, report: LauncherReadinessReport) -> None:
         locked = self._document.setup_locked
         self.setup_lock_label.setVisible(locked)
-        self.lock_setup_button.setVisible(
-            not locked and not self._collection_complete and report.badge_state == "ready"
-        )
         if self._collection_complete:
             self.launch_button.setText("Review results")
             self.launch_button.setToolTip("See task accuracy and response times.")
@@ -795,7 +788,7 @@ class HomePage(QWidget):
 
     def _set_setup_action_state(self, *, is_ready: bool) -> None:
         if is_ready or self._document.setup_locked:
-            label = "View Setup" if self._document.setup_locked else "Edit Setup"
+            label = "Unlock Setup…" if self._document.setup_locked else "Edit Setup"
             self.edit_setup_button.setText(label)
             self.edit_setup_button.setProperty("primaryActionRole", "false")
             mark_secondary_action(self.edit_setup_button)

@@ -1400,6 +1400,14 @@ image-onset scheduling are tracked in **8D**.
 - [ ] Repeat locked transfer, display and recorder checks using the installed
   Preview on both lab PCs before the pilot.
 
+**Future work** · [Experiment Runner](../planned/experiment-runner.md) covers
+  app-wide run-only operation on shared acquisition workstations.
+
+**December 23 source update** · Review owns Save and Lock Setup and Change
+Setup Passcode. Locked studies open the keypad before entering Setup. Focused
+Windows tests at 100% and 150% covered cancellation before locking, incorrect
+passcodes, keyboard entry, passcode rotation and Save and Relock.
+
 **December 21 source evidence** · Native Windows Qt covered setup, confirmation,
 keyboard and keypad feedback, read-only Home review, author edits and relocking
 in both themes. The Home workflow preserved the participant electrode prefill
