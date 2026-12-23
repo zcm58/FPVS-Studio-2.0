@@ -151,11 +151,17 @@ def test_display_rate_resolves_legacy_durations_and_preserves_timing_drafts(
             assert wizard.setup_wizard_next_button.text() == "Back to Timing"
         else:
             wizard._go_back()
+            assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+            wizard._go_back()
         assert wizard.step_stack.currentWidget() is wizard.display_step_surface
         assert combo.isVisible()
         assert display.detect_refresh_button.isVisible()
         combo.setCurrentIndex(combo.findData(60.0))
         wizard._go_next()
+        if initial_refresh is not None:
+            assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+            wizard._go_next()
+        assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
         QApplication.processEvents()
         assert not wizard.timing_display_notice.isVisible()
         assert not table.error_label.isVisible()
@@ -180,10 +186,15 @@ def test_display_rate_resolves_legacy_durations_and_preserves_timing_drafts(
                 assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
 
         wizard._go_back()
+        assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+        wizard._go_back()
         assert wizard.step_stack.currentWidget() is wizard.display_step_surface
         assert display.refresh_hz_combo.currentData() == 120.0
         display.refresh_hz_combo.setCurrentIndex(display.refresh_hz_combo.findData(240.0))
         wizard._go_next()
+        assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+        wizard._go_next()
+        assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
         QApplication.processEvents()
         assert combo.currentData() == 240.0
         assert table.has_pending_edits()
@@ -451,6 +462,9 @@ def test_timing_frequency_table_fits_wizard_and_reports_mixed_review_rates(
         # Display choices can repair timing drafts; opening that step preserves them.
         wizard.open_wizard(step_key="display", allow_step_jumps=True)
         assert wizard.step_stack.currentWidget() is wizard.display_step_surface
+        assert wizard.has_pending_edits()
+        wizard._go_next()
+        assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
         assert wizard.has_pending_edits()
         wizard._go_next()
         assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
@@ -833,11 +847,18 @@ def test_timing_draft_survives_display_navigation_and_applies_at_the_selected_ra
     table.shared_frequency_spin.setValue(120)
     original_frequency = document.project.settings.protocol.base_hz
     wizard._go_back()
+    assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+    assert table.has_pending_edits()
+    wizard._go_back()
     assert wizard.step_stack.currentWidget() is wizard.display_step_surface
     assert table.has_pending_edits()
     assert document.project.settings.protocol.base_hz == original_frequency
     editor = wizard.runtime_settings_editor
     editor.refresh_hz_combo.setCurrentIndex(editor.refresh_hz_combo.findData(240.0))
+    wizard._go_next()
+    assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+    assert table.has_pending_edits()
+    assert document.project.settings.protocol.base_hz == original_frequency
     wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
     assert table.shared_frequency_spin.value() == 120
@@ -845,8 +866,8 @@ def test_timing_draft_survives_display_navigation_and_applies_at_the_selected_ra
     wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.session_step_surface
     wizard._go_next()
-    assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
-    assert wizard.step_count_label.text() == "Step 7 of 10"
+    assert wizard.step_stack.currentWidget() is wizard.fixation_step_surface
+    assert wizard.step_count_label.text() == "Step 9 of 11"
     assert document.project.settings.protocol.base_hz == 120
     assert document.project.settings.display.preferred_refresh_hz == 240
     assert not table.has_pending_edits()
@@ -874,6 +895,8 @@ def test_display_step_checks_every_image_rate_against_its_refresh_target(
     assert not editor.timing_is_compatible()
     assert incompatible.name in editor.timing_status_label.text()
     wizard._go_next()
+    assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+    wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.experiment_step_surface
     wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.session_step_surface
@@ -885,9 +908,11 @@ def test_display_step_checks_every_image_rate_against_its_refresh_target(
     editor.refresh_hz_combo.setCurrentIndex(editor.refresh_hz_combo.findData(120.0))
     assert editor.timing_is_compatible()
     wizard._go_next()
-    wizard._go_next()
-    wizard._go_next()
     assert wizard.step_stack.currentWidget() is wizard.image_size_step_surface
+    wizard._go_next()
+    wizard._go_next()
+    wizard._go_next()
+    assert wizard.step_stack.currentWidget() is wizard.fixation_step_surface
     assert not editor.refresh_is_verified()
 
 

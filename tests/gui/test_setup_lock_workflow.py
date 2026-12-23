@@ -110,9 +110,10 @@ def test_home_setup_lock_workflow(qtbot, controller, tmp_path, monkeypatch, back
             opener.click()
             markers = dialog.findChild(EventMarkersDialog)
             assert markers is not None
-            assert markers.apply_button is None
-            assert markers.oddball.isReadOnly()
-            assert not markers.every_image.isEnabled()
+            assert markers.editor.discard_button.isHidden()
+            assert markers.editor.oddball.isReadOnly()
+            assert not markers.editor.every_image.isEnabled()
+            assert not markers.editor.fixation_enabled.isEnabled()
             markers.reject()
         read_only_views.append(summary.toPlainText())
         return QDialog.DialogCode.Rejected if len(read_only_views) == 1 else (

@@ -1580,6 +1580,25 @@ were checked on the workstation's single connected monitor.
 
 [Settings and Setup workflow](../../GUI_WORKFLOW.md#studio-display-defaults)
 
+### 8M. Dedicated Event Markers setup step
+
+Use the existing native Setup layout. Place Event Markers after Conditions,
+with the project modes and shared codes above a condition table and an onset
+preview below. The preview shows the first oddball even when intervening base
+stimuli are omitted. The existing per-trial Explicit Detection editor is
+available from the relevant condition row. Timing owns the collapsed stimulus
+planning controls.
+
+- [x] Move marker editing and validation to the dedicated step. Apply the
+  complete draft through normal Setup navigation and review.
+- [x] Move target repeats and the repeat calculator to Timing.
+- [x] Check legacy projects, locked review and existing compiled marker output.
+  Native Windows checks covered Setup navigation and marker edits, long condition
+  names, the late oddball preview and Timing at 100% and 150% scaling. Synthetic
+  compiler, Detection playback and handoff regression tests passed.
+- The guided order is Display → Image Size → Timing. The refresh-rate shortcut
+  returns directly from Display to Timing with the draft intact.
+
 ### 8B. Gaussian backgrounds (superseded preview)
 
 Historical checks follow. New studies use the image apertures described

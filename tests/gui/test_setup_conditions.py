@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QTextEdit,
     QWidget,
 )
@@ -96,7 +97,7 @@ def test_setup_wizard_conditions_step_duplicates_metadata_without_images(
     assert isinstance(condition_id, str)
     step.condition_name_edit.setText("Faces")
     step.condition_name_edit.editingFinished.emit()
-    step.trigger_code_spin.setValue(42)
+    window.document.update_condition(condition_id, trigger_code=42)
     window.document.update_condition(condition_id, instructions="Look at each image.")
 
     qtbot.mouseClick(step.duplicate_condition_button, Qt.MouseButton.LeftButton)
@@ -147,7 +148,6 @@ def test_setup_wizard_conditions_step_authors_word_condition(
     assert isinstance(condition_id, str)
     step.condition_name_edit.setText("Animal Words")
     step.condition_name_edit.editingFinished.emit()
-    step.trigger_code_spin.setValue(10)
     step.modality_combo.setCurrentIndex(step.modality_combo.findData(StimulusModality.WORD.value))
     QApplication.processEvents()
 
@@ -284,7 +284,7 @@ def test_setup_wizard_conditions_next_scans_images_without_blocking_gui(
     QApplication.processEvents()
 
     assert scan_calls == 1
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.experiment_step_surface)
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.event_markers_step_surface)
 
 
 def test_setup_wizard_conditions_next_uses_cached_background_image_check(
@@ -372,7 +372,7 @@ def test_setup_wizard_conditions_next_uses_cached_background_image_check(
     QApplication.processEvents()
 
     assert scan_calls == 1
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.experiment_step_surface)
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.event_markers_step_surface)
 
 
 def test_setup_wizard_word_editor_keeps_blank_line_after_debounce(
@@ -483,7 +483,7 @@ def test_setup_wizard_confirms_populated_modality_switch(
 
 
 def test_setup_corrects_a_saved_reserved_code_only_after_explicit_edit(
-    qtbot, controller: StudioController, tmp_path: Path, monkeypatch,
+    qtbot, controller: StudioController, tmp_path: Path,
 ) -> None:
     document, window = _open_created_project(controller, qtbot, tmp_path, "Old markers")
     condition_id = document.create_condition(name="Faces")
@@ -495,17 +495,11 @@ def test_setup_corrects_a_saved_reserved_code_only_after_explicit_edit(
     assert reopened.get_condition(condition_id).trigger_code == 55
 
     guide = window.setup_wizard_page
-    window.show_setup_wizard(step_key="conditions")
-    step = guide.condition_setup_step
-    spin = step.trigger_code_spin
-    assert spin.value() == 55 and step.trigger_check_status.text() == "Reserved by Studio"
-    blocker = guide._condition_setup_blocker()
-    assert "55 for oddball onset" in blocker and "Faces" in blocker
-    errors = []
-    monkeypatch.setattr(
-        "fpvs_studio.gui.condition_setup_step._show_error_dialog",
-        lambda _parent, _title, error: errors.append(str(error)),
-    )
+    window.show_setup_wizard(step_key="event_markers")
+    editor = guide.event_markers_editor
+    spin = editor.findChild(QSpinBox, "event_markers_code_0_1")
+    assert spin.value() == 55
+    assert "55 for oddball onset" in editor.error.text() and "Faces" in editor.error.text()
 
     def enter(code: int) -> None:
         spin.setFocus()
@@ -514,14 +508,14 @@ def test_setup_corrects_a_saved_reserved_code_only_after_explicit_edit(
         qtbot.keyClick(spin, Qt.Key.Key_Return)
         QApplication.processEvents()
 
-    enter(56)
-    assert document.get_condition(condition_id).trigger_code == 56
-    for reserved in (55, 58, 59):
+    for reserved in (58, 59):
         enter(reserved)
-        assert len(errors) == 1 and f"reserves {reserved} for" in errors.pop()
-        assert spin.value() == document.get_condition(condition_id).trigger_code == 56
+        assert not guide.flush_pending_edits()
+        assert f"reserves {reserved} for" in editor.error.text()
+        assert document.get_condition(condition_id).trigger_code == 55
     enter(57)
-    assert step.trigger_check_status.text() == "Complete"
+    assert not editor.error.text()
+    assert guide.flush_pending_edits()
     assert document.project_file_path.read_bytes() == saved
     document.save()
     corrected = ProjectDocument.open_existing(document.project_root)
@@ -566,32 +560,7 @@ def test_setup_wizard_conditions_step_accepts_default_and_short_names_with_posit
     QApplication.processEvents()
     assert step.name_check_status.text() == "Complete"
 
-    from fpvs_studio.gui.document_support import DocumentError
-
-    assert step.trigger_code_spin.minimum() == 1
-    step.trigger_code_spin.setValue(54)
-    step.trigger_code_spin.stepUp()
-    assert guide._document.get_condition(condition_id).trigger_code == 56
-    step.trigger_code_spin.stepDown()
-    assert step.trigger_code_spin.value() == 54
-    step.trigger_code_spin.setValue(57)
-    step.trigger_code_spin.stepUp()
-    assert guide._document.get_condition(condition_id).trigger_code == 60
-    step.trigger_code_spin.stepDown()
-    assert step.trigger_code_spin.value() == 57
-    for reserved in (55, 58, 59):
-        with pytest.raises(DocumentError, match="reserves"):
-            guide._document.update_condition(condition_id, trigger_code=reserved)
-        assert guide._document.get_condition(condition_id).trigger_code == 57
-        assert guide._document._next_condition_trigger(preferred=reserved) not in (0, 55, 58, 59)
-    step.trigger_code_spin.setValue(0)
-    QApplication.processEvents()
-    assert step.trigger_code_spin.value() == 1
-    assert step.trigger_check_status.text() == "Complete"
-
-    guide._document.update_condition(condition_id, trigger_code=1)
-    QApplication.processEvents()
-    assert step.trigger_check_status.text() == "Complete"
+    assert guide._document.get_condition(condition_id).trigger_code == 1
     assert step.base_check_status.text() == "Base Images Not Selected"
     assert step.oddball_check_status.text() == "Oddball Images Not Selected"
     assert step.sources_row.isVisible()
@@ -966,7 +935,7 @@ def test_setup_wizard_contrast_modulation_is_available_for_images_only(
     assert step.timing_template_combo.findData(DutyCycleMode.SINUSOIDAL) >= 0
 
 
-def test_setup_wizard_conditions_step_shows_repeat_target_and_balance(
+def test_timing_step_shows_repeat_target_and_balance(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
@@ -992,7 +961,6 @@ def test_setup_wizard_conditions_step_shows_repeat_target_and_balance(
     step._select_condition(condition_id)
     QApplication.processEvents()
 
-    assert step.target_repeats_spin.value() == 7
     assert not step.base_source_card.folder_value.isVisible()
     assert not step.oddball_source_card.folder_value.isVisible()
     assert step.base_source_card.repeat_summary_label.text() == ""
@@ -1004,7 +972,14 @@ def test_setup_wizard_conditions_step_shows_repeat_target_and_balance(
 
     calculator_snapshots: list[dict[str, str]] = []
 
-    def capture_calculator(dialog: QDialog) -> QDialog.DialogCode:
+    window.show_setup_wizard(step_key="experiment")
+    planner = guide.stimulus_planning
+    assert planner.isVisible() and planner.details.isHidden()
+    planner.disclosure.click()
+    assert planner.details.isVisible()
+    assert planner.target_repeats_spin.value() == 7
+
+    def capture_calculator(dialog: QDialog, _source: QPushButton) -> None:
         calculator_snapshots.append(
             {
                 name: dialog.findChild(QLabel, name).text()
@@ -1021,14 +996,13 @@ def test_setup_wizard_conditions_step_shows_repeat_target_and_balance(
                 )
             }
         )
-        return QDialog.DialogCode.Accepted
+        dialog.deleteLater()
 
     monkeypatch.setattr(
-        "fpvs_studio.gui.condition_setup_step.RepeatCalculatorDialog.exec",
-        capture_calculator,
+        "fpvs_studio.gui.stimulus_planning.open_dialog_from", capture_calculator,
     )
-
-    qtbot.mouseClick(step.repeat_calculator_button, Qt.MouseButton.LeftButton)
+    _assert_visible_children_within_parent(planner)
+    qtbot.mouseClick(planner.repeat_calculator_button, Qt.MouseButton.LeftButton)
 
     assert calculator_snapshots[-1] == {
         "repeat_calculator_condition_length_value": "146 oddball cycles, 730 stimuli",
@@ -1047,14 +1021,14 @@ def test_setup_wizard_conditions_step_shows_repeat_target_and_balance(
         "repeat_calculator_current_oddball_value": "18 images, about 8-9x each",
     }
 
-    step.target_repeats_spin.setValue(10)
+    planner.target_repeats_spin.setValue(10)
     QApplication.processEvents()
 
     assert guide._document.project.settings.condition_defaults.target_repeats_per_image == 10
     assert step.base_source_card.repeat_summary_label.text() == ""
     assert step.oddball_source_card.repeat_summary_label.text() == ""
 
-    qtbot.mouseClick(step.repeat_calculator_button, Qt.MouseButton.LeftButton)
+    qtbot.mouseClick(planner.repeat_calculator_button, Qt.MouseButton.LeftButton)
 
     assert calculator_snapshots[-1]["repeat_calculator_target_value"] == "10x"
     assert calculator_snapshots[-1]["repeat_calculator_required_base_value"] == "59 images"
@@ -1063,6 +1037,13 @@ def test_setup_wizard_conditions_step_shows_repeat_target_and_balance(
         "If you want each image to repeat 10 times, then you will need at least "
         "59 base images and 15 oddball images in each folder."
     ) in calculator_snapshots[-1]["repeat_calculator_summary_label"]
+
+    guide.condition_timing_table.cycle_spins[condition_id].setValue(80)
+    planner.repeat_calculator_button.click()
+    assert calculator_snapshots[-1]["repeat_calculator_condition_length_value"] == (
+        "80 oddball cycles, 400 stimuli"
+    )
+    assert guide._document.get_condition(condition_id).oddball_cycle_repeats_per_sequence == 146
 
 
 def test_setup_wizard_conditions_step_keeps_metadata_geometry_for_incomplete_condition(
@@ -1101,10 +1082,6 @@ def test_condition_scope_and_long_content_fit_minimum_setup_size(
     step = guide.condition_setup_step
     window.resize(1120, 820)
     window.show_setup_wizard(step_key="conditions")
-    assert step.target_repeats_spin.isEnabled()
-    step.target_repeats_spin.setValue(10000)
-    assert window.document.project.settings.condition_defaults.target_repeats_per_image == 10000
-
     condition_id = window.document.create_condition()
     long_name = ("Semantic categories with familiar and unfamiliar exemplars " * 3).strip()
     window.document.update_condition(condition_id, name=long_name, trigger_code=255)
@@ -1127,20 +1104,15 @@ def test_condition_scope_and_long_content_fit_minimum_setup_size(
     assert window.size().height() == 820
     assert step.condition_scope_label.text() == "Condition 1 of 1"
     assert not isinstance(step.condition_details_section, QFrame)
-    assert not isinstance(step.all_conditions_section, QFrame)
     assert step.condition_scope_label.toolTip() == long_name.strip()
     assert long_name.strip() in step.condition_list.currentItem().toolTip()
     assert step.condition_name_edit.toolTip() == long_name.strip()
     assert step.presentation_mode_label.text() == "Presentation mode"
-    assert step.target_repeats_spin.parentWidget() is step.all_conditions_section
     assert step.presentation_button.accessibleDescription()
-    assert step.target_repeats_spin.value() == 10000
-    for label in (step.condition_scope_label, step.all_conditions_label, step.target_repeats_label):
-        assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
     for label in (step.presentation_mode_help, step.condition_list_hint):
         required_height = label.heightForWidth(label.width())
         assert required_height <= label.height()
-    for parent in (step, step.condition_details_section, step.all_conditions_section):
+    for parent in (step, step.condition_details_section):
         _assert_visible_children_within_parent(parent)
     if modality == StimulusModality.IMAGE:
         assert step.sources_row.isVisible()
@@ -1325,16 +1297,8 @@ def test_conditions_six_condition_layout_expands_with_aligned_panels(
         assert step.condition_list_hint.text() == ""
         assert step.words_panel.isVisible() == (modality == StimulusModality.WORD)
         assert step.sources_row.isVisible() == (modality == StimulusModality.IMAGE)
-        trigger_edit = step.trigger_code_spin.lineEdit()
-        assert trigger_edit is not None
-        assert trigger_edit.width() >= trigger_edit.fontMetrics().horizontalAdvance(
-            trigger_edit.text()
-        )
-        if selected_id == condition_ids[0]:
-            assert step.trigger_code_spin.value() == 255
         for state_label in (
             step.name_check_status,
-            step.trigger_check_status,
             step.base_check_status,
             step.oddball_check_status,
             step.base_count_value,
@@ -1432,7 +1396,7 @@ def test_setup_wizard_conditions_next_silently_advances_when_images_are_uniform(
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
 
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.experiment_step_surface)
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.event_markers_step_surface)
 
 
 def test_setup_wizard_conditions_next_normalizes_mixed_images_before_advancing(
@@ -1484,7 +1448,7 @@ def test_setup_wizard_conditions_next_normalizes_mixed_images_before_advancing(
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
 
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.experiment_step_surface)
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.event_markers_step_surface)
     base_set = window.document.get_condition_stimulus_set(condition_id, "base")
     oddball_set = window.document.get_condition_stimulus_set(condition_id, "oddball")
     assert Path(base_set.source_dir).parent.as_posix() == "stimuli/normalized-images"
@@ -1550,7 +1514,7 @@ def test_setup_wizard_conditions_next_preserves_uniform_non_square_images(
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
 
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.experiment_step_surface)
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.event_markers_step_surface)
     base_set = window.document.get_condition_stimulus_set(condition_id, "base")
     assert base_set.resolution is not None
     assert base_set.resolution.as_tuple() == (128, 96)
@@ -1613,7 +1577,7 @@ def test_setup_wizard_preserves_different_uniform_base_and_oddball_rectangles(
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
 
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.experiment_step_surface)
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.event_markers_step_surface)
     base = window.document.get_condition_stimulus_set(condition_id, "base")
     oddball = window.document.get_condition_stimulus_set(condition_id, "oddball")
     assert base.resolution is not None and base.resolution.as_tuple() == (500, 400)
@@ -1897,7 +1861,7 @@ def test_conditions_manual_actions_work_without_control_workflow(
     name = f"Manually authored {modality.value} condition"
     step.condition_name_edit.setText(name)
     step.condition_name_edit.editingFinished.emit()
-    step.trigger_code_spin.setValue(2)
+    window.document.update_condition(source_id, trigger_code=2)
     step.modality_combo.setCurrentIndex(step.modality_combo.findData(modality.value))
     if modality == StimulusModality.WORD:
         step.base_words_edit.setPlainText("cat\ndog")
@@ -1972,7 +1936,7 @@ def test_stored_derived_conditions_remain_visible_and_editable(
 
     step.condition_name_edit.setText("Edited stored condition")
     step.condition_name_edit.editingFinished.emit()
-    step.trigger_code_spin.setValue(44)
+    window.document.update_condition(condition_id, trigger_code=44)
     window.document.save()
     reopened = ProjectDocument.open_existing(document.project_root)
     condition = reopened.get_condition(condition_id)
@@ -2014,7 +1978,7 @@ def test_advanced_conditions_image_picker_starts_in_project_stimuli_folder(
 
 
 def test_trigger_editor_avoids_occupied_codes_and_repairs_older_studies(
-    qtbot, controller, tmp_path, monkeypatch,
+    qtbot, controller, tmp_path,
 ):
     document, window = _open_created_project(controller, qtbot, tmp_path, "Shared markers")
     first = document.create_condition(name="Faces")
@@ -2024,36 +1988,32 @@ def test_trigger_editor_avoids_occupied_codes_and_repairs_older_studies(
     document.update_trigger_settings(
         allow_nonstandard_oddball_trigger_code=True, oddball_trigger_code=57,
     )
-    window.show_setup_wizard(step_key="conditions")
+    window.show_setup_wizard(step_key="event_markers")
     guide = window.setup_wizard_page
-    step = guide.condition_setup_step
-    step._select_condition(first)
-    errors = []
-    monkeypatch.setattr(
-        "fpvs_studio.gui.condition_setup_step._show_error_dialog",
-        lambda _parent, _title, error: errors.append(str(error)),
-    )
-    spin = step.trigger_code_spin
+    editor = guide.event_markers_editor
+    spin = editor.findChild(QSpinBox, "event_markers_code_0_1")
     spin.stepUp()
     assert spin.value() == 60
     spin.stepDown()
-    assert spin.value() == 54 and not errors
+    assert spin.value() == 54 and not editor.error.text()
     for code in (56, 57):
         spin.setFocus()
         spin.selectAll()
         qtbot.keyClicks(spin, str(code))
         qtbot.keyClick(spin, Qt.Key.Key_Return)
-        QApplication.processEvents()
-        assert spin.value() == document.get_condition(first).trigger_code == 54
-        assert len(errors) == 1 and str(code) in errors.pop()
+        assert not guide.flush_pending_edits()
+        assert document.get_condition(first).trigger_code == 54
+        assert str(code) in editor.error.text()
 
+    editor.discard_button.click()
     document.get_condition(first).trigger_code = 56
     document.save()
-    step.refresh()
-    assert "56" in guide._condition_setup_blocker()
-    assert step.trigger_check_status.text() != "Complete"
+    assert "56" in guide._current_step_blocker()
     document.update_condition(first, name="Renamed")
-    spin.setValue(54)
+    editor.refresh()
+    assert editor.error.text()
+    editor.table.cellWidget(0, 1).findChild(QSpinBox).setValue(54)
+    assert guide.flush_pending_edits()
     assert document.get_condition(first).trigger_code == 54
     assert document.get_condition(second).trigger_code == 56
-    assert step.trigger_check_status.text() == "Complete"
+    assert not editor.error.text()

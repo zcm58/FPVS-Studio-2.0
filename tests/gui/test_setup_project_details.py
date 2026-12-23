@@ -101,7 +101,7 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
 
     assert dashboard.conditions_page is window.conditions_page
     assert dashboard.condition_setup_step.condition_name_edit is not None
-    assert dashboard.condition_setup_step.trigger_code_spin is not None
+    assert dashboard.event_markers_editor.table is not None
     assert dashboard.condition_setup_step.instructions_button is not None
     assert dashboard.condition_setup_step.base_import_button is not None
     assert dashboard.condition_setup_step.oddball_import_button is not None
@@ -110,7 +110,7 @@ def test_setup_wizard_surfaces_steps_and_keeps_shared_editors_available(
     assert not hasattr(dashboard.condition_setup_step, "variant_combo")
     assert dashboard.assets_page is window.assets_page
     assert dashboard.run_page is window.run_page
-    assert len(dashboard.progress_steps.step_items) == 10
+    assert len(dashboard.progress_steps.step_items) == 11
     step_metadata_text = "\n".join(item.toolTip() for item in dashboard.progress_steps.step_items)
     assert "Project" in step_metadata_text
     assert "Demographics" in step_metadata_text
@@ -299,7 +299,10 @@ def test_setup_wizard_navigation_has_no_conditions_advanced_editor(
 
     monkeypatch.setattr("fpvs_studio.gui.setup_wizard_page.ProgressTask", _ImmediateProgressTask)
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
-    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.display_step_surface)
+    qtbot.waitUntil(lambda: guide.step_stack.currentWidget() is guide.event_markers_step_surface)
+    qtbot.waitUntil(next_button.isEnabled)
+    qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.display_step_surface
     assert guide.runtime_settings_editor.isVisible()
     assert not guide.session_structure_editor.isVisible()
     assert guide.display_settings_card.isAncestorOf(guide.runtime_settings_editor)
@@ -324,14 +327,15 @@ def test_setup_wizard_navigation_has_no_conditions_advanced_editor(
     QApplication.processEvents()
     assert next_button.isEnabled()
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
+    assert guide.step_count_label.text() == "Step 6 of 11"
+    qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
     assert guide.shell.title_label.text() == "Timing"
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.session_step_surface
     assert not guide.runtime_settings_editor.isVisible()
     assert guide.session_structure_editor.isVisible()
-    qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
-    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
     qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.fixation_step_surface
     assert guide.fixation_step_surface.content is guide.fixation_settings_editor
@@ -356,18 +360,32 @@ def test_setup_wizard_navigation_has_no_conditions_advanced_editor(
     assert guide.step_stack.currentWidget() is guide.review_step_surface
     assert guide.review_pane.tabs.currentIndex() == 1
 
+    marker_edit = next(
+        row.edit_button for row in guide._review_summary_widgets
+        if row.edit_button.property("reviewStepKey") == "event_markers"
+    )
+    qtbot.mouseClick(marker_edit, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.event_markers_step_surface
+    assert next_button.text() == "Back to Review"
+    guide.event_markers_editor.oddball.setValue(100)
+    qtbot.mouseClick(next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.review_step_surface
+    assert guide._document.project.settings.triggers.oddball_trigger_code == 100
+
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.tutorial_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.fixation_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
-    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
-    qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.session_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
+    qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.display_step_surface
+    qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.event_markers_step_surface
     qtbot.mouseClick(back_button, Qt.MouseButton.LeftButton)
     assert guide.step_stack.currentWidget() is guide.conditions_step_surface
     assert guide.step_stack.currentIndex() == 2
@@ -549,7 +567,7 @@ def test_project_next_explains_missing_required_field_on_click(
 
 
 @pytest.mark.parametrize(
-    "missing", ["images", "base_words", "oddball_words", "trigger", "category"],
+    "missing", ["images", "base_words", "oddball_words", "category"],
 )
 def test_conditions_next_explains_missing_requirement_only_on_click(
     qtbot, controller: StudioController, tmp_path: Path, monkeypatch, missing,
@@ -568,9 +586,6 @@ def test_conditions_next_explains_missing_requirement_only_on_click(
         if missing == "oddball_words":
             document.update_condition_words(condition_id, role="base", words=["cat", "dog"])
         expected = f"Add {missing.removesuffix('_words')} words to {long_name}"
-    elif missing == "trigger":
-        document.get_condition(condition_id).trigger_code = 0
-        expected = f"Set a trigger code above 0 for {long_name}"
     elif missing == "category":
         condition = document.get_condition(condition_id)
         condition.t2_stimulus_set_id = condition.base_stimulus_set_id

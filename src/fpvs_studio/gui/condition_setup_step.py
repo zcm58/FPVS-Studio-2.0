@@ -11,7 +11,6 @@ from PySide6.QtGui import QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
-    QDialogButtonBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -26,7 +25,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
-    QSpinBox,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -54,16 +52,6 @@ from fpvs_studio.core.paths import stimuli_dir
 from fpvs_studio.core.project_separation import SeparatedProjects, separate_legacy_mixed_project
 from fpvs_studio.core.randomization import effective_randomization_modes
 from fpvs_studio.core.task_models import TaskPhase
-from fpvs_studio.core.trigger_codes import (
-    RESERVED_TRIGGER_CODES,
-    assigned_event_marker_codes,
-    start_code_conflicts,
-    supports_every_image_markers,
-)
-from fpvs_studio.core.validation import (
-    StimulusRepeatRoleGuidance,
-    condition_stimulus_repeat_guidance,
-)
 from fpvs_studio.gui.attentional_blink_stream_designer import (
     AttentionalBlinkDialog,
     is_letter_stream_project,
@@ -72,7 +60,6 @@ from fpvs_studio.gui.components import (
     PAGE_SECTION_GAP,
     SetupSourceCard,
     mark_compact_action,
-    mark_compact_info_action,
     mark_destructive_action,
     mark_primary_action,
     mark_secondary_action,
@@ -89,10 +76,8 @@ from fpvs_studio.gui.condition_workspace import (
 )
 from fpvs_studio.gui.design_system import resolve_studio_theme
 from fpvs_studio.gui.designer_sources import import_designer_source
-from fpvs_studio.gui.dialog_motion import open_dialog_from
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_support import StimulusTypeChangeRequiresConfirmation
-from fpvs_studio.gui.event_markers_dialog import EventMarkersDialog
 from fpvs_studio.gui.gaussian_background_dialog import (
     aperture_name,
     aperture_summary,
@@ -113,7 +98,6 @@ from fpvs_studio.gui.setup_outline import (
     OutlineDelegate,
 )
 from fpvs_studio.gui.special_condition_dialog import ExplicitDetectionDialog
-from fpvs_studio.gui.stimulus_code import StimulusCodeSpinBox
 from fpvs_studio.gui.window_helpers import (
     DebouncedTextCommitter,
     _coerce_exception,
@@ -135,18 +119,6 @@ _SOURCE_METRICS_HEIGHT = 48
 _CONDITION_STEP_MIN_WIDTH = 840
 
 
-def is_guided_trigger_code(value: int) -> bool:
-    """Return whether a trigger code is acceptable in guided setup."""
-
-    return 1 <= value <= 255 and value not in RESERVED_TRIGGER_CODES
-
-
-def _repeat_range_text(row: StimulusRepeatRoleGuidance) -> str:
-    if row.min_repeats_per_image == row.max_repeats_per_image:
-        return str(row.min_repeats_per_image)
-    return f"{row.min_repeats_per_image}-{row.max_repeats_per_image}"
-
-
 def _configure_guided_source_card(card: SetupSourceCard) -> None:
     """Pin compact source headings high and reserve legible metric-row height."""
 
@@ -159,157 +131,6 @@ def _configure_guided_source_card(card: SetupSourceCard) -> None:
     if isinstance(metrics_layout, QGridLayout):
         metrics_layout.setColumnStretch(0, 1)
         metrics_layout.setContentsMargins(0, 2, 0, 2)
-
-
-class RepeatCalculatorDialog(QDialog):
-    """Read-only stimulus repeat planning dialog for the guided Conditions step."""
-
-    def __init__(
-        self,
-        *,
-        condition_name: str,
-        base_row: StimulusRepeatRoleGuidance,
-        oddball_row: StimulusRepeatRoleGuidance,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.setObjectName("setup_wizard_repeat_calculator_dialog")
-        self.setWindowTitle("Repeat Calculator")
-        self.setModal(True)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(12)
-
-        title_label = QLabel(condition_name, self)
-        title_label.setObjectName("repeat_calculator_condition_name_label")
-        title_label.setProperty("setupSourceTitle", "true")
-        layout.addWidget(title_label)
-
-        summary_label = QLabel(_planning_summary_text(condition_name, base_row, oddball_row), self)
-        summary_label.setObjectName("repeat_calculator_summary_label")
-        summary_label.setProperty("setupMetricValue", "true")
-        summary_label.setWordWrap(True)
-        summary_label.setMinimumWidth(360)
-        layout.addWidget(summary_label)
-
-        form = QFormLayout()
-        form.setContentsMargins(0, 0, 0, 0)
-        form.setHorizontalSpacing(14)
-        form.setVerticalSpacing(8)
-        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        item_title = "Image" if base_row.modality == StimulusModality.IMAGE else "Word"
-        self._add_readonly_row(
-            form,
-            "Condition Length",
-            _condition_length_text(base_row, oddball_row),
-            "repeat_calculator_condition_length_value",
-        )
-        self._add_readonly_row(
-            form,
-            "Base Presentations",
-            str(base_row.presentation_count),
-            "repeat_calculator_base_presentations_value",
-        )
-        self._add_readonly_row(
-            form,
-            "Oddball Presentations",
-            str(oddball_row.presentation_count),
-            "repeat_calculator_oddball_presentations_value",
-        )
-        self._add_readonly_row(
-            form,
-            "Target Stimulus Repeats",
-            f"{base_row.target_repeats_per_image}x",
-            "repeat_calculator_target_value",
-        )
-        self._add_readonly_row(
-            form,
-            f"Required Base {item_title}s",
-            f"{base_row.recommended_minimum_images} {item_title.lower()}s",
-            "repeat_calculator_required_base_value",
-        )
-        self._add_readonly_row(
-            form,
-            f"Required Oddball {item_title}s",
-            f"{oddball_row.recommended_minimum_images} {item_title.lower()}s",
-            "repeat_calculator_required_oddball_value",
-        )
-        self._add_readonly_row(
-            form,
-            f"Current Base {item_title}s",
-            _current_images_text(base_row),
-            "repeat_calculator_current_base_value",
-        )
-        self._add_readonly_row(
-            form,
-            f"Current Oddball {item_title}s",
-            _current_images_text(oddball_row),
-            "repeat_calculator_current_oddball_value",
-        )
-        layout.addLayout(form)
-
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
-        buttons.setObjectName("repeat_calculator_buttons")
-        buttons.rejected.connect(self.reject)
-        buttons.accepted.connect(self.accept)
-        close_button = buttons.button(QDialogButtonBox.StandardButton.Close)
-        if close_button is not None:
-            mark_secondary_action(close_button)
-        layout.addWidget(buttons)
-
-    def _add_readonly_row(
-        self,
-        form: QFormLayout,
-        label: str,
-        value: str,
-        object_name: str,
-    ) -> None:
-        value_label = QLabel(value, self)
-        value_label.setObjectName(object_name)
-        value_label.setProperty("setupMetricValue", "true")
-        value_label.setWordWrap(True)
-        value_label.setMinimumWidth(220)
-        form.addRow(label, value_label)
-
-
-def _condition_length_text(
-    base_row: StimulusRepeatRoleGuidance,
-    oddball_row: StimulusRepeatRoleGuidance,
-) -> str:
-    total_presentations = base_row.presentation_count + oddball_row.presentation_count
-    return f"{oddball_row.presentation_count} oddball cycles, {total_presentations} stimuli"
-
-
-def _planning_summary_text(
-    condition_name: str,
-    base_row: StimulusRepeatRoleGuidance,
-    oddball_row: StimulusRepeatRoleGuidance,
-) -> str:
-    item_label = "image" if base_row.modality == StimulusModality.IMAGE else "word"
-    base_items = "base images" if base_row.modality == StimulusModality.IMAGE else "base words"
-    oddball_items = (
-        "oddball images" if oddball_row.modality == StimulusModality.IMAGE else "oddball words"
-    )
-    location_label = (
-        "in each folder" if base_row.modality == StimulusModality.IMAGE else "in each list"
-    )
-    return (
-        f"Your {condition_name} condition is {oddball_row.presentation_count} oddball cycles "
-        f"long. This means you will display {base_row.presentation_count} {base_items} and "
-        f"{oddball_row.presentation_count} {oddball_items}. "
-        f"If you want each {item_label} to repeat "
-        f"{base_row.target_repeats_per_image} times, then you will need at least "
-        f"{base_row.recommended_minimum_images} {base_items} and "
-        f"{oddball_row.recommended_minimum_images} {oddball_items} {location_label}."
-    )
-
-
-def _current_images_text(row: StimulusRepeatRoleGuidance) -> str:
-    item_label = "images" if row.modality == StimulusModality.IMAGE else "words"
-    if row.image_count <= 0:
-        return f"No {item_label} selected"
-    return f"{row.image_count} {item_label}, about {_repeat_range_text(row)}x each"
 
 
 class ConditionSetupStep(QWidget):
@@ -438,8 +259,6 @@ class ConditionSetupStep(QWidget):
 
         self.name_check_status = QLabel("Missing", self)
         self.name_check_status.setObjectName("setup_wizard_condition_name_check")
-        self.trigger_check_status = QLabel("Missing", self)
-        self.trigger_check_status.setObjectName("setup_wizard_condition_trigger_check")
         self.base_check_status = QLabel("Missing", self)
         self.base_check_status.setObjectName("setup_wizard_condition_base_check")
         self.oddball_check_status = QLabel("Missing", self)
@@ -448,7 +267,6 @@ class ConditionSetupStep(QWidget):
         # Unmanaged visible labels would paint over the upper-left condition hint.
         for status in (
             self.name_check_status,
-            self.trigger_check_status,
             self.base_check_status,
             self.oddball_check_status,
         ):
@@ -458,9 +276,6 @@ class ConditionSetupStep(QWidget):
         self.condition_name_edit.setObjectName("setup_wizard_condition_name_edit")
         self.condition_name_edit.setPlaceholderText("Condition name")
         self.condition_name_edit.editingFinished.connect(self._apply_name)
-        self.trigger_code_spin = StimulusCodeSpinBox(self)
-        self.trigger_code_spin.setObjectName("setup_wizard_condition_trigger_code_spin")
-        self.trigger_code_spin.valueChanged.connect(self._apply_trigger_code)
         self.modality_combo = QComboBox(self)
         self.modality_combo.setObjectName("setup_wizard_condition_modality_combo")
         self.modality_combo.addItem("Images", StimulusModality.IMAGE.value)
@@ -472,13 +287,10 @@ class ConditionSetupStep(QWidget):
         identity_layout.setContentsMargins(0, 0, 0, 0)
         identity_layout.setHorizontalSpacing(12)
         identity_layout.setVerticalSpacing(5)
-        self.trigger_code_spin.setMaximumWidth(150)
-        self.trigger_label = QLabel("Condition start code", self.identity_row)
         self.modality_label = QLabel("Stimulus type", self.identity_row)
         self.modality_label.setObjectName("setup_conditions_modality_label")
         for column, (label, field) in enumerate((
             (QLabel("Condition name", self.identity_row), self.condition_name_edit),
-            (self.trigger_label, self.trigger_code_spin),
             (self.modality_label, self.modality_combo),
         )):
             label.setBuddy(field)
@@ -537,23 +349,6 @@ class ConditionSetupStep(QWidget):
         mode_row.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         mode_layout.addWidget(self.timing_template_combo)
         mode_layout.addWidget(self.presentation_mode_help)
-        self.target_repeats_spin = QSpinBox(self)
-        self.target_repeats_spin.setObjectName("setup_wizard_target_repeats_per_image_spin")
-        self.target_repeats_spin.setRange(1, 10000)
-        self.target_repeats_spin.setToolTip(
-            "All conditions use this suggested limit per stimulus.\n"
-            "Changing it won’t affect timing."
-        )
-        self.target_repeats_spin.valueChanged.connect(self._apply_target_repeats)
-        self.repeat_calculator_button = QPushButton("i", self)
-        self.repeat_calculator_button.setObjectName("setup_wizard_repeat_calculator_button")
-        self.repeat_calculator_button.setToolTip("See how Studio calculates repeats.")
-        self.repeat_calculator_button.setAccessibleName("Target repeat information")
-        self.repeat_calculator_button.setAccessibleDescription(
-            "Open the calculator explaining target stimulus repeat requirements."
-        )
-        self.repeat_calculator_button.clicked.connect(self._open_repeat_calculator)
-        mark_compact_info_action(self.repeat_calculator_button)
         self.instructions_button = QPushButton("Edit instructions…", self)
         self.instructions_button.setObjectName("setup_wizard_condition_instructions_button")
         self.instructions_button.clicked.connect(self._open_instructions)
@@ -601,8 +396,6 @@ class ConditionSetupStep(QWidget):
             controls.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        self.target_repeats_label = QLabel("Target repeats", self)
-        self.target_repeats_label.setObjectName("setup_conditions_target_repeats_label")
         self.instructions_label = QLabel("Instructions", self)
         self.instructions_label.setObjectName("setup_conditions_instructions_label")
         self.appearance_label = QLabel("Appearance", self)
@@ -655,40 +448,6 @@ class ConditionSetupStep(QWidget):
         self.ab_stream_summary.setObjectName("setup_ab_stream_summary")
         self.ab_stream_summary.setWordWrap(True)
         self.ab_stream_summary.hide()
-
-        self.all_conditions_section = QWidget(list_panel)
-        self.all_conditions_section.setObjectName("setup_conditions_all_conditions_section")
-        all_conditions_layout = QVBoxLayout(self.all_conditions_section)
-        all_conditions_layout.setContentsMargins(0, 4, 0, 0)
-        all_conditions_layout.setSpacing(6)
-        self.all_conditions_label = QLabel("All conditions", self.all_conditions_section)
-        self.all_conditions_label.setProperty("setupSourceTitle", "true")
-        all_conditions_layout.addWidget(self.all_conditions_label)
-        repeats_row = QHBoxLayout()
-        repeats_row.setSpacing(6)
-        self.target_repeats_label.setBuddy(self.target_repeats_spin)
-        repeats_row.addWidget(self.target_repeats_label)
-        repeats_row.addWidget(self.target_repeats_spin, 1)
-        repeats_row.addWidget(self.repeat_calculator_button)
-        all_conditions_layout.addLayout(repeats_row)
-        self.event_markers_row = QWidget(self.all_conditions_section)
-        markers_layout = QHBoxLayout(self.event_markers_row)
-        markers_layout.setContentsMargins(0, 0, 0, 0)
-        markers_layout.setSpacing(8)
-        self.event_markers_button = QPushButton("Event markers…", self.event_markers_row)
-        self.event_markers_button.setObjectName("setup_event_markers_button")
-        mark_secondary_action(self.event_markers_button)
-        self.event_markers_button.clicked.connect(self.open_event_markers)
-        markers_layout.addWidget(self.event_markers_button)
-        self.event_markers_summary = QLabel(self.event_markers_row)
-        self.event_markers_summary.setObjectName("setup_event_markers_summary")
-        self.event_markers_summary.setProperty("setupMetricLabel", "true")
-        self.event_markers_summary.setWordWrap(True)
-        markers_layout.addWidget(self.event_markers_summary, 1)
-        all_conditions_layout.addWidget(self.event_markers_row)
-        self.repeats_rule = condition_rule(list_panel)
-        list_layout.addWidget(self.repeats_rule)
-        list_layout.addWidget(self.all_conditions_section)
 
         self.base_source_card, self.base_count_value, self.base_resolution_value = (
             self._make_source_card("base")
@@ -886,7 +645,6 @@ class ConditionSetupStep(QWidget):
     def refresh(self) -> None:
         project = self._document.project
         conflicts = set(category_conflict_condition_ids(project))
-        self._trigger_conflicts = start_code_conflicts(project)
         stimulus_sets = {stimulus.set_id: stimulus for stimulus in project.stimulus_sets}
         selected_condition_id = self.selected_condition_id()
         with QSignalBlocker(self.condition_list):
@@ -1012,10 +770,6 @@ class ConditionSetupStep(QWidget):
 
         self.flush_pending_edits()
         for condition in self._document.ordered_conditions():
-            if not self._trigger_ready(condition.trigger_code):
-                self._select_condition(condition.condition_id)
-                self.trigger_code_spin.setFocus()
-                return
             masking = condition_masking(self._document.project, condition)
             if masking is not None:
                 if not _masking_sources_ready(masking):
@@ -1084,9 +838,6 @@ class ConditionSetupStep(QWidget):
         self.condition_search_status.setText(result_text)
         self.condition_search_status.show()
 
-    def _trigger_ready(self, code: int) -> bool:
-        return is_guided_trigger_code(code) and code not in self._trigger_conflicts
-
     def _condition_status_text(
         self,
         condition: Condition,
@@ -1097,8 +848,6 @@ class ConditionSetupStep(QWidget):
     ) -> str:
         if has_conflict:
             return "Needs separation"
-        if not self._trigger_ready(condition.trigger_code):
-            return "Needs trigger"
         if masking is not None:
             return ("Masking configured" if _masking_sources_ready(masking)
                     else "Configure masking sources")
@@ -1203,10 +952,6 @@ class ConditionSetupStep(QWidget):
         self.ab_stream_summary.hide()
         self.appearance_row.setVisible(not stream and masking is None)
         self.appearance_label.setVisible(not stream and masking is None)
-        self.trigger_label.setText(
-            "T1 trigger code" if stream else "Trigger code"
-            if ab or masking is not None or recipe is not None else "Condition start code"
-        )
         self.add_catch_condition_button.setVisible(masking is not None)
         self.catch_schedule_title.setVisible(masking is not None)
         self.catch_schedule_summary.setVisible(masking is not None)
@@ -1227,32 +972,6 @@ class ConditionSetupStep(QWidget):
         self.presentation_mode_row.setVisible(not ab and masking is None)
         self.aperture_label.hide()
         self.aperture_button.hide()
-        show_repeats = not ab and masking is None and recipe is None
-        project = self._document.project
-        show_markers = project.settings.triggers.marker_mode == "every_image" or (
-            not ab and bool(project.conditions) and (
-                show_repeats or any(
-                    supports_every_image_markers(project, row) for row in project.conditions
-                )
-            )
-        )
-        self.all_conditions_section.setVisible(show_repeats or show_markers)
-        self.repeats_rule.setVisible(show_repeats or show_markers)
-        self.target_repeats_label.setVisible(show_repeats)
-        self.target_repeats_spin.setVisible(show_repeats)
-        self.repeat_calculator_button.setVisible(show_repeats)
-        self.event_markers_row.setVisible(show_markers)
-        self.event_markers_button.setEnabled(not self.is_busy())
-        triggers = project.settings.triggers
-        marker_summary = (
-            "Every image" if triggers.marker_mode == "every_image" else "Starts + oddballs"
-        )
-        if triggers.fixation_lead_in_code is not None:
-            marker_summary += f" · Fixation {triggers.fixation_lead_in_code}"
-        self.event_markers_summary.setText(marker_summary)
-        self.event_markers_button.setAccessibleDescription(
-            f"{marker_summary}. Oddball code {triggers.oddball_trigger_code}."
-        )
         self.instructions_label.setVisible(masking is None)
         self.instructions_row.setVisible(masking is None)
         self.duplicate_condition_button.setToolTip(
@@ -1261,13 +980,11 @@ class ConditionSetupStep(QWidget):
         )
         for widget in (
             self.condition_name_edit,
-            self.trigger_code_spin,
             self.modality_combo,
             self.presentation_button,
             self.task_button,
             self.timing_template_combo,
             self.aperture_button,
-            self.repeat_calculator_button,
             self.instructions_button,
             self.base_words_edit,
             self.oddball_words_edit,
@@ -1292,8 +1009,6 @@ class ConditionSetupStep(QWidget):
             with QSignalBlocker(self.condition_name_edit):
                 self.condition_name_edit.clear()
                 self.condition_name_edit.setToolTip("")
-            with QSignalBlocker(self.trigger_code_spin):
-                self.trigger_code_spin.setValue(1)
             with QSignalBlocker(self.modality_combo):
                 self.modality_combo.setCurrentIndex(0)
             _sync_timing_template_combo(
@@ -1301,10 +1016,6 @@ class ConditionSetupStep(QWidget):
                 modality=StimulusModality.IMAGE,
                 selected_mode=None,
             )
-            with QSignalBlocker(self.target_repeats_spin):
-                self.target_repeats_spin.setValue(
-                    self._document.project.settings.condition_defaults.target_repeats_per_image
-                )
             with QSignalBlocker(self.base_words_edit):
                 self.base_words_edit.clear()
             with QSignalBlocker(self.oddball_words_edit):
@@ -1315,7 +1026,7 @@ class ConditionSetupStep(QWidget):
             self.words_panel.setVisible(False)
             self.presentation_summary_label.setText("No selection")
             self.task_summary_label.set_summary("No selection")
-            self._set_checklist_statuses(False, False, False, False)
+            self._set_checklist_statuses(False, False, False)
             self._set_source_summary(None, role="base")
             self._set_source_summary(None, role="oddball")
             return
@@ -1333,9 +1044,6 @@ class ConditionSetupStep(QWidget):
         with QSignalBlocker(self.condition_name_edit):
             self.condition_name_edit.setText(condition.name)
             self.condition_name_edit.setToolTip(condition.name)
-        with QSignalBlocker(self.trigger_code_spin):
-            self.trigger_code_spin.unavailable_codes = self._document.unavailable_start_codes()
-            self.trigger_code_spin.setValue(condition.trigger_code)
         base_set = self._document.get_stimulus_set(condition.base_stimulus_set_id)
         oddball_set = self._document.get_stimulus_set(condition.oddball_stimulus_set_id)
         if masking is not None or base_set is None or oddball_set is None:
@@ -1360,7 +1068,7 @@ class ConditionSetupStep(QWidget):
             if not has_legacy_conflicts:
                 self.condition_list_hint.setText(
                     f"{masking.variant.title()} catch · once per variant block. "
-                    "Its EEG marker is the condition's Trigger Code."
+                    "Set its start code in Event Markers."
                     if masking is not None and condition.masking_catch else
                     "Edit sources, colors and questions in Participant screens."
                     if masking is not None else
@@ -1372,7 +1080,6 @@ class ConditionSetupStep(QWidget):
             self.modality_combo.setEnabled(False)
             return
         modality = base_set.modality
-        trigger_ready = self._trigger_ready(condition.trigger_code)
         base_ready = self._stimulus_ready(base_set)
         oddball_ready = self._stimulus_ready(oddball_set)
         modulated = condition.duty_cycle_mode == DutyCycleMode.SINUSOIDAL
@@ -1409,10 +1116,6 @@ class ConditionSetupStep(QWidget):
             modality=modality,
             selected_mode=condition.duty_cycle_mode,
         )
-        with QSignalBlocker(self.target_repeats_spin):
-            self.target_repeats_spin.setValue(
-                self._document.project.settings.condition_defaults.target_repeats_per_image
-            )
         if not self._base_words_committer.pending and not self.base_words_edit.hasFocus():
             _sync_text_editor_contents(self.base_words_edit, "\n".join(base_set.words))
         if not self._oddball_words_committer.pending and not self.oddball_words_edit.hasFocus():
@@ -1444,7 +1147,7 @@ class ConditionSetupStep(QWidget):
         self.presentation_summary_label.setToolTip(presentation_summary)
         self.presentation_button.setToolTip(presentation_summary)
         self.presentation_button.setAccessibleDescription(presentation_summary)
-        self._set_checklist_statuses(True, trigger_ready, base_ready, oddball_ready)
+        self._set_checklist_statuses(True, base_ready, oddball_ready)
         self._set_source_summary(base_set, role="base")
         self._set_source_summary(oddball_set, role="oddball")
         if stream:
@@ -1476,20 +1179,11 @@ class ConditionSetupStep(QWidget):
     def _set_checklist_statuses(
         self,
         named: bool,
-        trigger_ready: bool,
         base_ready: bool,
         oddball_ready: bool,
     ) -> None:
         name_status = "Complete" if named else ""
-        trigger_status = "Complete" if trigger_ready else "Use a trigger code of 1 or higher"
         condition = self._current_condition()
-        if condition is not None and condition.trigger_code in RESERVED_TRIGGER_CODES:
-            trigger_status = "Reserved by Studio"
-        elif condition is not None and condition.trigger_code in self._trigger_conflicts:
-            trigger_status = "Already in use"
-        self.trigger_check_status.setToolTip(
-            self._trigger_conflicts.get(condition.trigger_code, "") if condition else ""
-        )
         modality = None
         if condition is not None:
             modality = self._document.get_condition_stimulus_set(
@@ -1505,7 +1199,6 @@ class ConditionSetupStep(QWidget):
         base_status = "Complete" if base_ready else base_missing
         oddball_status = "Complete" if oddball_ready else oddball_missing
         self.name_check_status.setText(name_status)
-        self.trigger_check_status.setText(trigger_status)
         self.base_check_status.setText(base_status)
         self.oddball_check_status.setText(oddball_status)
 
@@ -1609,11 +1302,7 @@ class ConditionSetupStep(QWidget):
         dialog = ExplicitDetectionDialog(
             self, current.special_condition if current else None,
             project_image_mode=effective_randomization_modes(project).stimulus,
-            occupied_marker_codes=assigned_event_marker_codes(
-                project, omit_detection_for=current.condition_id if current else None,
-            ),
-            condition_code=current.trigger_code if current else None,
-            target_code=project.settings.triggers.oddball_trigger_code,
+            include_marker_controls=False,
         )
         try:
             if not dialog.exec() or dialog.design is None:
@@ -1680,50 +1369,6 @@ class ConditionSetupStep(QWidget):
             _show_error_dialog(self, "Condition Error", error)
             self.refresh()
 
-    def _apply_trigger_code(self) -> None:
-        condition_id = self.selected_condition_id()
-        if condition_id is None:
-            return
-        try:
-            self._document.update_condition(
-                condition_id,
-                trigger_code=self.trigger_code_spin.value(),
-            )
-        except Exception as error:
-            _show_error_dialog(self, "Condition Error", error)
-            self.refresh()
-
-    def open_event_markers(self) -> None:
-        project = self._document.project
-        if self.is_busy() or (
-            not project.conditions and project.settings.triggers.marker_mode != "every_image"
-        ):
-            return
-        if existing := self.findChild(EventMarkersDialog):
-            existing.raise_()
-            existing.activateWindow()
-            return
-        dialog = EventMarkersDialog(
-            self._document,
-            selected_condition_id=self.selected_condition_id(),
-            editable=(
-                not self._document.setup_locked
-                or self._document.setup_edit_authorization is not None
-            ),
-            parent=self,
-        )
-        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        open_dialog_from(dialog, self.event_markers_button)
-
-    def _apply_target_repeats(self) -> None:
-        try:
-            self._document.update_condition_defaults(
-                target_repeats_per_image=self.target_repeats_spin.value(),
-            )
-        except Exception as error:
-            _show_error_dialog(self, "Condition Defaults Error", error)
-            self.refresh()
-
     def _apply_timing_template(self) -> None:
         condition_id = self.selected_condition_id()
         if condition_id is None:
@@ -1734,31 +1379,6 @@ class ConditionSetupStep(QWidget):
         except Exception as error:
             _show_error_dialog(self, "Condition Timing Error", error)
             self.refresh()
-
-    def _open_repeat_calculator(self) -> None:
-        condition_id = self.selected_condition_id()
-        condition = self._current_condition()
-        if condition_id is None or condition is None:
-            return
-        rows = [
-            row
-            for row in condition_stimulus_repeat_guidance(
-                self._document.project,
-                refresh_hz=self._document.project.settings.display.preferred_refresh_hz,
-            )
-            if row.condition_id == condition_id
-        ]
-        base_row = next((row for row in rows if row.role == "base"), None)
-        oddball_row = next((row for row in rows if row.role == "oddball"), None)
-        if base_row is None or oddball_row is None:
-            return
-        dialog = RepeatCalculatorDialog(
-            condition_name=condition.name,
-            base_row=base_row,
-            oddball_row=oddball_row,
-            parent=self,
-        )
-        dialog.exec()
 
     def _open_instructions(self) -> None:
         condition = self._current_condition()

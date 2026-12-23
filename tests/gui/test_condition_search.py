@@ -121,7 +121,7 @@ def test_search_refresh_and_rename_keep_selected_identity(search_step):
     assert step.condition_search_status.text() == "No matches. Selected condition kept visible."
     assert step.condition_name_edit.text() == "Vehicles unfamiliar"
     assert "Vehicles unfamiliar" in step.condition_list.currentItem().toolTip()
-    step.trigger_code_spin.setValue(123)
+    document.update_condition(condition_ids[1], trigger_code=123)
     step.condition_search_edit.setText("123")
     assert step.condition_search_status.text() == "1 match."
     assert "Trigger 123" in step.condition_list.currentItem().toolTip()

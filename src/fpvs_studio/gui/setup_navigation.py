@@ -25,15 +25,16 @@ _ICONS = (
     "project",
     "people",
     "layers",
+    "wave",
     "display",
+    "size",
     "timing",
     "shuffle",
-    "size",
     "fixation",
     "tutorial",
     "review",
 )
-_GROUPS = {0: "Experiment", 2: "Design", 6: "Presentation"}
+_GROUPS = {0: "Experiment", 2: "Design", 8: "Presentation"}
 
 
 class SetupNavigation(QFrame):

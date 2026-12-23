@@ -201,13 +201,13 @@ def test_setup_wizard_keeps_display_and_session_compact_and_independent(
     window.show_setup_wizard(step_key="experiment")
     editor = guide.runtime_settings_editor
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
-    assert guide.step_count_label.text() == "Step 5 of 10"
+    assert guide.step_count_label.text() == "Step 7 of 11"
     assert not editor.isVisible()
     assert editor.timing_controls.isVisible()
     assert not editor.detect_refresh_button.isVisible()
     guide.open_wizard(step_key="display")
     assert guide.step_stack.currentWidget() is guide.display_step_surface
-    assert guide.step_count_label.text() == "Step 4 of 10"
+    assert guide.step_count_label.text() == "Step 5 of 11"
     assert editor.isVisible()
     assert not editor.timing_controls.isVisible()
     assert guide.findChild(QPushButton, "setup_wizard_advanced_button") is None
@@ -256,7 +256,7 @@ def test_setup_wizard_keeps_display_and_session_compact_and_independent(
 
     guide.open_wizard(step_key="session")
     assert guide.step_stack.currentWidget() is guide.session_step_surface
-    assert guide.step_count_label.text() == "Step 6 of 10"
+    assert guide.step_count_label.text() == "Step 8 of 11"
     assert guide.session_settings_card.title_label.isVisible()
     assert not guide.display_settings_card.isVisible()
     assert guide.session_settings_card.mapTo(
@@ -709,6 +709,8 @@ def test_setup_wizard_blocks_impossible_sub_frame_base_rate(
     messages = record_setup_validation_dialogs(monkeypatch)
     assert guide.setup_wizard_next_button.isEnabled()
     guide._go_next()
+    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
+    guide._go_next()
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
     guide._go_next()
     assert guide.step_stack.currentWidget() is guide.session_step_surface
@@ -763,11 +765,13 @@ def test_setup_wizard_refresh_detection_failure_is_actionable(
     messages = record_setup_validation_dialogs(monkeypatch)
     assert guide.setup_wizard_next_button.isEnabled()
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
+    guide._go_next()
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
     guide._go_next()
     assert guide.step_stack.currentWidget() is guide.session_step_surface
     guide._go_next()
-    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
+    assert guide.step_stack.currentWidget() is guide.fixation_step_surface
     assert messages == []
     guide.open_wizard(step_key="display", allow_step_jumps=True)
     window.resize(1120, 820)
@@ -1389,6 +1393,8 @@ def test_timing_labels_are_grouped_and_design_recap_is_not_visible(
     assert editor.timing_status_label.isVisible()
     messages = record_setup_validation_dialogs(monkeypatch)
     assert guide.setup_wizard_next_button.isEnabled()
+    guide._go_next()
+    assert guide.step_stack.currentWidget() is guide.image_size_step_surface
     guide._go_next()
     assert guide.step_stack.currentWidget() is guide.experiment_step_surface
     guide._go_next()

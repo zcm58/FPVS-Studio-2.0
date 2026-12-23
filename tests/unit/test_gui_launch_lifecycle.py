@@ -86,12 +86,12 @@ def wizard_steps():
     return ast.literal_eval(declaration.value)
 
 
-def test_setup_places_display_before_timing_and_tutorial_before_review(wizard_steps):
+def test_setup_routes_conditions_through_event_markers_before_display(wizard_steps):
     assert wizard_steps == (
         ("project", "Project"), ("demographics", "Demographics"),
-        ("conditions", "Conditions"), ("display", "Display"),
-        ("experiment", "Timing"), ("session", "Session"),
-        ("image_size", "Image Size"), ("fixation", "Fixation"),
+        ("conditions", "Conditions"), ("event_markers", "Event Markers"),
+        ("display", "Display"), ("image_size", "Image Size"),
+        ("experiment", "Timing"), ("session", "Session"), ("fixation", "Fixation"),
         ("tutorial", "Tutorial"), ("review", "Review"),
     )
 
@@ -99,7 +99,7 @@ def test_setup_places_display_before_timing_and_tutorial_before_review(wizard_st
 @pytest.mark.parametrize("alias,key", [
     ("experiment", "experiment"), ("timing", "experiment"), ("display", "display"),
     ("runtime", "display"), ("session", "session"), ("display_session", "display"),
-    ("tutorial", "tutorial"),
+    ("image_size", "image_size"), ("tutorial", "tutorial"),
 ])
 def test_setup_shortcuts_open_the_matching_timing_or_display_step(wizard_steps, alias, key):
     wizard = SimpleNamespace(_active_step_index=0, _step_jump_enabled=False, refresh=Mock(),
@@ -111,10 +111,14 @@ def test_setup_shortcuts_open_the_matching_timing_or_display_step(wizard_steps, 
     )
     wizard.open_wizard(step_key=alias)
     assert wizard_steps[wizard._active_step_index][0] == key
-    wizard.flush_pending_edits.assert_called_once_with(defer_timing=key in {"display", "session"})
+    wizard.flush_pending_edits.assert_called_once_with(
+        defer_timing=key in {"display", "image_size", "session"},
+    )
 
 
-@pytest.mark.parametrize("start_key,deferred", [("experiment", True), ("session", False)])
+@pytest.mark.parametrize(
+    "start_key,deferred", [("image_size", True), ("experiment", True), ("session", False)],
+)
 def test_next_keeps_timing_drafts_until_the_session_step(
     wizard_steps, start_key, deferred,
 ):
@@ -265,6 +269,7 @@ def test_failed_timing_flush_routes_order_repair_to_its_single_session_entry(
     step_keys = [key for key, _ in wizard_steps]
     wizard = SimpleNamespace(
         _active_step_index=step_keys.index("session"), _next_navigation_busy=lambda: False,
+        event_markers_editor=SimpleNamespace(flush_pending_edits=lambda: True),
         condition_timing_table=table,
         session_structure_editor=SimpleNamespace(randomization_editor=SimpleNamespace(
             apply_pending_edits=lambda: True,

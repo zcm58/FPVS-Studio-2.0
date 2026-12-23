@@ -26,7 +26,6 @@ from fpvs_studio.core.setup_lock import (
     rotate_setup_passcode,
 )
 from fpvs_studio.core.study_versions import current_version, discard_locked_setup
-from fpvs_studio.core.trigger_codes import supports_every_image_markers
 from fpvs_studio.gui.components import apply_dialog_theme, mark_secondary_action, mark_text_role
 from fpvs_studio.gui.dialog_motion import open_dialog_from
 from fpvs_studio.gui.event_markers_dialog import EventMarkersDialog
@@ -221,18 +220,15 @@ class SetupLockController:
         layout.addWidget(summary)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=dialog)
         buttons.addButton("Unlock Setup…", QDialogButtonBox.ButtonRole.AcceptRole)
-        project = self.document.project
-        if project.settings.triggers.marker_mode == "every_image" or any(
-            supports_every_image_markers(project, condition) for condition in project.conditions
-        ):
-            markers = buttons.addButton("Event markers…", QDialogButtonBox.ButtonRole.ActionRole)
+        if self.document.project.conditions:
+            markers = buttons.addButton("Event Markers…", QDialogButtonBox.ButtonRole.ActionRole)
             markers.setObjectName("locked_setup_event_markers")
             mark_secondary_action(markers)
 
             def view_markers() -> None:
                 if dialog.findChild(EventMarkersDialog) is not None:
                     return
-                editor = EventMarkersDialog(self.document, editable=False, parent=dialog)
+                editor = EventMarkersDialog(self.document, parent=dialog)
                 editor.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
                 open_dialog_from(editor, markers)
 

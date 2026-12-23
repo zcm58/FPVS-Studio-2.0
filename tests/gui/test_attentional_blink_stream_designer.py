@@ -652,7 +652,6 @@ def test_conditions_hide_oddball_word_editors_and_keep_questionnaire(qtbot, stre
     assert not step.ab_stream_summary.isVisible()
     assert "score T1 and T2 recall separately" in step.task_button.toolTip()
     assert not isinstance(step.condition_details_section, QFrame)
-    assert step.trigger_code_spin.width() <= 160
     assert step.add_condition_button.width() > step.duplicate_condition_button.width()
     assert step.duplicate_condition_button.y() == step.remove_condition_button.y()
     assert_visible_children_within_parent(step)

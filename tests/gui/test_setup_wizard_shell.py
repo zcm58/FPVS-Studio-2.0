@@ -294,8 +294,8 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.findChild(QLabel, "setup_wizard_ready_badge") is None
     assert wizard.findChild(QLabel, "setup_wizard_step_title") is None
     assert wizard.findChild(QLabel, "setup_wizard_step_status_label") is None
-    assert len(wizard.progress_steps.step_items) == 10
-    assert wizard.step_stack.count() == 10
+    assert len(wizard.progress_steps.step_items) == 11
+    assert wizard.step_stack.count() == 11
     assert wizard.project_step_surface.property("setupStepSurface") == "true"
     assert wizard.conditions_step_surface.property("setupStepSurface") == "true"
     assert wizard.conditions_step_surface.content.maximumWidth() == 1040
@@ -341,7 +341,8 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.findChild(QWidget, "setup_wizard_step_2_demographics") is not None
     assert wizard.findChild(QWidget, "setup_wizard_step_3_conditions") is not None
     for step, suffix in enumerate(
-        ("display", "timing", "session", "image_size", "fixation", "tutorial", "review"),
+        ("event_markers", "display", "image_size", "timing", "session", "fixation", "tutorial",
+         "review"),
         start=4,
     ):
         assert wizard.findChild(QWidget, f"setup_wizard_step_{step}_{suffix}") is not None
@@ -429,7 +430,7 @@ def test_setup_wizard_exists_and_uses_single_column_shell_with_steps(
     assert wizard.property("launchSurfaceRoot") == "true"
     assert not isinstance(wizard.step_workspace, QFrame)
     assert wizard.step_workspace.property("launchSurfaceFrame") is None
-    assert wizard.step_count_label.text() == "Step 1 of 10"
+    assert wizard.step_count_label.text() == "Step 1 of 11"
     assert "QFrame#non_home_shell_content_frame" in wizard.styleSheet()
     assert "QWidget#page_container_scroll_content" in wizard.styleSheet()
     assert wizard.progress_steps.parentWidget() is wizard
@@ -495,30 +496,33 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
         "project",
         "demographics",
         "conditions",
+        "event_markers",
         "display",
+        "image_size",
         "experiment",
         "session",
-        "image_size",
         "fixation",
         "tutorial",
         "review",
     ):
         wizard.open_wizard(step_key=step_key)
         QApplication.processEvents()
-        assert wizard.step_count_label.text() == f"Step {wizard._active_step_index + 1} of 10"
+        assert wizard.step_count_label.text() == f"Step {wizard._active_step_index + 1} of 11"
         assert wizard.step_count_label.isVisible()
         assert wizard.shell.title_label.alignment() & Qt.AlignmentFlag.AlignLeft
         assert not isinstance(wizard.step_workspace, QFrame)
         _assert_setup_wizard_vertical_scrolling_disabled(wizard)
         assert wizard.shell.page_container.scroll_area.verticalScrollBar().maximum() == 0
         _assert_visible_children_within_parent(
-            wizard.step_stack.currentWidget(), allow_scroll_content=step_key == "review",
+            wizard.step_stack.currentWidget(), allow_scroll_content=step_key in {
+                "event_markers", "review",
+            },
         )
         _assert_balanced_setup_stepper(wizard)
         _assert_visible_children_within_parent(wizard.progress_steps)
         for title, label, item in zip(
-            ("Project", "Demographics", "Conditions", "Display", "Timing", "Session",
-             "Image Size", "Fixation", "Tutorial", "Review"),
+            ("Project", "Demographics", "Conditions", "Event Markers", "Display",
+             "Image Size", "Timing", "Session", "Fixation", "Tutorial", "Review"),
             wizard.progress_step_labels,
             wizard.progress_steps.step_items,
             strict=True,
@@ -658,6 +662,7 @@ def test_setup_wizard_compact_steps_do_not_clip_visible_content(
                 "project": wizard.project_overview_editor.project_workspace,
                 "demographics": wizard.demographics_setup_step,
                 "conditions": wizard.condition_setup_step.condition_details_section,
+                "event_markers": wizard.event_markers_editor,
                 "experiment": wizard.condition_timing_table,
                 "display": wizard.display_settings_card,
                 "session": wizard.session_settings_card,
@@ -1157,7 +1162,7 @@ def test_setup_creates_legacy_conditions_only_when_requested_and_flushes_its_dra
 
 
 @pytest.mark.parametrize("condition_name", ["Condition 1", "A"])
-def test_conditions_require_image_sources_before_advancing_to_timing(
+def test_conditions_require_image_sources_before_advancing_to_event_markers(
     qtbot, controller: StudioController, tmp_path: Path, monkeypatch, condition_name,
 ) -> None:
     document, window = _open_created_project(controller, qtbot, tmp_path, "Condition Source Gate")
@@ -1194,7 +1199,11 @@ def test_conditions_require_image_sources_before_advancing_to_timing(
     assert guide.setup_wizard_next_button.isEnabled()
     qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
     QApplication.processEvents()
-    assert guide.step_stack.currentWidget() is guide.experiment_step_surface
+    assert guide.step_stack.currentWidget() is guide.event_markers_step_surface
+    qtbot.mouseClick(guide.setup_wizard_next_button, Qt.MouseButton.LeftButton)
+    assert guide.step_stack.currentWidget() is guide.display_step_surface
+    guide._go_back()
+    assert guide.step_stack.currentWidget() is guide.event_markers_step_surface
     guide._go_back()
     assert guide.step_stack.currentWidget() is guide.conditions_step_surface
 
@@ -1252,9 +1261,9 @@ def test_all_categories_use_ten_setup_steps_without_constructing_design(
     guide.open_wizard(step_key="design")
     QApplication.processEvents()
     assert guide.step_stack.currentWidget() is guide.conditions_step_surface
-    assert guide.step_stack.count() == 10
-    assert len(guide.progress_steps.step_items) == 10
-    assert guide.step_count_label.text() == "Step 3 of 10"
+    assert guide.step_stack.count() == 11
+    assert len(guide.progress_steps.step_items) == 11
+    assert guide.step_count_label.text() == "Step 3 of 11"
     assert "Design" not in " ".join(item.toolTip() for item in guide.progress_steps.step_items)
     assert not hasattr(guide, "design_setup_step")
     assert not hasattr(guide, "design_step_surface")
@@ -1274,7 +1283,7 @@ def test_demographics_builder_edits_previews_reorders_and_restores(
     qtbot.mouseClick(wizard.setup_wizard_next_button, click)
     QApplication.processEvents()
     assert wizard.step_stack.currentWidget() is wizard.demographics_step_surface
-    assert wizard.step_count_label.text() == "Step 2 of 10"
+    assert wizard.step_count_label.text() == "Step 2 of 11"
     step = wizard.demographics_setup_step
     editor = step.editor
     confirmed_moves: list[tuple[int, str]] = []

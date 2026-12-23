@@ -310,9 +310,10 @@ and the HTTP contract. Qt jobs remain app-owned and never block the GUI thread.
 
 ## Frameless Setup layout and copy
 
-Setup uses a persistent sidebar with ten numbered steps. Experiment contains
-Project and Demographics. Design contains Conditions, Display, Timing and Session.
-Presentation contains Image Size, Fixation and Tutorial. Review stays at the bottom.
+Setup uses a persistent sidebar with eleven numbered steps. Experiment contains
+Project and Demographics. Design contains Conditions, Event Markers, Display,
+Image Size, Timing and Session. Presentation contains Fixation and Tutorial.
+Review stays at the bottom.
 The highlighted number identifies the current step. Jumping ahead leaves the
 skipped steps unvalidated.
 
@@ -328,7 +329,7 @@ window frame within the current monitor's work area where the minimum size allow
 Studio preserves maximized windows and restores a custom Home size when it fits.
 The Fixation step groups behavior and timing on the left, with response and
 appearance on the right. **Preview fixation…** opens the live preview from its
-button using the same transition as Event markers. Studio and system reduced
+button using Studio’s shared dialog transition. Studio and system reduced
 motion preferences open it immediately. Tutorial follows Fixation and owns practice settings.
 The Fixation condition comparison shows the same guidance as the project limit
 and cannot change a setting.
@@ -983,7 +984,7 @@ Registered coverage: `test_hidden_page_refresh.py`, `test_manage_projects_respon
 Run GUI focused and repo precommit checks without Qt. In an approved visible session:
 
 1. Edit several Setup fields, then return Home and revisit Run; confirm current names,
-   summaries and readiness. Check all ten Setup steps at `1120x820`.
+   summaries and readiness. Check all eleven Setup steps at `1120x820`.
 2. Verify that skipping the Attentional Blink editor preserves the study. Open
    it under Specialized Paradigms, change a rate or SOA, then check Cancel and Apply.
 3. Open Manage Projects at `860x520` in both themes with many projects. Check that
@@ -1395,7 +1396,7 @@ For image experiments, Setup > **Conditions** shows **Choose base images…** an
 count and resolution. The information button opens full-path details with Copy path. There are no image
 thumbnails, cycle canvas or image-preview controls in this Setup step.
 The native AB character and SOA editor opens from [Specialized Paradigms](#specialized-paradigms)
-in Conditions. Setup keeps the same ten steps. Image pairs and the ISI
+in Conditions. Setup keeps the same eleven steps. Image pairs and the ISI
 editor are no longer available. See [Experiment Categories](EXPERIMENT_CATEGORIES.md).
 
 Folder imports run on workers and immediately update only the selected condition
@@ -1497,8 +1498,9 @@ The authoring window is organized around two user-facing modes:
     workflows
 - `Setup Wizard`
   - in-window setup flow for new/incomplete projects and intentional edits
-  - ordered steps are Project, Demographics, Conditions, Display, Timing, Session, Image Size
-    (Character Size for native AB), Fixation, Tutorial and Review
+  - ordered steps are Project, Demographics, Conditions, Event Markers, Display,
+    Image Size (Display Geometry for masking or Character Size for native AB),
+    Timing, Session, Fixation, Tutorial and Review
   - Idle `Next` remains enabled on incomplete steps. On Project, a blank name
     shows an inline correction and focuses the field. Other blocking requirements,
     including missing condition sources, use the step’s existing corrective dialog.
@@ -1515,7 +1517,7 @@ The authoring window is organized around two user-facing modes:
     condition first.
   - The sidebar, title and footer stay in place while the form changes. Setup
     normally opens at `1120x820` with extra height recovered on short desktops.
-  - all ten Setup steps fit inside the compact `1120x820` window. Tables,
+  - all eleven Setup steps fit inside the compact `1120x820` window. Tables,
     timelines and long summaries scroll within their own panes. The page
     heading and footer stay visible.
   - the wizard avoids generic footer/status copy; individual step cards should
@@ -1575,10 +1577,8 @@ The authoring window is organized around two user-facing modes:
     counts stay on Timing. Condition names remain internal during participant
     transition screens; fixed/new seed policy and exact saved arrangements retain their
     existing behavior
-  - Conditions lists each name and EEG trigger with its current source state
-    and timing. The organizer groups Add, Duplicate and Remove beneath the list.
-    **Target repeats** applies to all ordinary FPVS conditions. Its information
-    button opens the repeat calculator for the selected condition. Masking and
+  - Conditions lists each name with its current source state and timing.
+    The organizer groups Add, Duplicate and Remove beneath the list. Masking and
     native character streams show their saved stream settings in place of folder
     pickers. **Participant screens…** opens the before and after sequence for the
     selection. **Edit instructions…** opens a modal text editor. Saving an empty
@@ -1757,25 +1757,26 @@ The authoring window is organized around two user-facing modes:
   - word editors save only non-empty lines while preserving the focused editor's
     in-progress blank line during debounce/refresh, so pressing Enter keeps the cursor
     on the new line
-  - FPVS Oddball Paradigm Conditions shows project-wide **Target repeats** and per-condition base/oddball
-    repeat-balance guidance; repeat-balance issues are warnings and do not block save
-    or launch
-  - **All conditions → Event markers…** edits the project's marker mode, the shared
-    oddball code and condition codes together. The standard mode sends condition
-    starts and oddballs. **Every image** adds a base-image code for each standard
-    FPVS image condition. The first image still uses its condition start code,
-    and oddballs use **55** by default or the configured oddball code.
-    **Fixation lead-in** is off by default. Enable it to send an additional code
-    when the timed fixation first appears in an ordinary FPVS condition. Studio
-    suggests an unused code. Select a condition to preview the order and lead-in
-    duration. A blank or zero-duration lead-in skips the pulse. Apply stages the
-    map, and the final Setup save records it in the experiment version.
-    A locked study offers the map from **View Setup** for review. On Windows,
-    compare both modes at 620×475 and 750×530, select a condition with a long
-    name, and enable the fixation marker. Enter an occupied code to check the
-    Apply blocker. Switch to a condition with no lead-in to check its preview.
-    Check link-back focus and opening with Windows animation effects enabled
-    and disabled.
+  - Timing → **Stimulus planning** holds the shared **Target repeats** and the
+    repeat calculator for ordinary FPVS image and word conditions. Choose a
+    condition to estimate the required number of base and oddball stimuli.
+  - **Event Markers** follows Conditions. **Starts + oddballs** is the default.
+    **Every image** adds a base-image code for each standard FPVS image
+    condition. The first image uses its condition start code. Oddballs share
+    **55** or the configured replacement. Explicit Detection trial markers
+    are available from the corresponding condition row.
+  - **Fixation lead-in** adds a code when timed fixation first appears in an
+    ordinary FPVS condition. Studio suggests an unused code. The preview
+    includes the first oddball even when it omits intervening stimuli. Select a
+    row to see its sequence and lead-in. A blank or zero-duration lead-in skips
+    the pulse. Leaving the step stages a valid map for the final Setup save.
+    Conflicts stay inline and **Discard marker edits** restores the previous
+    map. Locked studies show a read-only map in **View Setup**.
+  - For visible acceptance, check Conditions → Event Markers → Display at
+    default and compact Setup sizes. Use long condition names, a late first
+    oddball, optional fixation with and without a timed lead-in, and a shared
+    code conflict. Open Timing → Stimulus planning and check both its collapsed
+    and expanded layout and the calculator.
   - raw image-folder import is permissive; folders with mixed or rectangular image
     sizes are not rejected at selection time
   - when users leave Conditions, FPVS Studio checks condition images for mixed
@@ -1882,8 +1883,10 @@ The authoring window is organized around two user-facing modes:
 
 Detailed Conditions remains available internally for existing document bindings, but it
 is no longer exposed as a wizard advanced step and does not expose duty-cycle editing.
-Display, Timing, Session, Image Size, Fixation and Tutorial have separate guided
-pages. Display precedes Timing so the configured rate is available to calculate durations.
+Display, Image Size, Timing, Session, Fixation and Tutorial have separate guided
+pages. After calibrating the monitor in Display, choose the stimulus size and
+then set the timing. If Timing sends you to Display to set the refresh rate,
+**Back to Timing** returns directly to your timing draft.
 The internal Run page shows readiness, launch controls, and session details. The
 session details pane shows the preview, validation issues, or launch feedback.
 Run exposes `Open Folder` and `Copy Folder Path` after a launch
@@ -2515,7 +2518,7 @@ preprocessing services but must not silently mutate the active project.
   state. The main window assembles the wizard before attaching it to the styled
   workflow stack, which takes ownership. The shared setup-theme helper skips unchanged
   stylesheets so parenting and palette events do not repeatedly restyle the entire
-  wizard. Theme changes, all ten pages, and existing navigation gates remain active.
+  wizard. Theme changes, all eleven pages, and existing navigation gates remain active.
 - Main-window styles use the palette observer in `gui/components.py` and pass their
   fresh palette to an existing Setup page after handling `ApplicationPaletteChange`
   in `event()`; Qt does not route that application event through `changeEvent()`.
@@ -2930,8 +2933,8 @@ The overview does not resolve a participant’s branch choices.
   Structured masking and protected tasks stay in their owning editors.
   Undo removal is available until another project change or save.
 
-Settings summary lists Project, Conditions, Timing, Display, Session, Image Size,
-Fixation and Tutorial. The tabs share the visit counts. Each Edit shortcut opens
+Settings summary lists Project, Conditions, Event Markers, Display, Image Size,
+Timing, Session, Fixation and Tutorial. The tabs share the visit counts. Each Edit shortcut opens
 a completed step on first use or the requested step in a saved study. **Back to
 Review** applies valid edits and returns to the same tab. The footer keeps
 **Return Home Without Saving**, **Back**, and **Save and Return Home**. A successful
@@ -2960,7 +2963,7 @@ one. Leave the suggestion alone, save from Review and reopen. Confirm the
 two changes remain. On a disposable copy, accept the suggestion and check
 that Review and the reopened project show one change per condition.
 
-For visible acceptance on Windows, walk all ten steps at `1120x820` in both themes,
+For visible acceptance on Windows, walk all eleven steps at `1120x820` in both themes,
 then repeat at the normal expanded size and available 125/150% scaling. Include long
 condition names and source paths, image and word conditions, missing-field recovery,
 verification busy/failure/verified states, and unequal condition durations. Inspect
@@ -2968,7 +2971,7 @@ default and one-character names, both image-folder pickers, import failure/retry
 and instruction Save/Cancel/clear at both dialog sizes. Use Next and Back, then jump
 between steps in Edit Setup. Check that the connectors settle at the selected step
 after rapid reversals and update instantly with the OS animation preference off.
-Confirm saved AB settings are unchanged through all ten steps. Inspect
+Confirm saved AB settings are unchanged through all eleven steps. Inspect
 Presentation and Participant Screens at their documented sizes; check keyboard
 focus and popup controls. Save/reopen to verify persistence, and confirm Cancel leaves
 staged dialogs unchanged. The implementation's registered Qt coverage is separate from

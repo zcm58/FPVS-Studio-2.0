@@ -28,7 +28,6 @@ def test_ab_conditions_hide_oddball_only_choices_and_image_pickers(qtbot, ab_doc
     widget.show()
     assert widget.modality_combo.isHidden()
     assert widget.presentation_mode_row.isHidden()
-    assert widget.all_conditions_section.isHidden()
     assert widget.sources_row.isHidden()
     assert not widget.condition_name_edit.isHidden()
     assert not widget.task_button.isHidden()

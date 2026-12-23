@@ -29,6 +29,7 @@ from fpvs_studio.core.condition_timing import (
 )
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.masking import condition_masking
+from fpvs_studio.core.models import ProjectFile
 from fpvs_studio.core.randomization import (
     RandomizationSeeds,
     effective_randomization_modes,
@@ -569,6 +570,21 @@ class ConditionTimingTable(QWidget):
 
     def apply_pending_edits(self) -> bool:
         return self._apply_edits()
+
+    def stimulus_planning_project(self) -> ProjectFile:
+        """Use staged cycle counts in the calculator without applying them."""
+        project = self._document.project
+        if not self._cycles:
+            return project
+        conditions = [
+            condition.model_copy(update={
+                "sequence_count": 1,
+                "oddball_cycle_repeats_per_sequence": self._cycles[condition.condition_id],
+                "stream_duration_seconds": None,
+            }) if condition.condition_id in self._cycles else condition
+            for condition in project.conditions
+        ]
+        return project.model_copy(update={"conditions": conditions})
 
     def pending_presentation_counts(self) -> dict[str, int]:
         """Give the order editor the staged counts without committing timing."""

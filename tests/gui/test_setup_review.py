@@ -287,8 +287,8 @@ def test_review_aligns_compact_summary_rows_and_reveals_order_details(
     sections = {str(widgets.edit_button.property("reviewStepKey")): widgets.section
                 for widgets in guide._review_summary_widgets}
     assert tuple(sections) == (
-        "project", "conditions", "display", "experiment", "session", "image_size", "fixation",
-        "tutorial",
+        "project", "conditions", "event_markers", "display", "image_size", "experiment",
+        "session", "fixation", "tutorial",
     )
     assert len({section.geometry().left() for section in sections.values()}) == 1
     assert len({section.width() for section in sections.values()}) == 1

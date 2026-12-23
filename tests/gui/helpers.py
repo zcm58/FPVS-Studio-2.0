@@ -9,7 +9,14 @@ from typing import Any
 
 from PIL import Image
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtWidgets import QApplication, QListWidget, QMessageBox, QScrollArea, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QListWidget,
+    QMessageBox,
+    QScrollArea,
+    QWidget,
+)
 
 from fpvs_studio.core.enums import RunMode
 from fpvs_studio.core.execution import SessionExecutionSummary
@@ -156,8 +163,11 @@ def assert_visible_children_within_parent(
         )
         scroll = parent.parentWidget()
         intentional_vertical_scroll = (
-            allow_scroll_content and isinstance(scroll, QScrollArea)
-            and scroll.viewport() is parent and scroll.widget() is child
+            allow_scroll_content and (
+                (isinstance(scroll, QScrollArea) and scroll.viewport() is parent
+                 and scroll.widget() is child)
+                or (isinstance(scroll, QAbstractItemView) and scroll.viewport() is parent)
+            )
         )
         assert top_left.x() >= -1, bounds
         assert bottom_right.x() <= parent.width() + 1, bounds

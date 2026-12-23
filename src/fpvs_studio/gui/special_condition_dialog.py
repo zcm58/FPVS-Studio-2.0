@@ -405,6 +405,7 @@ class ExplicitDetectionDialog(QDialog):
         occupied_marker_codes: set[int] | None = None,
         condition_code: int | None = None,
         target_code: int = LOCKED_ODDBALL_TRIGGER_CODE,
+        include_marker_controls: bool = True,
     ) -> None:
         super().__init__(parent)
         self.setPalette(parent.palette())
@@ -442,6 +443,8 @@ class ExplicitDetectionDialog(QDialog):
         mark_compact_action(self.event_markers, inline=True)
         self.event_markers.clicked.connect(self._edit_event_markers)
         heading.addWidget(self.event_markers)
+        self.marker_summary.setVisible(include_marker_controls)
+        self.event_markers.setVisible(include_marker_controls)
         self.gamepad_setup = QPushButton("Yes / No buttons…", self)
         mark_secondary_action(self.gamepad_setup)
         mark_compact_action(self.gamepad_setup, inline=True)
@@ -506,8 +509,11 @@ class ExplicitDetectionDialog(QDialog):
         apply_dialog_theme(self)
         self._refresh()
         self.setTabOrder(self.options["gamepad"], self.gamepad_setup)
-        self.setTabOrder(self.gamepad_setup, self.event_markers)
-        self.setTabOrder(self.event_markers, self.cancel)
+        if include_marker_controls:
+            self.setTabOrder(self.gamepad_setup, self.event_markers)
+            self.setTabOrder(self.event_markers, self.cancel)
+        else:
+            self.setTabOrder(self.gamepad_setup, self.cancel)
         self.numbers["trials"].setFocus()
 
     def _edit_event_markers(self) -> None:

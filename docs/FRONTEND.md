@@ -253,8 +253,8 @@ one of those groups.
   editor context. Interaction and sizing contracts live in
   [GUI workflow](GUI_WORKFLOW.md#action-discovery-and-condition-search).
 - Setup normally uses `1120x820`. Its persistent sidebar groups Project,
-  Demographics, Conditions, Display, Timing, Session, Image Size (Display
-  Geometry for masking or Character Size for native AB), Fixation, Tutorial and Review.
+  Demographics, Conditions, Event Markers, Display, Image Size (Display Geometry
+  for masking or Character Size for native AB), Timing, Session, Fixation, Tutorial and Review.
   The active step has a title and step count. A single footer owns navigation.
   Bounded, top-aligned editors use an 8 px vertical inset. On short
   desktops, Setup can recover space down to a 640 px client height. Test both
@@ -277,13 +277,12 @@ one of those groups.
   pending edits. Other existing setup gates retain their recovery paths.
 - Display shows calibration measurements in its collapsed row. Session aligns
   order and visit controls and shows the fixed start key as a value. Tutorial
-  holds the practice controls. **Preview fixation…** still shares the Event markers
-  entrance. Both Review views share the protocol counts.
-- Conditions is a combined guided setup area for condition list/actions, names,
-  triggers, instructions, modality selection, Base/Oddball image-folder selection, typed word-list
-  authoring, manual condition add/duplicate/edit, and image normalization. It uses compact list
-  rows and source cards, separating `All conditions` repeat settings from
-  `This condition` fields. Image sources have keyboard-accessible full-path details
+  holds the practice controls. Both Review views share the protocol counts.
+- Conditions provides the organizer, names, instructions, modality selection,
+  image and word source authoring, and image normalization. It uses compact rows
+  and source cards. Event Markers owns the marker map and previews the first
+  oddball for the selected condition. Timing keeps the repeat target and
+  calculator in a collapsed Stimulus planning section. Image sources have keyboard-accessible full-path details
   and copy. The highlighted condition's Base Images and Oddball Images buttons open
   folder pickers and use worker-backed fresh-source imports without image previews.
   Instructions use an Edit Instructions dialog with Save/Cancel; empty Save clears
@@ -307,7 +306,7 @@ one of those groups.
   `stimuli/task-assets/<task-id>/`. Before answers use ordinary task exports; the
   readable root CSV remains after-only. See `CONDITION_MODIFIERS.md` and
   `POST_CONDITION_QUESTIONS.md`.
-- Setup has ten steps. Conditions → Specialized Paradigms opens the native
+- Setup has eleven steps. Conditions → Specialized Paradigms opens the native
   Attentional Blink stream designer or the condition's recall questions. In
   FPVS-Oddball it offers a new letter-stream study, Explicit detection and a
   shortcut to the existing Masking draft. The standalone image visual editor
@@ -372,7 +371,7 @@ one of those groups.
 - Add or update registered pytest-qt no-clipping coverage at the documented
   minimum/default size, with realistic long content and relevant dynamic states.
 - Setup Wizard layout changes must update compact no-clipping coverage in
-  `tests/gui/test_setup_wizard_shell.py` for all ten steps at `1120x820` and affected
+  `tests/gui/test_setup_wizard_shell.py` for all eleven steps at `1120x820` and affected
   Conditions/dialog coverage. Exercise the native AB modal at `1024x620` and
   `1080x720` in both themes, including preview cancellation.
 - Do not run Qt unless the user approves a safe visible environment. Use the optional

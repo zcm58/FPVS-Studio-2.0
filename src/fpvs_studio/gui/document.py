@@ -59,6 +59,7 @@ from fpvs_studio.core.setup_lock import (
     SetupEditAuthorization,
     read_setup_lock,
 )
+from fpvs_studio.core.special_conditions import DetectionMarkerCodes
 from fpvs_studio.core.study_lifecycle import database_path, read_study
 from fpvs_studio.core.study_versions import (
     ProtocolDraft,
@@ -842,19 +843,27 @@ class ProjectDocument(
         condition_codes: Mapping[str, tuple[int, int | None]],
         *,
         fixation_lead_in_code: int | None = None,
+        detection_codes: Mapping[str, DetectionMarkerCodes | None] | None = None,
     ) -> None:
         """Stage a complete marker-map edit through the normal setup save workflow."""
+        detection = detection_codes or {}
         known = {condition.condition_id for condition in self._project.conditions}
-        if condition_codes.keys() - known:
-            raise DocumentError("The condition list changed. Reopen Event markers to refresh it.")
+        known_detection = {
+            condition.condition_id for condition in self._project.conditions
+            if condition.special_condition is not None
+        }
+        if condition_codes.keys() - known or detection.keys() - known_detection:
+            raise DocumentError("The condition list changed. Reload Event Markers to refresh it.")
         conditions = []
         for condition in self._project.conditions:
-            if condition.condition_id in condition_codes:
-                start_code, base_code = condition_codes[condition.condition_id]
-                condition = _validated_copy(
-                    condition, trigger_code=start_code, base_trigger_code=base_code,
-                )
-            conditions.append(condition)
+            key = condition.condition_id
+            updates: dict[str, object] = {}
+            if key in condition_codes:
+                updates["trigger_code"], updates["base_trigger_code"] = condition_codes[key]
+            recipe = condition.special_condition
+            if key in detection and recipe is not None and recipe.event_markers != detection[key]:
+                updates["special_condition"] = _validated_copy(recipe, event_markers=detection[key])
+            conditions.append(_validated_copy(condition, **updates) if updates else condition)
         triggers = _validated_copy(
             self._project.settings.triggers,
             marker_mode=marker_mode,

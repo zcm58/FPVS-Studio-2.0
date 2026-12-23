@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QPalette
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QPushButton, QSpinBox
 from tests.gui.helpers import (
     _open_created_project,
     assert_setup_wizard_vertical_scrolling_disabled,
@@ -119,8 +119,7 @@ def test_masking_catches_are_real_rows_with_saved_identity_and_markers(
         catch = window.document.get_condition(catch_id)
         assert catch.masking_catch
         assert catch.trigger_code == code
-        assert step.trigger_code_spin.value() == code
-        assert f"Catch · EEG {code} · random SOA" in step.condition_list.currentItem().text()
+        assert "Catch · random SOA" in step.condition_list.currentItem().text()
         assert "once per variant block" in step.condition_list_hint.text()
         assert "When launched alone" in step.catch_schedule_summary.text()
         assert "selected ordinary conditions" in step.catch_schedule_summary.text()
@@ -132,7 +131,14 @@ def test_masking_catches_are_real_rows_with_saved_identity_and_markers(
     assert [item.model_dump() for item in window.document.project.condition_modifiers] == (
         original_modifiers
     )
-    step.trigger_code_spin.setValue(42)
+    wizard = window.setup_wizard_page
+    wizard.open_wizard(step_key="event_markers")
+    editor = wizard.event_markers_editor
+    row = editor.table.currentRow()
+    code = editor.findChild(QSpinBox, f"event_markers_code_{row}_1")
+    assert code.value() == 12
+    code.setValue(42)
+    assert wizard.flush_pending_edits()
     assert window.document.get_condition(catch_ids[-1]).trigger_code == 42
     window.document.save()
     reopened = ProjectDocument.open_existing(window.document.project_root)

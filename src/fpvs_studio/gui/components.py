@@ -1724,7 +1724,11 @@ def _participant_stylesheet(palette: QPalette) -> str:
 
 def _event_markers_dialog_stylesheet(palette: QPalette) -> str:
     theme = _resolved_theme(palette)
-    return dialog_stylesheet(theme) + f"""
+    return dialog_stylesheet(theme) + _event_marker_styles(theme)
+
+
+def _event_marker_styles(theme: StudioTheme) -> str:
+    return f"""
     QTableWidget#event_markers_code_table {{
         background: {theme.surface};
         alternate-background-color: {theme.page_background};
@@ -1744,12 +1748,12 @@ def _event_markers_dialog_stylesheet(palette: QPalette) -> str:
         border-bottom: 1px solid {theme.border_soft};
         font-weight: 600;
     }}
-    QDialog#event_markers_dialog QRadioButton:checked {{
+    QWidget#event_markers_editor QRadioButton:checked {{
         color: {theme.primary};
         font-weight: 600;
     }}
-    QDialog#event_markers_dialog QRadioButton:disabled {{ color: {theme.disabled_text}; }}
-    QFrame#event_markers_preview {{
+    QWidget#event_markers_editor QRadioButton:disabled {{ color: {theme.disabled_text}; }}
+    QFrame#event_markers_options, QFrame#event_markers_preview {{
         background: {theme.page_background};
         border: 1px solid {theme.border_soft};
         border-radius: 6px;
@@ -1760,6 +1764,10 @@ def _event_markers_dialog_stylesheet(palette: QPalette) -> str:
         border: 1px solid {theme.border_soft};
         border-radius: 4px;
         font-weight: 600;
+    }}
+    QLabel[eventMarkerOddball="true"] {{
+        background: {theme.surface_alt};
+        border-color: {theme.primary};
     }}
     """
 
@@ -2906,6 +2914,7 @@ def setup_wizard_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
         padding-bottom: 3px;
     }}
     """ + workspace_styles(theme) + condition_styles(theme) + demographics_styles(theme)
+        + _event_marker_styles(theme)
     )
 
 

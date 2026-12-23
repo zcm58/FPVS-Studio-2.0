@@ -45,11 +45,6 @@ from fpvs_studio.core.session_ordering import (
     condition_presentation_counts,
     session_presentation_count,
 )
-from fpvs_studio.core.trigger_codes import (
-    reserved_assignments,
-    reserved_code_message,
-    start_code_conflicts,
-)
 from fpvs_studio.core.validation import condition_fixation_guidance
 from fpvs_studio.gui.assets_pages import AssetsPage
 from fpvs_studio.gui.attentional_blink_character_size import AttentionalBlinkCharacterSizeEditor
@@ -67,10 +62,7 @@ from fpvs_studio.gui.components import (
     mark_text_role,
 )
 from fpvs_studio.gui.condition_pages import ConditionsPage
-from fpvs_studio.gui.condition_setup_step import (
-    ConditionSetupStep,
-    is_guided_trigger_code,
-)
+from fpvs_studio.gui.condition_setup_step import ConditionSetupStep
 from fpvs_studio.gui.condition_timing_table import ConditionTimingTable
 from fpvs_studio.gui.demographics_setup_step import DemographicsSetupStep
 from fpvs_studio.gui.design_system import resolve_studio_theme
@@ -78,6 +70,7 @@ from fpvs_studio.gui.display_preferences import ProjectDisplayDefaults
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.gui.document_stimuli import condition_image_set_requires_normalization
 from fpvs_studio.gui.document_support import DocumentError
+from fpvs_studio.gui.event_markers_dialog import EventMarkersEditor, marker_map_error
 from fpvs_studio.gui.fixation_settings_page import fixation_review
 from fpvs_studio.gui.gaussian_background_dialog import aperture_name, background_name
 from fpvs_studio.gui.image_normalization_dialog import ImageNormalizationDialog
@@ -92,6 +85,7 @@ from fpvs_studio.gui.runtime_settings_page import (
 )
 from fpvs_studio.gui.session_pages import FixationSettingsEditor, SessionStructureEditor
 from fpvs_studio.gui.setup_navigation import SetupNavigation
+from fpvs_studio.gui.stimulus_planning import StimulusPlanning
 from fpvs_studio.gui.tutorial_setup_step import TutorialSetupStep, tutorial_review_text
 from fpvs_studio.gui.window_helpers import (
     LauncherReadinessReport,
@@ -113,10 +107,11 @@ _WIZARD_STEPS: tuple[tuple[str, str], ...] = (
     ("project", "Project"),
     ("demographics", "Demographics"),
     ("conditions", "Conditions"),
+    ("event_markers", "Event Markers"),
     ("display", "Display"),
+    ("image_size", "Image Size"),
     ("experiment", "Timing"),
     ("session", "Session"),
-    ("image_size", "Image Size"),
     ("fixation", "Fixation"),
     ("tutorial", "Tutorial"),
     ("review", "Review"),
@@ -306,6 +301,8 @@ class SetupWizardPage(QWidget):
             document, self, load_fpvs_root_dir=load_fpvs_root_dir,
         )
         self.condition_setup_step.busy_changed.connect(self.schedule_refresh)
+        self.event_markers_editor = EventMarkersEditor(document, parent=self)
+        self.event_markers_editor.draft_changed.connect(self.pending_edits_changed)
         self.add_condition_button = self.condition_setup_step.add_condition_button
         # Compatibility pages have no guided step. Keep their show-time refreshes
         # dormant until a caller explicitly shows them.
@@ -592,7 +589,8 @@ class SetupWizardPage(QWidget):
             target_index = self._active_step_index
         if not self.flush_pending_edits(
             defer_timing=target_index in (
-                self._step_index_for_key("display"), self._step_index_for_key("session"),
+                self._step_index_for_key("display"), self._step_index_for_key("image_size"),
+                self._step_index_for_key("session"),
             ),
         ):
             return
@@ -625,12 +623,18 @@ class SetupWizardPage(QWidget):
             self.project_overview_editor.has_pending_edits()
             or self.demographics_setup_step.has_pending_edits()
             or self.condition_setup_step.has_pending_edits()
+            or self.event_markers_editor.has_pending_edits()
             or self.condition_timing_table.has_pending_edits()
             or self.session_structure_editor.randomization_editor.has_pending_edits()
         )
 
     def flush_pending_edits(self, *, defer_timing: bool = False) -> bool:
         if self._next_navigation_busy():
+            return False
+        if not self.event_markers_editor.flush_pending_edits():
+            self._select_step(self._step_index_for_key("event_markers"))
+            self.refresh()
+            self.event_markers_editor.focus_error()
             return False
         if not self.session_structure_editor.randomization_editor.apply_pending_edits():
             self._active_step_index = self._step_index_for_key("session")
@@ -654,6 +658,8 @@ class SetupWizardPage(QWidget):
         return True
 
     def _select_step(self, index: int) -> None:
+        if self._current_step_key() == "conditions" and _WIZARD_STEPS[index][0] == "event_markers":
+            self.event_markers_editor.refresh(self.condition_setup_step.selected_condition_id())
         self._completed_steps.discard(index)
         self._active_step_index = index
 
@@ -681,6 +687,14 @@ class SetupWizardPage(QWidget):
             object_name="setup_wizard_conditions_surface",
             max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
             expand_vertical=True,
+            parent=self,
+        )
+        self.event_markers_step_surface = _SetupStepSurface(
+            self.event_markers_editor,
+            object_name="setup_wizard_event_markers_surface",
+            max_width=_SETUP_STEP_WORKBENCH_SURFACE_MAX_WIDTH,
+            expand_vertical=True,
+            align_left=True,
             parent=self,
         )
         self.experiment_step_surface = _SetupStepSurface(
@@ -749,10 +763,11 @@ class SetupWizardPage(QWidget):
         self.step_stack.addWidget(self.project_step_surface)
         self.step_stack.addWidget(self.demographics_step_surface)
         self.step_stack.addWidget(self.conditions_step_surface)
+        self.step_stack.addWidget(self.event_markers_step_surface)
         self.step_stack.addWidget(self.display_step_surface)
+        self.step_stack.addWidget(self.image_size_step_surface)
         self.step_stack.addWidget(self.experiment_step_surface)
         self.step_stack.addWidget(self.session_step_surface)
-        self.step_stack.addWidget(self.image_size_step_surface)
         self.step_stack.addWidget(self.fixation_step_surface)
         self.step_stack.addWidget(self.tutorial_step_surface)
         self.step_stack.addWidget(self.review_step_surface)
@@ -893,6 +908,11 @@ class SetupWizardPage(QWidget):
             self.condition_timing_table,
         )
         layout.addWidget(self.condition_timing_table)
+        self.stimulus_planning = StimulusPlanning(
+            self._document, self.condition_timing_table.stimulus_planning_project, page,
+        )
+        self.stimulus_planning.expanded_changed.connect(self._sync_guided_panel_height)
+        layout.addWidget(self.stimulus_planning)
         self.native_timing_summary_label = QLabel(page)
         self.native_timing_summary_label.setObjectName("native_ab_timing_summary")
         self.native_timing_summary_label.setProperty("setupMetricValue", "true")
@@ -944,7 +964,9 @@ class SetupWizardPage(QWidget):
         )
         self._select_step(target)
         self.refresh()
-        if step == "display":
+        if step == "event_markers":
+            self.event_markers_editor.standard.setFocus()
+        elif step == "display":
             self.runtime_settings_editor.refresh_hz_combo.setFocus()
         elif step == "session":
             self.session_structure_editor.repeat_participant_sessions_checkbox.setFocus()
@@ -963,7 +985,7 @@ class SetupWizardPage(QWidget):
         self.runtime_settings_editor.refresh_hz_combo.setFocus()
 
     def _go_back(self) -> None:
-        defer_timing = self._current_step_key() in {"experiment", "session"}
+        defer_timing = self._current_step_key() in {"image_size", "experiment", "session"}
         if not self.flush_pending_edits(defer_timing=defer_timing):
             return
         if self._active_step_index > 0:
@@ -988,7 +1010,10 @@ class SetupWizardPage(QWidget):
             if not self._document.project_root:
                 self._show_step_blocker(self._project_details_blocker())
                 return
+        # A researcher can pass through Image Size while correcting the refresh rate.
         defer_timing = step == "display" or (
+            step == "image_size" and not self._editing_from_review
+        ) or (
             step == "experiment"
             and (
                 not self._editing_from_review
@@ -996,7 +1021,7 @@ class SetupWizardPage(QWidget):
             )
         )
         if not self.flush_pending_edits(defer_timing=defer_timing):
-            if self._current_step_key() == "demographics":
+            if self._current_step_key() in {"demographics", "event_markers"}:
                 return
             error_label = (
                 self.session_structure_editor.randomization_editor.error_label
@@ -1007,7 +1032,10 @@ class SetupWizardPage(QWidget):
                 self._show_step_blocker(error_label.text())
             return
         if not self._current_step_valid():
-            self._show_step_blocker(self._current_step_blocker())
+            if step == "event_markers":
+                self.event_markers_editor.focus_error()
+            else:
+                self._show_step_blocker(self._current_step_blocker())
             return
         if (step == "experiment" and self._editing_from_review and not defer_timing
                 and not self.runtime_settings_editor.timing_is_compatible()):
@@ -1056,7 +1084,8 @@ class SetupWizardPage(QWidget):
             return
         if not self.flush_pending_edits(
             defer_timing=step_index in (
-                self._step_index_for_key("display"), self._step_index_for_key("session"),
+                self._step_index_for_key("display"), self._step_index_for_key("image_size"),
+                self._step_index_for_key("session"),
             ),
         ):
             return
@@ -1303,6 +1332,7 @@ class SetupWizardPage(QWidget):
                 f"Resolution {size[0]} by {size[1]} pixels."
             )
         elif step_key == "experiment":
+            self.stimulus_planning.refresh(self.condition_setup_step.selected_condition_id())
             self.timing_display_notice.setVisible(
                 self._document.project.settings.display.preferred_refresh_hz is None,
             )
@@ -1378,15 +1408,18 @@ class SetupWizardPage(QWidget):
 
     def _sync_guided_panel_height(self) -> None:
         scroll = self.shell.page_container.scroll_area
-        calibration_expanded = (
-            self._current_step_key() == "display" and self.display_calibration_button.isChecked()
+        step = self._current_step_key()
+        allow_overflow = (
+            (step == "display" and self.display_calibration_button.isChecked())
+            or (step == "experiment" and not self.stimulus_planning.isHidden()
+                and self.stimulus_planning.disclosure.isChecked())
         )
         scroll.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded if calibration_expanded
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded if allow_overflow
             else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
-        scroll.verticalScrollBar().setEnabled(calibration_expanded)
-        if calibration_expanded:
+        scroll.verticalScrollBar().setEnabled(allow_overflow)
+        if allow_overflow:
             for widget in (self.step_workspace, self.step_content_anchor, self.content_stack,
                            self.guided_panel):
                 widget.setMaximumHeight(16777215)
@@ -1704,6 +1737,13 @@ class SetupWizardPage(QWidget):
         default_background = self._display_background_label(_color_text(display.background_color))
         if backgrounds:
             default_background = f"Default {default_background.lower()}"
+        triggers = project.settings.triggers
+        marker_mode = (
+            "Every image" if triggers.marker_mode == "every_image" else "Starts + oddballs"
+        )
+        marker_summary = f"{marker_mode} · Shared oddball {triggers.oddball_trigger_code}"
+        if triggers.fixation_lead_in_code is not None:
+            marker_summary += f" · Fixation lead-in {triggers.fixation_lead_in_code}"
         return (
             ("project", "Project", (project.meta.name,)),
             (
@@ -1720,6 +1760,7 @@ class SetupWizardPage(QWidget):
                     ),
                 ),
             ),
+            ("event_markers", "Event Markers", (marker_summary,)),
             (
                 "display",
                 "Display",
@@ -1727,15 +1768,6 @@ class SetupWizardPage(QWidget):
                     f"{refresh_summary} · {default_background}",
                     *(("Image apertures · " + ", ".join(apertures),) if apertures else ()),
                     *(("Image backgrounds · " + ", ".join(backgrounds),) if backgrounds else ()),
-                ),
-            ),
-            ("experiment", "Timing", (cadence_summary,)),
-            (
-                "session",
-                "Session",
-                (
-                    f"{session_order} · Repeat visits {visits}",
-                    *self._review_timing_estimate_lines(),
                 ),
             ),
             (
@@ -1747,6 +1779,15 @@ class SetupWizardPage(QWidget):
                     f"Viewing distance: {display.viewing_distance_cm:g} cm · "
                     f"{screen_label}{screen_w} × {screen_h} px",
                     *image_sizes,
+                ),
+            ),
+            ("experiment", "Timing", (cadence_summary,)),
+            (
+                "session",
+                "Session",
+                (
+                    f"{session_order} · Repeat visits {visits}",
+                    *self._review_timing_estimate_lines(),
                 ),
             ),
             (
@@ -1832,6 +1873,8 @@ class SetupWizardPage(QWidget):
             return self._project_details_ready()
         if step_key == "conditions":
             return not self._condition_setup_blocker()
+        if step_key == "event_markers":
+            return not marker_map_error(self._document.project)
         if step_key == "display":
             return self._document.project.settings.display.preferred_refresh_hz is not None
         if step_key == "experiment":
@@ -1857,6 +1900,8 @@ class SetupWizardPage(QWidget):
             return self._project_details_blocker()
         if step_key == "conditions":
             return self._condition_setup_blocker()
+        if step_key == "event_markers":
+            return marker_map_error(self._document.project)
         if step_key == "display":
             return "Select a monitor refresh rate."
         if step_key == "experiment":
@@ -1881,18 +1926,6 @@ class SetupWizardPage(QWidget):
         if not conditions:
             return "Add at least one condition"
         sets = {item.set_id: item for item in self._document.project.stimulus_sets}
-        for condition in conditions:
-            if not is_guided_trigger_code(condition.trigger_code):
-                if condition.trigger_code < 1:
-                    return f"Set a trigger code above 0 for {condition.name}"
-                if condition.trigger_code > 255:
-                    return f"Set a trigger code up to 255 for {condition.name}"
-                return reserved_code_message(condition.trigger_code, condition.name)
-        if conflicts := reserved_assignments(self._document.project):
-            field, code = next(iter(conflicts.items()))
-            return reserved_code_message(code, field)
-        if shared := start_code_conflicts(self._document.project):
-            return next(iter(shared.values()))
         missing = _first_missing_sources(self._document, conditions)
         for condition in conditions:
             masking = condition_masking(self._document.project, condition)
