@@ -401,8 +401,11 @@ confirmed per-condition overrides, stream-only seconds and presentation counts.
 Display comes first and holds the refresh target, optional check, background and
 calibration. Timing uses that target to resolve durations. **Open Display** is
 available from Timing when a saved study has no target. The Timing toolbar
-groups the default frequency and oddball interval. Each row reveals its frequency
-input through the **Custom frequency** switch. Native AB retains its own summary.
+groups the default frequency and base presentations before each oddball. Each row
+reveals its frequency input through the **Custom frequency** switch. For ordinary
+FPVS, keep the selected condition's stimulus timeline and onset totals beside these
+controls. Allow the condition table to scroll when needed at short window heights.
+Masking keeps its own cadence wording and native AB retains its own summary.
 
 Use content-height panels on Display, Session and Tutorial. Session aligns the
 reuse controls and places **Edit condition order…** beside its order choice.

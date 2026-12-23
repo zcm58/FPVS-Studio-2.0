@@ -47,7 +47,7 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8O · Whole-study export ordering | Studio reserves each roster sequence before publishing and serializes overlapping exports. Source tests cover interrupted writes, racing exports, and collection reopening. |
 | 8P · actiCHamp bug hunt | USB and parallel pulse timing, failed-marker evidence, Trigger Tester validation and Recording Setup teardown were checked with synthetic devices. Verify actual Recorder 2 receipt, electrical pulses and optical alignment on the pilot rig. |
 | 8Q · Setup layout | Display keeps calibration visible. All Setup steps use the shared full-width layout and aligned navigation. |
-| 8R · Tutorial and Timing | Edit practice on the Tutorial step and enable a custom stimulus rate in an individual Timing row. A cycle preview is proposed for oddball setup. |
+| 8R · Tutorial and Timing | Edit practice on the Tutorial step and enable a custom stimulus rate in an individual Timing row. Timing previews the base and oddball sequence, onset counts and stimulus time using the planned display frames. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

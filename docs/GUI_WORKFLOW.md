@@ -365,19 +365,28 @@ appearance, participant screens and instructions. The list and word editors grow
 with the window. At smaller heights, spacing tightens to keep the controls in view.
 
 Timing owns FPVS frequency, oddball cycles, derived duration, presentations and cadence.
-For FPVS and Masking, **Default stimulus frequency** and **Oddball interval**
-share the toolbar above the condition table. Enable **Custom frequency** in a
-row to edit its rate, or clear it to inherit the default. A custom rate can
-also pin the current default value for that condition. **Discard** and
-**Apply timing** sit beside the toolbar fields. Long condition names retain
-their full text on hover. Duration tooltips show the frame calculation.
-Masking timing and RGB fields use the same compact display, preserving eight
-decimal places and the system decimal separator.
-Cadence keeps its existing document binding and persists immediately; changing its
-placement does not change stimulus scheduling or pending frequency drafts. AB retains
-its existing cadence/summary surface outside the hidden FPVS table. Visible acceptance:
-at 1120x820 in both themes, check 5 and 1000 stimuli, Tab from frequency to cadence to
-Discard/Apply timing, then change cadence and save/reopen. Registered coverage is in
+For ordinary FPVS, **Default stimulus frequency** and
+**Base presentations before each oddball** share the toolbar. Four base
+presentations make a five-stimulus cycle. The cadence field updates the existing
+saved interval immediately. Enable **Custom frequency** in a row to set a separate
+rate, or clear it to inherit the default. **Discard** and **Apply timing** control
+the frequency, cycle count and presentation count drafts. Long condition names
+retain their full text on hover.
+
+**Stimulus preview** shows the selected condition's first two cycles and an onset
+strip for a full presentation. It uses the compiler's whole-frame timing resolver
+with the current drafts. It reports the scheduled stimulus and oddball rates, onset
+times counted from the first stimulus, and base and oddball totals per presentation
+and across repeats. Stimulus time excludes the fixation lead-in, tasks and breaks.
+The preview needs a configured refresh rate. Explicit Detection uses its own trial
+design in Conditions. Masking keeps its own cadence field and native AB keeps its
+stream summary.
+
+For a visible check, open Timing at default and short heights in both themes. Set
+four base presentations and switch between conditions at 6 and 5 Hz. Tab between
+the toolbar controls, change the cycle and presentation counts, then discard them
+and check the preview. Save and reopen after a cadence edit. Registered coverage
+is in `tests/gui/test_condition_timing_table.py` and
 `tests/gui/test_setup_experiment_display.py`; visible Qt checks remain opt-in.
 **Display** has the monitor refresh target, optional fullscreen check, and
 background. **Display calibration** is always visible below those controls.
@@ -1543,9 +1552,10 @@ The authoring window is organized around two user-facing modes:
     fades to the selected color, including when an aperture is active. Earlier
     preview projects may still have a saved condition background.
     Canceling the picker preserves the previous value.
-    Timing owns **Oddball interval**, the default stimulus frequency, and the
-    custom frequency switches for image and word conditions. Changes to a different
-    custom rate ask for explicit confirmation with No selected. Clearing the switch
+    Timing owns **Base presentations before each oddball**, the default stimulus
+    frequency, and the custom frequency switches for image and word conditions.
+    Changes to a different custom rate ask for explicit confirmation with No selected.
+    Clearing the switch
     restores inheritance. Default edits preserve custom rates. Apply validates every affected
     condition before
     committing, preserving its oddball cycles when the frequency changes. Invalid

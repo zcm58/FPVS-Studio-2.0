@@ -174,8 +174,16 @@ class DisplaySettingsEditor(QWidget):
         self.oddball_every_n_spin.setObjectName(
             _prefixed_object_name(object_name_prefix, "oddball_every_n_spin")
         )
-        self.oddball_every_n_spin.setRange(1, 1000)
-        self.oddball_every_n_spin.setSuffix(" stimuli")
+        project = document.project
+        self._cadence_offset = int(
+            project.experiment_category != ExperimentCategory.ATTENTIONAL_BLINK
+            and not is_masking_project(project)
+        )
+        self.oddball_every_n_spin.setRange(1 - self._cadence_offset, 1000 - self._cadence_offset)
+        if self._cadence_offset:
+            self.oddball_every_n_spin.setKeyboardTracking(False)
+        else:
+            self.oddball_every_n_spin.setSuffix(" stimuli")
         self.oddball_every_n_spin.valueChanged.connect(self._apply_protocol_settings)
 
         self.runtime_background_color_combo = QComboBox(self)
@@ -461,13 +469,19 @@ class DisplaySettingsEditor(QWidget):
             self.timing_form_layout, self.oddball_every_n_spin, not stream,
         )
         self.timing_controls.setVisible(self._editable and not stream)
+        if self._cadence_offset:
+            cadence_text = "Base presentations before each oddball"
+            cadence_tip = "Four base presentations and one oddball make a five-stimulus cycle."
+        elif ab:
+            cadence_text = "Target pair every"
+            cadence_tip = ""
+        else:
+            cadence_text = "Oddball interval"
+            cadence_tip = "Includes the oddball slot. An interval of 5 has four base slots."
         cadence_label = self.timing_form_layout.labelForField(self.oddball_every_n_spin)
         if isinstance(cadence_label, QLabel):
-            cadence_label.setText("Target pair every" if ab else "Oddball interval")
-        self.oddball_every_n_spin.setToolTip(
-            "" if ab else
-            "Counts the oddball itself. An interval of 5 shows four base stimuli and one oddball.",
-        )
+            cadence_label.setText(cadence_text)
+        self.oddball_every_n_spin.setToolTip(cadence_tip)
         summary_label = self.summary_layout.labelForField(self.summary_value_labels["oddball"])
         if isinstance(summary_label, QLabel):
             summary_label.setText(
@@ -477,7 +491,7 @@ class DisplaySettingsEditor(QWidget):
         with QSignalBlocker(self.base_hz_spin):
             self.base_hz_spin.setValue(protocol.base_hz)
         with QSignalBlocker(self.oddball_every_n_spin):
-            self.oddball_every_n_spin.setValue(protocol.oddball_every_n)
+            self.oddball_every_n_spin.setValue(protocol.oddball_every_n - self._cadence_offset)
         _select_color_combo_value(self.runtime_background_color_combo, background_color)
         condition_modes = [
             condition.duty_cycle_mode for condition in self._document.project.conditions
@@ -817,7 +831,7 @@ class DisplaySettingsEditor(QWidget):
                     == ExperimentCategory.ATTENTIONAL_BLINK
                     else self._document.project.settings.protocol.base_hz
                 ),
-                oddball_every_n=self.oddball_every_n_spin.value(),
+                oddball_every_n=self.oddball_every_n_spin.value() + self._cadence_offset,
             )
         except Exception as error:
             _show_error_dialog(self, "FPVS Timing Error", error)

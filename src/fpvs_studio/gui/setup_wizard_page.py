@@ -862,7 +862,13 @@ class SetupWizardPage(QWidget):
         self.condition_timing_table = ConditionTimingTable(
             self._document, page, cadence_controls=None if ab else timing_controls,
             defer_hidden_refresh=True,
+            show_stimulus_preview=not ab and not is_masking_project(self._document.project),
         )
+        if self.condition_timing_table.preview is not None:
+            field_width = self.condition_timing_table.shared_frequency_spin.minimumWidth()
+            cadence = self.runtime_settings_editor.oddball_every_n_spin
+            cadence.setFixedWidth(field_width)
+            cadence.setAlignment(Qt.AlignmentFlag.AlignCenter)
         if not ab:
             QWidget.setTabOrder(
                 self.condition_timing_table.shared_frequency_spin,
@@ -889,6 +895,8 @@ class SetupWizardPage(QWidget):
         layout.addWidget(self.native_timing_summary_label)
         if ab:
             layout.addWidget(timing_controls)
+        elif self.condition_timing_table.preview is not None:
+            layout.addStretch(1)
         return page
 
     def _review_step_page(self) -> QWidget:

@@ -1947,3 +1947,28 @@ Timing switches and compact layouts in both themes at 100% and 150% scaling.
 The proposed cadence UI would show the number of base stimuli before an
 oddball and a one-cycle preview. With four base stimuli and a 6 Hz presentation
 rate the preview would show one oddball at 1.2 Hz.
+
+### Live Timing preview
+
+- [x] Keep the preview beside its controls in Timing. Show the selected FPVS
+  condition's opening cycles, time axis, and onset totals for one or all presentations.
+- [x] Display base presentations before each oddball while preserving the saved
+  interval, including existing edge values. Use the compiler's stream timing
+  resolver for draft rates and cycles. Keep Explicit Detection, Masking, and native
+  Attentional Blink on their respective timing paths.
+- [x] Check compiled onset and duration parity, draft navigation and recovery,
+  and visible Timing layouts at default and constrained sizes.
+
+The preview matched compiled onset frames, counts and durations at 59.94 Hz.
+Sixteen focused Timing cases passed at 100% and again at 150% Windows scaling.
+Visible inspection covered the 1180×860 Light and 1120×640 Dark layouts,
+including condition switching and the existing Stimulus planning disclosure.
+With twelve conditions and a 1,000-slot cycle, 30 visible cycle edits took a
+median 2.44 ms and a maximum 7.48 ms on the verification workstation. The
+separate Display scrollbar assertion at 150% reproduced on the prior commit
+(`9a88de0`) with the same 68-pixel scroll range. Repository precommit passed
+7,802 tests and 24 subtests, with 43 platform or permission skips.
+
+The tighter field layout passed twelve focused Timing checks at each Windows
+scale. The frequency and count fields fit their longest values at default and
+short window heights, and long condition names retain their hover text.

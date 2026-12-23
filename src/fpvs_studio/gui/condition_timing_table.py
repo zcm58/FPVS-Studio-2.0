@@ -24,13 +24,15 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.condition_timing import (
+    ConditionStreamTiming,
     effective_condition_base_hz,
     propose_condition_timing,
     resolve_condition_stream_timing,
 )
 from fpvs_studio.core.enums import ExperimentCategory
+from fpvs_studio.core.frame_validation import on_off_frames
 from fpvs_studio.core.masking import condition_masking
-from fpvs_studio.core.models import ProjectFile
+from fpvs_studio.core.models import Condition, ProjectFile
 from fpvs_studio.core.randomization import (
     RandomizationSeeds,
     effective_randomization_modes,
@@ -51,7 +53,10 @@ from fpvs_studio.gui.components import (
     mark_secondary_action,
 )
 from fpvs_studio.gui.document import ProjectDocument
+from fpvs_studio.gui.stimulus_timing_preview import StimulusTimingPreview
 from fpvs_studio.support.error_explanations import describe_error
+
+_COMPACT_FIELD_WIDTH = 112
 
 FREQUENCY_OVERRIDE_WARNING = (
     "Warning: you're about to change the stimulus presentation frequency of this condition. "
@@ -67,12 +72,13 @@ class ConditionTimingTable(QWidget):
     def __init__(
         self, document: ProjectDocument, parent: QWidget | None = None,
         *, cadence_controls: QWidget | None = None,
-        defer_hidden_refresh: bool = False,
+        defer_hidden_refresh: bool = False, show_stimulus_preview: bool = False,
     ) -> None:
         super().__init__(parent)
         self.setObjectName("condition_timing_table")
         self._document = document
         self._defer_hidden_refresh = defer_hidden_refresh
+        self._compact_fields = show_stimulus_preview
         self._refresh_pending = True
         self._syncing = False
         self._applying = False
@@ -117,7 +123,6 @@ class ConditionTimingTable(QWidget):
             frequency_controls.addWidget(heading)
             frequency_controls.addWidget(self.shared_frequency_spin)
             shared.addLayout(frequency_controls)
-            cadence_controls.setMaximumWidth(240)
             shared.addWidget(cadence_controls, 0, Qt.AlignmentFlag.AlignBottom)
         shared.addStretch(1)
         self.apply_button = QPushButton("Apply timing", self)
@@ -150,7 +155,7 @@ class ConditionTimingTable(QWidget):
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.verticalHeader().setDefaultSectionSize(38 if self._compact_fields else 44)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for column in range(1, self.table.columnCount()):
@@ -165,6 +170,12 @@ class ConditionTimingTable(QWidget):
         mark_error_text(self.error_label)
         self.error_label.hide()
         layout.addWidget(self.error_label)
+        self.preview = StimulusTimingPreview(self) if show_stimulus_preview else None
+        if self.preview is not None:
+            self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Maximum)
+            self.table.setSizeAdjustPolicy(QTableWidget.SizeAdjustPolicy.AdjustToContents)
+            layout.addWidget(self.preview)
+            self.preview.condition_combo.currentIndexChanged.connect(self._update_preview)
         self.shared_frequency_spin.valueChanged.connect(self._shared_frequency_changed)
         document.project_changed.connect(self._refresh_if_active)
         if defer_hidden_refresh:
@@ -181,7 +192,11 @@ class ConditionTimingTable(QWidget):
         spin.setDecimals(4)
         spin.setSingleStep(0.1)
         spin.setSuffix(" Hz")
-        spin.setMinimumWidth(136)
+        if self._compact_fields:
+            spin.setFixedWidth(_COMPACT_FIELD_WIDTH)
+            spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        else:
+            spin.setMinimumWidth(136)
         spin.setKeyboardTracking(False)
         return spin
 
@@ -215,6 +230,8 @@ class ConditionTimingTable(QWidget):
         self.shared_frequency_spin.setValue(self._shared_hz)
         self._display_shared_hz = self.shared_frequency_spin.value()
         conditions = self._document.ordered_conditions()
+        if self.preview is not None:
+            self.preview.set_conditions(conditions)
         self.table.setRowCount(len(conditions))
         self.frequency_spins.clear()
         self.custom_frequency_checks.clear()
@@ -300,22 +317,33 @@ class ConditionTimingTable(QWidget):
             )
             self.presentation_count_spins[condition.condition_id] = count_spin
             self.table.setCellWidget(row, 4, count_spin)
-            # The first visible column fit needs the styled editor's full width.
-            count_spin.ensurePolished()
-            count_spin.setMinimumWidth(count_spin.sizeHint().width())
+            if self._compact_fields:
+                for field in (cycles, count_spin):
+                    field.setFixedWidth(_COMPACT_FIELD_WIDTH)
+                    field.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            else:
+                count_spin.ensurePolished()
+                count_spin.setMinimumWidth(count_spin.sizeHint().width())
             total_label = QLabel(self)
             total_label.setAccessibleName(f"Total stimulation for {condition.name}")
             total_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
             total_label.setMinimumWidth(100)
             self.total_stimulation_labels[condition.condition_id] = total_label
             self.table.setCellWidget(row, 5, total_label)
-            self.table.setRowHeight(row, max(44, spin.sizeHint().height() + 2))
+            row_height = self.table.verticalHeader().defaultSectionSize()
+            self.table.setRowHeight(row, max(row_height, spin.sizeHint().height() + 2))
         self._fit_timing_columns()
-        self.table.setMinimumHeight(
-            self.table.horizontalHeader().sizeHint().height()
-            + sum(self.table.rowHeight(row) for row in range(min(3, len(conditions))))
-            + (44 if not conditions else 0) + 2 * self.table.frameWidth(),
+        chrome_height = (
+            self.table.horizontalHeader().sizeHint().height() + 2 * self.table.frameWidth()
         )
+        if not conditions:
+            chrome_height += 44
+        visible_rows = min(3, len(conditions))
+        self.table.setMinimumHeight(
+            chrome_height + sum(self.table.rowHeight(row) for row in range(visible_rows)),
+        )
+        if self.preview is not None:
+            self.table.setMaximumHeight(chrome_height + self.table.verticalHeader().length())
         self._syncing = False
         self._sync_duration_cells()
         self._sync_rows()
@@ -337,7 +365,8 @@ class ConditionTimingTable(QWidget):
             # Index widgets can be wider than Qt's resize-to-contents result.
             # Editors in each column share the same range, suffix, and style.
             editor.ensurePolished()
-            width = max(editor.minimumWidth(), editor.sizeHint().width()) + 2
+            width_hint = min(editor.sizeHint().width(), editor.maximumWidth())
+            width = max(editor.minimumWidth(), width_hint) + 2
             header.setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
             self.table.setColumnWidth(column, max(width, header.sectionSizeHint(column)))
 
@@ -515,19 +544,12 @@ class ConditionTimingTable(QWidget):
             )
             refresh = project.settings.display.preferred_refresh_hz
             cycles = self.cycle_spins[key].value()
-            override = self._overrides.get(key, condition.base_hz)
-            shared = self._default_frequency()
             duration = self.duration_labels[key]
             seconds = None
             detail = self.cycle_spins[key].toolTip()
             if cycles and refresh:
-                preview = condition.model_copy(update={
-                    "sequence_count": 1, "oddball_cycle_repeats_per_sequence": cycles,
-                    "stream_duration_seconds": None,
-                    "base_hz": shared if override is None else override,
-                })
                 try:
-                    timing = resolve_condition_stream_timing(project, preview, refresh)
+                    timing = self._resolve_draft_stream(condition, refresh)
                 except ValueError as error:
                     detail = str(error)
                 else:
@@ -553,6 +575,50 @@ class ConditionTimingTable(QWidget):
                 f"{count} × {seconds:.12g} s of stimulation. "
                 "Excludes lead-in, tasks, waiting and feedback.",
             )
+
+        self._update_preview()
+
+    def _resolve_draft_stream(
+        self, condition: Condition, refresh_hz: float,
+    ) -> ConditionStreamTiming:
+        key = condition.condition_id
+        override = self._overrides.get(key, condition.base_hz)
+        draft = condition.model_copy(update={
+            "sequence_count": 1,
+            "oddball_cycle_repeats_per_sequence": self.cycle_spins[key].value(),
+            "stream_duration_seconds": None,
+            "base_hz": self._default_frequency() if override is None else override,
+        })
+        return resolve_condition_stream_timing(self._document.project, draft, refresh_hz)
+
+    def _update_preview(self) -> None:
+        preview = self.preview
+        if preview is None:
+            return
+        key = preview.condition_combo.currentData()
+        preview.condition_combo.setToolTip(preview.condition_combo.currentText())
+        condition = self._document.get_condition(key) if key is not None else None
+        project = self._document.project
+        refresh = project.settings.display.preferred_refresh_hz
+        if condition is None:
+            preview.set_message("Add a condition to see its stimulus schedule.")
+        elif condition.special_condition is not None:
+            preview.set_message("Explicit Detection uses the trial design in Conditions.")
+        elif refresh is None:
+            preview.set_message("Select a refresh rate in Display to see the timeline.")
+        elif not self.cycle_spins[key].value():
+            preview.set_message("Choose a whole number of cycles to replace the saved duration.")
+        else:
+            try:
+                timing = self._resolve_draft_stream(condition, refresh)
+                on_off_frames(timing.frames_per_stimulus, condition.duty_cycle_mode)
+            except ValueError as error:
+                preview.set_message(str(error))
+            else:
+                preview.set_schedule(
+                    timing, refresh_hz=refresh,
+                    presentations=self.presentation_count_spins[key].value(),
+                )
 
     def _draft_changed(self) -> None:
         self.error_label.hide()

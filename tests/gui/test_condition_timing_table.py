@@ -5,14 +5,16 @@ from __future__ import annotations
 import pytest
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication, QLabel, QMessageBox
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QVBoxLayout, QWidget
 from tests.gui.helpers import assert_visible_children_within_parent, record_setup_validation_dialogs
 
 from fpvs_studio.core.condition_timing import resolve_condition_stream_timing
-from fpvs_studio.core.enums import StimulusModality
+from fpvs_studio.core.enums import DutyCycleMode, StimulusModality
 from fpvs_studio.core.paths import project_json_path
 from fpvs_studio.core.serialization import save_project_file
 from fpvs_studio.core.session_ordering import effective_condition_presentation_count
+from fpvs_studio.core.special_conditions import ExplicitDetection
+from fpvs_studio.gui.components import apply_studio_theme
 from fpvs_studio.gui.condition_timing_table import FREQUENCY_OVERRIDE_WARNING, ConditionTimingTable
 from fpvs_studio.gui.document import DocumentError, ProjectDocument
 from fpvs_studio.gui.experiment_designer_dialog import ExperimentDesignerWidget
@@ -548,10 +550,117 @@ def test_hidden_display_rate_control_cannot_round_a_saved_rate_during_cadence_ed
     monkeypatch.setattr(ExperimentDesignerWidget, "_load_thumbnails", lambda _self: None)
     wizard = SetupWizardPage(document)
     qtbot.addWidget(wizard)
-    wizard.runtime_settings_editor.oddball_every_n_spin.setValue(6)
+    wizard.runtime_settings_editor.oddball_every_n_spin.setValue(5)
     assert document.project.settings.protocol.base_hz == 6.123456
     assert document.project.settings.protocol.oddball_every_n == 6
     assert not wizard.condition_timing_table.has_pending_edits()
+
+
+def test_live_timing_preview_follows_condition_and_unsaved_edits(qtbot, tmp_path) -> None:
+    document, first, second = _document(tmp_path)
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    wizard.resize(1120, 820)
+    wizard.show()
+    wizard.open_wizard(step_key="experiment", allow_step_jumps=True)
+    table = wizard.condition_timing_table
+    preview = table.preview
+    assert preview is not None
+    before = document.project.model_dump()
+    assert preview.condition_combo.currentData() == first
+    assert preview.rates.text() == "6 Hz stimuli · 1.2 Hz oddballs"
+    assert preview.onsets.text() == "Oddball onsets at 0.667 s and 1.5 s"
+    assert [row[0].text() for row in preview.values] == ["48", "12", "10 s"]
+
+    table.custom_frequency_checks[second].setChecked(True)
+    table.frequency_spins[second].setValue(5)
+    preview.condition_combo.setCurrentIndex(preview.condition_combo.findData(second))
+    assert preview.rates.text() == "5 Hz stimuli · 1 Hz oddballs"
+    assert preview.end_time.text() == "12 s"
+    table.cycle_spins[second].setValue(1)
+    table.presentation_count_spins[second].setValue(3)
+    assert preview.onsets.text() == "Oddball onset at 0.8 s"
+    assert [row[1].text() for row in preview.values] == ["12", "3", "3 s"]
+    assert document.project.model_dump() == before
+
+    cadence = wizard.runtime_settings_editor.oddball_every_n_spin
+    cadence.setValue(5)
+    assert document.project.settings.protocol.oddball_every_n == 6
+    assert preview.condition_combo.currentData() == second
+    assert [row[1].text() for row in preview.values] == ["15", "3", "3.6 s"]
+    table.discard_pending_edits()
+    assert preview.condition_combo.currentData() == second
+    assert [row[0].text() for row in preview.values] == ["60", "12", "12 s"]
+    table.shared_frequency_spin.setValue(5)
+    assert preview.end_time.text() == "14.4 s"
+
+    cadence.setValue(0)
+    assert preview.onsets.text() == "Oddball onsets at 0 s and 0.2 s"
+    assert preview.values[0][0].text() == "0"
+    cadence.setValue(999)
+    assert preview.onsets.text() == "Oddball onsets at 199.8 s and 399.8 s"
+    assert preview.values[0][0].text() == "11,988"
+
+
+def test_live_timing_preview_matches_compiled_frame_schedule(qtbot, tmp_path) -> None:
+    document, first, second = _document(tmp_path)
+    document.remove_condition(first)
+    refresh = 59.94
+    document.update_display_settings(preferred_refresh_hz=refresh)
+    document.update_condition_timing(presentation_counts={second: 3})
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    wizard.show()
+    wizard.open_wizard(step_key="experiment", allow_step_jumps=True)
+    preview = wizard.condition_timing_table.preview
+    assert preview is not None
+
+    entries = document.compile_session(refresh_hz=refresh).ordered_entries()
+    assert len(entries) == 3
+    run = entries[0].run_spec
+    oddballs = [event.on_start_frame for event in run.stimulus_sequence if event.role == "oddball"]
+    bases = sum(event.role == "base" for event in run.stimulus_sequence)
+    duration = run.display.total_frames / refresh
+    assert preview.rates.text() == "5.994 Hz stimuli · 1.1988 Hz oddballs"
+    assert preview.onsets.text() == "Oddball onsets at 0.667 s and 1.502 s"
+    assert preview.onsets.toolTip() == (
+        f"Oddball onsets at video frame {oddballs[0]} and {oddballs[1]}, counted from frame 0."
+    )
+    assert [row[0].text() for row in preview.values] == [
+        str(bases), str(len(oddballs)), f"{duration:.8g} s",
+    ]
+    assert [row[1].text() for row in preview.values] == [
+        str(3 * bases), str(3 * len(oddballs)),
+        f"{sum(entry.run_spec.display.total_frames for entry in entries) / refresh:.8g} s",
+    ]
+
+
+def test_live_timing_preview_handles_unavailable_schedules(qtbot, tmp_path) -> None:
+    document, first, second = _document(tmp_path)
+    document.remove_condition(first)
+    document.update_display_settings(preferred_refresh_hz=None)
+    document.update_condition_timing_template(second, DutyCycleMode.BLANK_50)
+    special = document.create_condition(special=ExplicitDetection())
+    wizard = SetupWizardPage(document)
+    qtbot.addWidget(wizard)
+    wizard.show()
+    wizard.open_wizard(step_key="experiment", allow_step_jumps=True)
+    table = wizard.condition_timing_table
+    preview = table.preview
+    assert preview is not None
+    preview.condition_combo.setCurrentIndex(preview.condition_combo.findData(second))
+    assert not preview.details.isVisible()
+    assert "Select a refresh rate in Display" in preview.message.text()
+    preview.condition_combo.setCurrentIndex(preview.condition_combo.findData(special))
+    assert "Explicit Detection" in preview.message.text()
+    document.update_display_settings(preferred_refresh_hz=60)
+    preview.condition_combo.setCurrentIndex(preview.condition_combo.findData(second))
+    assert preview.details.isVisible()
+    table.shared_frequency_spin.setValue(7)
+    assert not preview.details.isVisible()
+    assert "even number of frames" in preview.message.text()
+    table.discard_pending_edits()
+    assert preview.details.isVisible()
 
 
 def test_timing_frequency_changes_refresh_readonly_design_without_creating_a_draft(
@@ -596,14 +705,19 @@ def test_populated_timing_rows_fit_on_first_themed_show(
             name=f"Additional condition {index + 1} with matched image characteristics",
         )
     document.update_condition_frequencies(overrides={second: 4})
+    window = QWidget()
+    qtbot.addWidget(window)
+    layout = QVBoxLayout(window)
+    layout.setContentsMargins(0, 0, 0, 0)
     wizard = SetupWizardPage(document)
-    qtbot.addWidget(wizard)
-    palette = wizard.palette()
+    layout.addWidget(wizard)
+    palette = window.palette()
     palette.setColor(QPalette.ColorRole.Window, QColor(background))
-    wizard.setPalette(palette)
-    wizard.resize(1120, 820)
+    window.setPalette(palette)
+    apply_studio_theme(window)
+    window.resize(1120, 820)
     wizard.open_wizard(step_key="experiment", allow_step_jumps=True)
-    wizard.show()
+    window.show()
     QApplication.processEvents()
 
     timing = wizard.condition_timing_table
@@ -632,7 +746,43 @@ def test_populated_timing_rows_fit_on_first_themed_show(
                 bounds = control.rect().translated(control.mapTo(table.viewport(), QPoint()))
                 assert table.visualRect(table.model().index(row, 1)).contains(bounds)
         assert table.visualItemRect(item).bottom() <= table.viewport().rect().bottom()
-    assert_visible_children_within_parent(wizard.experiment_step_surface)
+
+    preview = timing.preview
+    assert preview is not None
+    preview.condition_combo.setCurrentIndex(preview.condition_combo.findData(second))
+    assert preview.condition_combo.toolTip() == document.get_condition(second).name
+    fields = (
+        (timing.shared_frequency_spin, 499.9999),
+        (wizard.runtime_settings_editor.oddball_every_n_spin, 999),
+        (timing.frequency_spins[second], 499.9999),
+        (timing.cycle_spins[first], 2_147_483_647),
+        (timing.presentation_count_spins[first], 2_147_483_647),
+    )
+    for size in ((1180, 860), (1120, 640)):
+        window.resize(*size)
+        QApplication.processEvents()
+        assert preview.details.isVisible()
+        assert len({field.width() for field, _value in fields}) == 1
+        assert timing.shared_frequency_spin.width() <= 112
+        for field, value in fields:
+            assert field.alignment() & Qt.AlignmentFlag.AlignHCenter
+            line_edit = field.lineEdit()
+            text = field.textFromValue(value) + field.suffix()
+            required = line_edit.fontMetrics().horizontalAdvance(text) + 4
+            assert line_edit.contentsRect().width() >= required
+        rate_width = preview.rates.fontMetrics().horizontalAdvance(preview.rates.text())
+        assert preview.rates.contentsRect().width() >= rate_width
+        assert_visible_children_within_parent(preview)
+        scrolls = table.verticalScrollBar().maximum() > 0
+        assert_visible_children_within_parent(
+            wizard.experiment_step_surface, allow_scroll_content=scrolls,
+        )
+        assert wizard.shell.page_container.scroll_area.verticalScrollBar().maximum() == 0
+        if scrolls:
+            assert table.verticalScrollBar().isVisible()
+            table.scrollToBottom()
+            last_row = table.visualItemRect(table.item(row_count - 1, 0))
+            assert table.viewport().rect().contains(last_row)
 
 
 def test_authored_seconds_disable_legacy_count_editing_and_update_stimulation_total(

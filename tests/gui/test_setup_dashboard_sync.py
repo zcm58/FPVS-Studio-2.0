@@ -66,7 +66,7 @@ def test_setup_dashboard_edits_sync_document_and_dedicated_tabs(
         runtime_editor.refresh_hz_combo.findData(59.94)
     )
     runtime_editor.base_hz_spin.setValue(6.0)
-    runtime_editor.oddball_every_n_spin.setValue(6)
+    runtime_editor.oddball_every_n_spin.setValue(5)
     dark_gray_index = runtime_editor.runtime_background_color_combo.findData("#101010")
     assert dark_gray_index >= 0
     runtime_editor.runtime_background_color_combo.setCurrentIndex(dark_gray_index)

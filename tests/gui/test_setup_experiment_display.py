@@ -356,7 +356,7 @@ def test_oddball_cadence_is_directly_editable_and_survives_reopen(
         assert editor.oddball_every_n_spin.isVisible()
         assert editor.oddball_every_n_spin.isEnabled()
         label = editor.timing_form_layout.labelForField(editor.oddball_every_n_spin)
-        assert label.text() == "Oddball interval"
+        assert label.text() == "Base presentations before each oddball"
         assert label.contentsRect().width() >= label.fontMetrics().horizontalAdvance(label.text())
         table = window.setup_wizard_page.condition_timing_table
         frequency = table.shared_frequency_spin
@@ -379,8 +379,9 @@ def test_oddball_cadence_is_directly_editable_and_survives_reopen(
         assert not hasattr(table, "condition_order_button")
         _assert_visible_children_within_parent(window.setup_wizard_page.experiment_step_surface)
         _assert_setup_wizard_vertical_scrolling_disabled(window.setup_wizard_page)
-    editor.oddball_every_n_spin.setValue(4)
-    assert document.project.settings.protocol.oddball_every_n == 4
+    for base_count, interval in ((0, 1), (999, 1000), (3, 4)):
+        editor.oddball_every_n_spin.setValue(base_count)
+        assert document.project.settings.protocol.oddball_every_n == interval
     document.save()
     reopened = ProjectDocument.open_existing(document.project_root)
     assert reopened.project.settings.protocol.oddball_every_n == 4
@@ -528,7 +529,7 @@ def test_setup_wizard_fpvs_rates_persist_and_report_exact_or_approximate_timing(
     editor = guide.runtime_settings_editor
 
     editor.base_hz_spin.setValue(6.0)
-    editor.oddball_every_n_spin.setValue(6)
+    editor.oddball_every_n_spin.setValue(5)
     assert [
         editor.refresh_hz_combo.itemData(index) for index in range(editor.refresh_hz_combo.count())
     ] == [59.94, 60.0, 60.02, 100.0, 120.0, 144.0, 240.0]
