@@ -50,6 +50,7 @@ from fpvs_studio.gui.components import (
     mark_primary_action,
     mark_secondary_action,
     mark_text_role,
+    set_action_link_text,
 )
 from fpvs_studio.gui.demographics_form import DemographicsForm
 from fpvs_studio.gui.document import LaunchSummary, ProjectDocument
@@ -81,6 +82,9 @@ from fpvs_studio.gui.workers import ProgressDialogFactory, ProgressTask
 from fpvs_studio.runtime.condition_recovery import gamepad_run_indices
 
 TEST_MODE_PARTICIPANT_NUMBER = "0"
+_BRAINVISION_TRIGGER_GUIDE = (
+    "https://www.brainproducts.com/download/communication-with-the-trigger-port-a-beginners-guide/#page=4"
+)
 
 
 def _compat_progress_dialog(
@@ -524,33 +528,49 @@ class BioSemiRecordingConfirmationDialog(QDialog):
 
 
 class BrainVisionRecordingReminderDialog(QDialog):
-    """Ask the operator to confirm the recording before a BrainVision launch."""
+    """Confirm that the recorder timestamps the start of the trigger pulse."""
 
-    def __init__(self, parent: QWidget | None = None, *, uses_usb: bool) -> None:
+    def __init__(
+        self, parent: QWidget | None = None, *, uses_usb: bool, uses_recorder_2: bool,
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("BrainVision Recording Reminder")
+        self.setWindowTitle("Confirm BrainVision markers")
         self.setModal(True)
-        self.setMinimumSize(480, 170)
-        self.resize(520, 180)
+        self.setMinimumSize(480, 200)
+        self.resize(520, 210)
 
-        message = (
-            "Make sure BrainVision Recorder is open and saving a recording on the "
-            "recording PC before continuing."
+        recorder = "BrainVision Recorder 2" if uses_recorder_2 else "BrainVision Recorder"
+        self.prompt_label = QLabel(
+            f"Confirm that {recorder} is set to mark the start of each trigger pulse.",
+            self,
         )
-        if uses_usb:
-            message += (
-                "\n\nFully exit TriggerBox Test IO and Configuration on this PC. "
-                "Stop can leave the COM port occupied."
-            )
-        self.prompt_label = QLabel(message, self)
         self.prompt_label.setWordWrap(True)
+        mark_text_role(self.prompt_label, "body")
+
+        guidance = "Start saving the EEG recording before continuing."
+        if uses_usb:
+            guidance += " Quit TriggerBox Test IO and Configuration to free the COM port."
+        self.recording_note = QLabel(guidance, self)
+        self.recording_note.setWordWrap(True)
+        mark_text_role(self.recording_note, "supporting")
+
+        self.guide_link = QLabel(self)
+        set_action_link_text(
+            self.guide_link, "Brain Products trigger setup guide",
+            target=_BRAINVISION_TRIGGER_GUIDE,
+        )
+        self.guide_link.setTextInteractionFlags(
+            Qt.TextInteractionFlag.LinksAccessibleByMouse
+            | Qt.TextInteractionFlag.LinksAccessibleByKeyboard
+        )
+        self.guide_link.setOpenExternalLinks(True)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
         )
         self.continue_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        self.continue_button.setText("Continue")
+        self.continue_button.setText("Confirm and continue")
         self.continue_button.setAutoDefault(False)
         mark_primary_action(self.continue_button)
         self.cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel)
@@ -563,17 +583,24 @@ class BrainVisionRecordingReminderDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 18, 24, 18)
         layout.setSpacing(10)
-        layout.addWidget(self.prompt_label, stretch=1)
+        layout.addWidget(self.prompt_label)
+        layout.addWidget(self.recording_note)
+        layout.addWidget(self.guide_link)
+        layout.addStretch(1)
         layout.addWidget(buttons)
         apply_dialog_theme(self)
 
 
-def confirm_brainvision_recording(parent: QWidget, backend: str) -> bool:
+def confirm_brainvision_recording(
+    parent: QWidget, backend: str, *, amplifier: object = None,
+) -> bool:
     """Prompt only for an effective BrainVision backend, after launch validation."""
     if backend not in ("brainproducts_triggerbox", "brainproducts_parallel"):
         return True
     dialog = BrainVisionRecordingReminderDialog(
-        parent, uses_usb=backend == "brainproducts_triggerbox",
+        parent,
+        uses_usb=backend == "brainproducts_triggerbox",
+        uses_recorder_2=backend == "brainproducts_parallel" or amplifier == "actichamp",
     )
     return dialog.exec() == int(QDialog.DialogCode.Accepted)
 
@@ -1070,7 +1097,10 @@ class RunPage(QWidget):
             if isValid(self):
                 _show_runtime_error_dialog(self, "Launch Blocked", error)
             return
-        if not confirm_brainvision_recording(self, prepared.recording_backend):
+        if not confirm_brainvision_recording(
+            self, prepared.recording_backend,
+            amplifier=self._document.recording_configuration.get("brainproducts_amplifier"),
+        ):
             return
         if prepared.session_plan is not None:
             self._set_summary(

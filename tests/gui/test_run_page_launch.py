@@ -654,32 +654,43 @@ def test_recording_reminder_requires_confirmed_and_fits(
     assert dialog.result() == dialog.DialogCode.Accepted
 
 
-@pytest.mark.parametrize("size", [(480, 170), (520, 180)])
+@pytest.mark.parametrize("size", [(480, 200), (520, 210)])
 @pytest.mark.parametrize("dark", [False, True])
-@pytest.mark.parametrize("uses_usb", [False, True])
-def test_brainvision_recording_reminder_copy_actions_and_fit(qtbot, size, dark, uses_usb):
-    dialog = BrainVisionRecordingReminderDialog(uses_usb=uses_usb)
+@pytest.mark.parametrize(
+    ("uses_usb", "uses_recorder_2"), [(False, True), (True, True), (True, False)],
+)
+def test_brainvision_recording_reminder_copy_actions_and_fit(
+    qtbot, qapp, request, size, dark, uses_usb, uses_recorder_2,
+):
+    hints = qapp.styleHints()
+    original_scheme = hints.colorScheme()
+    request.addfinalizer(lambda: hints.setColorScheme(original_scheme))
+    hints.setColorScheme(Qt.ColorScheme.Dark if dark else Qt.ColorScheme.Light)
+    dialog = BrainVisionRecordingReminderDialog(
+        uses_usb=uses_usb, uses_recorder_2=uses_recorder_2,
+    )
     qtbot.addWidget(dialog)
-    palette = dialog.palette()
-    palette.setColor(QPalette.ColorRole.Window, QColor("#202124" if dark else "#f4f7fb"))
-    dialog.setPalette(palette)
-    run_page.apply_dialog_theme(dialog)
     dialog.resize(*size)
     dialog.show()
     QApplication.processEvents()
 
     assert dialog.isModal()
     assert (dialog.width(), dialog.height()) == size
-    assert dialog.windowTitle() == "BrainVision Recording Reminder"
+    assert dialog.windowTitle() == "Confirm BrainVision markers"
     assert dialog.cancel_button.isDefault()
-    assert dialog.continue_button.text() == "Continue"
+    assert dialog.continue_button.text() == "Confirm and continue"
     prompt = dialog.prompt_label
-    assert "BrainVision Recorder is open and saving a recording" in prompt.text()
-    assert (
-        "Fully exit TriggerBox Test IO and Configuration on this PC" in prompt.text()
-    ) is uses_usb
-    assert ("Stop can leave the COM port occupied" in prompt.text()) is uses_usb
+    assert "mark the start of each trigger pulse" in prompt.text()
+    assert ("BrainVision Recorder 2" in prompt.text()) is uses_recorder_2
+    note = dialog.recording_note
+    assert "Start saving the EEG recording" in note.text()
+    assert ("free the COM port" in note.text()) is uses_usb
+    assert run_page._BRAINVISION_TRIGGER_GUIDE in dialog.guide_link.text()
+    assert dialog.guide_link.openExternalLinks()
+    link_flags = dialog.guide_link.textInteractionFlags()
+    assert link_flags & Qt.TextInteractionFlag.LinksAccessibleByKeyboard
     assert prompt.height() >= prompt.heightForWidth(prompt.width())
+    assert note.height() >= note.heightForWidth(note.width())
     for button in (dialog.cancel_button, dialog.continue_button):
         assert button.width() >= button.sizeHint().width()
     _assert_visible_children_within_parent(dialog)
@@ -694,17 +705,18 @@ def test_brainvision_recording_reminder_copy_actions_and_fit(qtbot, size, dark, 
 
 @pytest.mark.parametrize("surface", ["home", "run"])
 @pytest.mark.parametrize(
-    ("backend", "test_mode", "accepted"),
+    ("backend", "amplifier", "test_mode", "accepted"),
     [
-        ("brainproducts_triggerbox", False, True),
-        ("brainproducts_triggerbox", False, False),
-        ("brainproducts_parallel", False, True),
-        ("brainproducts_parallel", False, False),
-        ("brainproducts_triggerbox", True, False),
+        ("brainproducts_triggerbox", "actichamp", False, True),
+        ("brainproducts_triggerbox", "actichamp", False, False),
+        ("brainproducts_parallel", "actichamp", False, True),
+        ("brainproducts_parallel", "actichamp", False, False),
+        ("brainproducts_triggerbox", "liveamp", False, True),
+        ("brainproducts_triggerbox", "actichamp", True, False),
     ],
 )
 def test_brainvision_reminder_gates_launch_on_both_surfaces(
-    qtbot, controller, tmp_path, monkeypatch, surface, backend, test_mode, accepted,
+    qtbot, controller, tmp_path, monkeypatch, surface, backend, amplifier, test_mode, accepted,
 ):
     for module in (document_runtime, main_window, run_page):
         set_module_platform(monkeypatch, module, "win32")
@@ -713,7 +725,7 @@ def test_brainvision_reminder_gates_launch_on_both_surfaces(
     qtbot.waitUntil(lambda: window._session_seed_ready)
     configuration = {
         "recording_backend": backend,
-        "brainproducts_amplifier": "actichamp",
+        "brainproducts_amplifier": amplifier,
         "brainproducts_sampling_rate_hz": 500,
     }
     if backend == "brainproducts_parallel":
@@ -732,7 +744,12 @@ def test_brainvision_reminder_gates_launch_on_both_surfaces(
 
     def confirm(dialog):
         events.append("reminder")
-        assert ("COM port" in dialog.prompt_label.text()) is (backend == "brainproducts_triggerbox")
+        assert ("COM port" in dialog.recording_note.text()) == (
+            backend == "brainproducts_triggerbox"
+        )
+        assert ("BrainVision Recorder 2" in dialog.prompt_label.text()) == (
+            amplifier == "actichamp"
+        )
         return int(dialog.DialogCode.Accepted if accepted else dialog.DialogCode.Rejected)
 
     def launch(plan, **kwargs):

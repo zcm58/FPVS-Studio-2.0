@@ -1,8 +1,10 @@
 import csv
 import json
 import sqlite3
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from pathlib import Path
+from threading import Event
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -23,8 +25,10 @@ from fpvs_studio.core.project_config import (
     write_project_config,
 )
 from fpvs_studio.core.serialization import load_project_file, save_project_file, write_json_file
-from fpvs_studio.core.study_lifecycle import get_study, set_collection_complete
+from fpvs_studio.core.study_lifecycle import database_path, get_study, set_collection_complete
 from fpvs_studio.data_sharing.storage import save_settings
+from fpvs_studio.runtime import study_handoff
+from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 from fpvs_studio.runtime.run_worker import RuntimeWorker
 from fpvs_studio.runtime.study_handoff import (
     build_study_handoff,
@@ -33,6 +37,163 @@ from fpvs_studio.runtime.study_handoff import (
 )
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "studio_handoff"
+
+
+
+def _retain_handoff_visit(root: Path, participant_number: int) -> None:
+    records = root / "logs/.participant-results"
+    records.mkdir(exist_ok=True)
+    key = f"synthetic-visit-{participant_number}"
+    project_id = load_project_file(root / "project.json").meta.project_id
+    (records / f"{key}.json").write_text(
+        json.dumps({
+            "schema_version": 1,
+            "project_id": project_id,
+            "execution_id": key,
+            "participant_number": str(participant_number),
+            "session_id": key,
+            "participant_session_number": 1,
+            "protocol_version_id": None,
+        }),
+        encoding="utf-8",
+    )
+
+
+@pytest.fixture
+def complete_handoff_root(tmp_path: Path) -> Path:
+    config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
+    root = create_project_from_config(tmp_path, config).project_root
+    _retain_handoff_visit(root, 1)
+    set_collection_complete(root, True)
+    return root
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+@pytest.mark.parametrize("roster_changed_on_retry", [False, True])
+def test_export_reservation_survives_interrupted_publication(
+    complete_handoff_root, tmp_path, monkeypatch, replaced, roster_changed_on_retry,
+):
+    root = complete_handoff_root
+    path = export_study_handoff(root, tmp_path / "cohort.fpvsconfig")
+    original = path.read_bytes()
+    _retain_handoff_visit(root, 2)
+    replace_file = study_handoff.atomic_text_write
+
+    def interrupt(destination, payload):
+        offered = json.loads(payload)
+        with closing(sqlite3.connect(database_path(root))) as db:
+            assert db.execute(
+                "SELECT revision FROM roster_exports WHERE sequence=?",
+                (offered["roster_sequence"],),
+            ).fetchone() == (offered["roster_revision"],)
+        if replaced:
+            replace_file(destination, payload)
+        raise OSError("Interrupted publication")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(study_handoff, "atomic_text_write", interrupt)
+        with pytest.raises(OSError, match="Interrupted publication"):
+            export_study_handoff(root, path)
+
+    exposed = path.read_bytes()
+    assert (exposed != original) is replaced
+    if replaced:
+        assert json.loads(exposed)["roster_sequence"] == 2
+    if roster_changed_on_retry:
+        _retain_handoff_visit(root, 3)
+    retried = json.loads(export_study_handoff(root, path).read_bytes())
+    assert retried["roster_sequence"] == (3 if roster_changed_on_retry else 2)
+    assert len(retried["visits"]) == (3 if roster_changed_on_retry else 2)
+    if replaced:
+        assert (retried["roster_revision"] != json.loads(exposed)["roster_revision"]) is (
+            roster_changed_on_retry
+        )
+        if not roster_changed_on_retry:
+            assert path.read_bytes() == exposed
+
+
+@pytest.mark.parametrize("same_destination", [False, True])
+def test_overlapping_study_exports_publish_rosters_in_snapshot_order(
+    complete_handoff_root, tmp_path, monkeypatch, same_destination,
+):
+    root = complete_handoff_root
+    first_file = tmp_path / "first.fpvsconfig"
+    second_file = first_file if same_destination else tmp_path / "second.fpvsconfig"
+    first_captured = Event()
+    first_can_publish = Event()
+    competing_write_checked = Event()
+    publications = []
+    collect = study_handoff._build_study_evidence
+    replace_file = study_handoff.atomic_text_write
+
+    def pause_first_export(project_root, **kwargs):
+        handoff = collect(project_root, **kwargs)
+        if not first_captured.is_set():
+            first_captured.set()
+            assert first_can_publish.wait(timeout=10)
+        return handoff
+
+    def observe_publication(destination, payload):
+        replace_file(destination, payload)
+        handoff = json.loads(payload)
+        publications.append((handoff["roster_sequence"], len(handoff["visits"])))
+
+    def complete_next_visit_and_export():
+        try:
+            with pytest.raises(TimeoutError, match="reporting lock"):
+                with project_reporting_lock(root, timeout_seconds=0):
+                    pass
+        finally:
+            competing_write_checked.set()
+        with project_reporting_lock(root):
+            _retain_handoff_visit(root, 2)
+        return export_study_handoff(root, second_file)
+
+    monkeypatch.setattr(study_handoff, "_build_study_evidence", pause_first_export)
+    monkeypatch.setattr(study_handoff, "atomic_text_write", observe_publication)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(export_study_handoff, root, first_file)
+        try:
+            assert first_captured.wait(timeout=10)
+            second = pool.submit(complete_next_visit_and_export)
+            assert competing_write_checked.wait(timeout=10)
+        finally:
+            first_can_publish.set()
+        assert first.result(timeout=10) == first_file
+        assert second.result(timeout=10) == second_file
+
+    assert publications == [(1, 1), (2, 2)]
+    assert json.loads(second_file.read_bytes())["roster_sequence"] == 2
+    if not same_destination:
+        assert json.loads(first_file.read_bytes())["roster_sequence"] == 1
+
+
+def test_reopening_collection_after_reservation_prevents_publication(
+    complete_handoff_root, tmp_path, monkeypatch,
+):
+    root = complete_handoff_root
+    path = tmp_path / "cohort.fpvsconfig"
+    transaction = study_handoff.study_transaction
+    reopened = False
+
+    @contextmanager
+    def reopen_after_reservation(*args, **kwargs):
+        nonlocal reopened
+        with transaction(*args, **kwargs) as db:
+            yield db
+        if not reopened:
+            reopened = True
+            set_collection_complete(root, False)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(study_handoff, "study_transaction", reopen_after_reservation)
+        with pytest.raises(ValueError, match="Collection reopened"):
+            export_study_handoff(root, path)
+
+    assert not path.exists()
+    set_collection_complete(root, True)
+    export_study_handoff(root, path)
+    assert json.loads(path.read_bytes())["roster_sequence"] == 1
 
 
 def test_multiblock_din_markers_match_saved_project_session_and_study(
@@ -409,7 +570,6 @@ def test_older_session_is_readable_and_mismatched_local_evidence_blocks_export(t
 
 
 def test_manual_visit_version_is_a_reversible_annotation_with_audit_history(tmp_path):
-    from fpvs_studio.core.study_lifecycle import database_path
     from fpvs_studio.core.study_versions import (
         commit_setup_change,
         list_versions,

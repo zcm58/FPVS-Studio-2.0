@@ -2057,16 +2057,18 @@ authority if callers bypass the GUI; see
 [Runtime execution](RUNTIME_EXECUTION.md#unicorn-recorder-udp-receiver-validation-pending).
 
 On a normal Brain Products / BrainVision launch from Home, Run, or a condition
-re-run, **BrainVision Recording Reminder** asks the operator to confirm Recorder
-is saving on the recording PC. For USB, it also asks the operator to fully exit
-TriggerBox Test IO and Configuration on the Studio PC to free the COM port;
-pressing Stop can leave the port occupied.
-**Continue** starts the usual launch checks. **Cancel** (the default) and Escape
-return without starting presentation or reserving a visit. Experiment Test Mode
-and Pilot Study Mode skip the reminder. The dialog is `480x170` minimum and
-`520x180` by default. In a visible Windows smoke check, verify both layouts,
-both BrainVision transports, Cancel/Escape, and the Test Mode bypass. Check
-Continue with a stubbed launch or a prepared recording setup.
+re-run, **Confirm BrainVision markers** asks the operator to confirm Recorder
+marks the start of each trigger pulse. The actiCHamp and actiCHamp Plus routes
+name BrainVision Recorder 2. Start saving the EEG recording before continuing.
+For USB, quit TriggerBox Test IO and Configuration on the Studio PC to free
+the COM port. The dialog links to the
+[Brain Products trigger setup guide](https://www.brainproducts.com/download/communication-with-the-trigger-port-a-beginners-guide/#page=4).
+**Confirm and continue** starts the usual launch checks. **Cancel** (the default)
+and Escape return without starting presentation or reserving a visit. Experiment
+Test Mode and Pilot Study Mode skip the reminder. The dialog is `480x200`
+minimum and `520x210` by default. On Windows, check both sizes and themes,
+the two BrainVision transports, the keyboard-accessible guide, Cancel/Escape,
+and the Test Mode bypass. Confirm with a stubbed launch or a prepared recording.
 
 The shared `RecordingSetupEditor` is an embeddable QWidget owned by
 `gui/recording_dialog.py`. Settings supplies the save actions and uses its existing
@@ -2134,7 +2136,7 @@ the native jack limitation, variable Recorder row numbering, polarity verificati
 and STE compact prerequisites. Tooltips also expose driver/cable, Plus PC-switch
 and amplifier-sampling requirements. It has no automatic Recorder probe
 and advises disabling Recorder Debouncing unless validated for the intended markers.
-Normal launches use the BrainVision Recording Reminder described above. Home identifies
+Normal launches use **Confirm BrainVision markers** as described above. Home identifies
 the selected device independently of ActiveThree's shared serial transport.
 Test/Pilot remains no-output for all choices.
 The [runtime contract](RUNTIME_EXECUTION.md#biosemi-activethree-and-brain-products-triggerbox)

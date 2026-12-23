@@ -33,7 +33,7 @@ class _FakePort:
 
     def write(self, payload: bytes) -> int:
         with self._changed:
-            self.attempts.append((payload, time.monotonic()))
+            self.attempts.append((payload, time.perf_counter()))
             count = len(self.attempts)
             self._changed.notify_all()
         if count in self.fail_at:
@@ -73,9 +73,9 @@ class _FakeSerialModule:
 
 class _Clock:
     def __init__(self) -> None:
-        self.now = time.monotonic()
+        self.now = time.perf_counter()
 
-    def monotonic(self) -> float:
+    def perf_counter(self) -> float:
         return self.now
 
     def advance(self, seconds: float, backend: BrainProductsTriggerBoxBackend) -> None:
@@ -283,6 +283,42 @@ def test_triggerbox_rejects_overlap_without_queueing() -> None:
         backend.close()
 
 
+def test_triggerbox_does_not_clear_a_10_ms_pulse_at_a_coarse_tick(monkeypatch) -> None:
+    serial_module = _FakeSerialModule()
+    backend = BrainProductsTriggerBoxBackend(pulse_width_ms=10, serial_module=serial_module)
+    backend.connect()
+    clock = _Clock()
+    coarse_now = time.monotonic()
+    worker_waiting_for_reset = threading.Event()
+    wait = backend._condition.wait
+
+    def observe_wait(timeout: float | None = None) -> bool:
+        if timeout is not None and backend._pulse_active:
+            worker_waiting_for_reset.set()
+        return wait(timeout=timeout)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                backend_module,
+                "time",
+                SimpleNamespace(perf_counter=clock.perf_counter, monotonic=lambda: coarse_now),
+            )
+            patch.setattr(backend._condition, "wait", observe_wait)
+            with backend._condition:
+                backend.send(55)
+                coarse_now += 0.015625
+                clock.advance(0.00008, backend)
+
+            assert worker_waiting_for_reset.wait(timeout=2)
+            assert serial_module.port.writes == [b"\x00", b"\x37"]
+            clock.advance(0.010, backend)
+            serial_module.port.wait_for_attempts(3)
+            assert serial_module.port.writes == [b"\x00", b"\x37", b"\x00"]
+    finally:
+        backend.close()
+
+
 def test_triggerbox_repeats_require_a_complete_low_interval(monkeypatch) -> None:
     serial_module = _FakeSerialModule()
     backend = BrainProductsTriggerBoxBackend(pulse_width_ms=10, serial_module=serial_module)
@@ -290,7 +326,7 @@ def test_triggerbox_repeats_require_a_complete_low_interval(monkeypatch) -> None
     try:
         clock = _Clock()
         with monkeypatch.context() as patch:
-            patch.setattr(backend_module, "time", SimpleNamespace(monotonic=clock.monotonic))
+            patch.setattr(backend_module, "time", SimpleNamespace(perf_counter=clock.perf_counter))
             backend.send(55)
             clock.advance(0.011, backend)
             serial_module.port.wait_for_attempts(3)

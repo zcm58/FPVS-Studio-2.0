@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sqlite3
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -333,6 +335,7 @@ def _annotate_run_occurrences(
 
 def _build_study_evidence(
     project_root: Path, *, include_occurrence_progress: bool = True,
+    reporting_lock_held: bool = False,
 ) -> dict[str, Any]:
     from fpvs_studio.data_sharing.library_scope import verified_handoff_scope
 
@@ -346,7 +349,7 @@ def _build_study_evidence(
     tests_and_pilots: set[tuple[Any, ...]] = set()
     excluded_executions: set[str] = set()
     directory = "logs/acquisition"
-    with project_reporting_lock(root):
+    with nullcontext() if reporting_lock_held else project_reporting_lock(root):
         configs = {
             path.name.removesuffix("-completed.fpvsconfig"): path
             for path in _local_files(root, directory, "*-completed.fpvsconfig")
@@ -666,35 +669,50 @@ def build_study_handoff(project_root: Path) -> dict[str, Any]:
     )
 
 
+def _check_export_collection(db: sqlite3.Connection, study_id: str) -> None:
+    if db.execute(
+        "SELECT 1 FROM study WHERE collection_complete=1 AND study_id=?", (study_id,),
+    ).fetchone() is None:
+        raise ValueError(
+            "Collection reopened or the study changed during export. Review the updated study."
+        )
+
+
 def export_study_handoff(project_root: Path, destination: Path) -> Path:
     """Write an atomic, portable cohort document when the operator requests it."""
-    handoff = _build_study_evidence(project_root)
-    if not handoff["collection_complete"]:
-        raise ValueError("Mark collection complete before exporting the whole study.")
-    if not handoff["visits"]:
-        raise ValueError("There are no retained research visits to export.")
     destination = Path(destination)
     if destination.suffix.lower() != ".fpvsconfig":
         raise ValueError("Choose a .fpvsconfig file for the completed study.")
-    with study_transaction(project_root) as db:
-        if not db.execute("SELECT collection_complete FROM study").fetchone()[0]:
-            raise ValueError("Collection reopened during export. Review the updated study.")
-        _annotate_roster(handoff, latest_visit_version_decisions(db))
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS roster_exports("
-            "sequence INTEGER PRIMARY KEY, revision TEXT NOT NULL)"
-        )
-        previous = db.execute(
-            "SELECT sequence, revision FROM roster_exports ORDER BY sequence DESC LIMIT 1"
-        ).fetchone()
-        if previous and previous["revision"] == handoff["roster_revision"]:
-            handoff["roster_sequence"] = previous["sequence"]
-        else:
-            handoff["roster_sequence"] = db.execute(
-                "INSERT INTO roster_exports(revision) VALUES(?)",
-                (handoff["roster_revision"],),
-            ).lastrowid
-        atomic_text_write(
-            destination, json.dumps(handoff, ensure_ascii=False, indent=2, allow_nan=False)
-        )
+    # Serialize the evidence read with sequence reservation and publication.
+    with project_reporting_lock(project_root):
+        handoff = _build_study_evidence(project_root, reporting_lock_held=True)
+        if not handoff["collection_complete"]:
+            raise ValueError("Mark collection complete before exporting the whole study.")
+        if not handoff["visits"]:
+            raise ValueError("There are no retained research visits to export.")
+
+        with study_transaction(project_root) as db:
+            _check_export_collection(db, handoff["study_id"])
+            _annotate_roster(handoff, latest_visit_version_decisions(db))
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS roster_exports("
+                "sequence INTEGER PRIMARY KEY, revision TEXT NOT NULL)"
+            )
+            previous = db.execute(
+                "SELECT sequence, revision FROM roster_exports ORDER BY sequence DESC LIMIT 1"
+            ).fetchone()
+            if previous and previous["revision"] == handoff["roster_revision"]:
+                handoff["roster_sequence"] = previous["sequence"]
+            else:
+                handoff["roster_sequence"] = db.execute(
+                    "INSERT INTO roster_exports(revision) VALUES(?)",
+                    (handoff["roster_revision"],),
+                ).lastrowid
+
+        # Commit the reservation before any destination can expose the sequence.
+        # A retry of the same evidence can reuse it after an interrupted write.
+        payload = json.dumps(handoff, ensure_ascii=False, indent=2, allow_nan=False)
+        with study_transaction(project_root) as db:
+            _check_export_collection(db, handoff["study_id"])
+            atomic_text_write(destination, payload)
     return destination

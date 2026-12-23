@@ -1526,7 +1526,10 @@ class StudioMainWindow(QMainWindow):
             and not self._confirm_biosemi_recording_started()
         ):
             return
-        if not confirm_brainvision_recording(self, prepared.recording_backend):
+        if not confirm_brainvision_recording(
+            self, prepared.recording_backend,
+            amplifier=self.document.recording_configuration.get("brainproducts_amplifier"),
+        ):
             return
 
         self._active_launch_participant_number = participant_details.participant_number
@@ -1688,7 +1691,10 @@ class StudioMainWindow(QMainWindow):
         if (self.document.require_biosemi_recording_confirmation
                 and not self._confirm_biosemi_recording_started()):
             return
-        if not confirm_brainvision_recording(self, backend):
+        if not confirm_brainvision_recording(
+            self, backend,
+            amplifier=self.document.recording_configuration.get("brainproducts_amplifier"),
+        ):
             return
 
         def launch() -> LaunchTaskResult:

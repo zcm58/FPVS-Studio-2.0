@@ -2,7 +2,7 @@
 
 Status: Active
 
-Updated December 22, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
+Updated December 23, 2026 · [Detailed roadmap and evidence](studio-researcher-roadmap.md)
 
 **Candidate** · Studio `codex/studio-4-integration` with Toolbox `experimental/main`.
 Source changes after the preview build still need a fresh installer. No release
@@ -42,6 +42,8 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8J · Project setup | Project uses one column with inline name validation. The fixation preview shares the Event markers transition. Windows source checks passed. |
 | 8K · Dedicated Setup steps | Display sets the refresh target before Timing. Session owns order and repeat visits. Tutorial follows Fixation. Counts stay visible across Review, with compact settings rows and direct edit links. |
 | 8L · Studio display defaults | Settings detects connected displays and saves separate Studio and experiment roles. New projects inherit saved resolution, refresh target and optional measured width. Setup can restore those values. Use Windows Identify or preview the Studio display. Qualify with the lab monitors. |
+| 8N · BrainVision pulse start | Confirm pulse-start markers in Recorder 2 at launch. TriggerBox met the 10 ms software minimum during 6 Hz playback. Verify electrical pulses and optical onset on the lab rig. |
+| 8O · Whole-study export ordering | Studio reserves each roster sequence before publishing and serializes overlapping exports. Source tests cover interrupted writes, racing exports, and collection reopening. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

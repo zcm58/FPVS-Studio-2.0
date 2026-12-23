@@ -773,8 +773,12 @@ receipt. `triggers/brainproducts_windows.py` retains each native write buffer an
 completion structure until Windows reports completion; another write cannot reuse
 them while pending. The callback submits and checks without waiting. The owned worker
 observes completion before starting the high-pulse deadline, and observes zero-reset
-completion before starting the low interval. Initial and final zeros are drained
-outside presentation. These observations still do not establish physical edge timing.
+completion before starting the low interval. TriggerBox deadlines use Python's
+high-resolution performance counter. The reset worker checks the elapsed time
+after every wake, so a coarse clock tick cannot end the pulse early. The configured
+width is a software minimum. Scheduling and transport can lengthen the interval.
+Initial and final zeros are drained outside presentation. Measure electrical pulse
+width and alignment to the display on the lab hardware.
 
 Pending-write and cancellation waits are bounded. If the driver never acknowledges
 cancellation, Studio reports a restart-required cleanup failure and retains the

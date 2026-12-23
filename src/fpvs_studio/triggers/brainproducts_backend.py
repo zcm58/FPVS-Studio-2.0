@@ -29,8 +29,10 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
     """Write events at the flip, then clear latched outputs on an owned worker.
 
     Each event requires a high pulse and a low interval of ``pulse_width_ms``.
-    Sends never wait for either interval or queue overlapping events. Software
-    timer completion is not evidence of physical pulse width or EEG receipt.
+    Sends never wait for either interval or queue overlapping events. Use the
+    high-resolution performance counter for deadlines: the Windows Python 3.11
+    monotonic clock can tick farther than a complete pulse. Software timer
+    completion is not evidence of physical pulse width or EEG receipt.
     """
 
     def __init__(
@@ -122,7 +124,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             self._stopping = False
             self._reset_at = None
             self._pulse_active = False
-            self._ready_at = time.monotonic() + self._pulse_s
+            self._ready_at = time.perf_counter() + self._pulse_s
             self._worker = threading.Thread(
                 target=self._reset_loop,
                 name="FPVS TriggerBox reset",
@@ -191,7 +193,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
                     "the pulse only if it meets your amplifier's minimum at the chosen sampling "
                     "rate. Details: TriggerBox pulse overlaps the previous event."
                 )
-            if time.monotonic() < self._ready_at:
+            if time.perf_counter() < self._ready_at:
                 raise BrainProductsTriggerBoxError(
                     "Two triggers are too close together. Increase their spacing, or shorten "
                     "the pulse only if it meets your amplifier's minimum at the chosen sampling "
@@ -205,7 +207,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
                 raise
             self._pulse_active = True
             self._reset_at = (
-                None if self._pending_write else time.monotonic() + self._pulse_s
+                None if self._pending_write else time.perf_counter() + self._pulse_s
             )
             self._condition.notify_all()
 
@@ -216,9 +218,9 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             connection = self._require_connection()
             self._raise_failure()
             self._require_worker()
-            deadline = time.monotonic() + self._pulse_s + 2 * _WRITE_TIMEOUT_S + 1.0
+            deadline = time.perf_counter() + self._pulse_s + 2 * _WRITE_TIMEOUT_S + 1.0
             while self._pulse_active:
-                remaining = deadline - time.monotonic()
+                remaining = deadline - time.perf_counter()
                 if remaining <= 0:
                     self._failure = BrainProductsTriggerBoxError(
                         "TriggerBox did not clear the last trigger in time. Reconnect TriggerBox "
@@ -235,7 +237,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             except BrainProductsTriggerBoxError as exc:
                 self._failure = exc
                 raise
-            self._ready_at = time.monotonic() + self._pulse_s
+            self._ready_at = time.perf_counter() + self._pulse_s
             self._wait_until_ready()
 
     def close(self) -> None:
@@ -303,14 +305,14 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
                         self._condition.notify_all()
                         continue
                     if code:
-                        self._reset_at = time.monotonic() + self._pulse_s
+                        self._reset_at = time.perf_counter() + self._pulse_s
                     else:
                         self._pulse_active = False
-                        self._ready_at = time.monotonic() + self._pulse_s
+                        self._ready_at = time.perf_counter() + self._pulse_s
                     self._condition.notify_all()
                     continue
                 assert self._reset_at is not None
-                remaining = self._reset_at - time.monotonic()
+                remaining = self._reset_at - time.perf_counter()
                 if remaining > 0:
                     self._condition.wait(timeout=remaining)
                     continue
@@ -321,7 +323,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
                 self._reset_at = None
                 if self._pending_write is None:
                     self._pulse_active = False
-                    self._ready_at = time.monotonic() + self._pulse_s
+                    self._ready_at = time.perf_counter() + self._pulse_s
                 self._condition.notify_all()
 
     def _poll_write(self) -> bool:
@@ -335,7 +337,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             if self._native_write.poll():
                 self._pending_write = None
                 return True
-            if time.monotonic() >= deadline:
+            if time.perf_counter() >= deadline:
                 raise TimeoutError("Windows serial write did not complete before its deadline.")
         except Exception as exc:
             if not self._native_write.pending:
@@ -356,7 +358,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             native.cancel()
         except Exception as exc:
             cancel_error = exc
-        deadline = time.monotonic() + _WRITE_TIMEOUT_S
+        deadline = time.perf_counter() + _WRITE_TIMEOUT_S
         while native.pending:
             try:
                 if native.poll():
@@ -366,7 +368,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
                 if getattr(exc, "winerror", None) != 995:
                     cancel_error = exc
                 break
-            if time.monotonic() >= deadline:
+            if time.perf_counter() >= deadline:
                 break
             self._condition.wait(timeout=_WRITE_POLL_S)
         if native.pending:
@@ -426,7 +428,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
         return errors
 
     def _wait_until_ready(self) -> None:
-        while (remaining := self._ready_at - time.monotonic()) > 0:
+        while (remaining := self._ready_at - time.perf_counter()) > 0:
             self._condition.wait(timeout=remaining)
             self._raise_failure()
 
@@ -458,7 +460,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             else:
                 bytes_written = self._native_write.write(bytes([code]))
                 if bytes_written == 1:
-                    self._pending_write = (code, action, time.monotonic() + _WRITE_TIMEOUT_S)
+                    self._pending_write = (code, action, time.perf_counter() + _WRITE_TIMEOUT_S)
                     self._poll_write()
         except BrainProductsTriggerBoxError:
             raise

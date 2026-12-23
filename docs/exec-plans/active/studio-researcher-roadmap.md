@@ -1838,3 +1838,34 @@ to archived versions and distinguishes repeat visits from the same participant.
 
 Windows source verification covered the saved counts after assignment and
 clearing and the roster at minimum and default dialog sizes.
+
+### TriggerBox timing and whole-study export integrity
+
+- [x] Use a high-resolution clock for the TriggerBox pulse and low interval.
+  Keep reset timing on the worker and verify windowed 6 Hz playback.
+- [x] Confirm pulse-start markers at BrainVision launch on both transports.
+  Retain Cancel and the no-output Test and Pilot paths.
+- [x] Reserve a durable roster sequence before replacing the export. Serialize
+  evidence capture and publication, including exports to the same filename.
+- [ ] On the pilot rig, measure the electrical pulse and compare BrainVision
+  markers with photodiode onsets at 6 Hz. Qualify the installed 4.0 build.
+
+December 23, 2026. In a native Windows window at 60 Hz, the before and after
+paths each produced 1,200 measured frame intervals across four synthetic 6 Hz
+conditions. The median was 16.664 ms in both paths, with zero intervals over
+25 ms. Corrected 10 ms software pulses measured 10.029–10.834 ms during
+playback. The separate clock-phase control reproduced a 0.034 ms pulse on
+the original clock and zero short pulses across 192 corrected simulated
+events. The timing files are retained under
+`%LOCALAPPDATA%/FPVS-QA/studio-4-pulse-export-20261223`.
+
+Six subprocess-exit cases around publication preserved the first handoff
+exactly. Changed evidence after an interruption used a higher sequence.
+Overlapping export tests protected both shared and separate destinations.
+A Windows file-sharing conflict preserved the existing export and reused
+the reserved sequence on retry. The existing Toolbox handoff format and
+marker codes are used.
+
+Repository precommit passed 7,788 tests and 24 subtests, with 43 platform
+or permission skips. The targeted Windows launch and recovery selection
+passed 30 cases at each of 100% and 150% scaling in Light and Dark.

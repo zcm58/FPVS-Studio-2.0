@@ -221,6 +221,7 @@ def test_brainvision_reminder_cancel_blocks_recovery_launch(monkeypatch):
             demographics_questions=[],
         ),
         validate_recording_launch=Mock(return_value="brainproducts_triggerbox"),
+        recording_configuration={"brainproducts_amplifier": "actichamp"},
         needs_project_brainproducts_setup=lambda: False,
         update_manual_removed_electrodes=Mock(),
         save=Mock(),
@@ -234,7 +235,7 @@ def test_brainvision_reminder_cancel_blocks_recovery_launch(monkeypatch):
 
     main_window.StudioMainWindow._launch_recovered_condition_on_display(window, _record(), None)
 
-    confirm.assert_called_once_with(window, "brainproducts_triggerbox")
+    confirm.assert_called_once_with(window, "brainproducts_triggerbox", amplifier="actichamp")
     task.assert_not_called()
 
 
@@ -305,6 +306,7 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
     window._bundle_import_processing_active = False
     window._project_update_reload_failed = False
     window._trigger_tester = None
+    window._display_timing = None
     window.flush_pending_edits = lambda: True
     window._home_launch_refresh_hz = lambda: 60.0
     window._session_seed_ready = True
@@ -333,6 +335,8 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
             )],
         ),
         validate_recording_launch=Mock(return_value="serial"),
+        recording_configuration={},
+        image_preparation_progress=Mock(),
         update_manual_removed_electrodes=Mock(), save=Mock(),
         next_participant_session_number=Mock(return_value=2),
         prepare_participant_randomization=Mock(return_value=None), compile_session=Mock(),
@@ -348,7 +352,7 @@ def test_recovery_uses_selected_monitor_and_cancel_stops_participant_entry(
     participant = Mock(return_value=participant_dialog)
     monkeypatch.setattr(main_window, "ParticipantNumberDialog", participant)
     monkeypatch.setattr(main_window, "configure_brainproducts_for_launch", lambda *_: True)
-    monkeypatch.setattr(main_window, "confirm_brainvision_recording", lambda *_: True)
+    monkeypatch.setattr(main_window, "confirm_brainvision_recording", lambda *_, **__: True)
     monkeypatch.setattr(main_window, "ProgressTask", ImmediateProgressTask)
     frozen_plan = object()
     monkeypatch.setattr(main_window, "build_recovery_session_plan", lambda *_, **__: frozen_plan)

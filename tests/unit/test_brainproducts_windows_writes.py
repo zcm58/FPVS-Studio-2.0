@@ -65,7 +65,7 @@ class _NativeDriver:
     def _write(self, handle, payload, size, count, overlapped):
         with self.changed:
             self.reused_pending |= len(self.writes) in self.blocked
-            self.writes.append((bytes(payload), time.monotonic()))
+            self.writes.append((bytes(payload), time.perf_counter()))
             index = len(self.writes)
             self.changed.notify_all()
         ctypes.cast(count, ctypes.POINTER(self.win32.DWORD))[0] = size
@@ -131,7 +131,7 @@ def test_pending_event_completes_before_pulse_timer_and_reset(native_driver):
         time.sleep(.02)
         assert len(driver.writes) == 2, "Reset must not overwrite a pending event"
         assert not driver.reused_pending
-        completed_at = time.monotonic()
+        completed_at = time.perf_counter()
         driver.blocked.remove(2)
         driver.wait_for_writes(3)
         assert driver.writes[2][1] - completed_at >= .005

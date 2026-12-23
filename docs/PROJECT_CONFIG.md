@@ -289,8 +289,12 @@ The whole-study writer uses `format="fpvs-study-handoff"`, integer
 identifies the collecting project. `roster_revision` is the SHA-256 digest
 of the ordered visits serialized as compact sorted-key UTF-8 JSON.
 `roster_sequence` orders revised exports locally. Re-exporting unchanged
-evidence preserves both values. `visits` links each execution to an
-as-run protocol version when known and to its scientific setup in `setups`.
+evidence preserves both values. Studio serializes evidence capture and
+publication per study. It commits each sequence and revision before the
+atomic destination replacement. An interrupted write can leave a sequence
+gap, and retrying the same evidence reuses its reserved sequence.
+`visits` links each execution to an as-run protocol version when known and
+to its scientific setup in `setups`.
 Retained numbered participant or session history without acquisition evidence
 appears in the roster with explicit issues. The file contains recording
 declarations and local marker attempts. EEG, participant answers and stimulus
