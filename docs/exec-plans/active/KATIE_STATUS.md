@@ -42,12 +42,12 @@ keeps frame-timed fixation, stimulus streams and markers on the native path.
 | 8J · Project setup | Project uses one column with inline name validation. The fixation preview uses the shared dialog transition. Windows source checks passed. |
 | 8K · Dedicated Setup steps | Display calibration leads into Image Size before Timing. Session owns order and repeat visits. Tutorial follows Fixation. Counts stay visible across Review, with compact settings rows and direct edit links. |
 | 8L · Studio display defaults | Settings detects connected displays and saves separate Studio and experiment roles. New projects inherit saved resolution, refresh target and optional measured width. Setup can restore those values. Use Windows Identify or preview the Studio display. Qualify with the lab monitors. |
-| 8M · Event Markers setup | Configure the project marker map after Conditions and preview the first oddball for each ordinary FPVS condition. Timing → Stimulus planning holds Target repeats and the calculator. |
+| 8M · Event Markers setup | Configure the project marker map after Conditions and preview the first oddball for each ordinary FPVS condition. Tools → Stimulus Planning holds Target repeats and the calculator. |
 | 8N · BrainVision pulse start | Confirm pulse-start markers in Recorder 2 at launch. TriggerBox met the 10 ms software minimum during 6 Hz playback. Verify electrical pulses and optical onset on the lab rig. |
 | 8O · Whole-study export ordering | Studio reserves each roster sequence before publishing and serializes overlapping exports. Source tests cover interrupted writes, racing exports, and collection reopening. |
 | 8P · actiCHamp bug hunt | USB and parallel pulse timing, failed-marker evidence, Trigger Tester validation and Recording Setup teardown were checked with synthetic devices. Verify actual Recorder 2 receipt, electrical pulses and optical alignment on the pilot rig. |
 | 8Q · Setup layout | Display keeps calibration visible. All Setup steps use the shared full-width layout and aligned navigation. |
-| 8R · Tutorial and Timing | Edit practice on the Tutorial step and enable a custom stimulus rate in an individual Timing row. Timing previews the base and oddball sequence, onset counts and stimulus time using the planned display frames. |
+| 8R · Tutorial and Timing | Edit practice on the Tutorial step and enable a custom stimulus rate in an individual Timing row. Timing previews the base and oddball sequence, counts and stimulus time using the planned display frames. |
 
 **Separate research question** · Compare prior angry-base and neutral-base
 results when the original evidence is available.

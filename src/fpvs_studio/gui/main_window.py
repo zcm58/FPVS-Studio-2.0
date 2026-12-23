@@ -495,6 +495,29 @@ class StudioMainWindow(QMainWindow):
         self._image_equalizer_dialog.raise_()
         self._image_equalizer_dialog.activateWindow()
 
+    def show_stimulus_planning(self) -> None:
+        from fpvs_studio.gui.stimulus_planning import StimulusPlanningDialog
+
+        if self.is_launch_busy() or self._launch_after_session_seed_ready:
+            return
+        setup = self._setup_wizard_page
+        if setup is not None and setup._condition_image_task_active():
+            self.statusBar().showMessage("Wait for the current image operation to finish.", 4000)
+            return
+        dialog = StimulusPlanningDialog(
+            self.document,
+            timing_project=(
+                setup.condition_timing_table.stimulus_planning_project
+                if setup is not None else None
+            ),
+            preferred_condition_id=(
+                setup.condition_setup_step.selected_condition_id() if setup is not None else None
+            ),
+            parent=self,
+        )
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        dialog.open()
+
     def show_condition_figure(self) -> None:
         if self.is_launch_busy() or self._launch_after_session_seed_ready:
             self.statusBar().showMessage(
@@ -870,6 +893,9 @@ class StudioMainWindow(QMainWindow):
         self.document.project_changed.connect(self._refresh_companion_action)
         if self._on_request_recording_companion is not None:
             self.recording_companion_action.triggered.connect(self._on_request_recording_companion)
+        self.stimulus_planning_action = action(
+            "Stimulus Planning", self.show_stimulus_planning, "stimulus_planning_action",
+        )
         self.condition_figure_action = action(
             "Condition Figure", self.show_condition_figure, "condition_figure_action",
         )
@@ -948,6 +974,7 @@ class StudioMainWindow(QMainWindow):
                 "recording eeg brainvision biosemi egi din ant eego mylab ttl",
             ),
             ActionEntry(self.condition_figure_action, "Tools", "fpvs sequence image 600 dpi png"),
+            ActionEntry(self.stimulus_planning_action, "Tools", "repeat calculator base oddball"),
             ActionEntry(
                 self.image_order_action, "Diagnostics", "image_order.xlsx excel sequence runs",
             ),
@@ -1086,6 +1113,7 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.trigger_tester_action)
         self.tools_menu.addAction(self.recording_companion_action)
         self.tools_menu.addAction(self.condition_figure_action)
+        self.tools_menu.addAction(self.stimulus_planning_action)
         self.diagnostics_menu.addAction(self.display_timing_action)
         self.diagnostics_menu.addAction(self.image_order_action)
 
@@ -2112,6 +2140,7 @@ class StudioMainWindow(QMainWindow):
             self.image_equalizer_action,
             self.trigger_tester_action,
             self.condition_figure_action,
+            self.stimulus_planning_action,
             self.launch_action,
         )
         for action in actions:

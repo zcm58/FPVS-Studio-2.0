@@ -110,7 +110,7 @@ def test_main_window_menu_groups_fit(
         ]),
         (window.project_menu, [
             "Data Collection Complete", None, "Update Project Version...",
-            "Experiment version history…",
+            "Experiment version history…", "Lock Setup…",
         ]),
         (window.diagnostics_menu, [
             *(["Display Timing…"] if sys.platform == "win32" else []),
@@ -126,7 +126,7 @@ def test_main_window_menu_groups_fit(
         ]),
         (window.tools_menu, [
             "Image Resizer", "Image Equalizer", "Trigger Tester",
-            "Recording Companion (experimental)", "Condition Figure",
+            "Recording Companion (experimental)", "Condition Figure", "Stimulus Planning",
         ]),
         (window.import_menu, ["Project Bundle...", "Project Config..."]),
         (window.export_menu, [

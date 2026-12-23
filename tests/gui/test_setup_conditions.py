@@ -935,11 +935,10 @@ def test_setup_wizard_contrast_modulation_is_available_for_images_only(
     assert step.timing_template_combo.findData(DutyCycleMode.SINUSOIDAL) >= 0
 
 
-def test_timing_step_shows_repeat_target_and_balance(
+def test_tools_stimulus_planning_dialog_uses_repeat_target_and_timing_draft(
     qtbot,
     controller: StudioController,
     tmp_path: Path,
-    monkeypatch,
 ) -> None:
     _, window = _open_created_project(controller, qtbot, tmp_path, "Wizard Repeat Balance")
     guide = window.setup_wizard_page
@@ -970,80 +969,36 @@ def test_timing_step_shows_repeat_target_and_balance(
     _assert_visible_children_within_parent(step.base_source_card)
     _assert_visible_children_within_parent(step.oddball_source_card)
 
-    calculator_snapshots: list[dict[str, str]] = []
+    window.show_home()
+    window.stimulus_planning_action.trigger()
+    saved_planner = window.findChild(QDialog, "stimulus_planning_dialog")
+    qtbot.waitUntil(saved_planner.isVisible)
+    assert saved_planner.status.text() == "146 oddball cycles · 730 stimuli per presentation"
+    saved_planner.close()
+    qtbot.waitUntil(lambda: window.findChild(QDialog, "stimulus_planning_dialog") is None)
 
     window.show_setup_wizard(step_key="experiment")
-    planner = guide.stimulus_planning
-    assert planner.isVisible() and planner.details.isHidden()
-    planner.disclosure.click()
-    assert planner.details.isVisible()
+    guide.condition_timing_table.cycle_spins[condition_id].setValue(80)
+    assert window.stimulus_planning_action in window.tools_menu.actions()
+    window.stimulus_planning_action.trigger()
+    planner = window.findChild(QDialog, "stimulus_planning_dialog")
+    qtbot.waitUntil(planner.isVisible)
+    assert planner.isModal()
     assert planner.target_repeats_spin.value() == 7
+    assert planner.status.text() == "80 oddball cycles · 400 stimuli per presentation"
+    assert [label.text() for label in planner.values[0]] == ["320", "80"]
+    assert [label.text() for label in planner.values[1]] == ["46", "12"]
 
-    def capture_calculator(dialog: QDialog, _source: QPushButton) -> None:
-        calculator_snapshots.append(
-            {
-                name: dialog.findChild(QLabel, name).text()
-                for name in (
-                    "repeat_calculator_condition_length_value",
-                    "repeat_calculator_summary_label",
-                    "repeat_calculator_base_presentations_value",
-                    "repeat_calculator_oddball_presentations_value",
-                    "repeat_calculator_target_value",
-                    "repeat_calculator_required_base_value",
-                    "repeat_calculator_required_oddball_value",
-                    "repeat_calculator_current_base_value",
-                    "repeat_calculator_current_oddball_value",
-                )
-            }
-        )
-        dialog.deleteLater()
-
-    monkeypatch.setattr(
-        "fpvs_studio.gui.stimulus_planning.open_dialog_from", capture_calculator,
-    )
-    _assert_visible_children_within_parent(planner)
-    qtbot.mouseClick(planner.repeat_calculator_button, Qt.MouseButton.LeftButton)
-
-    assert calculator_snapshots[-1] == {
-        "repeat_calculator_condition_length_value": "146 oddball cycles, 730 stimuli",
-        "repeat_calculator_summary_label": (
-            "Your Faces condition is 146 oddball cycles long. This means you will display "
-            "584 base images and 146 oddball images. If you want each image to repeat "
-            "7 times, then you will need at least 84 base images and 21 oddball images "
-            "in each folder."
-        ),
-        "repeat_calculator_base_presentations_value": "584",
-        "repeat_calculator_oddball_presentations_value": "146",
-        "repeat_calculator_target_value": "7x",
-        "repeat_calculator_required_base_value": "84 images",
-        "repeat_calculator_required_oddball_value": "21 images",
-        "repeat_calculator_current_base_value": "15 images, about 38-39x each",
-        "repeat_calculator_current_oddball_value": "18 images, about 8-9x each",
-    }
+    for width in (480, 540):
+        planner.resize(width, 310)
+        QApplication.processEvents()
+        _assert_visible_children_within_parent(planner)
 
     planner.target_repeats_spin.setValue(10)
-    QApplication.processEvents()
-
     assert guide._document.project.settings.condition_defaults.target_repeats_per_image == 10
-    assert step.base_source_card.repeat_summary_label.text() == ""
-    assert step.oddball_source_card.repeat_summary_label.text() == ""
-
-    qtbot.mouseClick(planner.repeat_calculator_button, Qt.MouseButton.LeftButton)
-
-    assert calculator_snapshots[-1]["repeat_calculator_target_value"] == "10x"
-    assert calculator_snapshots[-1]["repeat_calculator_required_base_value"] == "59 images"
-    assert calculator_snapshots[-1]["repeat_calculator_required_oddball_value"] == "15 images"
-    assert (
-        "If you want each image to repeat 10 times, then you will need at least "
-        "59 base images and 15 oddball images in each folder."
-    ) in calculator_snapshots[-1]["repeat_calculator_summary_label"]
-
-    guide.condition_timing_table.cycle_spins[condition_id].setValue(80)
-    planner.repeat_calculator_button.click()
-    assert calculator_snapshots[-1]["repeat_calculator_condition_length_value"] == (
-        "80 oddball cycles, 400 stimuli"
-    )
+    assert [label.text() for label in planner.values[1]] == ["32", "8"]
     assert guide._document.get_condition(condition_id).oddball_cycle_repeats_per_sequence == 146
+    planner.close()
 
 
 def test_setup_wizard_conditions_step_keeps_metadata_geometry_for_incomplete_condition(

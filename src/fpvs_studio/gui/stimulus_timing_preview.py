@@ -1,4 +1,4 @@
-"""Visualize the opening and full stream of a periodic FPVS presentation."""
+"""Visualize the opening cycles of a periodic FPVS presentation."""
 
 from __future__ import annotations
 
@@ -31,18 +31,15 @@ class _PeriodicSchedule:
     def slots_per_cycle(self) -> int:
         return self.timing.total_stimuli // self.timing.total_oddball_cycles
 
-    def oddball_frame(self, cycle: int) -> int:
-        return ((cycle + 1) * self.slots_per_cycle - 1) * self.timing.frames_per_stimulus
 
 
 class _Timeline(QWidget):
     """Draw a frame-proportional strip without creating a widget per stimulus."""
 
-    def __init__(self, parent: QWidget, *, overview: bool = False) -> None:
+    def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        self._overview = overview
         self._schedule: _PeriodicSchedule | None = None
-        self.setFixedHeight(10 if overview else 28)
+        self.setFixedHeight(28)
 
     def set_schedule(self, schedule: _PeriodicSchedule) -> None:
         self._schedule = schedule
@@ -54,25 +51,8 @@ class _Timeline(QWidget):
             return
         theme = resolve_studio_theme(self.palette())
         painter = QPainter(self)
-        if self._overview:
-            self._paint_overview(painter, schedule, theme)
-        else:
-            self._paint_cycles(painter, schedule, theme)
+        self._paint_cycles(painter, schedule, theme)
         painter.end()
-
-    def _paint_overview(
-        self, painter: QPainter, schedule: _PeriodicSchedule, theme: StudioTheme,
-    ) -> None:
-        timing = schedule.timing
-        cycles = timing.total_oddball_cycles
-        painter.fillRect(self.rect(), QColor(theme.surface_alt))
-        if cycles * 3 > self.width():
-            # At this density the individual markers cannot be distinguished.
-            painter.fillRect(self.rect(), QColor(theme.primary_disabled_bg))
-            return
-        for cycle in range(cycles):
-            left = schedule.oddball_frame(cycle) * self.width() / timing.total_frames
-            painter.fillRect(QRectF(left, 0, 2, self.height()), QColor(theme.primary))
 
     def _paint_cycles(
         self, painter: QPainter, schedule: _PeriodicSchedule, theme: StudioTheme,
@@ -157,18 +137,6 @@ class StimulusTimingPreview(QFrame):
         chart.addLayout(chart_header)
         self.opening = _Timeline(self)
         chart.addWidget(self.opening)
-        self.onsets = QLabel(self)
-        mark_text_role(self.onsets, "metadata")
-        chart.addWidget(self.onsets)
-        self.overview = _Timeline(self, overview=True)
-        chart.addWidget(self.overview)
-        axis = QHBoxLayout()
-        self.end_time = QLabel(self)
-        for label, stretch in ((QLabel("0 s", self), 0), (QLabel("One presentation", self), 1),
-                               (self.end_time, 0)):
-            mark_text_role(label, "metadata")
-            axis.addWidget(label, stretch, Qt.AlignmentFlag.AlignHCenter)
-        chart.addLayout(axis)
         content.addLayout(chart, stretch=1)
 
         totals = QGridLayout()
@@ -180,11 +148,11 @@ class StimulusTimingPreview(QFrame):
             mark_text_role(label, "metadata")
             totals.addWidget(label, 0, column, Qt.AlignmentFlag.AlignRight)
         self.values: list[tuple[QLabel, QLabel]] = []
-        for row, title_text in enumerate(("Base onsets", "Oddball onsets", "Stimulus time"), 1):
+        for row, title_text in enumerate(("Base stimuli", "Oddball stimuli", "Stimulus time"), 1):
             label = QLabel(title_text, self)
             label.setToolTip(
                 "Time from the first stimulus. Excludes fixation lead-in, tasks and breaks."
-                if row == 3 else "Counts each onset, including repeats of the same stimulus.",
+                if row == 3 else "Includes repeated presentations of the same stimulus.",
             )
             totals.addWidget(label, row, 0)
             values = QLabel(self), QLabel(self)
@@ -216,13 +184,8 @@ class StimulusTimingPreview(QFrame):
     ) -> None:
         schedule = _PeriodicSchedule(timing)
         self.opening.set_schedule(schedule)
-        self.overview.set_schedule(schedule)
         cycles = timing.total_oddball_cycles
         visible_cycles = min(2, cycles)
-        oddball_frames = tuple(schedule.oddball_frame(cycle) for cycle in range(visible_cycles))
-        oddball_times = " and ".join(
-            f"{frame / refresh_hz:.3f}".rstrip("0").rstrip(".") + " s" for frame in oddball_frames
-        )
         effective_hz = refresh_hz / timing.frames_per_stimulus
         self.cycle_title.setText("First two cycles" if visible_cycles == 2 else "First cycle")
         oddball_hz = effective_hz / schedule.slots_per_cycle
@@ -230,18 +193,9 @@ class StimulusTimingPreview(QFrame):
         self.rates.setToolTip(
             f"{timing.frames_per_stimulus} frames per stimulus at {refresh_hz:g} Hz.",
         )
-        onset_label = "Oddball onset" if visible_cycles == 1 else "Oddball onsets"
-        self.onsets.setText(f"{onset_label} at {oddball_times}")
-        frames_text = " and ".join(f"{frame:,}" for frame in oddball_frames)
-        self.onsets.setToolTip(f"{onset_label} at video frame {frames_text}, counted from frame 0.")
-        self.end_time.setText(f"{timing.duration_seconds:.8g} s")
         pattern = f"{schedule.slots_per_cycle - 1:,} base + 1 oddball per cycle."
-        self.opening.setAccessibleName(f"{pattern} {self.onsets.text()}.")
-        self.opening.setToolTip(self.opening.accessibleName())
-        self.overview.setAccessibleName(
-            f"One presentation, {cycles:,} oddballs in {self.end_time.text()}.",
-        )
-        self.overview.setToolTip(self.overview.accessibleName())
+        self.opening.setAccessibleName(pattern)
+        self.opening.setToolTip(pattern)
         self.across.setText(f"Across {presentations:,}")
         for row, count in zip(self.values, (timing.total_stimuli - cycles, cycles, None),
                               strict=True):

@@ -373,11 +373,10 @@ rate, or clear it to inherit the default. **Discard** and **Apply timing** contr
 the frequency, cycle count and presentation count drafts. Long condition names
 retain their full text on hover.
 
-**Stimulus preview** shows the selected condition's first two cycles and an onset
-strip for a full presentation. It uses the compiler's whole-frame timing resolver
-with the current drafts. It reports the scheduled stimulus and oddball rates, onset
-times counted from the first stimulus, and base and oddball totals per presentation
-and across repeats. Stimulus time excludes the fixation lead-in, tasks and breaks.
+**Stimulus preview** shows the selected condition's first two cycles. It uses the
+compiler's whole-frame timing resolver with the current drafts to show stimulus and
+oddball rates, base and oddball counts, and stimulus time per presentation and across
+repeats. Stimulus time excludes the fixation lead-in, tasks and breaks.
 The preview needs a configured refresh rate. Explicit Detection uses its own trial
 design in Conditions. Masking keeps its own cadence field and native AB keeps its
 stream summary.
@@ -1775,9 +1774,9 @@ The authoring window is organized around two user-facing modes:
   - word editors save only non-empty lines while preserving the focused editor's
     in-progress blank line during debounce/refresh, so pressing Enter keeps the cursor
     on the new line
-  - Timing → **Stimulus planning** holds the shared **Target repeats** and the
-    repeat calculator for ordinary FPVS image and word conditions. Choose a
-    condition to estimate the required number of base and oddball stimuli.
+  - **Tools → Stimulus Planning** opens a modal dialog for ordinary FPVS image
+    and word conditions. Choose a condition and set the target repeats per stimulus
+    to estimate the number of sources needed. The target is saved with Setup.
   - **Event Markers** follows Conditions. **Starts + oddballs** is the default.
     **Every image** adds a base-image code for each standard FPVS image
     condition. The first image uses its condition start code. Oddballs share
@@ -1793,8 +1792,8 @@ The authoring window is organized around two user-facing modes:
   - For visible acceptance, check Conditions → Event Markers → Display at
     default and compact Setup sizes. Use long condition names, a late first
     oddball, optional fixation with and without a timed lead-in, and a shared
-    code conflict. Open Timing → Stimulus planning and check both its collapsed
-    and expanded layout and the calculator.
+    code conflict. Open Tools → Stimulus Planning and check condition selection,
+    source estimates, and target editing.
   - raw image-folder import is permissive; folders with mixed or rectangular image
     sizes are not rejected at selection time
   - when users leave Conditions, FPVS Studio checks condition images for mixed

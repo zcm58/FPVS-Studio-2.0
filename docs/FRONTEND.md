@@ -282,8 +282,8 @@ one of those groups.
 - Conditions provides the organizer, names, instructions, modality selection,
   image and word source authoring, and image normalization. It uses compact rows
   and source cards. Event Markers owns the marker map and previews the first
-  oddball for the selected condition. Timing keeps the repeat target and
-  calculator in a collapsed Stimulus planning section. Image sources have keyboard-accessible full-path details
+  oddball for the selected condition. Tools opens Stimulus Planning as a dialog.
+  Image sources have keyboard-accessible full-path details
   and copy. The highlighted condition's Base Images and Oddball Images buttons open
   folder pickers and use worker-backed fresh-source imports without image previews.
   Instructions use an Edit Instructions dialog with Save/Cancel; empty Save clears
@@ -403,7 +403,7 @@ calibration. Timing uses that target to resolve durations. **Open Display** is
 available from Timing when a saved study has no target. The Timing toolbar
 groups the default frequency and base presentations before each oddball. Each row
 reveals its frequency input through the **Custom frequency** switch. For ordinary
-FPVS, keep the selected condition's stimulus timeline and onset totals beside these
+FPVS, keep the selected condition's opening stimulus cycles and totals beside these
 controls. Allow the condition table to scroll when needed at short window heights.
 Masking keeps its own cadence wording and native AB retains its own summary.
 

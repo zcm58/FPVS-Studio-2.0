@@ -224,7 +224,7 @@ def test_view_action_uses_ab_project_and_blocks_handoff_while_busy(
         action.text() for action in window.tools_menu.actions() if not action.isSeparator()
     ] == [
         "Image Resizer", "Image Equalizer", "Trigger Tester", "Recording Companion (experimental)",
-        "Condition Figure",
+        "Condition Figure", "Stimulus Planning",
     ]
     window.fixation_cross_data_action.trigger()
     task = DeferredTask.instances[-1]

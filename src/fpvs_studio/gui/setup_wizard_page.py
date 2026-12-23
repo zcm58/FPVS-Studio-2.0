@@ -85,7 +85,6 @@ from fpvs_studio.gui.runtime_settings_page import (
 )
 from fpvs_studio.gui.session_pages import FixationSettingsEditor, SessionStructureEditor
 from fpvs_studio.gui.setup_navigation import SetupNavigation
-from fpvs_studio.gui.stimulus_planning import StimulusPlanning
 from fpvs_studio.gui.tutorial_setup_step import TutorialSetupStep, tutorial_review_text
 from fpvs_studio.gui.window_helpers import (
     LauncherReadinessReport,
@@ -882,11 +881,6 @@ class SetupWizardPage(QWidget):
             self.condition_timing_table,
         )
         layout.addWidget(self.condition_timing_table)
-        self.stimulus_planning = StimulusPlanning(
-            self._document, self.condition_timing_table.stimulus_planning_project, page,
-        )
-        self.stimulus_planning.expanded_changed.connect(self._sync_guided_panel_height)
-        layout.addWidget(self.stimulus_planning)
         self.native_timing_summary_label = QLabel(page)
         self.native_timing_summary_label.setObjectName("native_ab_timing_summary")
         self.native_timing_summary_label.setProperty("setupMetricValue", "true")
@@ -1301,7 +1295,6 @@ class SetupWizardPage(QWidget):
                 else f"Not checked on this display. {check_opens_fullscreen}"
             )
         elif step_key == "experiment":
-            self.stimulus_planning.refresh(self.condition_setup_step.selected_condition_id())
             self.timing_display_notice.setVisible(
                 self._document.project.settings.display.preferred_refresh_hz is None,
             )
@@ -1370,23 +1363,12 @@ class SetupWizardPage(QWidget):
     def _sync_guided_panel_height(self) -> None:
         scroll = self.shell.page_container.scroll_area
         step = self._current_step_key()
-        timing_overflow = (
-            step == "experiment"
-            and not self.stimulus_planning.isHidden()
-            and self.stimulus_planning.disclosure.isChecked()
-        )
-        allow_overflow = step in {"display", "tutorial"} or timing_overflow
+        allow_overflow = step in {"display", "tutorial"}
         scroll.setVerticalScrollBarPolicy(
             Qt.ScrollBarPolicy.ScrollBarAsNeeded if allow_overflow
             else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         scroll.verticalScrollBar().setEnabled(allow_overflow)
-        if timing_overflow:
-            self.step_workspace.setMinimumHeight(0)
-            for widget in (self.step_workspace, self.step_content_anchor, self.content_stack,
-                           self.guided_panel):
-                widget.setMaximumHeight(16777215)
-            return
         viewport_height = scroll.viewport().height()
         if viewport_height <= 0:
             return

@@ -153,8 +153,9 @@ def test_view_menu_order_and_action_load_active_project(
     ]
     assert [
         action.text() for action in window.tools_menu.actions() if not action.isSeparator()
-    ] == ["Image Resizer", "Image Equalizer", "Trigger Tester", "Recording Companion",
-          "Condition Figure"]
+    ] == ["Image Resizer", "Image Equalizer", "Trigger Tester",
+          "Recording Companion (experimental)",
+          "Condition Figure", "Stimulus Planning"]
 
     window.fixation_cross_data_action.trigger()
 

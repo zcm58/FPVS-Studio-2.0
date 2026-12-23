@@ -569,17 +569,17 @@ def test_live_timing_preview_follows_condition_and_unsaved_edits(qtbot, tmp_path
     before = document.project.model_dump()
     assert preview.condition_combo.currentData() == first
     assert preview.rates.text() == "6 Hz stimuli · 1.2 Hz oddballs"
-    assert preview.onsets.text() == "Oddball onsets at 0.667 s and 1.5 s"
+    assert preview.opening.accessibleName() == "4 base + 1 oddball per cycle."
     assert [row[0].text() for row in preview.values] == ["48", "12", "10 s"]
 
     table.custom_frequency_checks[second].setChecked(True)
     table.frequency_spins[second].setValue(5)
     preview.condition_combo.setCurrentIndex(preview.condition_combo.findData(second))
     assert preview.rates.text() == "5 Hz stimuli · 1 Hz oddballs"
-    assert preview.end_time.text() == "12 s"
+    assert preview.values[2][0].text() == "12 s"
     table.cycle_spins[second].setValue(1)
     table.presentation_count_spins[second].setValue(3)
-    assert preview.onsets.text() == "Oddball onset at 0.8 s"
+    assert preview.cycle_title.text() == "First cycle"
     assert [row[1].text() for row in preview.values] == ["12", "3", "3 s"]
     assert document.project.model_dump() == before
 
@@ -592,13 +592,12 @@ def test_live_timing_preview_follows_condition_and_unsaved_edits(qtbot, tmp_path
     assert preview.condition_combo.currentData() == second
     assert [row[0].text() for row in preview.values] == ["60", "12", "12 s"]
     table.shared_frequency_spin.setValue(5)
-    assert preview.end_time.text() == "14.4 s"
+    assert preview.values[2][0].text() == "14.4 s"
 
     cadence.setValue(0)
-    assert preview.onsets.text() == "Oddball onsets at 0 s and 0.2 s"
     assert preview.values[0][0].text() == "0"
     cadence.setValue(999)
-    assert preview.onsets.text() == "Oddball onsets at 199.8 s and 399.8 s"
+    assert preview.opening.accessibleName() == "999 base + 1 oddball per cycle."
     assert preview.values[0][0].text() == "11,988"
 
 
@@ -622,10 +621,6 @@ def test_live_timing_preview_matches_compiled_frame_schedule(qtbot, tmp_path) ->
     bases = sum(event.role == "base" for event in run.stimulus_sequence)
     duration = run.display.total_frames / refresh
     assert preview.rates.text() == "5.994 Hz stimuli · 1.1988 Hz oddballs"
-    assert preview.onsets.text() == "Oddball onsets at 0.667 s and 1.502 s"
-    assert preview.onsets.toolTip() == (
-        f"Oddball onsets at video frame {oddballs[0]} and {oddballs[1]}, counted from frame 0."
-    )
     assert [row[0].text() for row in preview.values] == [
         str(bases), str(len(oddballs)), f"{duration:.8g} s",
     ]

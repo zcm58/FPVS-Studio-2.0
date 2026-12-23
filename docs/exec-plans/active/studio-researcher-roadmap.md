@@ -1972,3 +1972,15 @@ separate Display scrollbar assertion at 150% reproduced on the prior commit
 The tighter field layout passed twelve focused Timing checks at each Windows
 scale. The frequency and count fields fit their longest values at default and
 short window heights, and long condition names retain their hover text.
+
+### Timing cleanup and Stimulus Planning
+
+- [x] Keep the opening base and oddball cycles, rates, counts and stimulus time
+  in Timing. Remove the full-presentation strip and onset labels.
+- [x] Open condition source estimates and the existing repeat target in a modal
+  under Tools. Check the saved design from Home and the current draft when
+  opened from Setup.
+
+Windows checks covered the revised Timing and Tools surfaces in Light and Dark
+at 100% and 150% scaling. Three broader checks that requested a 720-pixel
+window height at 150% hit the workstation's native 667-pixel height limit.
