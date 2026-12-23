@@ -9,7 +9,11 @@ from types import ModuleType
 from typing import Any
 
 from fpvs_studio.core.trigger_codes import validate_event_trigger_code
-from fpvs_studio.triggers.base import TriggerBackend
+from fpvs_studio.triggers.base import (
+    TriggerBackend,
+    TriggerCompletionError,
+    TriggerSubmissionBlockedError,
+)
 from fpvs_studio.triggers.brainproducts_errors import (
     triggerbox_failure_reason,
     triggerbox_port_error_message,
@@ -19,10 +23,21 @@ from fpvs_studio.triggers.serial_backend import resolve_serial_port
 
 _WRITE_TIMEOUT_S = 1.0
 _WRITE_POLL_S = 0.001
+_MAX_WORKER_SLEEP_S = 0.050
 
 
 class BrainProductsTriggerBoxError(RuntimeError):
     """Raised when a TriggerBox event or its required zero reset fails."""
+
+
+class BrainProductsTriggerBoxCompletionError(BrainProductsTriggerBoxError, TriggerCompletionError):
+    """A submitted event or its automatic reset failed after the flip callback."""
+
+
+class BrainProductsTriggerBoxBlockedError(
+    BrainProductsTriggerBoxError, TriggerSubmissionBlockedError,
+):
+    """An overlapping marker was refused without submitting a new byte."""
 
 
 class BrainProductsTriggerBoxBackend(TriggerBackend):
@@ -183,18 +198,18 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             connection = self._require_connection()
             self._raise_failure()
             if self._stopping:
-                raise BrainProductsTriggerBoxError(
+                raise BrainProductsTriggerBoxBlockedError(
                     "TriggerBox is still closing. Wait for it to finish before trying again."
                 )
             self._require_worker()
             if self._pulse_active:
-                raise BrainProductsTriggerBoxError(
+                raise BrainProductsTriggerBoxBlockedError(
                     "Two triggers are too close together. Increase their spacing, or shorten "
                     "the pulse only if it meets your amplifier's minimum at the chosen sampling "
                     "rate. Details: TriggerBox pulse overlaps the previous event."
                 )
             if time.perf_counter() < self._ready_at:
-                raise BrainProductsTriggerBoxError(
+                raise BrainProductsTriggerBoxBlockedError(
                     "Two triggers are too close together. Increase their spacing, or shorten "
                     "the pulse only if it meets your amplifier's minimum at the chosen sampling "
                     "rate. Details: TriggerBox low interval is shorter than the configured "
@@ -222,7 +237,7 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
             while self._pulse_active:
                 remaining = deadline - time.perf_counter()
                 if remaining <= 0:
-                    self._failure = BrainProductsTriggerBoxError(
+                    self._failure = BrainProductsTriggerBoxCompletionError(
                         "TriggerBox did not clear the last trigger in time. Reconnect TriggerBox "
                         "and check any saved EEG markers before retrying. Details: TriggerBox "
                         "reset worker did not finish the pending pulse."
@@ -283,48 +298,59 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
         if len(errors) == 1:
             raise errors[0]
         if errors:
-            raise BrainProductsTriggerBoxError(
+            error_type = (
+                BrainProductsTriggerBoxCompletionError
+                if isinstance(errors[0], TriggerCompletionError) else BrainProductsTriggerBoxError
+            )
+            raise error_type(
                 "TriggerBox cleanup did not finish. Restart FPVS Studio and reconnect "
                 "TriggerBox before retrying. Details: " + " ".join(str(error) for error in errors)
             ) from errors[0]
 
     def _reset_loop(self) -> None:
-        with self._condition:
-            while not self._stopping:
-                if not self._pulse_active or self._failure is not None:
-                    self._condition.wait()
-                    continue
-                if self._pending_write is not None:
-                    code = self._pending_write[0]
-                    try:
-                        if not self._poll_write():
-                            self._condition.wait(timeout=_WRITE_POLL_S)
-                            continue
-                    except BrainProductsTriggerBoxError as exc:
-                        self._failure = exc
-                        self._condition.notify_all()
-                        continue
-                    if code:
-                        self._reset_at = time.perf_counter() + self._pulse_s
-                    else:
-                        self._pulse_active = False
-                        self._ready_at = time.perf_counter() + self._pulse_s
-                    self._condition.notify_all()
-                    continue
+        while True:
+            with self._condition:
+                self._condition.wait_for(
+                    lambda: self._stopping or (self._pulse_active and self._failure is None),
+                )
+                if self._stopping:
+                    return
+                delay = self._advance_pulse()
+            if delay > 0:
+                # Python 3.11 uses a high-resolution Windows timer for sleep.
+                # Release the condition first so a flip can submit or refuse promptly.
+                time.sleep(min(delay, _MAX_WORKER_SLEEP_S))
+
+    def _advance_pulse(self) -> float:
+        """Advance output under the condition lock and return any remaining wait."""
+        try:
+            if self._pending_write is not None:
+                code = self._pending_write[0]
+                if not self._poll_write():
+                    return _WRITE_POLL_S
+                if code:
+                    self._reset_at = time.perf_counter() + self._pulse_s
+                else:
+                    self._pulse_active = False
+                    self._ready_at = time.perf_counter() + self._pulse_s
+            else:
                 assert self._reset_at is not None
                 remaining = self._reset_at - time.perf_counter()
                 if remaining > 0:
-                    self._condition.wait(timeout=remaining)
-                    continue
-                try:
-                    self._write(self._require_connection(), 0, action="reset trigger lines")
-                except BrainProductsTriggerBoxError as exc:
-                    self._failure = exc
+                    return remaining
+                self._write(self._require_connection(), 0, action="reset trigger lines")
                 self._reset_at = None
                 if self._pending_write is None:
                     self._pulse_active = False
                     self._ready_at = time.perf_counter() + self._pulse_s
-                self._condition.notify_all()
+        except BrainProductsTriggerBoxError as exc:
+            self._remember_pulse_failure(exc)
+        self._condition.notify_all()
+        return 0.0
+
+    def _remember_pulse_failure(self, error: BrainProductsTriggerBoxError) -> None:
+        self._failure = BrainProductsTriggerBoxCompletionError(str(error))
+        self._failure.__cause__ = error
 
     def _poll_write(self) -> bool:
         """Bound waiting while pending; completion is not a timing measurement."""
@@ -446,7 +472,11 @@ class BrainProductsTriggerBoxBackend(TriggerBackend):
 
     def _require_worker(self) -> None:
         if self._worker is None or not self._worker.is_alive():
-            self._failure = BrainProductsTriggerBoxError(
+            error_type = (
+                BrainProductsTriggerBoxCompletionError
+                if self._pulse_active else BrainProductsTriggerBoxError
+            )
+            self._failure = error_type(
                 "TriggerBox can no longer clear trigger signals automatically. Restart FPVS "
                 "Studio and check any saved EEG markers before retrying. Details: TriggerBox "
                 "reset worker has stopped."

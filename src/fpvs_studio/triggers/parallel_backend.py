@@ -10,7 +10,13 @@ from typing import Protocol
 
 from fpvs_studio.core.recording_hardware import validate_ant_pulse_timing
 from fpvs_studio.core.trigger_codes import validate_event_trigger_code
-from fpvs_studio.triggers.base import TriggerBackend, TriggerCompletionError
+from fpvs_studio.triggers.base import (
+    TriggerBackend,
+    TriggerCompletionError,
+    TriggerSubmissionBlockedError,
+)
+
+_MAX_WORKER_SLEEP_S = 0.050
 
 
 class ParallelPortError(RuntimeError):
@@ -19,6 +25,10 @@ class ParallelPortError(RuntimeError):
 
 class ParallelPulseResetError(ParallelPortError, TriggerCompletionError):
     """The previously submitted marker could not be cleared to idle."""
+
+
+class ParallelPulseBlockedError(ParallelPortError, TriggerSubmissionBlockedError):
+    """A new event was refused before writing to an active port."""
 
 
 class ParallelPortDriverUnavailableError(ParallelPortError):
@@ -37,7 +47,9 @@ class ParallelPortBackend(TriggerBackend):
     """Write one byte at the flip and clear it with a connection-owned worker.
 
     Both the high pulse and subsequent low interval last at least pulse_width_ms.
-    Sends never sleep, retry or queue. Software timing does not prove EEG receipt.
+    Sends never sleep, retry or queue. High-resolution deadlines keep the Windows
+    Python 3.11 clock tick from shortening the high or low interval.
+    Software timing does not prove EEG receipt.
     """
 
     def __init__(
@@ -84,7 +96,7 @@ class ParallelPortBackend(TriggerBackend):
                 self._failure = None
                 self._stopping = False
                 self._reset_at = None
-                self._ready_at = time.monotonic() + self._pulse_s
+                self._ready_at = time.perf_counter() + self._pulse_s
                 self._worker = threading.Thread(
                     target=self._reset_loop, name="FPVS parallel-port reset", daemon=True,
                 )
@@ -126,12 +138,12 @@ class ParallelPortBackend(TriggerBackend):
             driver = self._require_driver()
             self._raise_failure()
             if self._stopping:
-                raise ParallelPortError("Parallel-port backend is closing.")
+                raise ParallelPulseBlockedError("Parallel-port backend is closing.")
             self._require_worker()
             if self._reset_at is not None:
-                raise ParallelPortError("Parallel-port pulse overlaps the previous event.")
-            if time.monotonic() < self._ready_at:
-                raise ParallelPortError(
+                raise ParallelPulseBlockedError("Parallel-port pulse overlaps the previous event.")
+            if time.perf_counter() < self._ready_at:
+                raise ParallelPulseBlockedError(
                     "Parallel-port low interval is shorter than the pulse width."
                 )
             try:
@@ -139,7 +151,7 @@ class ParallelPortBackend(TriggerBackend):
             except ParallelPortError as exc:
                 self._failure = exc
                 raise
-            self._reset_at = time.monotonic() + self._pulse_s
+            self._reset_at = time.perf_counter() + self._pulse_s
             self._condition.notify_all()
 
     def reset(self) -> None:
@@ -149,11 +161,13 @@ class ParallelPortBackend(TriggerBackend):
             driver = self._require_driver()
             self._raise_failure()
             self._require_worker()
-            deadline = time.monotonic() + self._pulse_s + 1
+            deadline = time.perf_counter() + self._pulse_s + 1
             while self._reset_at is not None:
-                remaining = deadline - time.monotonic()
+                remaining = deadline - time.perf_counter()
                 if remaining <= 0:
-                    self._failure = ParallelPortError("Parallel-port reset worker did not finish.")
+                    self._failure = ParallelPulseResetError(
+                        "Parallel-port reset worker did not finish.",
+                    )
                     raise self._failure
                 self._condition.wait(timeout=remaining)
                 self._raise_failure()
@@ -163,7 +177,7 @@ class ParallelPortBackend(TriggerBackend):
             except ParallelPortError as exc:
                 self._failure = exc
                 raise
-            self._ready_at = time.monotonic() + self._pulse_s
+            self._ready_at = time.perf_counter() + self._pulse_s
             self._wait_until_ready()
 
     def close(self) -> None:
@@ -209,26 +223,30 @@ class ParallelPortBackend(TriggerBackend):
             raise error
 
     def _reset_loop(self) -> None:
-        with self._condition:
-            while not self._stopping:
-                if self._reset_at is None:
+        while True:
+            with self._condition:
+                while self._reset_at is None and not self._stopping:
                     self._condition.wait()
+                if self._stopping:
+                    return
+                assert self._reset_at is not None
+                remaining = self._reset_at - time.perf_counter()
+                if remaining <= 0:
+                    try:
+                        self._write(self._require_driver(), 0, action="reset trigger lines")
+                    except ParallelPortError as exc:
+                        self._failure = ParallelPulseResetError(str(exc))
+                        self._failure.__cause__ = exc
+                    self._reset_at = None
+                    self._ready_at = time.perf_counter() + self._pulse_s
+                    self._condition.notify_all()
                     continue
-                remaining = self._reset_at - time.monotonic()
-                if remaining > 0:
-                    self._condition.wait(timeout=remaining)
-                    continue
-                try:
-                    self._write(self._require_driver(), 0, action="reset trigger lines")
-                except ParallelPortError as exc:
-                    self._failure = ParallelPulseResetError(str(exc))
-                    self._failure.__cause__ = exc
-                self._reset_at = None
-                self._ready_at = time.monotonic() + self._pulse_s
-                self._condition.notify_all()
+            # A timed condition wait can wake late on Windows. Use Python 3.11’s
+            # high-resolution sleep without holding the lock needed by the flip.
+            time.sleep(min(remaining, _MAX_WORKER_SLEEP_S))
 
     def _wait_until_ready(self) -> None:
-        while (remaining := self._ready_at - time.monotonic()) > 0:
+        while (remaining := self._ready_at - time.perf_counter()) > 0:
             self._condition.wait(timeout=remaining)
             self._raise_failure()
 
@@ -243,7 +261,10 @@ class ParallelPortBackend(TriggerBackend):
 
     def _require_worker(self) -> None:
         if self._worker is None or not self._worker.is_alive():
-            self._failure = ParallelPortError("Parallel-port reset worker has stopped.")
+            error_type = (
+                ParallelPulseResetError if self._reset_at is not None else ParallelPortError
+            )
+            self._failure = error_type("Parallel-port reset worker has stopped.")
             raise self._failure
 
     def _write(self, driver: ParallelDriver, code: int, *, action: str) -> None:

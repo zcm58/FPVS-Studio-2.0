@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import ctypes
 import sys
 import threading
@@ -9,7 +10,14 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from tests.unit.runtime_launcher_helpers import StubEngine
 
+from fpvs_studio.core.compiler import compile_session_plan
+from fpvs_studio.core.execution import AcquisitionEvidence
+from fpvs_studio.core.models import ProjectRecordingSettings
+from fpvs_studio.core.serialization import read_json_file, save_project_file
+from fpvs_studio.runtime.run_worker import RuntimeWorker
+from fpvs_studio.runtime.triggers import LoggedTriggerBackend, TriggerEmissionError
 from fpvs_studio.triggers import brainproducts_backend as backend_module
 from fpvs_studio.triggers import brainproducts_windows as windows_module
 from fpvs_studio.triggers.brainproducts_backend import (
@@ -159,6 +167,221 @@ def test_native_write_completion_error_is_retained_and_aborts(native_driver):
             backend.close()
     assert driver.closed
     assert not driver.reused_pending
+
+
+@pytest.mark.parametrize("observed_at", ["next_flip", "condition_end", "early_stop", "close"])
+def test_triggerbox_late_write_failure_identifies_original_marker(native_driver, observed_at):
+    driver = native_driver
+    driver.blocked.add(2)
+    adapter = BrainProductsTriggerBoxBackend("COM4", pulse_width_ms=10, serial_module=driver.module)
+    backend = LoggedTriggerBackend(adapter, backend_name=adapter.backend_name)
+    backend.connect()
+    try:
+        backend.send_trigger(55, frame_index=30, label="oddball_onset")
+        with adapter._condition:
+            driver.errors[2] = 1117
+            driver.blocked.remove(2)
+            assert adapter._condition.wait_for(lambda: adapter._failure is not None, timeout=2)
+        if observed_at == "next_flip":
+            with pytest.raises(TriggerEmissionError, match="1117"):
+                backend.send_trigger(55, frame_index=80, label="oddball_onset")
+        elif observed_at == "condition_end":
+            with pytest.raises(BrainProductsTriggerBoxError, match="1117"):
+                backend.reset()
+        elif observed_at == "early_stop":
+            with pytest.raises(TriggerEmissionError, match="1117"):
+                backend.send_session_marker(58)
+        if observed_at != "close":
+            assert backend.records[0].status == "error"
+    finally:
+        driver.blocked.clear()
+        with pytest.raises(BrainProductsTriggerBoxError, match="1117"):
+            backend.close()
+
+    records = backend.records
+    assert (records[0].frame_index, records[0].code, records[0].status) == (30, 55, "error")
+    if observed_at == "next_flip":
+        assert len(records) == 2 and records[1].frame_index == 80
+        assert "This marker was not sent" in (records[1].message or "")
+    else:
+        assert len(records) == 1
+    assert [byte for byte, _ in driver.writes if byte != b"\x00"] == [b"\x37"]
+    assert driver.closed
+
+
+def test_triggerbox_refused_flip_does_not_hide_pending_event_failure(native_driver):
+    driver = native_driver
+    driver.blocked.add(2)
+    adapter = BrainProductsTriggerBoxBackend("COM4", pulse_width_ms=10, serial_module=driver.module)
+    backend = LoggedTriggerBackend(adapter, backend_name=adapter.backend_name)
+    backend.connect()
+    try:
+        backend.send_trigger(55, frame_index=30, label="oddball_onset")
+        with pytest.raises(TriggerEmissionError, match="overlaps"):
+            backend.send_trigger(55, frame_index=80, label="oddball_onset")
+        with adapter._condition:
+            driver.errors[2] = 1117
+            driver.blocked.remove(2)
+        with pytest.raises(BrainProductsTriggerBoxError, match="1117"):
+            backend.reset()
+    finally:
+        driver.blocked.clear()
+        with pytest.raises(BrainProductsTriggerBoxError, match="1117"):
+            backend.close()
+
+    first, refused = backend.records
+    assert first.status == refused.status == "error"
+    assert "1117" in (first.message or "")
+    assert "overlaps" in (refused.message or "")
+    assert [byte for byte, _ in driver.writes if byte != b"\x00"] == [b"\x37"]
+    assert driver.closed
+
+
+def test_triggerbox_failed_automatic_zero_marks_its_event(native_driver):
+    driver = native_driver
+    driver.errors[3] = 1117
+    adapter = BrainProductsTriggerBoxBackend("COM4", pulse_width_ms=10, serial_module=driver.module)
+    backend = LoggedTriggerBackend(adapter, backend_name=adapter.backend_name)
+    backend.connect()
+    try:
+        backend.send_trigger(55, frame_index=30, label="oddball_onset")
+        with pytest.raises(BrainProductsTriggerBoxError, match="clear the trigger signal"):
+            backend.reset()
+    finally:
+        with pytest.raises(BrainProductsTriggerBoxError, match="clear the trigger signal"):
+            backend.close()
+
+    event, = backend.records
+    assert event.status == "error"
+    assert "code 0" in (event.message or "")
+    assert driver.closed
+
+
+def test_triggerbox_20_hz_slot_with_coarse_condition_waits(native_driver, monkeypatch):
+    driver = native_driver
+    adapter = BrainProductsTriggerBoxBackend("COM4", pulse_width_ms=10, serial_module=driver.module)
+    adapter.connect()
+    elapsed = time.perf_counter()
+    started = elapsed
+    condition_wait = adapter._condition.wait
+
+    def wait_for_fake_device(seconds):
+        nonlocal elapsed
+        with adapter._condition:
+            elapsed += seconds
+            driver.blocked.discard(len(driver.writes))
+
+    def coarse_worker_wait(timeout=None):
+        if timeout is not None and threading.current_thread() is adapter._worker:
+            # One coarse Windows wait tick readily covers a 0.8 ms fake USB write.
+            assert 0 < timeout < 0.015625
+            wait_for_fake_device(0.015625)
+            return False
+        return condition_wait(timeout)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                backend_module, "time",
+                SimpleNamespace(perf_counter=lambda: elapsed, sleep=wait_for_fake_device),
+            )
+            with adapter._condition:
+                patch.setattr(adapter._condition, "wait", coarse_worker_wait)
+                # The marker and its zero both complete after the first wait.
+                driver.blocked.update({2, 3})
+                adapter.send(55)
+                assert adapter._condition.wait_for(lambda: not adapter._pulse_active, timeout=2)
+                assert adapter._ready_at <= started + 0.050
+                elapsed = started + 0.050
+                adapter.send(31)
+                assert adapter._condition.wait_for(lambda: not adapter._pulse_active, timeout=2)
+    finally:
+        driver.blocked.clear()
+        adapter.close()
+    assert [byte for byte, _ in driver.writes[:5]] == [
+        b"\x00", b"\x37", b"\x00", b"\x1f", b"\x00",
+    ]
+    assert not driver.reused_pending
+    assert driver.closed
+
+
+@pytest.mark.parametrize("export_mode", ["full", "compact"])
+def test_interrupted_actichamp_visit_preserves_the_failed_marker_in_saved_evidence(
+    native_driver, monkeypatch, sample_project, sample_project_root, export_mode,
+):
+    project, root = sample_project, sample_project_root
+    project.settings.recording = ProjectRecordingSettings(
+        recording_backend="brainproducts_triggerbox", brainproducts_amplifier="actichamp",
+        brainproducts_sampling_rate_hz=500, brainproducts_serial_port="COM4",
+    )
+    project.settings.protocol.base_hz = 6
+    project.settings.session.block_count = 3
+    project.settings.fixation_task.enabled = False
+    project.settings.presentation.pre_stream_fixation_seconds = 0
+    project.conditions[0].oddball_cycle_repeats_per_sequence = 1
+    save_project_file(project, root / "project.json")
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    first, second, third = plan.ordered_entries()
+    driver = native_driver
+    adapter = BrainProductsTriggerBoxBackend("COM4", pulse_width_ms=10, serial_module=driver.module)
+    monkeypatch.setattr(
+        "fpvs_studio.runtime.triggers.BrainProductsTriggerBoxBackend", lambda **options: adapter,
+    )
+
+    captures = {}
+    engine = StubEngine(captures)
+    summarize = engine.run_condition
+
+    def display(run_spec, project_root, *, runtime_options=None, trigger_backend=None):
+        result = summarize(run_spec, project_root, runtime_options=runtime_options)
+        assert trigger_backend is not None
+        start, oddball = run_spec.trigger_events
+        assert start.frame_index == 0 and oddball.code == 55
+        trigger_backend.send_prevalidated_trigger(start.code, frame_index=0, label=start.label)
+        time.sleep(oddball.frame_index / run_spec.display.refresh_hz)
+        with adapter._condition:
+            fail_oddball = run_spec.run_id == second.run_id
+            ordinal = len(driver.writes) + 1
+            if fail_oddball:
+                driver.blocked.add(ordinal)
+            trigger_backend.send_prevalidated_trigger(
+                oddball.code, frame_index=oddball.frame_index, label=oddball.label,
+            )
+            if fail_oddball:
+                driver.errors[ordinal] = 1117
+                driver.blocked.remove(ordinal)
+        return result
+
+    monkeypatch.setattr(engine, "run_condition", display)
+    output = root / "runs" / "synthetic"
+    with pytest.raises(TriggerEmissionError, match="1117"):
+        RuntimeWorker(engine).execute_session(
+            root, plan, output, participant_number="077", participant_session_number=1,
+            relative_output_dir="runs/synthetic",
+            runtime_options={**project.settings.recording.model_dump(), "export_mode": export_mode},
+        )
+    evidence_path, = (root / "logs" / "acquisition").glob("*.acquisition-v1.json")
+    evidence = read_json_file(evidence_path, AcquisitionEvidence)
+    assert evidence.recording.effective_backend == "brainproducts_triggerbox"
+    assert evidence.recording.brainproducts_sampling_rate_hz == 500
+    assert captures["run_ids"] == [first.run_id, second.run_id]
+    assert [run.run_id for run in evidence.runs] == [first.run_id, second.run_id, third.run_id]
+    assert evidence.runs[0].state == "completed"
+    assert evidence.runs[2].state == "not_started"
+    assert evidence.runs[2].attempted_events == []
+    assert [event.status for event in evidence.runs[0].attempted_events] == ["sent", "sent"]
+    start_event, failed_oddball = evidence.runs[1].attempted_events
+    assert start_event.status == "sent"
+    assert failed_oddball.code == 55 and failed_oddball.status == "error"
+    assert "1117" in (failed_oddball.message or "")
+    assert not tuple((root / "logs" / "acquisition").glob("*-completed.fpvsconfig"))
+    assert driver.closed
+    if export_mode == "full":
+        with (output / "trigger_log.csv").open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        assert [row["status"] for row in rows if row["code"] == "55"] == ["sent", "error"]
+    else:
+        assert not (output / "trigger_log.csv").exists()
 
 
 def _run_in_thread(action):

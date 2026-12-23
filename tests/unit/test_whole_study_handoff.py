@@ -266,14 +266,16 @@ def test_multiblock_din_markers_match_saved_project_session_and_study(
         completed_toolbox_config(setup, root, plan, saved.acquisition_evidence)
 
 
+@pytest.mark.parametrize("backend", ["brainproducts_triggerbox", "brainproducts_parallel"])
 @pytest.mark.parametrize("marker_mode,oddball_code", [("standard", 55), ("every_image", 100)])
 def test_brainvision_fixation_receipt_preserves_toolbox_analysis_anchors(
-    sample_project, sample_project_root, tmp_path, monkeypatch, marker_mode, oddball_code,
+    sample_project, sample_project_root, tmp_path, monkeypatch, marker_mode, oddball_code, backend,
 ):
     project, root = sample_project, sample_project_root
     project.settings.recording = ProjectRecordingSettings(
-        recording_backend="brainproducts_triggerbox", brainproducts_amplifier="actichamp",
-        brainproducts_serial_port="COM3", brainproducts_sampling_rate_hz=500,
+        recording_backend=backend, brainproducts_amplifier="actichamp",
+        brainproducts_serial_port="COM3", brainproducts_parallel_address=0x378,
+        brainproducts_sampling_rate_hz=500,
     )
     project.settings.fixation_task.enabled = False
     project.settings.presentation.pre_stream_fixation_seconds = 2
@@ -299,10 +301,11 @@ def test_brainvision_fixation_receipt_preserves_toolbox_analysis_anchors(
     assert imported_project.settings.triggers.fixation_lead_in_code == 101
 
     plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
-    transport = Mock(backend_name="brainproducts_triggerbox", emits_external_markers=True)
-    monkeypatch.setattr(
-        "fpvs_studio.runtime.triggers.BrainProductsTriggerBoxBackend", Mock(return_value=transport),
+    transport = Mock(backend_name=backend, emits_external_markers=True)
+    adapter = "BrainProductsTriggerBoxBackend" if backend == "brainproducts_triggerbox" else (
+        "ParallelPortBackend"
     )
+    monkeypatch.setattr(f"fpvs_studio.runtime.triggers.{adapter}", Mock(return_value=transport))
     summary = RuntimeWorker(StubEngine({})).execute_session(
         root, plan, root / "runs/P007_session01", participant_number="007",
         participant_session_number=1, relative_output_dir="runs/P007_session01",

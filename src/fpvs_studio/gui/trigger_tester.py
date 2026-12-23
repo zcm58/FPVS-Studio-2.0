@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fpvs_studio.core.brainproducts import minimum_pulse_width_ms
 from fpvs_studio.core.models import ProjectRecordingSettings, TriggerSettings
 from fpvs_studio.gui.components import (
     apply_dialog_theme,
@@ -188,6 +189,8 @@ class TriggerTesterDialog(QDialog):
         }
         self._baudrate = triggers.baudrate
         self._pulse_width_ms = recording.brainproducts_pulse_width_ms
+        self._brainproducts_amplifier = recording.brainproducts_amplifier
+        self._brainproducts_sampling_rate_hz = recording.brainproducts_sampling_rate_hz
         self._parallel_address = recording.brainproducts_parallel_address
         self._wired_ports = {
             "egi_din": (recording.egi_parallel_address, recording.egi_pulse_width_ms),
@@ -395,10 +398,13 @@ class TriggerTesterDialog(QDialog):
         self.port_edit.setReadOnly(parallel or unicorn)
         self.port_edit.setToolTip(tip)
         self.port_edit.setText(value)
-        self._digit_hint.setText(
-            "Press 1–9 to send the matching trigger code." if unicorn
-            else "Press 0–9 to send the matching trigger code."
-        )
+        if self._actichamp_pulse_issue():
+            digit_hint = "Press 0 to reset the trigger lines."
+        elif unicorn:
+            digit_hint = "Press 1–9 to send the matching trigger code."
+        else:
+            digit_hint = "Press 0–9 to send the matching trigger code."
+        self._digit_hint.setText(digit_hint)
         self.digit_buttons[0].setToolTip(
             "Use codes 1–9 for Unicorn Recorder UDP tests." if unicorn else
             "0 resets the line to idle and may not appear as a marker."
@@ -426,13 +432,33 @@ class TriggerTesterDialog(QDialog):
                 return "Check the COM port before sending a trigger."
         return ""
 
+    def _actichamp_pulse_issue(self) -> str:
+        is_actichamp = self._output == "brainproducts_parallel" or (
+            self._output == "brainproducts_triggerbox"
+            and self._brainproducts_amplifier == "actichamp"
+        )
+        rate = self._brainproducts_sampling_rate_hz
+        if not is_actichamp or rate is None:
+            return ""
+        try:
+            minimum = minimum_pulse_width_ms("actichamp", rate)
+        except ValueError:
+            return "Set the actiCHamp EEG sampling rate in Settings > Recording."
+        if self._pulse_width_ms >= minimum:
+            return ""
+        return (
+            f"At {rate} Hz, actiCHamp needs at least {minimum:g} ms per trigger. "
+            f"Increase the {self._pulse_width_ms} ms pulse in Settings > Recording."
+        )
+
     @Slot()
     def _port_changed(self) -> None:
         self._resolved_port = None
         self._port_check_attempted = False
         status = (
             "Enable Trigger UDP Input in Unicorn Recorder and record to verify markers."
-            if self._output == "unicorn_udp" else self._configuration_issue()
+            if self._output == "unicorn_udp"
+            else self._configuration_issue() or self._actichamp_pulse_issue()
         )
         if self._output in _WIRED_MARKERS and not status:
             name, recorder = _WIRED_MARKERS[self._output]
@@ -500,8 +526,11 @@ class TriggerTesterDialog(QDialog):
         self.word_code_button.setEnabled(
             self._output in _WIRED_MARKERS and can_send and self._entered_word_code() is not None,
         )
+        pulse_issue = self._actichamp_pulse_issue()
         for code, button in enumerate(self.digit_buttons):
-            button.setEnabled(can_send and (code != 0 or self._output != "unicorn_udp"))
+            button.setEnabled(can_send and (
+                not pulse_issue if code else self._output != "unicorn_udp"
+            ))
 
     @Slot()
     def _check_port(self) -> None:
@@ -709,7 +738,9 @@ class TriggerTesterDialog(QDialog):
             f"Connected to {device} on {port}." if identified
             else f"Studio opened {port}. Check that your {device} is on this port."
         )
-        self._connection_notice = f"{connection} Send a test marker and check {recorder}."
+        pulse_issue = self._actichamp_pulse_issue()
+        next_step = pulse_issue or f"Send a test marker and check {recorder}."
+        self._connection_notice = f"{connection} {next_step}"
         if self._automatic_connection or self.find_port_button.isChecked():
             if self.find_port_button.isChecked():
                 self._reconnected_port = port
@@ -723,17 +754,17 @@ class TriggerTesterDialog(QDialog):
                     else ("BrainVision TriggerBox", "Recorder")
                 )
                 self.status_label.setText(
-                    f"FPVS Studio has successfully connected to the {device}."
+                    pulse_issue or f"FPVS Studio has successfully connected to the {device}."
                 )
                 self.status_label.setToolTip(
-                    f"Send a test trigger and check for it in {recorder}.",
+                    "" if pulse_issue else f"Send a test trigger and check for it in {recorder}.",
                 )
             else:
-                self.status_label.setText(self._configuration_issue())
+                self.status_label.setText(self._configuration_issue() or pulse_issue)
             return
         if port == self.port_edit.text().strip():
             self._resolved_port = result
-        self.status_label.setText(self._configuration_issue())
+        self.status_label.setText(self._configuration_issue() or pulse_issue)
 
     def _queue_connection_error(self, failure: Exception) -> None:
         self._pending_error = (
@@ -802,10 +833,11 @@ class TriggerTesterDialog(QDialog):
             )
             return
         recorder = "ActiView" if self._output == "serial" else "BrainVision Recorder"
-        self.status_label.setText(
-            "Studio wrote 0 (idle). It may not appear as a marker." if code == 0
-            else f"Studio sent trigger {code}. Check {recorder}."
-        )
+        if code == 0:
+            guidance = self._actichamp_pulse_issue() or "It may not appear as a marker."
+            self.status_label.setText(f"Studio wrote 0 (idle). {guidance}")
+        else:
+            self.status_label.setText(f"Studio sent trigger {code}. Check {recorder}.")
 
     @Slot(object)
     def _remember_send_error(self, error: object) -> None:

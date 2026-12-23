@@ -748,6 +748,43 @@ def test_parallel_uses_configured_address(qtbot, hardware, address):
     hardware.discover.assert_not_called()
 
 
+@pytest.mark.parametrize("output", ["brainproducts_triggerbox", "brainproducts_parallel"])
+@pytest.mark.parametrize("pulse", [10, 20])
+def test_actichamp_tester_honors_known_pulse_minimum(qtbot, hardware, output, pulse):
+    dialog = _open_tester(
+        qtbot, output=output, address=0x378, brainproducts_amplifier="actichamp",
+        brainproducts_sampling_rate_hz=100, brainproducts_pulse_width_ms=pulse,
+    )
+    if output == "brainproducts_triggerbox":
+        qtbot.waitUntil(lambda: len(hardware.tasks) == 1)
+        hardware.tasks[0].complete()
+        hardware.check.assert_called_once_with("COM42", baudrate=2_000_000)
+    tasks_before = len(hardware.tasks)
+    assert dialog.digit_buttons[0].isEnabled()
+    if pulse == 10:
+        assert not dialog.digit_buttons[7].isEnabled()
+        assert dialog._digit_hint.text() == "Press 0 to reset the trigger lines."
+        assert "20 ms" in dialog.status_label.text() and "100 Hz" in dialog.status_label.text()
+        qtbot.keyClick(dialog, Qt.Key.Key_7)
+        hardware.send.assert_not_called()
+        assert len(hardware.tasks) == tasks_before
+
+    code = 0 if pulse == 10 else 7
+    assert dialog.digit_buttons[code].isEnabled()
+    qtbot.keyClick(dialog, Qt.Key.Key_0 if code == 0 else Qt.Key.Key_7)
+    assert len(hardware.tasks) == tasks_before + 1
+    hardware.tasks[-1].complete()
+    if output == "brainproducts_triggerbox":
+        hardware.triggerbox.assert_called_once_with(port="COM42", pulse_width_ms=pulse)
+        hardware.send.assert_called_once_with(hardware.triggerbox.return_value, code)
+    else:
+        hardware.parallel.assert_called_once_with(0x378, pulse_width_ms=pulse)
+        hardware.send.assert_called_once_with(hardware.parallel.return_value, code)
+    if pulse == 10:
+        assert "20 ms" in dialog.status_label.text()
+    _assert_dialog_geometry(qtbot, dialog)
+
+
 @pytest.mark.parametrize("address,width", [(None, None), (0xD010, None), (None, 7)])
 def test_egi_requires_its_own_address_and_pulse_width(qtbot, hardware, address, width):
     dialog = _open_tester(

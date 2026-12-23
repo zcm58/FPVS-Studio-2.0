@@ -1869,3 +1869,34 @@ marker codes are used.
 Repository precommit passed 7,788 tests and 24 subtests, with 43 platform
 or permission skips. The targeted Windows launch and recovery selection
 passed 30 cases at each of 100% and 150% scaling in Light and Dark.
+
+### BrainVision actiCHamp workflow bug hunt
+
+- [x] Preserve pulse and idle timing on the parallel port. Keep USB reset and
+  native completion waits on the worker with the flip callback free to submit
+  or refuse immediately.
+- [x] Retain the failed event in Studio’s acquisition evidence even when another
+  marker was refused, an early stop was requested, or cleanup also reported it.
+- [x] Guard Trigger Tester against a known short actiCHamp pulse and make
+  Recording Setup safe when Qt hides an editor during teardown.
+- [ ] Verify the actual TriggerBox or LPT route with the lab’s actiCHamp and
+  Recorder 2. Record the delivered code sequence and compare electrical pulse
+  width and marker onset with a photodiode at 6 Hz.
+
+December 23, 2026. The paced Windows simulations accepted all 801 planned
+events at 6 Hz using 10 ms and 20 ms settings across synchronous TriggerBox,
+pending USB and parallel paths. At 20 Hz with a 10 ms setting, the 0.8 ms
+simulated USB path improved from 94 of 126 accepted events to 126 of 126.
+All 1,179 repaired software events preserved pulse and low intervals to the
+measurement threshold. With a 20 ms pulse at 20 Hz, parallel delivery rose
+from 160 of 201 scheduled events to 201 of 201 after the worker stopped using
+a timed condition wait. Both USB controls accepted 201 of 201. A deliberately
+slow 24 ms simulated write still refused the overlapping marker.
+
+Native Windows diagnostic playback at 6 Hz and 60 Hz refresh used synthetic
+output on both routes. Each route measured 1,200 frame intervals per revision
+and had zero intervals over 25 ms. Median frame intervals were within 0.01 ms
+of the committed baseline. Full and Compact saved the failed oddball against
+its original frame and preserved the earlier completed condition. Both routes
+retained identical analysis anchors in the Studio handoff. Evidence is retained
+under `%LOCALAPPDATA%/FPVS-QA/studio-actichamp-bug-hunt-20261223`.

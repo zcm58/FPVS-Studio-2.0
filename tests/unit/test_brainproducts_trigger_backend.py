@@ -290,21 +290,21 @@ def test_triggerbox_does_not_clear_a_10_ms_pulse_at_a_coarse_tick(monkeypatch) -
     clock = _Clock()
     coarse_now = time.monotonic()
     worker_waiting_for_reset = threading.Event()
-    wait = backend._condition.wait
 
-    def observe_wait(timeout: float | None = None) -> bool:
-        if timeout is not None and backend._pulse_active:
-            worker_waiting_for_reset.set()
-        return wait(timeout=timeout)
+    def observe_sleep(delay: float) -> None:
+        worker_waiting_for_reset.set()
+        time.sleep(delay)
 
     try:
         with monkeypatch.context() as patch:
             patch.setattr(
                 backend_module,
                 "time",
-                SimpleNamespace(perf_counter=clock.perf_counter, monotonic=lambda: coarse_now),
+                SimpleNamespace(
+                    perf_counter=clock.perf_counter, monotonic=lambda: coarse_now,
+                    sleep=observe_sleep,
+                ),
             )
-            patch.setattr(backend._condition, "wait", observe_wait)
             with backend._condition:
                 backend.send(55)
                 coarse_now += 0.015625
@@ -326,7 +326,10 @@ def test_triggerbox_repeats_require_a_complete_low_interval(monkeypatch) -> None
     try:
         clock = _Clock()
         with monkeypatch.context() as patch:
-            patch.setattr(backend_module, "time", SimpleNamespace(perf_counter=clock.perf_counter))
+            patch.setattr(
+                backend_module, "time",
+                SimpleNamespace(perf_counter=clock.perf_counter, sleep=time.sleep),
+            )
             backend.send(55)
             clock.advance(0.011, backend)
             serial_module.port.wait_for_attempts(3)

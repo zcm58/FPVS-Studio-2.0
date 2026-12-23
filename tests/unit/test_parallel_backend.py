@@ -39,7 +39,7 @@ class FakeDriver:
 
     def write(self, address: int, code: int) -> None:
         with self.changed:
-            self.attempts.append((address, code, time.monotonic()))
+            self.attempts.append((address, code, time.perf_counter()))
             count = len(self.attempts)
             self.changed.notify_all()
         if count in self.fail_at:
@@ -195,7 +195,7 @@ def test_repeated_codes_require_complete_low_interval(monkeypatch, adapter) -> N
     driver = FakeDriver()
     backend = adapter(0x378, driver=driver)
     backend.connect()
-    clock = SimpleNamespace(now=time.monotonic())
+    clock = SimpleNamespace(now=time.perf_counter())
 
     def advance():
         with backend._condition:
@@ -204,7 +204,10 @@ def test_repeated_codes_require_complete_low_interval(monkeypatch, adapter) -> N
 
     try:
         with monkeypatch.context() as patch:
-            patch.setattr(backend_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+            patch.setattr(
+                backend_module, "time",
+                SimpleNamespace(perf_counter=lambda: clock.now, sleep=time.sleep),
+            )
             backend.send(55)
             advance()
             driver.wait_for_attempts(3)
@@ -257,6 +260,110 @@ def test_sync_and_async_write_failures_remain_visible_through_cleanup(failure_at
     assert close_error.value is error.value
     assert driver.closed and driver.codes[-1] == 0
     assert worker is not None and not worker.is_alive()
+
+
+def test_actichamp_parallel_can_repeat_at_20_hz_with_a_20_ms_pulse(monkeypatch) -> None:
+    driver = FakeDriver()
+    backend = ParallelPortBackend(0x378, pulse_width_ms=20, driver=driver)
+    backend.connect()
+    epoch = time.perf_counter()
+    elapsed = 0.0
+    native_wait = backend._condition.wait
+
+    def advance(delay: float) -> None:
+        nonlocal elapsed
+        elapsed += delay
+
+    def windows_coarse_wait(timeout: float | None = None) -> bool:
+        if threading.current_thread() is backend._worker and timeout is not None:
+            # A late Windows condition timeout can overrun the 10 ms of slack
+            # between 20 ms high + 20 ms low and the next 50 ms image slot.
+            advance(timeout + 0.015625)
+            return False
+        return native_wait(timeout=timeout)
+
+    try:
+        with monkeypatch.context() as patch:
+            with backend._condition:
+                patch.setattr(backend._condition, "wait", windows_coarse_wait)
+                patch.setattr(
+                    backend_module, "time",
+                    SimpleNamespace(perf_counter=lambda: epoch + elapsed, sleep=advance),
+                )
+                backend.send(55)
+                assert backend._condition.wait_for(lambda: backend._reset_at is None, timeout=2)
+                assert driver.codes == [0, 55, 0]
+                elapsed = 0.050
+                backend.send(55)
+                assert driver.codes == [0, 55, 0, 55]
+    finally:
+        backend.close()
+
+
+def test_actichamp_parallel_pulse_and_idle_survive_coarse_clock_ticks(monkeypatch) -> None:
+    driver = FakeDriver()
+    backend = ParallelPortBackend(0x378, pulse_width_ms=10, driver=driver)
+    backend.connect()
+    elapsed = time.perf_counter()
+    coarse = time.monotonic()
+    worker_observed_deadline = threading.Event()
+    def observe_sleep(delay: float) -> None:
+        worker_observed_deadline.set()
+        time.sleep(delay)
+
+    try:
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                backend_module, "time",
+                SimpleNamespace(
+                    perf_counter=lambda: elapsed, monotonic=lambda: coarse, sleep=observe_sleep,
+                ),
+            )
+            with backend._condition:
+                backend.send(55)
+                coarse += 0.015625
+                elapsed += 0.00008
+            assert worker_observed_deadline.wait(timeout=2)
+            assert driver.codes == [0, 55]
+
+            with backend._condition:
+                elapsed += 0.010
+                backend._condition.notify_all()
+                assert backend._condition.wait_for(lambda: backend._reset_at is None, timeout=2)
+                assert driver.codes == [0, 55, 0]
+                coarse += 0.015625
+                elapsed += 0.00008
+                with pytest.raises(ParallelPortError, match="low interval"):
+                    backend.send(55)
+                elapsed += 0.010
+                backend.send(55)
+    finally:
+        backend.close()
+
+
+def test_parallel_refused_flip_does_not_hide_previous_reset_failure() -> None:
+    driver = FakeDriver()
+    driver.fail_at.add(3)
+    adapter = ParallelPortBackend(0x378, pulse_width_ms=10, driver=driver)
+    backend = LoggedTriggerBackend(adapter, backend_name=adapter.backend_name)
+    backend.connect()
+    try:
+        with adapter._condition:
+            backend.send_trigger(55, frame_index=30, label="oddball_onset")
+            with pytest.raises(TriggerEmissionError, match="overlaps"):
+                backend.send_trigger(55, frame_index=80, label="oddball_onset")
+        with pytest.raises(ParallelPortError, match="reset trigger"):
+            backend.reset()
+    finally:
+        with pytest.raises(ParallelPortError, match="reset trigger"):
+            backend.close()
+
+    first, refused = backend.records
+    assert first.status == refused.status == "error"
+    assert "reset trigger" in (first.message or "")
+    assert "overlaps" in (refused.message or "")
+    assert driver.codes == [0, 55, 0, 0]
+    assert driver.closed
 
 
 @pytest.mark.parametrize("observe_via", ["next_send", "condition_end", "close"])

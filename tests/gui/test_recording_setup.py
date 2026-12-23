@@ -1812,6 +1812,29 @@ def test_project_device_reopen_and_switch_ignore_obsolete_global_choice(
     )
 
 
+
+@pytest.mark.parametrize("backend", ["brainproducts_triggerbox", "brainproducts_parallel"])
+def test_recording_setup_hide_after_python_state_release(qtbot, backend):
+    configuration = _triggerbox_configuration(
+        recording_backend=backend, brainproducts_parallel_address=0x378,
+    )
+    dialog = RecordingSetupDialog(configuration)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    editor = dialog.editor
+    if backend == "brainproducts_parallel":
+        editor = editor.parallel_port_selector
+    editor.cancel()
+    # Qt delivered a hide event after PySide had released these attributes.
+    instance_state = editor.__dict__.copy()
+    editor.__dict__.clear()
+    try:
+        editor.hide()
+    finally:
+        editor.__dict__.update(instance_state)
+        dialog.close()
+
+
 @pytest.mark.parametrize("port", ["COM3", "COM4"])
 @pytest.mark.parametrize("computer_default", [False, True])
 def test_actichamp_port_apply_and_reopen_keeps_saved_port_during_detection(

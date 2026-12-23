@@ -782,6 +782,9 @@ class RecordingSetupEditor(QWidget):
     def cancel(self, _result: int = 0) -> None:
         """Detach app-owned discovery jobs before hiding or replacing this editor."""
 
+        # Qt can hide the widget after PySide has released its Python state.
+        if not hasattr(self, "wired_fields"):
+            return
         self._discovery_dismissed = True
         if self._port_detection_job is not None:
             self._port_detection_job.finished.disconnect(self._port_detection_finished)

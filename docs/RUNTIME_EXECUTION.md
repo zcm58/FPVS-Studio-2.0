@@ -610,9 +610,12 @@ configuration must be established locally. See the [vendor project and source](h
 
 The `brainproducts_parallel` backend sends codes 1–255 synchronously at the existing
 flip callback, returns to zero through a connection-owned worker, requires a complete
-low interval and rejects overlaps without sleeping or queueing. Runtime validates
-scheduled spacing and drains pending pulses at condition boundaries. Test/Pilot uses
-null output. Recording snapshots capture the parallel address, actiCHamp sampling rate
+low interval and rejects overlaps without sleeping or queueing. The worker measures
+the pulse and low interval with the high-resolution performance counter. It waits
+for the reset deadline with a high-resolution Windows sleep outside the flip lock.
+Runtime validates scheduled spacing and drains pending pulses at condition
+boundaries. Test/Pilot uses null output. Recording snapshots capture the
+parallel address, actiCHamp sampling rate
 and pulse width separately from serial endpoints; compiled contracts stay unchanged.
 Port access or a successful write is not proof of recorded markers or physical timing.
 If a normal parallel-port launch cannot open the InpOut device, its existing error
@@ -774,11 +777,15 @@ completion structure until Windows reports completion; another write cannot reus
 them while pending. The callback submits and checks without waiting. The owned worker
 observes completion before starting the high-pulse deadline, and observes zero-reset
 completion before starting the low interval. TriggerBox deadlines use Python's
-high-resolution performance counter. The reset worker checks the elapsed time
-after every wake, so a coarse clock tick cannot end the pulse early. The configured
-width is a software minimum. Scheduling and transport can lengthen the interval.
-Initial and final zeros are drained outside presentation. Measure electrical pulse
-width and alignment to the display on the lab hardware.
+high-resolution performance counter. The reset worker uses short, high-resolution
+sleeps on Windows while waiting for native completion or the reset deadline. It
+releases the backend lock while sleeping and checks elapsed time after waking.
+The configured pulse width is a software minimum. Scheduling and transport can
+lengthen the interval. When Windows reports a late event or automatic zero-reset
+failure, Studio updates the original marker to error. A later flip refused because
+the previous pulse is active has its own diagnostic record. Initial and final
+zeros are drained outside presentation. Measure electrical pulse width and
+alignment to the display on the lab hardware.
 
 Pending-write and cancellation waits are bounded. If the driver never acknowledges
 cancellation, Studio reports a restart-required cleanup failure and retains the

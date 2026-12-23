@@ -1077,6 +1077,10 @@ digit on the top row or numeric keypad, or click its button. A successful serial
 check opens a confirmation identifying the device or the accessible COM port.
 A failed check or test opens a hardware-specific error with recovery guidance.
 Successful sends stay inline so you can test several codes in sequence.
+If the saved actiCHamp pulse is below the minimum for its configured EEG
+sampling rate, nonzero codes are disabled and the status shows the required
+width. Update the pulse in Settings > Recording. Port checks and **0**
+remain available for connection and idle-reset checks.
 
 After a BioSemi or BrainVision TriggerBox connection error, dismiss the dialog
 and press or click a digit to try again. Each attempt checks the selected

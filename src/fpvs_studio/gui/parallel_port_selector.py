@@ -194,6 +194,9 @@ class ParallelPortSelector(QWidget):
         self.address_changed.emit()
 
     def cancel(self, _result: int = 0) -> None:
+        # Qt can hide the widget after PySide has released its Python state.
+        if not hasattr(self, "detect_button"):
+            return
         self._dismissed = True
         if self._job is not None:
             self._job.finished.disconnect(self._finished)
