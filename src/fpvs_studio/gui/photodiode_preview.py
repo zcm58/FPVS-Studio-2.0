@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
-
 from PySide6.QtCore import QRect, QRectF, QSize, Qt, QTimer, Slot
 from PySide6.QtGui import (
     QColor,
@@ -17,9 +15,9 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QDialog, QWidget
 
-from fpvs_studio.core.optical_marker import OpticalSettings, marker_bounds
+from fpvs_studio.core.optical_marker import OpticalSettings, marker_bounds, preview_steps
+from fpvs_studio.core.optical_marker import PreviewMode as PreviewMode
 
-PreviewMode = Literal["black", "white", "slow"]
 _SURROUND = QColor(128, 128, 128)
 
 
@@ -58,8 +56,7 @@ class DetectorPreview(QDialog):
     def __init__(
         self, parent: QWidget | None, screen: QScreen, settings: OpticalSettings, mode: PreviewMode,
     ) -> None:
-        if mode not in ("black", "white", "slow"):
-            raise ValueError("Choose steady black, steady white or slow alternation.")
+        steps = preview_steps(mode)
         if screen not in QGuiApplication.screens():
             raise ValueError("The selected display is no longer available.")
         patch = patch_rect(screen_size_px(screen), settings)
@@ -73,8 +70,8 @@ class DetectorPreview(QDialog):
         self._ratio = screen.devicePixelRatio()
         self._patch = patch
         self._settings = settings
-        self._bright = mode == "white"
-        self._slow = mode == "slow"
+        self._steps = steps
+        self._step = 0
         self._started = False
         self.setWindowTitle("Photodiode Test")
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
@@ -151,7 +148,7 @@ class DetectorPreview(QDialog):
 
     @Slot()
     def _switch(self) -> None:
-        self._bright = not self._bright
+        self._step += 1
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
@@ -170,12 +167,12 @@ class DetectorPreview(QDialog):
                 except ValueError:
                     QTimer.singleShot(0, self._changed)
                     return
-            level = self._settings.white if self._bright else self._settings.black
+            bright, seconds = self._steps[self._step]
+            level = self._settings.white if bright else self._settings.black
             _paint_patch(painter, self._patch, level)
         if not self._started:
             self._started = True
-            self._deadline.start(10_000)
-        # Start the next one-second dwell after painting, with no catch-up
-        # transitions if the event loop was busy.
-        if self._slow and not self._toggle.isActive():
-            self._toggle.start(1000)
+            self._deadline.start(1000 * sum(duration for _, duration in self._steps))
+        # Count each dwell from paint, with no catch-up if the event loop was busy.
+        if self._step + 1 < len(self._steps) and not self._toggle.isActive():
+            self._toggle.start(1000 * seconds)

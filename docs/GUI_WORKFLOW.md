@@ -1323,13 +1323,21 @@ Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
 ### Photodiode Test
 
-Choose **Diagnostics > Photodiode Test** or use **Find Action**. From any
-project use **Detector setup** for a full-screen black, white or slow patch
-without recording. **Bench run** uses a saved ordinary image project on
-Windows. It defaults to Off with real output unchecked. Review consumes both
-choices. The selected device's normal confirmation and preflight remain in
-effect. **Analyze timing** opens the last software report or analyzes a
-folder with an optional BioSemi BDF, synchronized CSV or JSON mapping.
+Open **Diagnostics > Photodiode Test** or use **Find Action**. The three
+tabs work independently.
+
+- **Detector setup** opens on the primary display. Position your sensor as
+  shown and choose **Start 10-second check**. Watch your detector for black,
+  white and slow alternation. No trigger or recording device is required.
+  **Advanced settings** offers manual levels and patch adjustments.
+- **Bench run** uses a saved ordinary image project on Windows. Select a
+  pattern and review the display. Real markers require explicit opt-in for
+  each review. Device confirmation and preflight still apply.
+- **Analyze timing** opens automatically after a saved run. Open the software
+  report or add a recording to compare light and trigger timing. For earlier
+  sessions, browse to the folder and optionally select a BioSemi BDF,
+  synchronized CSV or JSON mapping.
+
 See the [bench protocol and examples](TIMING_VALIDATION.md).
 
 ### Display timing diagnostics

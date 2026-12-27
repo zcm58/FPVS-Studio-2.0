@@ -97,3 +97,35 @@ branch. No release, live device operation or qualification is in scope.
   Verify software-only playback before a staffed recording. Check each recorder
   configuration independently. The presence of a software adapter provides no
   evidence of receiver timing or electrical compatibility.
+
+## Simpler operator workflow
+
+- Default to one ten-second detector check on the primary display. Retain
+  individual levels and patch geometry for troubleshooting. Share the preview
+  sequence without changing timed playback, triggers or the saved experiment.
+- Keep the detector, bench and analysis paths independently accessible. Show
+  relevant controls for the chosen pattern or file and keep device opt-in
+  explicit. Return to the saved results after the launch worker finishes.
+- Exercise the combined preview, cancellation, review reset, report actions,
+  missing report and incomplete-run states with synthetic inputs.
+
+### Operator workflow verification
+
+- 117 optical, timing, recording and transport tests passed, along with 44
+  nonvisual dialog and pixel checks. These include the automatic signal,
+  cancellation, custom values, software-only defaults, the return to analysis
+  after worker cleanup and access to a report after reopening the dialog.
+- Changed-file Ruff, Windows-target mypy on 419 source files and Python 3.11
+  compilation passed. Direct GUI, core and documentation checks passed.
+  The focused engine run reproduced two existing display-selection failures.
+  PowerShell and the Python 3.11 verification dependencies are unavailable
+  here. Direct tests used the local Python 3.10 environment and UTC shim.
+- The direct repository run passed 7,715 tests with 202 skips. All 45 failed
+  test IDs matched the failures reproduced on the integration base.
+- Visible checks remain open on Windows. In light and dark themes, at
+  620 × 460 and 800 × 600, check the default and expanded layouts. Start the
+  automatic preview, verify the two steady levels and six alternating seconds,
+  then try Escape during a repeat. Check the same signal in the optional
+  PsychoPy preview. Verify that a cancelled software-only bench run returns
+  to analysis as incomplete and that adding a recording offers Analyze.
+  Use the operator guide for independent hardware measurements.

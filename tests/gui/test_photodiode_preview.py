@@ -58,7 +58,8 @@ def test_patch_rejects_clipping_instead_of_rescaling():
 
 
 @pytest.mark.parametrize("mode, action", [
-    ("black", "escape"), ("white", "click"), ("slow", "timeout"), ("slow", "disconnect"),
+    ("auto", "timeout"), ("black", "escape"), ("white", "click"),
+    ("slow", "timeout"), ("slow", "disconnect"),
 ])
 def test_fullscreen_stops_and_cleans_up(qapp, qtbot, mode, action):
     screen = qapp.primaryScreen()
@@ -74,10 +75,10 @@ def test_fullscreen_stops_and_cleans_up(qapp, qtbot, mode, action):
     assert preview.isFullScreen() and preview.screen() is screen
     assert preview.size() == screen.size()
     assert preview._deadline.interval() == 10_000
-    assert preview._bright == (mode == "white")
-    assert preview._toggle.isActive() == (mode == "slow")
-    if mode == "slow":
-        assert preview._toggle.interval() == 1000
+    assert preview._steps[preview._step][0] == (mode == "white")
+    assert preview._toggle.isActive() == (mode in ("auto", "slow"))
+    if mode in ("auto", "slow"):
+        assert preview._toggle.interval() == (2000 if mode == "auto" else 1000)
     if action == "escape":
         qtbot.keyClick(preview, Qt.Key.Key_Escape)
     elif action == "click":
@@ -85,7 +86,7 @@ def test_fullscreen_stops_and_cleans_up(qapp, qtbot, mode, action):
     elif action == "disconnect":
         preview._removed(screen)
     else:
-        qtbot.waitUntil(lambda: preview._bright, timeout=2500)
+        qtbot.waitUntil(lambda: preview._steps[preview._step][0], timeout=3000)
         preview._deadline.timeout.emit()
     assert finished == [int(action == "timeout")]
     assert not preview._deadline.isActive() and not preview._toggle.isActive()

@@ -22,8 +22,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.gui import folder_actions
-from fpvs_studio.gui.components import mark_primary_action, mark_text_role
+from fpvs_studio.gui.components import TextRole, mark_primary_action, mark_text_role
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
 from fpvs_studio.gui.workers import BackgroundTask
 
@@ -59,96 +60,69 @@ def _analyze(source: Path, **options: Any) -> tuple[Path, str]:
     return _result(analyze_timing(source, **options))
 
 
-def _label(text: str, *, heading: bool = False) -> QLabel:
-    label = QLabel(text)
+def _label(role: TextRole) -> QLabel:
+    label = QLabel()
     label.setWordWrap(True)
     label.setTextFormat(Qt.TextFormat.PlainText)
-    mark_text_role(label, "subsectionTitle" if heading else "supporting")
+    mark_text_role(label, role)
     return label
 
 
 def _field(
     grid: QGridLayout, row: int, col: int, text: str, widget: QWidget, span: int = 1
-) -> None:
+) -> tuple[QLabel, QWidget]:
     label = QLabel(text)
     label.setBuddy(widget)
     grid.addWidget(label, row, col)
     grid.addWidget(widget, row, col + 1, 1, span)
+    return label, widget
 
 
 class AnalysisPanel(QWidget):
     """Collect explicit input choices. The enclosing dialog owns the busy state."""
 
     busy_changed = Signal(bool)
+    report_changed = Signal()
 
-    def __init__(self, parent: QWidget, last_folder: Path | None) -> None:
+    def __init__(
+        self, parent: QWidget, last_folder: Path | None, last_state: str | None = None
+    ) -> None:
         super().__init__(parent)
         self._job: BackgroundTask | None = None
         self._report: Path | None = None
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
-        layout.addWidget(_label("Timing evidence", heading=True))
-        layout.addWidget(
-            _label(
-                "Select a timing folder for software results. Add a recording from the same "
-                "bench run to compare light and trigger samples."
-            )
-        )
         self.grid = QGridLayout()
         self.grid.setColumnStretch(1, 1)
         layout.addLayout(self.grid)
-        self.source = self._path(0, "Studio folder", "Bench or detailed Studio export")
-        self.bdf = self._path(1, "Recording", "Optional BDF, sample CSV or JSON mapping", file=True)
-        self.output = self._path(2, "Save under", "Automatic · each report gets a new folder")
-        self.mapping_hint = _label("")
+        self.source = self._path(self.grid, 0, "Studio folder", "Bench run or detailed export")
+        self.bdf = self._path(
+            self.grid, 1, "Recording", "Optional BDF, CSV or JSON mapping", file=True
+        )
+        self.bdf.setClearButtonEnabled(True)
+        self.mapping_hint = _label("supporting")
         layout.addWidget(self.mapping_hint)
-        self.advanced = QCheckBox("Sample range, detector and timing settings")
-        layout.addWidget(self.advanced)
-        self.options = QWidget()
-        self.options.hide()
-        self.advanced.toggled.connect(self.options.setVisible)
-        layout.addWidget(self.options)
-        grid = QGridLayout(self.options)
-        grid.setContentsMargins(0, 0, 0, 0)
-        grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(3, 1)
-        self.run_id = QLineEdit()
-        self.run_id.setPlaceholderText("Exact run ID for a shared recording")
-        _field(grid, 0, 0, "Run ID", self.run_id, 3)
-        self.start_sample, self.stop_sample = QLineEdit(), QLineEdit()
-        for box in (self.start_sample, self.stop_sample):
-            box.setMaxLength(18)
-        self.start_sample.setPlaceholderText("0")
-        self.stop_sample.setPlaceholderText("End of file")
-        _field(grid, 1, 0, "First sample", self.start_sample)
-        _field(grid, 1, 2, "Stop (exclusive)", self.stop_sample)
-        self.active_low = QCheckBox("Active-low detector")
-        self.active_low.setChecked(True)
-        self.threshold = QDoubleSpinBox()
-        self.threshold.setRange(1.01, 1000.0)
-        self.threshold.setSingleStep(0.1)
-        self.threshold.setValue(1.5)
-        self.threshold.setSuffix(" × T")
-        _field(grid, 2, 0, "Long interval", self.threshold)
-        grid.addWidget(self.active_low, 2, 2, 1, 2)
-        self.code_mask, self.detector_mask = QLineEdit("0x00FF"), QLineEdit("0x0400")
-        _field(grid, 3, 0, "Code mask", self.code_mask)
-        _field(grid, 3, 2, "Detector mask", self.detector_mask)
-        self.cutoff = QLineEdit()
-        self.cutoff.setPlaceholderText("Analog CSV only, in recorded units")
-        _field(grid, 4, 0, "Analog cutoff", self.cutoff, 3)
-        self.status = _label("")
+        self.status = _label("body")
         self.status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.status.setAccessibleName("Analysis result")
         layout.addWidget(self.status)
+        self.advanced = QCheckBox("Advanced settings")
+        layout.addWidget(self.advanced)
+        self.options = self._advanced_options()
+        self.options.hide()
+        self.advanced.toggled.connect(self.options.setVisible)
+        layout.addWidget(self.options)
         layout.addStretch()
         self.open_output = QPushButton("Show folder")
         self.open_output.clicked.connect(self._open_folder)
         self.open_report = QPushButton("Open report")
+        mark_primary_action(self.open_report)
         self.open_report.clicked.connect(self._open_report)
         self.analyze = QPushButton("Analyze")
         mark_primary_action(self.analyze)
         self.analyze.clicked.connect(self._start)
+        self.analyze_again.clicked.connect(self._start)
         for edit in (
             self.source,
             self.bdf,
@@ -165,20 +139,91 @@ class AnalysisPanel(QWidget):
         self.active_low.toggled.connect(self._changed)
         self._changed()
         if last_folder is not None:
-            self.source.setText(str(last_folder))
-            self._report = last_folder / "analysis" / "report.html"
-            self.status.setText("Last bench session selected. Its software report is ready.")
-            self.status.setToolTip(str(self._report))
-            self._buttons()
+            self._select_latest(last_folder, last_state)
 
-    def _path(self, row: int, label: str, placeholder: str, *, file: bool = False) -> QLineEdit:
+    def _select_latest(self, folder: Path, state: str | None) -> None:
+        self.source.setText(str(folder))
+        if not state:
+            summary = "Latest bench run."
+        elif state in {"completed", "incomplete"}:
+            summary = f"Bench run {state}."
+        else:
+            summary = f"Bench run incomplete ({state})."
+        report = folder / "analysis" / "report.html"
+        try:
+            available = filesystem_path(report).is_file()
+        except OSError:
+            available = False
+        if available:
+            self._set_result(
+                report,
+                f"{summary} Software timing only. Add a recording to compare light and triggers.",
+            )
+        else:
+            self._set_result(
+                None, f"{summary} Report unavailable. Check the folder and click Analyze."
+            )
+
+    @property
+    def report_ready(self) -> bool:
+        return self._report is not None
+
+    def _advanced_options(self) -> QWidget:
+        options = QWidget()
+        grid = QGridLayout(options)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
+        self.run_id = QLineEdit()
+        self.run_id.setPlaceholderText("Optional for a single run")
+        self._run_fields = _field(grid, 0, 0, "Run ID", self.run_id, 3)
+        self.start_sample, self.stop_sample = QLineEdit(), QLineEdit()
+        for box in (self.start_sample, self.stop_sample):
+            box.setMaxLength(18)
+        self.start_sample.setPlaceholderText("0")
+        self.stop_sample.setPlaceholderText("End of file")
+        self._sample_fields = (
+            *_field(grid, 1, 0, "First sample", self.start_sample),
+            *_field(grid, 1, 2, "Stop (exclusive)", self.stop_sample),
+        )
+        self.threshold = QDoubleSpinBox()
+        self.threshold.setRange(1.01, 1000.0)
+        self.threshold.setSingleStep(0.1)
+        self.threshold.setValue(1.5)
+        self.threshold.setSuffix(" × T")
+        self.threshold.setToolTip("Flag intervals longer than this multiple of the frame period.")
+        _field(grid, 2, 0, "Long interval", self.threshold)
+        self.active_low = QCheckBox("Active-low detector")
+        self.active_low.setChecked(True)
+        grid.addWidget(self.active_low, 2, 2, 1, 2)
+        self.code_mask, self.detector_mask = QLineEdit("0x00FF"), QLineEdit("0x0400")
+        self._detector_fields = (
+            self.active_low,
+            *_field(grid, 3, 0, "Code mask", self.code_mask),
+            *_field(grid, 3, 2, "Detector mask", self.detector_mask),
+        )
+        self.cutoff = QLineEdit()
+        self.cutoff.setPlaceholderText("Analog CSV only, in recorded units")
+        self._cutoff_fields = _field(grid, 4, 0, "Analog cutoff", self.cutoff, 3)
+        destination = QGridLayout()
+        destination.setColumnStretch(1, 1)
+        grid.addLayout(destination, 5, 0, 1, 4)
+        self.output = self._path(destination, 0, "Save under", "Automatic · new folder per report")
+        self.output.setClearButtonEnabled(True)
+        self.analyze_again = QPushButton("Analyze again")
+        grid.addWidget(self.analyze_again, 6, 2, 1, 2, Qt.AlignmentFlag.AlignRight)
+        return options
+
+    def _path(
+        self, grid: QGridLayout, row: int, label: str, placeholder: str, *, file: bool = False
+    ) -> QLineEdit:
         field = QLineEdit()
         field.setPlaceholderText(placeholder)
         field.textChanged.connect(field.setToolTip)
-        _field(self.grid, row, 0, label, field)
+        _field(grid, row, 0, label, field)
         browse = QPushButton("Browse…")
         browse.setAccessibleName(f"Choose {label}")
-        self.grid.addWidget(browse, row, 2)
+        grid.addWidget(browse, row, 2)
 
         def choose() -> None:
             if file:
@@ -197,36 +242,68 @@ class AnalysisPanel(QWidget):
         return field
 
     def _buttons(self) -> None:
-        self.analyze.setEnabled(bool(self.source.text().strip()) and self._job is None)
-        self.open_output.setEnabled(self._report is not None)
-        self.open_report.setEnabled(self._report is not None)
+        idle = self._job is None
+        self.analyze.setEnabled(bool(self.source.text().strip()) and idle)
+        self.analyze_again.setVisible(self.report_ready and idle)
+        self.open_output.setEnabled(self.report_ready and idle)
+        self.open_report.setEnabled(self.report_ready and idle)
+
+    def _set_result(self, report: Path | None, message: str) -> None:
+        changed = self._report != report
+        self._report = report
+        self.status.setText(message)
+        self.status.setToolTip(str(report) if report else "")
+        self.status.setVisible(bool(message))
+        self.mapping_hint.setVisible(not message)
+        self._buttons()
+        if changed:
+            self.report_changed.emit()
 
     def _changed(self) -> None:
-        self._report = None
-        self.status.clear()
-        self.status.setToolTip("")
         selected = self.bdf.text().strip().lower()
         mapped = selected.endswith(".json")
-        self.active_low.setEnabled(bool(selected))
-        self.run_id.setEnabled(not mapped)
-        self.start_sample.setEnabled(bool(selected) and not mapped)
-        self.stop_sample.setEnabled(bool(selected) and not mapped)
-        self.cutoff.setEnabled(selected.endswith(".csv") or mapped)
-        for mask in (self.detector_mask, self.code_mask):
-            mask.setEnabled(bool(selected))
-        if selected.endswith(".csv"):
-            hint = (
-                "Use one row per sample with sample,hz,code,light or sample,hz,status. "
-                "For sample,hz,code,detector, enter the analog cutoff below."
-            )
+        csv = selected.endswith(".csv")
+        for fields, relevant in (
+            (self._run_fields, not mapped),
+            (self._sample_fields, bool(selected) and not mapped),
+            (self._detector_fields, bool(selected)),
+            (self._cutoff_fields, csv or mapped),
+        ):
+            for field in fields:
+                field.setVisible(relevant)
+                field.setEnabled(relevant)
+        # Retain edits across analyses, but make reused overrides explicit.
+        custom = (
+            self.output.text().strip() or self.threshold.value() != 1.5
+            or (not mapped and self.run_id.text().strip())
+            or (selected and not mapped and (self.start_sample.text() or self.stop_sample.text()))
+            or ((csv or mapped) and self.cutoff.text().strip())
+            or (selected and (
+                not self.active_low.isChecked() or self.code_mask.text() != "0x00FF"
+                or self.detector_mask.text() != "0x0400"
+            ))
+        )
+        self.advanced.setText(
+            "Advanced settings · Custom values in use" if custom else "Advanced settings"
+        )
+        if custom and self.sender() in (self.source, self.bdf):
+            self.advanced.setChecked(True)
+        if csv:
+            hint = "For analog CSV data, enter the detector cutoff in Advanced settings."
         elif mapped:
-            hint = "The mapping supplies run IDs and non-overlapping sample ranges."
+            hint = "The mapping supplies the run IDs and sample ranges."
         elif selected:
-            hint = "For a shared file, enter the run ID and sample range below."
+            hint = "For a shared recording, set the run ID and sample range in Advanced settings."
         else:
-            hint = "No recording selected. Only Studio flip timing will be analyzed."
+            hint = "Add a recording to compare light and triggers. Leave blank for software timing."
         self.mapping_hint.setText(hint)
-        self._buttons()
+        self.mapping_hint.setToolTip(
+            "Use one row per sample with sample,hz,code,light or sample,hz,status. "
+            "For analog readings use sample,hz,code,detector."
+            if csv
+            else ""
+        )
+        self._set_result(None, "")
 
     def _open_folder(self) -> None:
         if self._report and not folder_actions.open_folder(self._report.parent):
@@ -280,6 +357,7 @@ class AnalysisPanel(QWidget):
             params = self._parameters()
         except ValueError as exc:
             self.advanced.setChecked(True)
+            self._set_result(None, str(exc))
             self._failed(exc)
             return
         job = BackgroundTask(
@@ -287,10 +365,7 @@ class AnalysisPanel(QWidget):
             callback=partial(_analyze, Path(self.source.text().strip()), **params),
         )
         self._job = job
-        self._report = None
-        self._buttons()
-        self.status.setText("Analyzing timing…")
-        self.status.setToolTip("")
+        self._set_result(None, "Analyzing timing…")
         self.busy_changed.emit(True)
         job.succeeded.connect(self._saved)
         job.failed.connect(self._failed)
@@ -305,9 +380,8 @@ class AnalysisPanel(QWidget):
         _show_error_dialog(self, "Analyze timing", _coerce_exception(error))
 
     def _saved(self, result: tuple[Path, str]) -> None:
-        self._report, message = result
-        self.status.setText(message)
-        self.status.setToolTip(str(self._report))
+        self.advanced.setChecked(False)
+        self._set_result(*result)
 
     def _finished(self) -> None:
         self._job = None

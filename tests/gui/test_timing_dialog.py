@@ -55,35 +55,82 @@ def parent(monkeypatch, qtbot):
 def test_pattern_consumed_on_error_cancel_and_review(parent, monkeypatch):
     review = Mock()
     dialog = ui.PhotodiodeTestDialog(parent, review)
-    assert dialog.pattern.currentData() == "off" and not dialog.review.isEnabled()
-    dialog.pattern.setCurrentIndex(1)
+    assert dialog._pattern() == "off" and not dialog.review.isEnabled()
+    dialog.patterns["oddball"].click()
     assert dialog._settings() == OpticalSettings(pattern="oddball")
+    assert dialog.pulse_options.isHidden() and not dialog.adjust_pulse.isHidden()
+    dialog.adjust_pulse.click()
+    assert not dialog.pulse_options.isHidden()
     dialog.inverted.setChecked(True)
     dialog.condition.setChecked(True)
     assert not dialog._settings().inverted
+    assert "condition start" in dialog.adjust_pulse.text()
     dialog.black.setValue(255)
     dialog.review.click()
-    assert dialog.pattern.currentData() == "off"
+    assert dialog._pattern() == "off"
     ui._show_error_dialog.assert_called_once()
     dialog.black.setValue(0)
     with monkeypatch.context() as patch:
         patch.setattr(ui, "choose_experiment_display", Mock())  # dismissed
-        dialog.pattern.setCurrentIndex(2)
+        dialog.patterns["stimulus"].click()
         dialog.review.click()
-        assert dialog.pattern.currentData() == "off"
+        assert dialog._pattern() == "off"
         review.assert_not_called()
-    dialog.pattern.setCurrentIndex(3)
+    dialog.patterns["alternation"].click()
     assert not dialog.pulse.isEnabled() and not dialog.condition.isEnabled()
+    assert dialog.pulse_options.isHidden() and dialog.adjust_pulse.isHidden()
     dialog.show_notes.setChecked(True)
     dialog.notes["gpu"].setText("  Synthetic graphics  ")
     dialog.review.click()
     review.assert_called_once_with(
         OpticalSettings(pattern="alternation"), {"gpu": "Synthetic graphics"}, DISPLAY, True,
     )
-    assert dialog.pattern.currentData() == "off"
+    assert dialog._pattern() == "off"
 
 
-@pytest.mark.parametrize("mode", ["black", "white", "slow"])
+def test_detector_check_completion_and_reset(parent):
+    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool.display.setCurrentIndex(tool.display.findData("native"))
+    tool.adjust_patch.click()
+    tool.offset_px.setValue(25)
+    tool.black.setValue(20)
+    tool.white.setValue(210)
+    tool.adjust_patch.click()
+    assert "25 px inset" in tool.location.text() and "20–210" in tool.location.text()
+    tool.preview.click()
+    tool._job.succeeded.emit(True)
+    tool._job.finished.emit()
+    assert "Check finished" in tool.setup_hint.text() and "Repeat" in tool.preview.text()
+    tool.preview.click()
+    tool._job.succeeded.emit(False)  # Escape inside the presentation window
+    tool._job.finished.emit()
+    assert "Check finished" not in tool.setup_hint.text()
+    tool.adjust_patch.click()
+    tool.preview_mode.setCurrentIndex(tool.preview_mode.findData("slow"))
+    tool.reset.click()
+    assert tool.preview_mode.currentData() == "auto"
+    assert tool._settings(preview=True) == OpticalSettings()
+
+
+def test_switching_pattern_preserves_only_compatible_options(parent):
+    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool.tabs.setCurrentIndex(1)
+    tool.patterns["oddball"].click()
+    tool.adjust_pulse.click()
+    tool.pulse.setValue(3)
+    tool.inverted.click()
+    assert tool._settings().inverted
+    assert "3-frame dark pulse" in tool.adjust_pulse.text()
+    tool.patterns["stimulus"].click()
+    assert not tool.adjust_pulse.isHidden() and tool.inverted.isHidden()
+    assert tool._settings() == OpticalSettings(pattern="stimulus", pulse_frames=3)
+    tool.patterns["alternation"].click()
+    assert tool._settings() == OpticalSettings(pattern="alternation")
+    assert tool.adjust_pulse.isHidden() and tool.pulse_options.isHidden()
+    assert tool.live.isHidden() and not tool.live.isEnabled()
+
+
+@pytest.mark.parametrize("mode", ["auto", "black", "white", "slow"])
 def test_preview_stays_on_presentation_worker_without_launch(parent, mode):
     review = Mock()
     dialog = ui.PhotodiodeTestDialog(parent, review)
@@ -199,13 +246,20 @@ def bench_window(document, qtbot, monkeypatch):
         _home_launch_refresh_hz = main_window.StudioMainWindow._home_launch_refresh_hz
         _active_launch_task = None
         _active_launch_participant_number = None
+        _pending_bench_result = _last_bench_result = None
+        _closing_for_handoff = False
+        show_photodiode_test = main_window.StudioMainWindow.show_photodiode_test
+        _timing_closed = main_window.StudioMainWindow._timing_closed
+        _trigger_tester = _display_timing = _timing_dialog = None
+        _launch_after_session_seed_ready = False
+        isVisible = Mock(return_value=True)
         _bundle_import_processing_active = _project_update_reload_failed = False
         _has_unsaved_changes = Mock(return_value=False)
         _confirm_biosemi_recording_started = Mock()
         _notify_session_completed = Mock()
 
         def is_launch_busy(self):
-            return self._active_launch_task is not None
+            return self._active_launch_task is not None or self._timing_dialog is not None
 
         def _notify_session_started(self, start):
             start()
@@ -214,6 +268,7 @@ def bench_window(document, qtbot, monkeypatch):
     window.document = document
     window.launch_action = QAction(window)
     qtbot.addWidget(window)
+    monkeypatch.setattr(ui.PhotodiodeTestDialog, "open", Mock())
     monkeypatch.setattr(main_window, "ProgressTask", _Task)
     monkeypatch.setattr(main_window, "_show_error_dialog", Mock())
     monkeypatch.setattr(main_window, "check_gamepads", Mock(return_value=Mock(
@@ -295,10 +350,27 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
     window._review_timing_validation(settings, {}, DISPLAY, software_only=False)
     job = window._active_launch_task
     job.succeeded.emit(job.kwargs["callback"]())
+    assert window._timing_dialog is None
     job.finished.emit()
-    assert window._last_bench_folder == folder
-    assert "cancelled" in confirm.call_args.args[2]
-    assert not window.is_launch_busy()
+    assert window._last_bench_result == (folder, "cancelled")
+    assert window._pending_bench_result is None
+    results = window._timing_dialog
+    assert results.tabs.currentIndex() == 2
+    assert results.analysis.source.text() == str(folder)
+    assert "incomplete (cancelled)" in results.analysis.status.text()
+    assert window.is_launch_busy() and not window.launch_action.isEnabled()
+    results.finished.emit(0)
+    assert not window.is_launch_busy() and window.launch_action.isEnabled()
+
+    # Opening the tool normally starts at setup, even with a previous result.
+    action = QAction(window)
+    action.triggered.connect(window.show_photodiode_test)
+    action.trigger()
+    assert window._timing_dialog.tabs.currentIndex() == 0
+    assert window._timing_dialog.analysis.source.text() == str(folder)
+    assert window._timing_dialog._pattern() == "off"
+    assert not window._timing_dialog.live.isChecked()
+    window._timing_dialog.finished.emit(0)
 
 
 def test_analysis_maps_only_selected_inputs_and_retries(parent, tmp_path, monkeypatch):
@@ -337,7 +409,9 @@ def test_analysis_maps_only_selected_inputs_and_retries(parent, tmp_path, monkey
     task.finished.emit()
     assert analyze.call_args.kwargs["mapping"] == tmp_path / "runs.json"
     assert analyze.call_args.kwargs["bdf"] is analyze.call_args.kwargs["run_id"] is None
+    assert not dialog.advanced.isChecked()
     dialog.bdf.clear()
+    assert dialog.advanced.isChecked() and "Custom" in dialog.advanced.text()
     dialog.output.setText(str(tmp_path))
     dialog.analyze.click()
     task = dialog._job
@@ -356,15 +430,15 @@ def test_opt_in_is_consumed_and_cannot_persist_across_reviews(parent, monkeypatc
     assert tool.windowTitle() == "Photodiode Test"
     assert not tool.live.isChecked()
     tool.tabs.setCurrentIndex(1)
-    tool.pattern.setCurrentIndex(1)
+    tool.patterns["oddball"].click()
     tool.live.setChecked(True)
     assert "COM3" in tool.output_hint.text()
     with monkeypatch.context() as patch:
         patch.setattr(ui, "choose_experiment_display", Mock())
         tool.review.click()
-    assert not tool.live.isChecked() and tool.pattern.currentIndex() == 0
+    assert not tool.live.isChecked() and tool._pattern() == "off"
     review.assert_not_called()
-    tool.pattern.setCurrentIndex(1)
+    tool.patterns["oddball"].click()
     tool.live.setChecked(True)
     tool.review.click()
     review.assert_called_once_with(OpticalSettings(pattern="oddball"), {}, DISPLAY, False)
@@ -397,12 +471,17 @@ def test_detector_and_analysis_do_not_require_windows_or_compatible_project(
     parent, monkeypatch, tmp_path, platform,
 ):
     set_module_platform(monkeypatch, ui, platform)
+    (tmp_path / "analysis").mkdir()
+    (tmp_path / "analysis" / "report.html").write_text("Synthetic", encoding="utf-8")
     tool = ui.PhotodiodeTestDialog(
         parent, Mock(), last_folder=tmp_path, bench_blocker="Unsupported project",
     )
     assert tool.tabs.isTabEnabled(0) and tool.tabs.isTabEnabled(2)
-    tool.pattern.setCurrentIndex(1)
+    tool.patterns["oddball"].click()
+    tool.tabs.setCurrentIndex(1)
+    assert tool.bench_controls.isHidden() and tool.review.isHidden()
     assert not tool.review.isEnabled()
+    tool.tabs.setCurrentIndex(0)
     tool.width_px.setValue(104)
     tool.reset.click()
     assert tool._settings(preview=True) == OpticalSettings()
@@ -452,16 +531,29 @@ def test_desktop_preview_targets_selected_screen_without_a_recorder(parent, monk
     review = Mock()
     tool = ui.PhotodiodeTestDialog(parent, review)
     assert tool.display.currentData() is first
+    assert tool.preview_mode.currentData() == "auto" and tool.patch_options.isHidden()
+    assert tool.tabs.currentIndex() == 0 and not tool.preview.isHidden()
+    tool.preview.click()
+    make_window.assert_called_once_with(tool, first, OpticalSettings(), "auto")
+    preview.finished.emit(1)
+    assert tool.tabs.isEnabled() and "Check finished" in tool.setup_hint.text()
+    assert "Repeat" in tool.preview.text()
+    make_window.reset_mock()
+    preview.show_requested = False
+    tool.adjust_patch.click()
+    assert not tool.patch_options.isHidden()
     tool.display.setCurrentIndex(1)
+    assert "Start" in tool.preview.text()
     tool.width_px.setValue(2600)
     assert not tool.preview.isEnabled() and "clips" in tool.setup_hint.text()
     tool.reset.click()
-    tool.preview_mode.setCurrentIndex(1)
+    tool.preview_mode.setCurrentIndex(tool.preview_mode.findData("white"))
     tool.preview.click()
     make_window.assert_called_once_with(tool, second, OpticalSettings(), "white")
     assert preview.show_requested and not tool.tabs.isEnabled()
     tool.reject()
     assert tool._fullscreen is None and tool.tabs.isEnabled()
+    assert "Check finished" not in tool.setup_hint.text()
     optical_marker.preview_marker.assert_not_called()
     review.assert_not_called()
 
@@ -494,6 +586,9 @@ def test_analysis_summary_and_report_actions(parent, monkeypatch, tmp_path):
     tool = ui.PhotodiodeTestDialog(parent, Mock())
     tool.tabs.setCurrentIndex(2)
     panel = tool.analysis
+    assert panel.options.isHidden()
+    assert panel.open_report.isHidden() and panel.open_output.isHidden()
+    assert not panel.analyze.isHidden() and panel.analyze_again.isHidden()
     panel.source.setText(str(source))
     panel.bdf.setText(str(recording))
     panel.analyze.click()
@@ -503,12 +598,40 @@ def test_analysis_summary_and_report_actions(parent, monkeypatch, tmp_path):
     job.finished.emit()
     assert tool.tabs.isEnabled() and "Synthetic" in panel.status.text()
     assert "3 pairs, mean 4.883 ms" in panel.status.text()
+    assert not panel.open_report.isHidden() and not panel.open_output.isHidden()
+    assert panel.analyze.isHidden() and not panel.analyze_again.isHidden()
     open_url = Mock(return_value=True)
     monkeypatch.setattr(photodiode_analysis.QDesktopServices, "openUrl", open_url)
     panel.open_report.click()
     assert open_url.call_args.args[0].toLocalFile().endswith("report.html")
     panel.threshold.setValue(1.6)
     assert not panel.open_report.isEnabled()
+    assert panel.open_report.isHidden() and not panel.analyze.isHidden()
+
+
+@pytest.mark.parametrize("state", ["completed", "cancelled"])
+@pytest.mark.parametrize("available", [True, False])
+def test_return_to_results_after_bench(parent, tmp_path, state, available):
+    if available:
+        (tmp_path / "analysis").mkdir()
+        (tmp_path / "analysis" / "report.html").write_text("Synthetic", encoding="utf-8")
+    tool = ui.PhotodiodeTestDialog(
+        parent, Mock(), last_folder=tmp_path, last_state=state, show_results=True,
+    )
+    panel = tool.analysis
+    assert tool.tabs.currentIndex() == 2 and tool.preview.isHidden() and tool.review.isHidden()
+    assert panel.source.text() == str(tmp_path) and state in panel.status.text()
+    assert ("incomplete" in panel.status.text()) == (state == "cancelled")
+    assert panel.report_ready is available
+    assert panel.open_report.isHidden() is not available
+    assert panel.analyze.isHidden() is available
+    if available:
+        assert "Software timing only" in panel.status.text()
+        panel.advanced.click()
+        panel.analyze_again.click()
+        assert panel._job is not None
+        panel._job.finished.emit()
+        assert not panel.analyze.isHidden()
 
 
 @pytest.mark.parametrize("size", [(620, 460), (800, 600)])
@@ -522,7 +645,9 @@ def test_visible_dialog_layout(controller, parent, qtbot, size, theme, request):
     dialog.resize(*size)
     dialog.open()
     qtbot.waitUntil(dialog.isVisible)
-    dialog.pattern.setCurrentIndex(1)
+    dialog.patterns["oddball"].click()
+    dialog.adjust_patch.setChecked(True)
+    dialog.adjust_pulse.setChecked(True)
     dialog.show_notes.setChecked(True)
     dialog.notes["monitor"].setText("Long simulated monitor model " * 4)
     audit = dialog.analysis

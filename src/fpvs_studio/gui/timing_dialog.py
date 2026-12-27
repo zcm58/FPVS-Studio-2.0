@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QRadioButton,
     QScrollArea,
     QSizePolicy,
     QSpinBox,
@@ -28,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from fpvs_studio.core.optical_marker import OpticalSettings
+from fpvs_studio.core.optical_marker import MarkerPattern, OpticalSettings
 from fpvs_studio.gui.components import (
     DialogHeader,
     apply_dialog_theme,
@@ -47,6 +48,12 @@ from fpvs_studio.gui.photodiode_preview import (
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
 from fpvs_studio.gui.workers import ProgressTask
+
+PATTERN_NAMES: dict[MarkerPattern, str] = {
+    "oddball": "Oddball onset",
+    "stimulus": "Every stimulus onset",
+    "alternation": "Frame alternation",
+}
 
 Review = Callable[[OpticalSettings, dict[str, str], str, bool], None]
 
@@ -130,6 +137,8 @@ class PhotodiodeTestDialog(QDialog):
         review: Review,
         *,
         last_folder: Path | None = None,
+        last_state: str | None = None,
+        show_results: bool = False,
         bench_blocker: str = "",
         recording_label: str = "",
     ) -> None:
@@ -143,6 +152,7 @@ class PhotodiodeTestDialog(QDialog):
         self._cancel: Event | None = None
         self._fullscreen: DetectorPreview | None = None
         self._analyzing = False
+        self._checked_display = False
         self._blocker = bench_blocker
         if sys.platform != "win32":
             self._blocker = (
@@ -155,7 +165,7 @@ class PhotodiodeTestDialog(QDialog):
         layout.addWidget(
             DialogHeader(
                 "Photodiode Test",
-                "Bench only · No participant. Detector setup sends no triggers.",
+                "Bench use only · No participant",
                 parent=self,
             )
         )
@@ -163,14 +173,15 @@ class PhotodiodeTestDialog(QDialog):
         layout.addWidget(self.tabs, 1)
         self._setup_tab()
         self._bench_tab()
-        self.analysis = AnalysisPanel(self, last_folder)
+        self.analysis = AnalysisPanel(self, last_folder, last_state)
         self.analysis.busy_changed.connect(self._analysis_busy)
-        self._tab(self.analysis, "Analyze timing")
+        analysis_tab = self._tab(self.analysis, "Analyze timing")
+        if show_results:
+            self.tabs.setCurrentIndex(analysis_tab)
         footer = QHBoxLayout()
         layout.addLayout(footer)
-        self.reset = QPushButton("Reset patch")
-        self.reset.clicked.connect(self._reset)
-        self.preview = QPushButton("Show full screen")
+        self.analysis.report_changed.connect(self._sync)
+        self.preview = QPushButton("Start 10-second check")
         self.preview.clicked.connect(self._preview)
         self.review = QPushButton("Review run…")
         self.review.clicked.connect(self._choose)
@@ -178,22 +189,25 @@ class PhotodiodeTestDialog(QDialog):
         self.close_button.clicked.connect(self.reject)
         mark_primary_action(self.review)
         mark_primary_action(self.preview)
-        for button in (self.reset, self.analysis.open_report, self.analysis.open_output):
-            footer.addWidget(button)
+        footer.addWidget(self.analysis.open_output)
         footer.addStretch()
-        for button in (self.close_button, self.preview, self.review, self.analysis.analyze):
+        for button in (
+            self.close_button, self.preview, self.review,
+            self.analysis.analyze, self.analysis.open_report,
+        ):
             footer.addWidget(button)
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
         self.tabs.currentChanged.connect(self._sync)
-        self.preview_mode.currentIndexChanged.connect(self._sync)
-        self.pattern.currentIndexChanged.connect(self._sync)
+        self.preview_mode.currentIndexChanged.connect(self._setup_changed)
+        self.pulse.valueChanged.connect(self._sync)
+        self.inverted.toggled.connect(self._sync)
         self.condition.toggled.connect(self._sync)
         self.live.toggled.connect(self._sync)
-        self.edge.currentIndexChanged.connect(self._sync)
+        self.edge.currentIndexChanged.connect(self._setup_changed)
         for box in (self.width_px, self.height_px, self.offset_px, self.black, self.white):
-            box.valueChanged.connect(self._sync)
-        self.display.currentIndexChanged.connect(self._sync)
+            box.valueChanged.connect(self._setup_changed)
+        self.display.currentIndexChanged.connect(self._setup_changed)
         app = QGuiApplication.instance()
         if isinstance(app, QGuiApplication):
             app.screenAdded.connect(self._displays)
@@ -201,19 +215,19 @@ class PhotodiodeTestDialog(QDialog):
         self._displays()
         apply_dialog_theme(self)
 
-    def _tab(self, page: QWidget, name: str) -> None:
+    def _tab(self, page: QWidget, name: str) -> int:
         scroll = QScrollArea(self.tabs)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidget(page)
-        self.tabs.addTab(scroll, name)
+        return self.tabs.addTab(scroll, name)
 
     def _setup_tab(self) -> None:
         page = QWidget()
         self._tab(page, "Detector setup")
         body = QVBoxLayout(page)
         body.setContentsMargins(16, 14, 16, 14)
-        body.setSpacing(12)
+        body.setSpacing(8)
         grid = QGridLayout()
         self.display = QComboBox()
         self.display.setSizeAdjustPolicy(
@@ -221,51 +235,55 @@ class PhotodiodeTestDialog(QDialog):
         )
         self.display.setMinimumContentsLength(12)
         self.display.setPlaceholderText("Select a connected display")
+        self.edge = QComboBox()
+        for edge in ("right", "left", "top", "bottom"):
+            self.edge.addItem(edge.title(), edge)
+        _field(grid, 0, 0, "Display", self.display)
+        _field(grid, 0, 2, "Position", self.edge)
+        grid.setColumnStretch(1, 1)
+        body.addLayout(grid)
+
+        self.diagram = _PositionDiagram()
+        body.addWidget(self.diagram, 1)
+        self.location = _text("", heading=True)
+        self.location.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        body.addWidget(self.location)
+        self.setup_hint = _text("")
+        self.setup_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        body.addWidget(self.setup_hint)
+
+        self.adjust_patch = QCheckBox("Advanced settings")
+        body.addWidget(self.adjust_patch)
+        self.patch_options = QWidget()
+        self.patch_options.hide()
+        self.adjust_patch.toggled.connect(self.patch_options.setVisible)
+        body.addWidget(self.patch_options)
+        options = QGridLayout(self.patch_options)
+        options.setContentsMargins(0, 0, 0, 0)
+        options.setColumnStretch(1, 1)
+        options.setColumnStretch(3, 1)
         self.preview_mode = QComboBox()
         for title, value in (
+            ("Automatic", "auto"),
             ("Steady black", "black"),
             ("Steady white", "white"),
             ("Slow alternation", "slow"),
         ):
             self.preview_mode.addItem(title, value)
-        _field(grid, 0, 0, "Display", self.display)
-        _field(grid, 0, 2, "Signal", self.preview_mode)
-        grid.setColumnStretch(1, 1)
-        body.addLayout(grid)
-        placement = QHBoxLayout()
-        placement.setSpacing(20)
-        left = QVBoxLayout()
-        self.diagram = _PositionDiagram()
-        left.addWidget(self.diagram, 1)
-        self.location = _text("")
-        self.location.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        left.addWidget(self.location)
-        placement.addLayout(left, 1)
-        right = QGridLayout()
-        right.addWidget(_text("Patch in display pixels", heading=True), 0, 0, 1, 2)
-        self.edge = QComboBox()
-        for edge in ("right", "left", "top", "bottom"):
-            self.edge.addItem(edge.title(), edge)
         self.width_px, self.height_px = _number(80, 1), _number(80, 1)
         self.offset_px = _number(0)
         self.black, self.white = _number(0, 0, 255), _number(255, 0, 255)
-        for i, (name, field) in enumerate(
-            (
-                ("Edge", self.edge),
-                ("Inset", self.offset_px),
-                ("Width", self.width_px),
-                ("Height", self.height_px),
-                ("Black level", self.black),
-                ("White level", self.white),
-            ),
-            1,
-        ):
-            _field(right, i, 0, name, field)
-        right.setColumnStretch(1, 1)
-        placement.addLayout(right, 1)
-        body.addLayout(placement, 1)
-        self.setup_hint = _text("")
-        body.addWidget(self.setup_hint)
+        for box in (self.width_px, self.height_px, self.offset_px):
+            box.setSuffix(" px")
+        _field(options, 0, 0, "Signal", self.preview_mode)
+        _field(options, 0, 2, "Inset", self.offset_px)
+        _field(options, 1, 0, "Width", self.width_px)
+        _field(options, 1, 2, "Height", self.height_px)
+        _field(options, 2, 0, "Black level", self.black)
+        _field(options, 2, 2, "White level", self.white)
+        self.reset = QPushButton("Reset patch")
+        self.reset.clicked.connect(self._reset)
+        options.addWidget(self.reset, 3, 3, Qt.AlignmentFlag.AlignRight)
 
     def _bench_tab(self) -> None:
         page = QWidget()
@@ -273,48 +291,56 @@ class PhotodiodeTestDialog(QDialog):
         body = QVBoxLayout(page)
         body.setContentsMargins(16, 14, 16, 14)
         body.setSpacing(10)
-        self.bench_heading = _text("", heading=True)
-        body.addWidget(self.bench_heading)
-        body.addWidget(
-            _text(
-                self._blocker
-                or (
-                    "Uses the saved image sequence once. Confirm the display before launch. "
-                    "Results stay separate from participant data."
-                )
-            )
-        )
-        controls = QWidget()
-        controls.setEnabled(not self._blocker)
-        form = QGridLayout(controls)
+        if self._blocker:
+            body.addWidget(_text("Bench run unavailable", heading=True))
+            body.addWidget(_text(self._blocker))
+        self.bench_controls = QWidget(page)
+        self.bench_controls.setEnabled(not self._blocker)
+        self.bench_controls.setVisible(not self._blocker)
+        body.addWidget(self.bench_controls)
+        body.addStretch()
+        layout = QVBoxLayout(self.bench_controls)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        layout.addWidget(_text("Choose when the patch changes", heading=True))
+        self.patterns: dict[MarkerPattern, QRadioButton] = {}
+        for pattern, name in PATTERN_NAMES.items():
+            option = QRadioButton(name)
+            option.toggled.connect(self._sync)
+            self.patterns[pattern] = option
+            layout.addWidget(option)
+
+        self.bench_heading = _text("")
+        layout.addWidget(self.bench_heading)
+        self.live = QCheckBox("Send real markers with the configured recorder", self.bench_controls)
+        self.live.setEnabled(bool(self._recording))
+        self.live.setVisible(bool(self._recording))
+        self.live.setToolTip(self._recording)
+        layout.addWidget(self.live)
+        self.output_hint = _text("")
+        layout.addWidget(self.output_hint)
+
+        self.adjust_pulse = QCheckBox("Pulse settings")
+        layout.addWidget(self.adjust_pulse)
+        self.pulse_options = QWidget()
+        self.pulse_options.hide()
+        layout.addWidget(self.pulse_options)
+        self.adjust_pulse.toggled.connect(self.pulse_options.setVisible)
+        form = QHBoxLayout(self.pulse_options)
         form.setContentsMargins(0, 0, 0, 0)
-        form.setColumnStretch(1, 1)
-        self.pattern = QComboBox()
-        for title, key in (
-            ("Off", "off"),
-            ("Oddball onset", "oddball"),
-            ("Every stimulus onset", "stimulus"),
-            ("Frame alternation", "alternation"),
-        ):
-            self.pattern.addItem(title, key)
         self.pulse = _number(2, 1)
-        _field(form, 0, 0, "Pattern", self.pattern)
-        _field(form, 0, 2, "Pulse (frames)", self.pulse)
+        label = QLabel("Frames")
+        label.setBuddy(self.pulse)
+        form.addWidget(label)
+        form.addWidget(self.pulse)
         self.inverted = QCheckBox("Dark pulse on light")
         self.condition = QCheckBox("Include condition start")
         self.inverted.setToolTip("A dark pulse at frame zero cannot be distinguished from warm-up.")
-        form.addWidget(self.inverted, 1, 0, 1, 2)
-        form.addWidget(self.condition, 1, 2, 1, 2)
-        body.addWidget(controls)
-        self.pattern_hint = _text("")
-        body.addWidget(self.pattern_hint)
-        self.live = QCheckBox("Send real markers with the configured recorder")
-        self.live.setEnabled(bool(self._recording) and not self._blocker)
-        body.addWidget(self.live)
-        self.output_hint = _text("")
-        body.addWidget(self.output_hint)
+        form.addWidget(self.inverted)
+        form.addWidget(self.condition)
+        form.addStretch()
         self.show_notes = QCheckBox("Add equipment notes")
-        body.addWidget(self.show_notes)
+        layout.addWidget(self.show_notes)
         details = QWidget()
         details.hide()
         self.show_notes.toggled.connect(details.setVisible)
@@ -338,8 +364,7 @@ class PhotodiodeTestDialog(QDialog):
         notes_grid.addWidget(
             _text("Equipment details only. Omit names and participant information."), 3, 0, 1, 4
         )
-        body.addWidget(details)
-        body.addStretch()
+        layout.addWidget(details)
 
     @Slot()
     def _displays(self) -> None:
@@ -363,9 +388,14 @@ class PhotodiodeTestDialog(QDialog):
             index = screens.index(previous) if previous in screens else -1
         self.display.setCurrentIndex(index)
         self.display.blockSignals(False)
+        self._setup_changed()
+
+    def _setup_changed(self) -> None:
+        self._checked_display = False
         self._sync()
 
     def _reset(self) -> None:
+        self.preview_mode.setCurrentIndex(0)
         self.edge.setCurrentIndex(0)
         for field, value in (
             (self.width_px, 80),
@@ -386,40 +416,41 @@ class PhotodiodeTestDialog(QDialog):
         self.tabs.setEnabled(not busy)
         self.close_button.setEnabled(not busy or self._cancel is not None)
         self.close_button.setText("Stop preview" if self._cancel else "Close")
-        for button in (self.preview, self.reset):
-            button.setVisible(active == 0)
-        self.reset.setEnabled(not busy)
-        self.review.setVisible(active == 1)
-        for button in (self.analysis.analyze, self.analysis.open_report, self.analysis.open_output):
-            button.setVisible(active == 2)
-        pattern = self.pattern.currentData()
-        self.condition.setEnabled(pattern == "oddball")
-        if pattern != "oddball":
+        self.preview.setVisible(active == 0)
+        self.review.setVisible(active == 1 and not self._blocker)
+        ready = self.analysis.report_ready
+        self.analysis.analyze.setVisible(active == 2 and not ready)
+        for button in (self.analysis.open_report, self.analysis.open_output):
+            button.setVisible(active == 2 and ready)
+
+        pattern = self._pattern()
+        oddball = pattern == "oddball"
+        pulses = pattern in {"oddball", "stimulus"}
+        self.adjust_pulse.setVisible(pulses)
+        if not pulses:
+            self.adjust_pulse.setChecked(False)
+        self.pulse.setEnabled(pulses)
+        self.condition.setVisible(oddball)
+        self.condition.setEnabled(oddball)
+        if not oddball:
             self.condition.setChecked(False)
-        self.inverted.setEnabled(pattern == "oddball" and not self.condition.isChecked())
-        if not self.inverted.isEnabled():
+        self.inverted.setVisible(oddball)
+        self.inverted.setEnabled(oddball and not self.condition.isChecked())
+        if not oddball or self.condition.isChecked():
             self.inverted.setChecked(False)
-        self.pulse.setEnabled(pattern in {"oddball", "stimulus"})
-        self.pattern_hint.setText(
-            {
-                "off": "Choose a pattern to enable the review. Each review resets this choice.",
-                "oddball": "Pulse on each oddball’s first frame. Only mapped events trigger.",
-                "stimulus": "Pulse for all images including bases. No extra triggers are sent.",
-                "alternation": "Toggle every frame from white. Check both edge directions.",
-            }[pattern]
+        pulse = f"{self.pulse.value()}-frame " + (
+            "dark pulse" if self.inverted.isChecked() else "pulse"
         )
-        if self._blocker:
-            output = "Bench run unavailable for this setup."
-        elif self.live.isChecked():
-            output = "Real markers ON · " + self._recording
-        elif self._recording:
-            output = "Software only · No device opens. Recording preferences stay unchanged."
-        else:
-            output = "Software only · Real markers are disabled in Test and Pilot modes."
-        self.output_hint.setText(output)
+        if self.condition.isChecked():
+            pulse += " including condition start"
+        self.adjust_pulse.setText(f"Pulse settings · {pulse}")
+        self.output_hint.setText(
+            "Real markers ON · " + self._recording if self.live.isChecked()
+            else "Software only · No recording device opens."
+        )
         self.bench_heading.setText(
-            f"One session   ·   {self.width_px.value()} × {self.height_px.value()} px"
-            f"   ·   {self.edge.currentText()} edge   ·   {self.offset_px.value()} px inset"
+            f"One session · {self.width_px.value()} × {self.height_px.value()} px"
+            f" · {self.edge.currentText()} edge · {self.offset_px.value()} px inset"
         )
         self.review.setEnabled(not busy and not self._blocker and pattern != "off")
         self._update_diagram(busy)
@@ -434,6 +465,9 @@ class PhotodiodeTestDialog(QDialog):
         self.diagram.bright = self.preview_mode.currentData() == "white"
         self.diagram.update()
         self.preview.setEnabled(False)
+        self.preview.setText(
+            "Repeat 10-second check" if self._checked_display else "Start 10-second check"
+        )
         try:
             settings = self._settings(preview=True)
             if isinstance(screen, QScreen):
@@ -441,7 +475,10 @@ class PhotodiodeTestDialog(QDialog):
             if not native and not isinstance(screen, QScreen):
                 raise ValueError("Choose a connected display for detector setup.")
         except ValueError as exc:
-            self.location.setText("Check patch settings")
+            self.location.setText(
+                "Check patch settings" if native or isinstance(screen, QScreen)
+                else "No display selected"
+            )
             self.setup_hint.setText(
                 "Set black below white." if self.black.value() >= self.white.value() else str(exc)
             )
@@ -454,20 +491,38 @@ class PhotodiodeTestDialog(QDialog):
                 max(1080, settings.height_px + (settings.offset_px if not side else 0)),
             )
         self.diagram.settings = settings
-        self.location.setText(
-            f"{settings.width_px} × {settings.height_px} px · {settings.edge} edge"
-            + (" (illustration)" if native else "")
-        )
+        position = f"{settings.width_px} × {settings.height_px} px · {settings.edge} edge"
+        if settings.offset_px:
+            position += f" · {settings.offset_px} px inset"
+        if (settings.black, settings.white) != (0, 255):
+            position += f" · levels {settings.black}–{settings.white}"
+        self.location.setText(position + (" (illustration)" if native else ""))
         self.diagram.setAccessibleDescription(self.location.text())
-        self.setup_hint.setText(
-            "Place the detector on the patch. Check black, white, then slow alternation. "
-            "Each preview lasts 10 seconds. Esc stops it. No timing measurements are taken."
-        )
+        signal = {
+            "auto": "black, white, then slow changes",
+            "black": "a steady black patch",
+            "white": "a steady white patch",
+            "slow": "one change per second",
+        }[self.preview_mode.currentData()]
+        if self._checked_display:
+            hint = (
+                f"Check finished. Verify {signal} on your detector.\n"
+                "Studio only displayed the patch."
+            )
+        else:
+            hint = (
+                f"Place the sensor on the outlined spot. Look for {signal}.\n"
+                "Esc stops the check. No triggers are sent."
+            )
+        self.setup_hint.setText(hint)
         self.preview.setEnabled(not busy)
+
+    def _pattern(self) -> MarkerPattern:
+        return next((key for key, option in self.patterns.items() if option.isChecked()), "off")
 
     def _settings(self, *, preview: bool = False) -> OpticalSettings:
         return OpticalSettings(
-            pattern="off" if preview else self.pattern.currentData(),
+            pattern="off" if preview else self._pattern(),
             width_px=self.width_px.value(),
             height_px=self.height_px.value(),
             edge=self.edge.currentData(),
@@ -507,6 +562,7 @@ class PhotodiodeTestDialog(QDialog):
     def _level_done(self, result: int) -> None:
         message = self._fullscreen.error_message if self._fullscreen else None
         self._fullscreen = None
+        self._checked_display = result == QDialog.DialogCode.Accepted and not message
         self._sync()
         if message:
             self._failed(ValueError(message))
@@ -521,6 +577,7 @@ class PhotodiodeTestDialog(QDialog):
 
         if not name or self._job is not None:
             return
+        self._checked_display = False
         self._cancel = Event()
         self._job = ProgressTask(
             parent_widget=self,
@@ -536,6 +593,7 @@ class PhotodiodeTestDialog(QDialog):
             ),
             cancel_callback=self._cancel.set,
         )
+        self._job.succeeded.connect(self._preview_completed)
         self._job.failed.connect(self._failed)
         self._job.finished.connect(self._finished)
         self._sync()
@@ -544,6 +602,12 @@ class PhotodiodeTestDialog(QDialog):
         except Exception as error:
             self._finished()
             self._failed(error)
+
+    @Slot(object)
+    def _preview_completed(self, completed: bool) -> None:
+        self._checked_display = (
+            completed and self._cancel is not None and not self._cancel.is_set()
+        )
 
     def _finished(self) -> None:
         self._job = self._cancel = None
@@ -567,7 +631,11 @@ class PhotodiodeTestDialog(QDialog):
             self._failed(error)
             return
         finally:
-            self.pattern.setCurrentIndex(0)
+            for option in self.patterns.values():
+                if option.isChecked():
+                    option.setAutoExclusive(False)
+                    option.setChecked(False)
+                    option.setAutoExclusive(True)
             self.live.setChecked(False)
         notes = {
             k: v.text().strip()

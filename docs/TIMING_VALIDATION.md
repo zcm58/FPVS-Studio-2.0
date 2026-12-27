@@ -9,21 +9,24 @@ with no participant. The examples below are synthetic.
 
 ## Detector setup
 
-1. Choose the display containing the detector. The diagram shows the patch
-   location and size relative to the display. The outline and cross only appear
-   in the diagram. Start with 80 × 80 physical pixels centered on the right
-   edge. Adjust the inset, edge, dimensions or black and white levels (0–255).
-   **Reset patch** restores these defaults.
-2. Choose **Steady black**, then **Show full screen**. Check the dark detector
-   reading. Repeat with **Steady white**, then **Slow alternation**. Inspect
-   stable levels, direction and threshold on your detector or recorder.
-   Each check lasts ten seconds. Press Esc to stop it sooner.
-3. The desktop check uses Qt on the chosen screen with a neutral gray
-   background. It opens no trigger port. It uses one-second transitions in
-   slow mode and does not measure refresh timing. On Windows, the display list
-   also offers **Choose in PsychoPy…** to check the stimulus renderer. This
-   choice uses Studio's native monitor picker and an illustrative diagram.
-   Verify the physical footprint at the selected display scaling before use.
+1. Confirm the display and position. Studio starts with the primary display
+   and an 80 × 80 pixel patch centered on its right edge. Place the sensor
+   where the diagram shows the outline. The outline and cross only appear in
+   the diagram.
+2. Choose **Start 10-second check**. The patch holds black for two seconds,
+   white for two seconds, then alternates every second for six seconds.
+   Check levels, polarity and threshold on your detector or recorder. Esc
+   stops the check. **Repeat 10-second check** runs it again.
+3. For individual checks, open **Advanced settings** and change **Signal**
+   to **Steady black**, **Steady white** or **Slow alternation**. You can also
+   change the inset, dimensions or black and white levels (0–255).
+   **Reset patch** restores the defaults including the automatic signal.
+
+The desktop preview uses Qt on a gray background. It sends no triggers and
+measures neither detector output nor refresh timing. On Windows, **Choose in
+PsychoPy…** in the display list uses Studio's native monitor picker to check
+the stimulus renderer. Its diagram is illustrative. Check the patch footprint
+at the selected display scaling before use.
 
 ## Timed Windows playback
 
@@ -32,11 +35,11 @@ with no participant. The examples below are synthetic.
    Open the saved bench copy. Use fullscreen PsychoPy, refresh verification
    and black patch warm-up. The timed path rejects clipping or overlap with
    prepared image and fixation bounds.
-2. In **Bench run**, select a pattern. The initial pattern is **Off**.
-   Leave **Send real markers with the configured recorder** unchecked for the
-   default software-only run. This applies Test Mode for one launch without
-   changing saved settings. Studio's Test and Pilot modes suppress real output
-   independently of this checkbox.
+2. In **Bench run**, choose a pattern. All start unselected. Open **Pulse
+   settings** to change the pulse length or oddball options. For a software
+   check, leave **Send real markers with the configured recorder** unchecked
+   and choose **Review run…**. This applies Test Mode for one launch without
+   changing saved settings. Test and Pilot modes hide the hardware option.
 3. Optionally use **Add equipment notes** to record monitor, connection, GPU,
    variable refresh, threshold and sampling settings. Omit names and participant
    details. Free text stays in the local sidecar.
@@ -47,8 +50,9 @@ with no participant. The examples below are synthetic.
    recorder and companion checks. Wait for a dark return and trigger reset
    before stopping the recording.
 5. Review consumes the pattern and hardware opt-in even after cancellation or
-   failure. The completion dialog shows the output folder. Reopen the tool
-   and choose **Analyze timing** to open the software report or add a recording.
+   failure. After a saved run, **Analyze timing** opens with the folder
+   selected. Check the completion status, then choose **Open report** for
+   software timing or add the recording. Interrupted runs are incomplete.
 
 Windows playback uses the existing Studio routes for BioSemi ActiveTwo/2.5
 and ActiveThree, Unicorn UDP, Brain Products TriggerBox and parallel output,
@@ -115,12 +119,13 @@ In **Photodiode Test > Analyze timing**, select the folder containing
 `timing.json`, or a detailed session or single-run export for a software
 audit. The latest bench folder is prefilled in this Studio window. Leave
 **Recording** blank for software only. Otherwise choose a finalized BDF,
-sample CSV or JSON mapping. For a shared file expand **Sample range, detector
-and timing settings**. Provide the exact **Run ID**, **First sample** and
-**Stop (exclusive)**. Use zero-based sample numbers and check polarity.
-Choose **Save under** to specify a separate output parent. Click **Analyze**,
-then **Open report** or **Show folder**. Repeating the analysis creates a new
-numbered directory.
+sample CSV or JSON mapping. For a shared file, expand **Advanced settings**.
+Provide the exact **Run ID**, **First sample** and **Stop (exclusive)**. Use
+zero-based sample numbers and check polarity. Review any retained overrides
+when switching inputs. **Save under** sets a separate output parent.
+Click **Analyze**, then **Open report** or **Show folder**. To repeat with
+the same inputs, select **Analyze again** under **Advanced settings**.
+Repeating the analysis creates a new numbered directory.
 
 In the activated Studio environment, the same analysis is available from
 PowerShell. Substitute your paths, IDs and measured boundaries in these examples.

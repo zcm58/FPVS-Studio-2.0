@@ -8,13 +8,15 @@ from ctypes import c_float, c_int
 from math import isfinite
 from threading import Event
 from time import perf_counter
-from typing import Any, Literal
+from typing import Any
 
 from fpvs_studio.core.optical_marker import (
     OpticalSettings,
     PatchGeometry,
+    PreviewMode,
     compile_marker,
     marker_bounds,
+    preview_steps,
 )
 from fpvs_studio.core.peripheral_fixation import fixation_rectangles
 from fpvs_studio.core.run_spec import RunSpec
@@ -136,18 +138,19 @@ def prepare_patch(
 
 
 def preview_marker(
-    settings: OpticalSettings, mode: Literal["black", "white", "slow"], *,
+    settings: OpticalSettings, mode: PreviewMode, *,
     display_device_name: str, cancel: Event,
-) -> None:
-    """Untimed ten-second detector setup on the presentation thread. No backend."""
+) -> bool:
+    """Return whether the untimed ten-second preview finished without cancellation."""
     from fpvs_studio.engines.psychopy_engine import PsychoPyEngine
     from fpvs_studio.runtime.display_mode import native_windows_mode
     from fpvs_studio.runtime.windows_display import query_windows_monitor_choices
 
-    if sys.platform != "win32" or mode not in ("black", "white", "slow"):
-        raise ValueError("Choose a Windows display and a black, white or slow preview.")
+    if sys.platform != "win32":
+        raise ValueError("Choose a Windows display for this preview.")
+    steps = preview_steps(mode)
     if cancel.is_set():
-        return
+        return False
     selected = [
         item for item in query_windows_monitor_choices()
         if item.device_name.casefold() == display_device_name.casefold()
@@ -171,13 +174,16 @@ def preview_marker(
         ):
             raise ValueError("Display and preview pixel sizes differ. Check Windows scaling.")
         levels = _bind_levels(geometry, settings)
+        draws = tuple(levels[bright] for bright, seconds in steps for _ in range(seconds))
         start = perf_counter()
         while not cancel.is_set():
-            elapsed = perf_counter() - start
-            if elapsed >= 10 or keyboard.getKeys(keyList=["escape"], waitRelease=False, clear=True):
-                break
-            level = int(elapsed) % 2 if mode == "slow" else int(mode == "white")
-            levels[level]()
+            second = int(perf_counter() - start)
+            if second >= len(draws):
+                return True
+            if keyboard.getKeys(keyList=["escape"], waitRelease=False, clear=True):
+                return False
+            draws[second]()
             window.flip()
+        return False
     finally:
         engine.close_session()

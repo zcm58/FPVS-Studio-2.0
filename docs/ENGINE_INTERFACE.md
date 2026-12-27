@@ -332,11 +332,13 @@ A dark pulse needs a bright background, so inversion is restricted to oddballs
 without a frame-zero pulse. Its first bright boundary is outside the pulse set.
 An edge at the terminal offset is outside steady stimulation.
 
-Black and white previews use the requested levels. Slow preview changes level
-once per second. These untimed setup windows use the selected Windows display
-and close after ten seconds, Escape or cancellation. They do not open a trigger
-backend. The operator must still check the patch and detector on the physical
-display, including any monitor scaling, overlays or occlusion outside Studio.
+The desktop Qt preview and optional Windows PsychoPy preview share the same
+untimed setup sequence. The default holds black and white for two seconds
+each, then changes level once per second for six seconds starting with black.
+Steady black, steady white and slow alternation remain available separately.
+Each preview closes after ten seconds, Escape or cancellation. No trigger
+backend opens. The operator must still check the patch and detector on the
+physical display, including scaling, overlays or occlusion outside Studio.
 
 ## Controller navigation
 

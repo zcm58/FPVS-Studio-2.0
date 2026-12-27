@@ -11,13 +11,27 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from fpvs_studio.core.enums import StimulusModality
 from fpvs_studio.core.run_spec import RunSpec, TriggerEvent
 
+MarkerPattern = Literal["off", "oddball", "stimulus", "alternation"]
+PreviewMode = Literal["auto", "black", "white", "slow"]
+
+
+def preview_steps(mode: PreviewMode) -> tuple[tuple[bool, int], ...]:
+    """Untimed detector setup as (bright, seconds) pairs, separate from playback."""
+    if mode == "auto":
+        return ((False, 2), (True, 2)) + ((False, 1), (True, 1)) * 3
+    if mode == "slow":
+        return ((False, 1), (True, 1)) * 5
+    if mode in ("black", "white"):
+        return ((mode == "white", 10),)
+    raise ValueError("Choose an automatic, black, white or slow preview.")
+
 
 class OpticalSettings(BaseModel):
     """One launch's optical commands, independent of the saved experiment."""
 
     model_config = ConfigDict(frozen=True, extra="forbid", strict=True)
 
-    pattern: Literal["off", "oddball", "stimulus", "alternation"] = "off"
+    pattern: MarkerPattern = "off"
     width_px: int = Field(default=80, gt=0)
     height_px: int = Field(default=80, gt=0)
     edge: Literal["left", "right", "top", "bottom"] = "right"

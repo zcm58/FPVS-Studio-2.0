@@ -215,7 +215,20 @@ def test_only_patch_changes_under_ramps(monkeypatch, sample_project, sample_proj
     ]
 
 
-@pytest.mark.parametrize("mode,expected", [("black", [0, 0]), ("white", [1, 1]), ("slow", [0, 1])])
+def test_cancelled_detector_check_skips_display_lookup(monkeypatch):
+    set_module_platform(monkeypatch, optical_marker, "win32")
+    cancel = Event()
+    cancel.set()
+    monkeypatch.setattr(windows_display, "query_windows_monitor_choices", lambda: pytest.fail())
+    assert not preview_marker(OpticalSettings(), "auto", display_device_name="A", cancel=cancel)
+
+
+@pytest.mark.parametrize("mode,expected", [
+    ("auto", [0, 0, 1, 1, 0, 1, 0, 1, 0, 1]),
+    ("black", [0] * 10),
+    ("white", [1] * 10),
+    ("slow", [0, 1] * 5),
+])
 def test_detector_setup(monkeypatch, mode, expected):
     set_module_platform(monkeypatch, optical_marker, "win32")
     monitor = windows_display.WindowsMonitor(
@@ -230,11 +243,14 @@ def test_detector_setup(monkeypatch, mode, expected):
     monkeypatch.setattr(psychopy_engine, "confirm_windows_window_display", lambda *_: None)
     monkeypatch.setattr(psychopy_engine, "build_window_kwargs", lambda _: {})
     monkeypatch.setattr(optical_marker, "_load_psychopy_gl", lambda: _GL(captured["events"]))
-    times = iter([0.0, 0.1, 1.1, 10.0])
+    # Sample both the start and the last millisecond of every dwell.
+    samples = [second + offset for second in range(10) for offset in (0, 0.999)]
+    times = iter([0.0, *samples, 10.0])
     monkeypatch.setattr(optical_marker, "perf_counter", lambda: next(times))
-    preview_marker(OpticalSettings(), mode, display_device_name="A", cancel=Event())
-    assert [color[0] for name, data in captured["events"] if name == "patch"
-            for box, color in [data]] == expected
+    settings = OpticalSettings(black=13, white=240)
+    assert preview_marker(settings, mode, display_device_name="A", cancel=Event())
+    colors = [data[1][0] for name, data in captured["events"] if name == "patch"]
+    assert colors == [(240 if bright else 13) / 255 for bright in expected for _ in range(2)]
     assert captured["window"].closed and not captured["window"].callback_names
 
 

@@ -246,7 +246,8 @@ class StudioMainWindow(QMainWindow):
         self._trigger_tester: TriggerTesterDialog | None = None
         self._display_timing: DisplayTimingDialog | None = None
         self._timing_dialog: QDialog | None = None
-        self._last_bench_folder: Path | None = None
+        self._last_bench_result: tuple[Path, str] | None = None
+        self._pending_bench_result: tuple[Path, str] | None = None
         self._bundle_export_processing_page: BundleExportProcessingPage | None = None
         self._bundle_export_result_page: BundleExportResultPage | None = None
         self._bundle_import_processing_page: BundleImportProcessingPage | None = None
@@ -1160,7 +1161,7 @@ class StudioMainWindow(QMainWindow):
         if dialog is not None:
             dialog.deleteLater()
 
-    def show_photodiode_test(self) -> None:
+    def show_photodiode_test(self, *, show_results: bool = False) -> None:
         from fpvs_studio.gui.timing_dialog import PhotodiodeTestDialog
 
         if self._timing_dialog is not None:
@@ -1186,9 +1187,10 @@ class StudioMainWindow(QMainWindow):
             )
         elif self._has_unsaved_changes():
             blocker = "Save your project and reopen Photodiode Test to run the saved sequence."
+        folder, state = self._last_bench_result or (None, None)
         dialog = PhotodiodeTestDialog(
-            self, self._review_timing_validation, last_folder=self._last_bench_folder,
-            bench_blocker=blocker,
+            self, self._review_timing_validation, last_folder=folder, last_state=state,
+            bench_blocker=blocker, show_results=show_results,
             recording_label=(
                 "" if self.document.local_testing_enabled or sys.platform != "win32" or blocker
                 else self.document.recording_setup_summary()
@@ -1210,6 +1212,8 @@ class StudioMainWindow(QMainWindow):
         self, marker: OpticalSettings, notes: dict[str, str], device_name: str,
         software_only: bool = True,
     ) -> None:
+        from fpvs_studio.gui.timing_dialog import PATTERN_NAMES
+
         if self.is_launch_busy() or sys.platform != "win32":
             return
         try:
@@ -1230,15 +1234,15 @@ class StudioMainWindow(QMainWindow):
                 raise DocumentError("The software-only request cannot open a recording device.")
             device = (
                 self.document.recording_setup_summary() if live
-                else "Experiment Test Mode · no device or port opened"
+                else "Software only · No device or port opens"
             )
             if live and settings.recording_backend == "unicorn_udp":
                 device += "\nConfirm that Unicorn Recorder is saving the raw BDF."
             question = (
                 "BENCH ONLY · No participant\n\n"
                 f"{device}\nDisplay {device_name} · {refresh_hz:g} Hz requested\n"
-                f"Pattern {marker.pattern} · {marker.width_px} × {marker.height_px} px "
-                f"at {marker.edge}\n"
+                f"{PATTERN_NAMES[marker.pattern]} · {marker.width_px} × {marker.height_px} px "
+                f"at {marker.edge} edge\n"
                 f"Real markers {'ON' if live else 'OFF'} · one session only\n\n"
                 "Detailed timing is saved separately. Start this bench session?"
             )
@@ -1313,21 +1317,21 @@ class StudioMainWindow(QMainWindow):
 
     @Slot(object)
     def _bench_saved(self, result: tuple[Path, str]) -> None:
-        folder, state = result
-        self._last_bench_folder = folder
-        show = QMessageBox.information if state == "completed" else QMessageBox.warning
-        show(
-            self, "Photodiode Test",
-            f"Bench session {state}. Output saved at {folder}\n\n"
-            "Open Diagnostics > Photodiode Test > Analyze timing for the software report "
-            "or to add a recording. Physical timing remains unverified.",
-        )
+        self._pending_bench_result = result
 
     @Slot()
     def _bench_finished(self) -> None:
+        result, self._pending_bench_result = self._pending_bench_result, None
         self._active_launch_task = None
         self._refresh_launch_action()
         self._notify_session_completed()
+        if result is not None:
+            self._last_bench_result = result
+            if (
+                self.isVisible() and not self._closing_for_handoff
+                and not update_lifecycle().is_shutting_down
+            ):
+                self.show_photodiode_test(show_results=True)
 
     def show_image_order(self) -> None:
         """Open one project report, consolidating earlier visit files in a worker."""
