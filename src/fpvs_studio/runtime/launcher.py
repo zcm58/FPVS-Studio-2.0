@@ -19,6 +19,7 @@ from fpvs_studio.core.execution import (
     RunExecutionSummary,
     SessionExecutionSummary,
 )
+from fpvs_studio.core.optical_marker import OpticalSettings
 from fpvs_studio.core.paths import runs_dir, to_project_relative_posix
 from fpvs_studio.core.recording_hardware import inactive_ttl_fields
 from fpvs_studio.core.run_spec import RunSpec
@@ -92,10 +93,16 @@ class LaunchSettings:
     ant_pulse_width_ms: int | None = None
     ant_sampling_rate_hz: int | None = None
 
+    timing_validation: OpticalSettings | None = None
+    timing_notes: dict[str, str] | None = None
+
     def as_runtime_options(self) -> dict[str, object]:
         """Return a generic engine-facing runtime options mapping."""
 
         options = asdict(self)
+        # Only the dedicated launch below can arm the patch.
+        options.pop("timing_validation")
+        options.pop("timing_notes")
         if not self.retain_stopped_session:
             options.pop("retain_stopped_session")
         for field in inactive_ttl_fields(self.recording_backend):
@@ -363,6 +370,8 @@ def launch_run(
     """Launch one compiled RunSpec into the selected presentation engine."""
 
     settings = launch_settings or LaunchSettings()
+    if settings.timing_validation is not None or settings.timing_notes is not None:
+        raise LaunchSettingsError("Use Timing validation (bench only) outside a participant visit.")
     check_research_collection_open(
         project_root, local_testing=settings.experiment_test_mode or settings.pilot_mode,
     )
@@ -409,6 +418,8 @@ def launch_session(
     """Launch an ordered session plan into the selected presentation engine."""
 
     settings = launch_settings or LaunchSettings()
+    if settings.timing_validation is not None or settings.timing_notes is not None:
+        raise LaunchSettingsError("Use Timing validation (bench only) outside a participant visit.")
     check_research_collection_open(
         project_root, local_testing=settings.experiment_test_mode or settings.pilot_mode,
     )
@@ -448,4 +459,33 @@ def launch_session(
         participant_number=cleaned_participant_number,
         participant_session_number=reservation.participant_session_number,
         participant_metadata=cleaned_participant_metadata,
+    )
+
+
+def launch_timing_session(
+    project_root: Path,
+    session_plan: SessionPlan,
+    *,
+    launch_settings: LaunchSettings,
+    engine_factory: EngineFactory | None = None,
+) -> Path:
+    """Run one explicitly confirmed bench session without reserving a study visit."""
+    from fpvs_studio.runtime.timing_bench import execute_bench, validate_bench
+
+    settings = launch_settings
+    validate_bench(settings, session_plan)
+    _validate_launch_settings(settings)
+    _check_recorder_before_launch(settings)
+    options = _launch_runtime_options(settings)
+    options["export_mode"] = EXPORT_MODE_FULL
+    options["optical_marker"] = settings.timing_validation
+    engine = engine_factory() if engine_factory else create_engine(settings.engine_name)
+    if engine.engine_id != settings.engine_name:
+        raise LaunchSettingsError("The bench requires the selected PsychoPy engine.")
+    verification = preflight_session_plan(
+        project_root, session_plan, engine=engine, runtime_options=options,
+    )
+    _bind_verified_display(options, verification)
+    return execute_bench(
+        project_root, session_plan, settings, options, engine, verification,
     )

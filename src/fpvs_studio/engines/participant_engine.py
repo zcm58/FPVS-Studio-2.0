@@ -189,6 +189,14 @@ class ParticipantEngine(PsychoPyEngine):
         self._surface = "opening"
         window.color = background
         window.clearBuffer()
+        dark = None
+        marker = self._runtime_options.get("optical_marker")
+        if marker is not None:
+            from fpvs_studio.engines.optical_marker import prepare_baseline
+
+            dark = prepare_baseline(window, marker)
+            if dark is not None:
+                dark()
         window.flip()
         self._presenter.hide()
         handle.activate()
@@ -200,6 +208,8 @@ class ParticipantEngine(PsychoPyEngine):
             # Settle the compositor before preparation and the normal engine
             # warmup. Never add these flips inside a prepared scene sequence.
             for _ in range(5):
+                if dark is not None:
+                    dark()
                 window.flip()
                 if self._interruption:
                     break

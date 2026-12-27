@@ -753,6 +753,15 @@ class PsychoPyEngine(PresentationEngine):
                 # Native scenes have their own authored pre-task fixation. Resources
                 # are already synchronized; an ordinary warmup would inject blanks.
                 pre_stream_frame_count = 0
+            marker_baseline = None
+            marker_draws: tuple[Callable[[], None], ...] = ()
+            if options.get("optical_marker") is not None:
+                from fpvs_studio.engines.optical_marker import prepare_patch
+
+                marker_baseline, marker_draws = prepare_patch(
+                    window, run_spec, resources.prepared_sequence, options,
+                    pre_stream_frames=pre_stream_frame_count,
+                )
             keyboard_clock_armed = False
             sampler = (
                 FixationSampler.start(trial_frames)
@@ -798,6 +807,8 @@ class PsychoPyEngine(PresentationEngine):
                         and (detection_lead_in is not None or default_fixation_stim is not None)
                     ):
                         call_on_flip(lead_in_callback)
+                    if marker_baseline is not None:
+                        marker_baseline()
                     flip_time = flip()
                     pre_stream_qc_frames += 1
                     current_time_s = (
@@ -877,6 +888,8 @@ class PsychoPyEngine(PresentationEngine):
                                     trigger_event.label,
                                     frame_index,
                                 )
+                            if marker_draws:
+                                marker_draws[frame_index]()
                             flip_time = flip()
                             if sampler:
                                 sampler.present(frame_index)
@@ -952,6 +965,8 @@ class PsychoPyEngine(PresentationEngine):
                                 backgrounds[cycle]()
                             if default_fixation_stim is not None:
                                 default_fixation_stim.draw()
+                            if marker_baseline is not None:
+                                marker_baseline()
                             terminal_flip_time = flip()
                             if sampler:
                                 sampler.finish()

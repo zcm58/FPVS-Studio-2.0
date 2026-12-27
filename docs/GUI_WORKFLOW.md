@@ -1321,6 +1321,19 @@ test project's workbook out of its logs folder and confirm the command recreates
 Verify the no-data, stale workbook, Excel-lock retry and open failure states.
 Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
+### Timing validation and offline analysis
+
+From a saved ordinary FPVS image project on Windows open **Diagnostics >
+Timing validation (bench only)…**. Start with the untriggered detector
+preview in **Off**. Choose a pattern and review the selected display and
+real-marker status for a single bench session. A cancellation or failure
+also consumes the choice. Use Experiment Test Mode for a dry run.
+
+**Diagnostics > Analyze timing…** accepts a bench folder or detailed logs
+and can associate a finalized BioSemi BDF later. See the
+[bench protocol, report guide and examples](TIMING_VALIDATION.md).
+Participant launch, study exports and saved defaults remain separate.
+
 ### Display timing diagnostics
 
 On Windows, open **Diagnostics > Display Timing…** from a project. Check the
@@ -1850,6 +1863,8 @@ The authoring window is organized around two user-facing modes:
 - `View > Open Participant Results Workbook`
   - checks the participant workbook in a worker, rebuilds it if needed, and opens it; see
     [Participant results workbook](#participant-results-workbook)
+- `Diagnostics > Timing validation (bench only)…` (Windows)
+- `Diagnostics > Analyze timing…`
 - `Diagnostics > Display Timing…` (Windows)
   - runs the optional [fullscreen display check](#display-timing-diagnostics)
 - `Diagnostics > Open Image Order Workbook`

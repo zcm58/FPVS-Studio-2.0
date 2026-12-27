@@ -113,7 +113,9 @@ def test_main_window_menu_groups_fit(
             "Experiment version history…",
         ]),
         (window.diagnostics_menu, [
-            *(["Display Timing…"] if sys.platform == "win32" else []),
+            *(["Display Timing…", "Timing validation (bench only)…"]
+              if sys.platform == "win32" else []),
+            "Analyze timing…",
             "Open Image Order Workbook",
         ]),
         (window.help_menu, [

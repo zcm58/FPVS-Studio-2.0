@@ -11,6 +11,7 @@ Phase 4 introduces the first real execution path from `SessionPlan` to PsychoPy.
 
 | Task and contract | Source owner | Regression coverage |
 | --- | --- | --- |
+| [Bench timing validation](#bench-timing-validation) | [Isolated launch](../src/fpvs_studio/runtime/timing_bench.py) · [Offline analysis](../src/fpvs_studio/tools/timing_analysis.py) | [Optical commands](../tests/unit/test_optical_marker.py) · [Isolation and coverage](../tests/unit/test_timing_analysis.py) · [BioSemi](../tests/unit/test_biosemi.py) |
 | [Measure playback cadence](#playback-cadence-reporting) and export it per run | [Flip-time calculation](../src/fpvs_studio/engines/psychopy_timing.py) · [Session export](../src/fpvs_studio/runtime/session_export.py) | [Complete and incomplete flip timing](../tests/unit/test_psychopy_engine.py) · [Full and compact exports, legacy history](../tests/unit/test_runtime_launcher_export.py) |
 | [Recover an interrupted condition](#interrupted-condition-recovery) | [Checkpoints, continuation and rerun logic](../src/fpvs_studio/runtime/condition_recovery.py) | [Interrupted vs. completed runs, locks and acknowledgements](../tests/unit/test_condition_recovery.py) |
 | [Export the completed study to Toolbox](PROJECT_CONFIG.md#whole-study-handoff) | [Session acquisition evidence](../src/fpvs_studio/runtime/acquisition_evidence.py) · [Study handoff writer](../src/fpvs_studio/runtime/study_handoff.py) | [Multiple visits, historical sessions and missing evidence](../tests/unit/test_whole_study_handoff.py) |
@@ -261,6 +262,22 @@ Attentional-Blink runs use the native character-stream contract. Preflight check
 its exact frame grid, target onsets and markers. Retired within-slot image-pair
 RunSpecs are rejected before asset/display checks, and the direct engine entry point
 also rejects them before opening a window. Historical records remain decodable.
+
+## Bench timing validation
+
+`launch_timing_session` accepts an explicit transient pattern for full-screen
+Windows PsychoPy image sessions. The normal launch entry points reject bench
+parameters. Use the existing preflight, serial confirmation and Test/Pilot
+suppression. Leave the compiled frame schedule, trigger events, randomization
+and fixation intact. Render the independent command on the existing flip.
+The experiment supplies assets. Acquisition evidence and forced detailed
+exports use the isolated application data folder without visit reservation,
+study results, sharing or Toolbox handoff.
+
+The [operator protocol and analysis contract](TIMING_VALIDATION.md) describe
+the versioned sidecar, per-frame commands and post-playback QC. Offline
+association reads raw BioSemi Status independently of Unicorn exports.
+Keep the host, receiver and optical evidence distinct.
 
 ## Display timing diagnostics
 

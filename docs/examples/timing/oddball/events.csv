@@ -1,0 +1,16 @@
+run_id,source,frame_index,sequence_index,event_id,edge,mapping,code,label,requested_s,callback_s,backend,write_status,trigger_sample,optical_sample,delay_ms,phase_error_ms,requested_error_ms,delay_window_ms,possible_chatter,reason
+synthetic-01,compiled,0,,,,,1,condition_start,,,,,,,,,,,,
+synthetic-01,compiled,80,,,,,55,oddball_onset,,,,,,,,,,,,
+synthetic-01,compiled,180,,,,,55,oddball_onset,,,,,,,,,,,,
+synthetic-01,compiled,280,,,,,55,oddball_onset,,,,,,,,,,,,
+synthetic-01,host,0,,,,,1,condition_start,,0.0,synthetic,synthetic,,,,,,,,
+synthetic-01,host,80,,,,,55,oddball_onset,,0.6666666666666666,synthetic,synthetic,,,,,,,,
+synthetic-01,host,180,,,,,55,oddball_onset,,1.5,synthetic,synthetic,,,,,,,,
+synthetic-01,host,280,,,,,55,oddball_onset,,2.3333333333333335,synthetic,synthetic,,,,,,,,
+synthetic-01,BDF,80,4,f80,rising,matched,55,,0.6666666666666666,,,,1465,1473,3.90625,0.0,0.0,100.0,,
+synthetic-01,BDF,82,4,f82,falling,,,,0.6833333333333333,,,,,1507,,-0.06510416666666644,-0.06510416666671848,,,
+synthetic-01,BDF,180,9,f180,rising,matched,55,,1.5,,,,3172,3182,4.8828125,1.1393229166666297,1.1393229166666297,100.0,,
+synthetic-01,BDF,182,9,f182,falling,,,,1.5166666666666666,,,,,3216,,1.0742187500000222,1.0742187500000222,,,
+synthetic-01,BDF,280,14,f280,rising,matched,55,,2.3333333333333335,,,,4879,4891,5.859375,2.2786458333332593,2.2786458333330373,100.0,,
+synthetic-01,BDF,282,14,f282,falling,,,,2.35,,,,,4925,,2.213541666666652,2.21354166666643,,,
+synthetic-01,BDF,,,,,,1,,,,,,100,,,,,,,condition_start

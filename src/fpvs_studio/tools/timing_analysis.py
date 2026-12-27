@@ -1,0 +1,390 @@
+"""Offline timing analysis for Studio logs and explicitly associated BioSemi files."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from fpvs_studio import __version__
+from fpvs_studio.tools.timing_logs import (
+    Row,
+    RunLog,
+    file_digest,
+    load_logs,
+    read_object,
+    software_qc,
+)
+from fpvs_studio.tools.timing_report import write_report
+
+Selection = tuple[Path, int, int | None]
+
+
+def _selections(
+    runs: dict[str, RunLog],
+    bdf: Path | None,
+    mapping: Path | None,
+    run_id: str | None,
+    start: int,
+    stop: int | None,
+) -> dict[str, Selection]:
+    if run_id is not None and run_id not in runs:
+        raise ValueError("Unknown run ID. Choose one of: " + ", ".join(runs))
+    if mapping is None:
+        if bdf is None:
+            if start or stop is not None:
+                raise ValueError("Select a BDF before setting sample boundaries.")
+            return {}
+        if len(runs) > 1 and not run_id:
+            raise ValueError("Select a run ID and one BDF segment, or provide a run mapping.")
+        return {run_id or next(iter(runs)): (bdf, start, stop)}
+    if bdf or run_id or start or stop is not None:
+        raise ValueError("Use a mapping alone or a single BDF selection.")
+    selections: dict[str, Selection] = {}
+    for key, entry in read_object(mapping).items():
+        if key not in runs or not isinstance(entry, dict) or not entry.get("bdf"):
+            raise ValueError("Map existing run IDs to objects with a BDF path.")
+        path = (mapping.parent / entry["bdf"]).resolve(strict=True)
+        first, last = entry.get("start_sample", 0), entry.get("stop_sample")
+        if (
+            type(first) is not int
+            or first < 0
+            or (last is not None and (type(last) is not int or last <= first))
+        ):
+            raise ValueError("Supply ordered, nonnegative integer sample boundaries.")
+        for other, a, b in selections.values():
+            if path.samefile(other) and (b is None or first < b) and (last is None or a < last):
+                raise ValueError("A BDF sample range cannot be assigned to two runs.")
+        selections[key] = path, first, last
+    if not selections:
+        raise ValueError("The BDF mapping is empty.")
+    return selections
+
+
+def _commands(run: RunLog) -> list[Row]:
+    """Preserve planned commands separately from PC callbacks and BDF receipts."""
+    rows = [
+        {
+            "source": "compiled",
+            "frame_index": t["frame_index"],
+            "code": t["code"],
+            "label": t.get("label"),
+        }
+        for t in run.info.get("triggers", [])
+    ]
+    for item in run.writes:
+        rows.append(
+            {
+                "source": "host",
+                "frame_index": int(item["frame_index"]),
+                "code": int(item["code"]),
+                "callback_s": float(item["time_s"])
+                if item.get("time_s") not in (None, "")
+                else None,
+                "write_status": item.get("status"),
+                "backend": item.get("backend_name"),
+                "label": item.get("label"),
+            }
+        )
+    return rows
+
+
+def _revision(path: Path) -> tuple[int, ...]:
+    status = path.stat()
+    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns
+
+
+def _analyze(
+    source: Path,
+    *,
+    threshold: float,
+    bdf: Path | None,
+    mapping: Path | None,
+    run_id: str | None,
+    start_sample: int,
+    stop_sample: int | None,
+    active_low: bool,
+    code_mask: int,
+    detector_mask: int,
+    codes: Sequence[int] | None,
+    window_ms: float | None,
+) -> tuple[Row, list[Row], list[Row]]:
+    manifest, runs = load_logs(source)
+    selections = _selections(runs, bdf, mapping, run_id, start_sample, stop_sample)
+    mode = manifest.get("mode")
+    if selections and (not manifest or mode in {"test", "pilot"}):
+        raise ValueError("Receiver matching requires a bench marker plan outside Test/Pilot.")
+    if selections and mode not in {"bench", "synthetic"}:
+        raise ValueError("Cannot identify the acquisition mode for this BDF.")
+    synthetic = mode == "synthetic"
+    report: Row = {
+        "schema": "fpvs-timing-analysis/1",
+        "analysis_version": __version__,
+        "evidence": "synthetic"
+        if synthetic
+        else ("recorded hardware" if selections else "software-only"),
+        "configuration": {
+            key: manifest[key]
+            for key in (
+                "studio_version",
+                "commit",
+                "dirty",
+                "os",
+                "mode",
+                "marker",
+                "backend",
+                "serial_port",
+                "baudrate",
+                "pulse_width_ms",
+                "display",
+                "warmup_frames",
+                "native_threshold_multiplier",
+                "started_utc",
+                "operator_confirmed",
+            )
+            if key in manifest
+        },
+        "acquisition_state": manifest.get("state", "legacy export"),
+        "sidecar_sha256": file_digest(source / "timing.json") if manifest else None,
+        "runs": [],
+    }
+    events: list[Row] = []
+    intervals: list[Row] = []
+    digests: dict[Path, str] = {}
+    revisions: dict[Path, tuple[int, ...]] = {}
+    for key, run in runs.items():
+        if run_id is not None and key != run_id:
+            continue
+        qc, software = software_qc(run, threshold)
+        warnings = list(run.info.get("warnings", []))
+        full = qc["valid_count"] == qc["expected_count"]
+        if not full:
+            warnings.append("Incomplete flip coverage. Missing intervals are unknown.")
+        cadence = (run.info.get("playback_cadence") or {}).get("status")
+        if cadence == "incomplete_flip_timing":
+            full = False
+            warnings.append(
+                "Flip timestamps are incomplete. Interval coverage may include host clock "
+                "fallbacks. Optical agreement is unavailable."
+            )
+        if run.info["state"] != "completed" or manifest.get("state", "completed") != "completed":
+            warnings.append("Incomplete or unconfirmed playback. Review run state and boundaries.")
+        # Keep arbitrary user-entered notes, full file paths and research data out of reports.
+        metadata = {
+            k: v
+            for k, v in run.info.items()
+            if k
+            in (
+                "run_id",
+                "state",
+                "plan_sha256",
+                "geometry",
+                "requested_refresh_hz",
+                "measured_refresh_hz",
+                "lead_in_frames",
+                "requested_base_hz",
+                "requested_oddball_hz",
+                "frames_per_stimulus",
+                "realized_base_hz",
+                "realized_oddball_hz",
+                "oddball_every_n",
+                "stimulus_count",
+                "oddball_count",
+                "pulse_count",
+                "completed_frames",
+                "playback_cadence",
+            )
+        }
+        result = {
+            **metadata,
+            "software": qc,
+            "warnings": warnings,
+            "evidence": "synthetic"
+            if synthetic
+            else ("recorded hardware" if key in selections else "software-only"),
+        }
+        report["runs"].append(result)
+        events.extend({"run_id": key, **row} for row in _commands(run))
+        intervals.extend({"run_id": key, "source": "flip", **r} for r in software)
+        if key not in selections:
+            events.extend({"run_id": key, "source": "planned light", **r} for r in run.edges)
+            continue
+        from fpvs_studio.tools.biosemi import analyze_bdf
+
+        path, start, end = selections[key]
+        if run.info["state"] in {"not_started", "planned"} or run.info.get("completed_frames") == 0:
+            raise ValueError("Cannot align a run without recorded stimulation frames.")
+        if not synthetic and (
+            manifest.get("backend") != "serial"
+            or not manifest.get("operator_confirmed")
+            or not run.info.get("geometry")
+            or run.native.get("test_mode")
+            or run.native.get("pilot_mode")
+        ):
+            raise ValueError("BDF matching requires a confirmed serial bench and patch geometry.")
+        completed = run.info.get("completed_frames")
+        if type(completed) is not int or not 0 < completed <= run.info["expected_frames"]:
+            raise ValueError("BDF matching needs a valid count of presented frames.")
+        edges = [row for row in run.edges if row["frame_index"] < completed]
+        triggers = [t for t in run.info["triggers"] if t["frame_index"] < completed]
+        if completed < run.info["expected_frames"]:
+            full = False
+            warnings.append("Only the presented prefix was eligible for BDF matching.")
+            events.extend(
+                {"run_id": key, "source": "planned light", **r, "reason": "not_presented"}
+                for r in run.edges
+                if r["frame_index"] >= completed
+            )
+        if not edges:
+            raise ValueError("No optical edges were commanded before playback stopped.")
+        if path not in digests:
+            revisions[path] = _revision(path)
+            digests[path] = file_digest(path)
+        pattern = manifest["marker"]["pattern"]
+        measured = (manifest.get("display") or {}).get("psychopy_measured_hz")
+        result["comparison_refresh_source"] = "preflight"
+        if not measured:
+            measured = metadata.get("measured_refresh_hz")
+            result["comparison_refresh_source"] = "run estimate"
+            warnings.append(
+                "No independent preflight rate. The run estimate can absorb stalls or drift."
+            )
+        if not measured:
+            raise ValueError("BDF comparison needs a measured playback or preflight refresh.")
+        starts = [t for t in triggers if t["label"] == "condition_start"]
+        if len(starts) > 1:
+            raise ValueError("Multiple condition markers. Select an unambiguous bench run.")
+        condition = starts[0] if starts else {}
+        observed = analyze_bdf(
+            path,
+            edges,
+            measured,
+            trigger_plan=triggers,
+            condition_codes=[
+                t["code"]
+                for candidate in runs.values()
+                for t in candidate.info.get("triggers", [])
+                if t["label"] == "condition_start"
+            ],
+            pattern=pattern,
+            start_sample=start,
+            stop_sample=end,
+            code_mask=code_mask,
+            detector_mask=detector_mask,
+            active_low=active_low,
+            window_ms=window_ms,
+            codes=codes,
+            threshold=threshold,
+            condition_code=condition.get("code"),
+            condition_frame=condition.get("frame_index", 0),
+            software_long_frames=[r["frame_index"] + 1 for r in software if r["long"]]
+            if full
+            else None,
+        )
+        if _revision(path) != revisions[path]:
+            raise ValueError("BDF changed during analysis. Select a finalized recording.")
+        result["bdf_sha256"] = digests[path]
+        result["comparison_refresh_hz"] = measured
+        result["receiver"] = observed["summary"]
+        warnings.extend(observed["warnings"])
+        planned = {r["frame_index"]: r for r in run.edges}
+        for item in observed["events"]:
+            events.append(
+                {"run_id": key, "source": "BDF", **planned.get(item.get("frame_index"), {}), **item}
+            )
+        intervals.extend({"run_id": key, "source": "optical", **r} for r in observed["intervals"])
+    return report, events, intervals
+
+
+def analyze_timing(
+    source: Path,
+    *,
+    output: Path | None = None,
+    threshold: float = 1.5,
+    bdf: Path | None = None,
+    mapping: Path | None = None,
+    run_id: str | None = None,
+    start_sample: int = 0,
+    stop_sample: int | None = None,
+    active_low: bool = True,
+    code_mask: int = 0xFF,
+    detector_mask: int = 0x0400,
+    codes: Sequence[int] | None = None,
+    window_ms: float | None = None,
+) -> Path:
+    """Create a fresh report directory. Never update a source or a previous analysis."""
+    if source.is_file():
+        if source.name not in {
+            "timing.json",
+            "run_summary.json",
+            "session_summary.json",
+            "frame_intervals.csv",
+            "runspec.json",
+            "session_plan.json",
+        }:
+            raise ValueError("Choose the Studio timing export folder or its timing.json.")
+        source = source.parent
+    try:
+        report, events, intervals = _analyze(
+            source,
+            threshold=threshold,
+            bdf=bdf,
+            mapping=mapping,
+            run_id=run_id,
+            start_sample=start_sample,
+            stop_sample=stop_sample,
+            active_low=active_low,
+            code_mask=code_mask,
+            detector_mask=detector_mask,
+            codes=codes,
+            window_ms=window_ms,
+        )
+    except (KeyError, TypeError, IndexError, AttributeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Malformed Studio timing export or mapping: {exc}") from exc
+    if output is None:
+        if (source / "timing.json").is_file():
+            output = source / "analysis"
+        else:
+            # A detailed legacy session can sit several levels below project/runs.
+            # Keep all generated files outside the selected study.
+            output = source.parent / "timing-analysis"
+            for parent in source.resolve().parents:
+                if parent.name.casefold() == "runs":
+                    output = parent.parent.parent / ".fpvs-studio" / "timing-analysis"
+                    break
+    return write_report(output, report, events, intervals)
+
+
+def _mask(value: str) -> int:
+    return int(value, 0)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path, help="Bench or detailed Studio export folder")
+    parser.add_argument("--output", type=Path, help="New report folder (existing data kept)")
+    parser.add_argument("--threshold", type=float, default=1.5, help="Diagnostic multiplier of T")
+    parser.add_argument("--run-id")
+    parser.add_argument("--bdf", type=Path)
+    parser.add_argument("--mapping", type=Path, help="JSON from run ID to BDF and sample bounds")
+    parser.add_argument("--start-sample", type=int, default=0)
+    parser.add_argument("--stop-sample", type=int, help="Exclusive end sample")
+    parser.add_argument("--code-mask", type=_mask, default=0x00FF)
+    parser.add_argument("--detector-mask", type=_mask, default=0x0400)
+    parser.add_argument("--active-high", dest="active_low", action="store_false")
+    parser.add_argument("--code", dest="codes", type=_mask, action="append", help="Filter a code")
+    parser.add_argument("--window-ms", type=float, help="Symmetric matching radius in ms")
+    args: dict[str, Any] = vars(parser.parse_args(argv))
+    try:
+        sys.stdout.write(str(analyze_timing(**args)) + "\n")
+    except (ValueError, OSError, csv.Error) as exc:
+        parser.error(str(exc))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

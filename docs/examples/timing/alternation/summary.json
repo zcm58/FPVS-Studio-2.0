@@ -1,0 +1,183 @@
+{
+  "acquisition_state": "completed",
+  "analysis_version": "4.0.0",
+  "configuration": {
+    "display": {
+      "psychopy_measured_hz": 120
+    },
+    "marker": {
+      "black": 0,
+      "edge": "right",
+      "height_px": 80,
+      "include_condition_start": false,
+      "inverted": false,
+      "offset_px": 0,
+      "pattern": "alternation",
+      "pulse_frames": 2,
+      "white": 255,
+      "width_px": 80
+    },
+    "mode": "synthetic"
+  },
+  "evidence": "synthetic",
+  "runs": [
+    {
+      "bdf_sha256": "081773f12b69b7bbc986e2cfdf305b80cfc219090dc5d3dccf2573950e97aab6",
+      "comparison_refresh_hz": 120,
+      "comparison_refresh_source": "preflight",
+      "completed_frames": 300,
+      "evidence": "synthetic",
+      "frames_per_stimulus": 20,
+      "lead_in_frames": 240,
+      "measured_refresh_hz": 120,
+      "oddball_count": 3,
+      "oddball_every_n": 5,
+      "plan_sha256": "f75fa7aba520e156366037975630554cc5caf500f9f771e8f9edf5f3824394b7",
+      "pulse_count": 0,
+      "realized_base_hz": 6.0,
+      "realized_oddball_hz": 1.2,
+      "receiver": {
+        "absolute_error_ms": {
+          "max": 0.22786458333334814,
+          "mean": 0.12176890432097072,
+          "median": 0.13020833333332593,
+          "min": 0.0,
+          "n": 297,
+          "p05": 0.0,
+          "p95": 0.22786458333334814,
+          "sd": 0.0708708270452992
+        },
+        "active_low": true,
+        "agreement_count": 297,
+        "assumptions": [
+          "Status records assumed continuous. No independent sample counter is checked.",
+          "Delay is optical minus received trigger on the BDF clock. Host clocks are separate.",
+          "First matched edge removes constant offset and is excluded from error statistics.",
+          "Drift is the signed final elapsed error. No clock fit is subtracted.",
+          "Alternation compares successive edges. Pulses compare like polarities.",
+          "Only intervals with two aligned endpoints are compared with available software.",
+          "Optical gaps alone do not identify individual lost frames."
+        ],
+        "by_edge": {
+          "falling": {
+            "gap_count": 0,
+            "interval_count": 149,
+            "matched": 149,
+            "observed": 149,
+            "planned": 150
+          },
+          "rising": {
+            "gap_count": 1,
+            "interval_count": 148,
+            "matched": 149,
+            "observed": 149,
+            "planned": 150
+          }
+        },
+        "code_mask": 255,
+        "code_sequence_match": true,
+        "codes": null,
+        "comparison_count": 297,
+        "condition_code": 1,
+        "condition_frame": 0,
+        "delay_ms": {
+          "max": null,
+          "mean": null,
+          "median": null,
+          "min": null,
+          "n": 0,
+          "p05": null,
+          "p95": null,
+          "sd": null
+        },
+        "detector_mask": 1024,
+        "drift_ms": 0.03255208333330373,
+        "event_reasons": {
+          "condition_start": 1,
+          "missing_or_out_of_window_optical": 2,
+          "unmapped_trigger": 3
+        },
+        "expected_codes": {
+          "1": 1,
+          "55": 3
+        },
+        "expected_edge_count": 300,
+        "extra_edge_count": 0,
+        "matched_edge_count": 298,
+        "optical_count": 298,
+        "optical_gap_count": 1,
+        "optical_interval_count": 297,
+        "plan_window_ms": 4.083333333333334,
+        "possible_chatter_count": 0,
+        "received_codes": {
+          "1": 1,
+          "55": 3
+        },
+        "requested_absolute_error_ms": {
+          "max": 0.22786458333357018,
+          "mean": 0.12176890432098317,
+          "median": 0.1302083333332149,
+          "min": 0.0,
+          "n": 297,
+          "p05": 0.0,
+          "p95": 0.22786458333334814,
+          "sd": 0.07087082704530051
+        },
+        "requested_drift_ms": 0.03255208333330373,
+        "resolution_ms": 0.48828125,
+        "sample_count": 6144,
+        "sample_rate_hz": 2048.0,
+        "start_sample": 0,
+        "stop_sample": 6144,
+        "trigger_count": 4,
+        "unmatched_edge_count": 2,
+        "window_ms": 4.083333333333334
+      },
+      "requested_base_hz": 6.0,
+      "requested_oddball_hz": 1.2,
+      "requested_refresh_hz": 120.0,
+      "run_id": "synthetic-01",
+      "software": {
+        "coverage_pct": 100.0,
+        "expected_count": 300,
+        "expected_ms": 8.333333333333334,
+        "export_level": "session",
+        "invalid_count": 0,
+        "long_count": 1,
+        "long_pct": 0.3333333333333333,
+        "missed_estimate": 2,
+        "native": {
+          "actual_refresh_hz": null,
+          "pilot_mode": null,
+          "requested_refresh_hz": null,
+          "screen_height_px": null,
+          "screen_width_px": null,
+          "test_mode": null,
+          "timing_qc_expected_interval_s": null,
+          "timing_qc_first_bad_frame_index": null,
+          "timing_qc_first_bad_phase": null,
+          "timing_qc_max_interval_s": null,
+          "timing_qc_measured_refresh_hz": null,
+          "timing_qc_strict_violation": null,
+          "timing_qc_threshold_interval_s": null,
+          "timing_qc_warmup_frames": null
+        },
+        "source_sha256": {
+          "frame_intervals.csv": "6d5aa3c67852ca9244a1d897db0b8f36bb8997d9148282c3ce84e2cfcfce11dc",
+          "trigger_log.csv": "86b67adcdd88230da89e1da786dc769c33f82fedfd71e174600145513e02fbce"
+        },
+        "threshold_ms": 12.5,
+        "threshold_multiplier": 1.5,
+        "valid_count": 300,
+        "write_records": 4
+      },
+      "state": "completed",
+      "stimulus_count": 15,
+      "warnings": [
+        "Optical plan mismatch. Inspect missing, extra and ambiguous edges."
+      ]
+    }
+  ],
+  "schema": "fpvs-timing-analysis/1",
+  "sidecar_sha256": "8e2e78a5eaebab49bc65afe4f66c7bc505ef8d9d4cb2a70ecfdd7bdb4d056643"
+}

@@ -5,10 +5,11 @@ messaging, not protocol semantics, RunSpec compilation rules, or execution flow.
 
 from __future__ import annotations
 
+import json
 import logging
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import cast
 
@@ -23,6 +24,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QFileDialog,
     QLineEdit,
     QMainWindow,
@@ -40,6 +42,7 @@ from shiboken6 import isValid
 from fpvs_studio import APP_NAME, IS_PREVIEW
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.models import DisplaySettings, ProjectFile
+from fpvs_studio.core.optical_marker import OpticalSettings
 from fpvs_studio.core.paths import logs_dir
 from fpvs_studio.core.project_bundle import (
     PROJECT_BUNDLE_SUFFIX,
@@ -242,6 +245,8 @@ class StudioMainWindow(QMainWindow):
         self._condition_figure_dialog: ConditionFigureDialog | None = None
         self._trigger_tester: TriggerTesterDialog | None = None
         self._display_timing: DisplayTimingDialog | None = None
+        self._timing_dialog: QDialog | None = None
+        self._last_bench_folder: Path | None = None
         self._bundle_export_processing_page: BundleExportProcessingPage | None = None
         self._bundle_export_result_page: BundleExportResultPage | None = None
         self._bundle_import_processing_page: BundleImportProcessingPage | None = None
@@ -918,6 +923,15 @@ class StudioMainWindow(QMainWindow):
             "Display Timing…", self.show_display_timing, "display_timing_action",
         )
         self.display_timing_action.setVisible(sys.platform == "win32")
+        self.timing_validation_action = action(
+            "Timing validation (bench only)…", lambda: self._show_timing_dialog(bench=True),
+            "timing_validation_action",
+        )
+        self.timing_validation_action.setVisible(sys.platform == "win32")
+        self.analyze_timing_action = action(
+            "Analyze timing…", lambda: self._show_timing_dialog(bench=False),
+            "analyze_timing_action",
+        )
         self.image_order_action = QAction("Open Image Order Workbook", self)
         self.image_order_action.setObjectName("image_order_action")
         self.image_order_action.triggered.connect(self.show_image_order)
@@ -1106,6 +1120,8 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.condition_figure_action)
         self.tools_menu.addAction(self.stimulus_planning_action)
         self.diagnostics_menu.addAction(self.display_timing_action)
+        self.diagnostics_menu.addAction(self.timing_validation_action)
+        self.diagnostics_menu.addAction(self.analyze_timing_action)
         self.diagnostics_menu.addAction(self.image_order_action)
 
         # Native menus collapse neighboring separators around hidden actions.
@@ -1143,6 +1159,143 @@ class StudioMainWindow(QMainWindow):
         dialog, self._display_timing = self._display_timing, None
         if dialog is not None:
             dialog.deleteLater()
+
+    def _show_timing_dialog(self, *, bench: bool) -> None:
+        from fpvs_studio.gui.timing_dialog import AnalyzeTimingDialog, TimingValidationDialog
+
+        if (
+            (bench and sys.platform != "win32") or self.is_launch_busy()
+            or self._launch_after_session_seed_ready or self._trigger_tester is not None
+            or self._display_timing is not None or self._bundle_import_processing_active
+            or self._project_update_reload_failed
+            or self.property("experimentDisplaySelectionPending")
+            or self.property("windowsRefreshRecommendationPending")
+        ):
+            return
+        dialog = (
+            TimingValidationDialog(self, self._review_timing_validation)
+            if bench else AnalyzeTimingDialog(self)
+        )
+        if isinstance(dialog, AnalyzeTimingDialog) and self._last_bench_folder:
+            dialog.source.setText(str(self._last_bench_folder))
+        self._timing_dialog = dialog
+        self._refresh_launch_action()
+        dialog.finished.connect(self._timing_closed)
+        dialog.open()
+
+    @Slot(int)
+    def _timing_closed(self, _result: int) -> None:
+        dialog, self._timing_dialog = self._timing_dialog, None
+        if dialog is not None:
+            dialog.deleteLater()
+        self._refresh_launch_action()
+
+    def _review_timing_validation(
+        self, marker: OpticalSettings, notes: dict[str, str], device_name: str,
+    ) -> None:
+        if self.is_launch_busy() or sys.platform != "win32":
+            return
+        try:
+            if self._has_unsaved_changes():
+                raise DocumentError("Save your project before running timing validation.")
+            blocker = self.document.companion_blocker()
+            if blocker:
+                raise DocumentError(blocker)
+            document = self.document
+            project = document.project
+            settings = document.timing_launch_settings(marker, notes, device_name)
+            refresh_hz = self._home_launch_refresh_hz()
+            live = settings.serial_enabled
+            device = (
+                self.document.recording_setup_summary() if live
+                else "Experiment Test Mode · no device or port opened"
+            )
+            question = (
+                "BENCH ONLY · No participant\n\n"
+                f"{device}\nDisplay {device_name} · {refresh_hz:g} Hz requested\n"
+                f"Pattern {marker.pattern} · {marker.width_px} × {marker.height_px} px "
+                f"at {marker.edge}\n"
+                f"Real markers {'ON' if live else 'OFF'} · one session only\n\n"
+                "Detailed timing is saved separately. Start this bench session?"
+            )
+            buttons = QMessageBox.StandardButton
+            if QMessageBox.warning(
+                self, "Confirm timing validation", question, buttons.Ok | buttons.Cancel,
+                buttons.Cancel,
+            ) != buttons.Ok:
+                return
+            if (
+                live and self.document.require_biosemi_recording_confirmation
+                and not self._confirm_biosemi_recording_started()
+            ):
+                return
+            visit = check_gamepads(self, False)
+            if visit is None or not isValid(self):
+                return
+            confirmed = replace(settings, recording_operator_confirmed=live)
+
+            def launch() -> tuple[Path, str]:
+                with visit.activate():
+                    folder = document.launch_timing_validation(confirmed, refresh_hz)
+                evidence = json.loads((folder / "timing.json").read_text(encoding="utf-8"))
+                return folder, str(evidence["state"])
+
+            task = ProgressTask(
+                parent_widget=self, label="Preparing bench playback…", callback=launch,
+                window_title="Timing validation", persistent_thread=True,
+            )
+            self._active_launch_task = task
+            self.launch_action.setEnabled(False)
+            task.succeeded.connect(self._bench_saved)
+            task.failed.connect(self._on_home_launch_failed)
+            task.finished.connect(self._bench_finished)
+
+            def start() -> None:
+                # The sharing gate may defer dispatch while the user can still change
+                # Test Mode, the serial port or the project. Never reuse a stale review.
+                if not isValid(self) or self._active_launch_task is not task:
+                    return
+                try:
+                    if (
+                        QApplication.activeModalWidget() is not None
+                        or self.document is not document or document.project is not project
+                        or self._has_unsaved_changes()
+                        or self._home_launch_refresh_hz() != refresh_hz
+                        or document.timing_launch_settings(marker, notes, device_name) != settings
+                    ):
+                        raise DocumentError(
+                            "Setup changed or another dialog is open. Review the bench setup again."
+                        )
+                    task.start()
+                except Exception as error:
+                    task.deleteLater()
+                    self._bench_finished()
+                    _show_error_dialog(self, "Bench launch blocked", error)
+
+            self._notify_session_started(start)
+        except Exception as error:
+            if isValid(self):
+                if self._active_launch_task is not None:
+                    self._bench_finished()
+                _show_error_dialog(self, "Bench launch blocked", error)
+
+    @Slot(object)
+    def _bench_saved(self, result: tuple[Path, str]) -> None:
+        folder, state = result
+        self._last_bench_folder = folder
+        show = QMessageBox.information if state == "completed" else QMessageBox.warning
+        show(
+            self, "Timing validation",
+            f"Bench session {state}. Output saved at {folder}\n\n"
+            "Review software timing in analysis/report.html. Diagnostics > Analyze timing "
+            "will open this folder for later BDF selection. Hardware timing remains unverified.",
+        )
+
+    @Slot()
+    def _bench_finished(self) -> None:
+        self._active_launch_task = None
+        self._refresh_launch_action()
+        self._notify_session_completed()
 
     def show_image_order(self) -> None:
         """Open one project report, consolidating earlier visit files in a worker."""
@@ -2125,6 +2278,8 @@ class StudioMainWindow(QMainWindow):
             self.participant_results_action,
             self.image_order_action,
             self.display_timing_action,
+            self.timing_validation_action,
+            self.analyze_timing_action,
             self.interrupted_sessions_action,
             self.data_sharing_action,
             self.image_resizer_action,
@@ -2478,6 +2633,7 @@ class StudioMainWindow(QMainWindow):
 
         return (
             self._active_launch_task is not None
+            or self._timing_dialog is not None
             or self._active_participant_session_check is not None
             or (
                 self._setup_wizard_page is not None

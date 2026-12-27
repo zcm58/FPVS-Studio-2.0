@@ -309,6 +309,35 @@ Without a photodiode, returned flip times and recorded trigger markers are softw
 electrical evidence, not proof of photon onset. They cannot measure panel scanout or pixel
 response latency, so the engine must not claim physical display-onset accuracy from them.
 
+### Bench-only optical marker
+
+For an explicit timing launch, `core/optical_marker.py` indexes the compiled image
+onsets and trigger roles. It never modifies `RunSpec`. Only an unambiguous marker
+at the exact onset frame with the expected role supplies a code. The optional
+condition-start pulse requires a mapping at frame zero. Every-stimulus pulses can
+include base images without codes. Frame alternation starts white and uses both
+edges throughout stimulation, including blank halves. The pattern does not sample
+the image contrast or establish when its content becomes perceptible.
+
+`engines/optical_marker.py` maps the patch into the actual framebuffer. Its
+top-left coordinates, dimensions and edge inset use backing pixels. The other
+axis is centered, rounding toward the top or left by at most half a pixel.
+Prepared image and fixation bounds are checked on this grid. A scissored color
+clear draws a solid patch after the other layers and restores the previous
+clear color and scissor state before the existing flip. It needs no texture,
+extra swap, timed allocation of graphics objects or additional trigger. The
+command on every Windows handoff swap, warmup, fixation lead-in and offset flip
+is black. Instructions, practice and loading screens are outside this window.
+A dark pulse needs a bright background, so inversion is restricted to oddballs
+without a frame-zero pulse. Its first bright boundary is outside the pulse set.
+An edge at the terminal offset is outside steady stimulation.
+
+Black and white previews use the requested levels. Slow preview changes level
+once per second. These untimed setup windows use the selected Windows display
+and close after ten seconds, Escape or cancellation. They do not open a trigger
+backend. The operator must still check the patch and detector on the physical
+display, including any monitor scaling, overlays or occlusion outside Studio.
+
 ## Controller navigation
 
 Qt and PsychoPy use the same optional Windows Continue mapping. Each eligible

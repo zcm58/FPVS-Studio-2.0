@@ -104,8 +104,13 @@ class _TutorialOutcome:
 class RuntimeWorker:
     """Execute neutral run specs through a selected presentation engine."""
 
-    def __init__(self, engine: PresentationEngine) -> None:
+    def __init__(
+        self, engine: PresentationEngine, *, bench_asset_root: Path | None = None,
+    ) -> None:
         self._engine = engine
+        # Bench writes use a disposable project namespace. Only playback and task
+        # media resolution may read the original assets.
+        self._bench_asset_root = bench_asset_root
 
     def _play_condition(
         self, spec: RunSpec, root: Path, *, participant_number: str,
@@ -349,7 +354,7 @@ class RuntimeWorker:
         recovery = ConditionRecoveryRecorder(
             project_root, session_plan, participant_number=participant_number,
             participant_session_number=participant_session_number,
-            enabled=recording,
+            enabled=recording and self._bench_asset_root is None,
             accessible_colors=_use_accessible_fixation_colors(participant_metadata),
         )
         try:
@@ -377,6 +382,7 @@ class RuntimeWorker:
         participant_session_number: int | None, participant_metadata: ParticipantMetadata,
         runtime_options: Mapping[str, object] | None, relative_output_dir: str | None,
     ) -> SessionExecutionSummary:
+        asset_root = self._bench_asset_root or project_root
         write_detailed_exports = _writes_detailed_exports(runtime_options)
         version = (runtime_options or {}).get("studio_protocol_version_id")
         if version is not None and not isinstance(version, str):
@@ -407,7 +413,7 @@ class RuntimeWorker:
         warnings = list(trigger_warnings)
         sharing_capture: SharingCapture | None = None
         try:
-            sharing_capture = SharingCapture.begin(
+            sharing_capture = None if self._bench_asset_root else SharingCapture.begin(
                 project_root, session_plan, participant_number=participant_number,
                 participant_session_number=participant_session_number,
                 runtime_options=runtime_options,
@@ -541,6 +547,8 @@ class RuntimeWorker:
                 compact_run_paths.add(
                     write_compact_run_checkpoint(project_root, results[-1]),
                 )
+            if self._bench_asset_root is not None:
+                return
             capture_participant_results(
                 project_root, session_plan, session_result(results, None), finalized=False,
                 journal_paths=journal_paths, execution_id=recovery.execution_id,
@@ -560,11 +568,12 @@ class RuntimeWorker:
                 participant_session_number=participant_session_number,
                 execution_id=recovery.execution_id, journal_paths=journal_paths,
             )
-            capture_participant_results(
-                project_root, session_plan, session_result([], None), finalized=False,
-                journal_paths=journal_paths, execution_id=recovery.execution_id,
-                protocol_version_id=version,
-            )
+            if self._bench_asset_root is None:
+                capture_participant_results(
+                    project_root, session_plan, session_result([], None), finalized=False,
+                    journal_paths=journal_paths, execution_id=recovery.execution_id,
+                    protocol_version_id=version,
+                )
             self._engine.open_session(runtime_options=runtime_options)
             session_open = True
             write_masking_plan_checkpoint(
@@ -582,7 +591,7 @@ class RuntimeWorker:
                 if link:
                     acquisition.mark_session(trigger_backend, LINKED_RESTART_CODE)
                 tutorial_outcome = (
-                    self._show_participant_tutorial(tutorial_spec, project_root)
+                    self._show_participant_tutorial(tutorial_spec, asset_root)
                     if not link or link.repeat_tutorial else _TutorialOutcome()
                 )
                 warnings.extend(tutorial_outcome.warnings)
@@ -600,7 +609,7 @@ class RuntimeWorker:
                 _validate_configured_display_resolution(self._engine, entry.run_spec)
                 if entry.run_spec.scene_stream is not None:
                     self._engine.prepare_condition(
-                        entry.run_spec, project_root, runtime_options=runtime_options,
+                        entry.run_spec, asset_root, runtime_options=runtime_options,
                     )
                 blink_recorder.start_entry(entry)
                 task_checkpoint = TaskResponseCheckpoint(
@@ -614,7 +623,7 @@ class RuntimeWorker:
                 pre_task_outcome = run_task_modules(
                     self._engine,
                     entry.pre_tasks,
-                    project_root=project_root,
+                    project_root=asset_root,
                     run_spec=entry.run_spec,
                     block_index=entry.block_index,
                     global_order_index=entry.global_order_index,
@@ -721,7 +730,7 @@ class RuntimeWorker:
                 try:
                     run_summary = self._play_condition(
                         entry.run_spec,
-                        project_root,
+                        asset_root,
                         participant_number=participant_number,
                         visit=participant_session_number,
                         session_id=session_plan.session_id,
@@ -795,7 +804,7 @@ class RuntimeWorker:
                     post_task_outcome = run_task_modules(
                         self._engine,
                         entry.post_tasks,
-                        project_root=project_root,
+                        project_root=asset_root,
                         run_spec=entry.run_spec,
                         block_index=entry.block_index,
                         global_order_index=entry.global_order_index,
@@ -1036,6 +1045,14 @@ class RuntimeWorker:
             )
             if write_detailed_exports:
                 write_session_artifacts(output_dir, session_plan, session_summary)
+            if self._bench_asset_root is not None:
+                # Detailed observations and the acquisition receipt are sufficient.
+                # Do not create research journals, workbooks or a Toolbox handoff.
+                if execution_error is not None:
+                    raise execution_error
+                if trigger_error is not None:
+                    raise trigger_error
+                return session_summary
             append_session_condition_history(
                 project_root, session_plan, session_summary, refresh_reports=False,
             )
@@ -1067,6 +1084,11 @@ class RuntimeWorker:
                 # Preserve any secondary report failure alongside the primary error.
                 write_participant_summary(project_root)
         except Exception as export_error:
+            if self._bench_asset_root is not None and (
+                export_error is execution_error or export_error is trigger_error
+            ):
+                # The receipt and detailed export already succeeded.
+                raise
             if post_responses is not None and post_responses.enabled:
                 try:
                     post_responses.finish_session(state="error")

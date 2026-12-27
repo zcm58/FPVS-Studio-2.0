@@ -34,6 +34,7 @@ watchdog and matched every retained report payload, receipt and capture.
 
 | Plan | Current scope or remaining gate |
 | --- | --- |
+| [Bench timing validation](exec-plans/active/timing-validation.md) | Optical patch, offline QC and pending Windows bench qualification. |
 | [Katie’s status](exec-plans/active/KATIE_STATUS.md) | Studio 4.0 source features, open study decisions and remaining lab checks. |
 | [Review missing experiment versions](exec-plans/active/manual-visit-versions.md) | Audited manual assignment and Toolbox review for legacy research visits. |
 | [Researcher roadmap](exec-plans/active/studio-researcher-roadmap.md) | Seven phases from the experimental baseline and display verification through the January detection pilot and release decision. |

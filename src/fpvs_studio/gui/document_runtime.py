@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from fpvs_studio.core.compiler import CompileError, compile_session_plan
 from fpvs_studio.core.data_sharing import protocol_fingerprint
-from fpvs_studio.core.enums import EngineName, ValidationSeverity
+from fpvs_studio.core.enums import EngineName, ExperimentCategory, ValidationSeverity
 from fpvs_studio.core.execution import ParticipantMetadata
 from fpvs_studio.core.models import (
     DisplaySettings,
@@ -49,6 +49,7 @@ from fpvs_studio.runtime.recording import (
 )
 
 if TYPE_CHECKING:
+    from fpvs_studio.core.optical_marker import OpticalSettings
     from fpvs_studio.runtime.condition_recovery import InterruptedCondition
 
 
@@ -376,6 +377,72 @@ class DocumentRuntimeMixin:
         ).changes:
             raise DocumentError(
                 "The setup differs from the locked version. Review it before launch."
+            )
+
+    def timing_launch_settings(
+        self, marker: OpticalSettings, notes: dict[str, str], display_device_name: str,
+    ) -> LaunchSettings:
+        """Snapshot the same machine options the researcher will review, without saving."""
+        from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
+
+        project = self._project
+        if project.experiment_category != ExperimentCategory.FPVS_ODDBALL or any(
+            c.special_condition is not None for c in project.conditions
+        ):
+            raise DocumentError("Timing validation requires an ordinary FPVS image project.")
+        config = self.recording_configuration
+        backend = self.validate_recording_launch()
+        if backend != "null" and config.get("recording_backend") != "serial":
+            raise DocumentError(
+                "Bench recording requires BioSemi ActiveTwo/2.5 serial output. "
+                "Use Experiment Test Mode to run without hardware."
+            )
+        triggers = project.settings.triggers
+        return LaunchSettings(
+            display_device_name=display_device_name,
+            recording_backend=cast(str | None, config.get("recording_backend")),
+            electrode_montage=cast(str | None, config.get("electrode_montage")),
+            recording_selection_source=(
+                "local_settings" if self.uses_default_recording_configuration
+                else "project_settings"
+            ),
+            serial_enabled=not self.local_testing_enabled,
+            serial_port=triggers.serial_port, serial_baudrate=triggers.baudrate,
+            serial_pulse_width_ms=triggers.pulse_width_ms, serial_reset_code=triggers.reset_code,
+            serial_reset_delay_ms=triggers.reset_delay_ms,
+            experiment_test_mode=self.experiment_test_mode_enabled,
+            pilot_mode=self.attentional_blink_pilot_mode_enabled,
+            verify_graphics_memory=not self.local_testing_enabled,
+            timing_validation=marker, timing_notes=notes, export_mode=EXPORT_MODE_FULL,
+        )
+
+    def launch_timing_validation(self, settings: LaunchSettings, refresh_hz: float) -> Path:
+        """Compile in the presentation worker without consuming any pending visit state."""
+        from fpvs_studio.core.randomization import (
+            generate_randomization_seeds,
+            participant_randomization_seeds,
+            supports_independent_randomization,
+        )
+        from fpvs_studio.gui.participant_appearance import participant_engine_factory
+        from fpvs_studio.runtime.launcher import launch_timing_session
+
+        self.check_setup_lock_for_launch(verify_stimuli=True)
+        project = self._project.model_copy(deep=True)
+        report = validate_project(project, refresh_hz=refresh_hz)
+        if not report.is_valid:
+            raise DocumentError(format_validation_report(report))
+        seeds = (
+            participant_randomization_seeds(project, generate_randomization_seeds())
+            if supports_independent_randomization(project) else None
+        )
+        plan = compile_session_plan(
+            project, project_root=self._project_root, refresh_hz=refresh_hz, resolved_seeds=seeds,
+        )
+        factory = participant_engine_factory(project, project_root=self._project_root)
+        gate = self.companion.acquisition() if self.companion_required else nullcontext()
+        with gate:
+            return launch_timing_session(
+                self._project_root, plan, launch_settings=settings, engine_factory=factory,
             )
 
     def launch_compiled_session(
