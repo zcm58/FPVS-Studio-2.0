@@ -42,6 +42,24 @@ class OpticalSettings(BaseModel):
         return self
 
 
+def marker_bounds(
+    width: int, height: int, settings: OpticalSettings,
+) -> tuple[int, int, int, int]:
+    """Top-left coordinates and size shared by the setup diagram and both renderers."""
+    w, h, inset = settings.width_px, settings.height_px, settings.offset_px
+    x, y = (width - w) // 2, (height - h) // 2
+    if settings.edge in ("left", "right"):
+        x = inset if settings.edge == "left" else width - w - inset
+    else:
+        y = inset if settings.edge == "top" else height - h - inset
+    if x < 0 or y < 0 or x + w > width or y + h > height:
+        raise ValueError(
+            f"The optical marker clips the {width} × {height} framebuffer. "
+            "Choose a smaller patch or offset."
+        )
+    return x, y, w, h
+
+
 @dataclass(frozen=True)
 class PatchGeometry:
     """Actual backing pixels. x_px and y_px measure from the framebuffer's top left."""

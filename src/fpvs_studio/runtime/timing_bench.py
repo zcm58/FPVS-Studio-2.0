@@ -25,7 +25,11 @@ from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.engines.base import PresentationEngine
 from fpvs_studio.runtime.display_refresh import DisplayRefreshVerification
 from fpvs_studio.runtime.launcher import LaunchSettings, LaunchSettingsError
-from fpvs_studio.runtime.recording import resolve_recording_backend
+from fpvs_studio.runtime.recording import (
+    RecordingConfigurationError,
+    recording_snapshot,
+    validate_recording_configuration,
+)
 from fpvs_studio.runtime.run_worker import RuntimeWorker
 
 _NOTE_KEYS = {
@@ -50,14 +54,14 @@ def validate_bench(settings: LaunchSettings, session: SessionPlan) -> None:
         raise LaunchSettingsError("Use fullscreen, refresh verification and a black warmup.")
     if not marker or marker.pattern == "off":
         raise LaunchSettingsError("Choose a timing pattern for this launch.")
-    backend = resolve_recording_backend(settings.as_runtime_options())
-    if backend != "null" and (
-        settings.recording_backend not in (None, "serial")
-        or backend != "serial"
-        or not settings.serial_enabled
-        or not settings.recording_operator_confirmed
+    try:
+        backend = validate_recording_configuration(asdict(settings))
+    except RecordingConfigurationError as exc:
+        raise LaunchSettingsError(str(exc)) from exc
+    if backend != "null" and not (
+        settings.serial_enabled and settings.recording_operator_confirmed
     ):
-        raise LaunchSettingsError("Confirm BioSemi ActiveTwo serial output or choose Test Mode.")
+        raise LaunchSettingsError("Confirm the configured recording output or choose Test Mode.")
     if (
         session.continuation
         or not session.total_runs
@@ -197,7 +201,8 @@ def execute_bench(
         raise LaunchSettingsError("Choose an unlinked Studio timing output directory.")
     root = base / f"{stamp}-{uuid4().hex[:12]}"
     root.mkdir(parents=True, exist_ok=False)
-    backend = resolve_recording_backend(options)
+    recording = recording_snapshot(options)
+    backend = recording.effective_backend
     runs: list[dict[str, Any]] = []
     manifest: dict[str, Any] = {
         "schema": "fpvs-timing/1",
@@ -212,11 +217,23 @@ def execute_bench(
         else ("test" if settings.experiment_test_mode else "bench"),
         "marker": marker.model_dump(mode="json"),
         "notes": settings.timing_notes or {},
+        "recording_backend": recording.selected_backend,
+        "recording_selection_source": recording.selection_source,
         "backend": backend,
-        "serial_port": options["serial_port"] if backend == "serial" else None,
-        "baudrate": settings.serial_baudrate if backend == "serial" else None,
-        "pulse_width_ms": settings.serial_pulse_width_ms if backend == "serial" else None,
-        "operator_confirmed": settings.recording_operator_confirmed,
+        "serial_port": recording.serial_port,
+        "baudrate": recording.serial_baudrate,
+        "parallel_port_address": recording.parallel_port_address if backend != "null" else None,
+        "udp_host": recording.udp_host if backend == "unicorn_udp" else None,
+        "udp_port": recording.udp_port if backend == "unicorn_udp" else None,
+        "pulse_width_ms": (
+            settings.serial_pulse_width_ms
+            if backend == "serial"
+            else recording.trigger_pulse_width_ms
+        ),
+        "brainproducts_amplifier": recording.brainproducts_amplifier,
+        "brainproducts_sampling_rate_hz": recording.brainproducts_sampling_rate_hz,
+        "ant_sampling_rate_hz": recording.ant_sampling_rate_hz,
+        "operator_confirmed": backend != "null" and settings.recording_operator_confirmed,
         "native_threshold_multiplier": settings.timing_miss_threshold_multiplier,
         "warmup_frames": settings.timing_warmup_frames,
         "display": asdict(verification) if verification else None,
@@ -284,6 +301,6 @@ def execute_bench(
     except Exception as exc:
         raise RuntimeError(
             f"Playback evidence saved in {root}. Automatic timing analysis failed. "
-            f"Retry with Diagnostics > Analyze timing. {exc}"
+            f"Retry in Photodiode Test > Analyze timing. {exc}"
         ) from exc
     return root

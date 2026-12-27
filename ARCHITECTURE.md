@@ -32,7 +32,7 @@ Core owns [randomized blocks](docs/SESSION_PLAN.md#explicit-randomized-condition
 | `src/fpvs_studio/preprocessing/` | [Inspection/intake](src/fpvs_studio/preprocessing/inspection.py), [asset hashing](src/fpvs_studio/core/file_hash.py), normalization, [equalization](docs/product-specs/image-equalizer.md), derivatives and manifests |
 | `src/fpvs_studio/runtime/` | Launch, preflight, [gamepads](docs/RUNTIME_EXECUTION.md#explicit-detection), participant/task/session flow, [scoring](src/fpvs_studio/runtime/fixation.py), recovery and exports |
 | `src/fpvs_studio/support/` | Plain-language errors, diagnostics, reviewed reports and automatic crash outbox |
-| `src/fpvs_studio/tools/` | Condition figures, project inputs, Unicorn and [BioSemi timing](docs/TIMING_VALIDATION.md) |
+| `src/fpvs_studio/tools/` | Condition figures, project inputs, Unicorn and [photodiode timing](docs/TIMING_VALIDATION.md) |
 | `src/fpvs_studio/triggers/` | Serial/parallel/UDP adapters, manual tests, port discovery, recovery and write completion |
 | `src/fpvs_studio/updates/` | [Maintenance](docs/PACKAGING.md#windows-maintenance), updater protocol, verified downloads, bounded cache and install handoff |
 

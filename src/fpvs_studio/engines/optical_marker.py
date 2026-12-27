@@ -10,7 +10,12 @@ from threading import Event
 from time import perf_counter
 from typing import Any, Literal
 
-from fpvs_studio.core.optical_marker import OpticalSettings, PatchGeometry, compile_marker
+from fpvs_studio.core.optical_marker import (
+    OpticalSettings,
+    PatchGeometry,
+    compile_marker,
+    marker_bounds,
+)
 from fpvs_studio.core.peripheral_fixation import fixation_rectangles
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.engines.psychopy_stimuli import _load_psychopy_gl
@@ -26,17 +31,7 @@ def patch_geometry(window: Any, settings: OpticalSettings) -> PatchGeometry:
         width, height = (int(value) for value in window.frameBufferSize)
     except (AttributeError, ValueError, TypeError, OverflowError) as exc:
         raise ValueError("Cannot verify the optical marker framebuffer size.") from exc
-    w, h, inset = settings.width_px, settings.height_px, settings.offset_px
-    x, y = (width - w) // 2, (height - h) // 2
-    if settings.edge in ("left", "right"):
-        x = inset if settings.edge == "left" else width - w - inset
-    else:
-        y = inset if settings.edge == "top" else height - h - inset
-    if x < 0 or y < 0 or x + w > width or y + h > height:
-        raise ValueError(
-            f"The optical marker clips the {width} × {height} framebuffer. "
-            "Choose a smaller patch or offset."
-        )
+    x, y, w, h = marker_bounds(width, height, settings)
     if getattr(window, "_toDraw", None):
         raise ValueError("Remove automatic overlays before running timing validation.")
     return PatchGeometry(x, y, w, h, width, height, dw, dh)

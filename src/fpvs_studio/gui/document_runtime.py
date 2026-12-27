@@ -381,6 +381,7 @@ class DocumentRuntimeMixin:
 
     def timing_launch_settings(
         self, marker: OpticalSettings, notes: dict[str, str], display_device_name: str,
+        *, software_only: bool = False,
     ) -> LaunchSettings:
         """Snapshot the same machine options the researcher will review, without saving."""
         from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
@@ -390,29 +391,46 @@ class DocumentRuntimeMixin:
             c.special_condition is not None for c in project.conditions
         ):
             raise DocumentError("Timing validation requires an ordinary FPVS image project.")
-        config = self.recording_configuration
-        backend = self.validate_recording_launch()
-        if backend != "null" and config.get("recording_backend") != "serial":
-            raise DocumentError(
-                "Bench recording requires BioSemi ActiveTwo/2.5 serial output. "
-                "Use Experiment Test Mode to run without hardware."
-            )
+        if not isinstance(software_only, bool):
+            raise DocumentError("Choose whether to use the configured recording hardware.")
+        pilot = self.attentional_blink_pilot_mode_enabled
+        test = self.experiment_test_mode_enabled or (software_only and not pilot)
+        if software_only:
+            # Override this launch only. A live setup can be incomplete on a display-only PC.
+            backend = validate_recording_configuration({
+                **self.recording_launch_options(), "experiment_test_mode": test,
+                "serial_enabled": False,
+            })
+        else:
+            backend = self.validate_recording_launch()
+        config = ProjectRecordingSettings.model_validate(self.recording_configuration)
         triggers = project.settings.triggers
         return LaunchSettings(
             display_device_name=display_device_name,
-            recording_backend=cast(str | None, config.get("recording_backend")),
-            electrode_montage=cast(str | None, config.get("electrode_montage")),
+            recording_backend=config.recording_backend,
+            electrode_montage=config.electrode_montage,
+            unicorn_udp_port=config.unicorn_udp_port,
+            brainproducts_serial_port=config.brainproducts_serial_port,
+            brainproducts_parallel_address=config.brainproducts_parallel_address,
+            brainproducts_pulse_width_ms=config.brainproducts_pulse_width_ms,
+            brainproducts_amplifier=config.brainproducts_amplifier,
+            brainproducts_sampling_rate_hz=config.brainproducts_sampling_rate_hz,
+            egi_parallel_address=config.egi_parallel_address,
+            egi_pulse_width_ms=config.egi_pulse_width_ms,
+            ant_parallel_address=config.ant_parallel_address,
+            ant_pulse_width_ms=config.ant_pulse_width_ms,
+            ant_sampling_rate_hz=config.ant_sampling_rate_hz,
             recording_selection_source=(
                 "local_settings" if self.uses_default_recording_configuration
                 else "project_settings"
             ),
-            serial_enabled=not self.local_testing_enabled,
+            serial_enabled=backend != "null",
             serial_port=triggers.serial_port, serial_baudrate=triggers.baudrate,
             serial_pulse_width_ms=triggers.pulse_width_ms, serial_reset_code=triggers.reset_code,
             serial_reset_delay_ms=triggers.reset_delay_ms,
-            experiment_test_mode=self.experiment_test_mode_enabled,
-            pilot_mode=self.attentional_blink_pilot_mode_enabled,
-            verify_graphics_memory=not self.local_testing_enabled,
+            experiment_test_mode=test,
+            pilot_mode=pilot,
+            verify_graphics_memory=backend != "null",
             timing_validation=marker, timing_notes=notes, export_mode=EXPORT_MODE_FULL,
         )
 
@@ -439,7 +457,8 @@ class DocumentRuntimeMixin:
             project, project_root=self._project_root, refresh_hz=refresh_hz, resolved_seeds=seeds,
         )
         factory = participant_engine_factory(project, project_root=self._project_root)
-        gate = self.companion.acquisition() if self.companion_required else nullcontext()
+        live = not (settings.experiment_test_mode or settings.pilot_mode)
+        gate = self.companion.acquisition() if live and self.companion_required else nullcontext()
         with gate:
             return launch_timing_session(
                 self._project_root, plan, launch_settings=settings, engine_factory=factory,

@@ -58,3 +58,42 @@ and display evidence on each target setup.
   paths, preview and Escape, launch cancellation and a second launch starting
   Off. Run the supported verification tiers and installed smoke test there.
   No live markers, release, push or hardware qualification occurred.
+
+## Photodiode Test follow-up
+
+The operator needs a quick detector check from any open project. Consolidate
+the two Diagnostics entries into one searchable Photodiode Test. Follow the
+Display Timing dialog's header and action hierarchy. Keep setup, bench playback
+and offline analysis separate within the window. Include a scaled placement
+diagram, an explicit software-only default and direct access to completed
+reports. Fit 620 × 460 and 800 × 600, long paths and both Studio themes.
+
+Use a Qt full-screen untimed level check across desktop platforms. Retain
+PsychoPy for frame-sensitive Windows work and keep the selected recorder's
+normal preflight and confirmation. Support vendor-neutral raw CSV beside
+BioSemi Status. Verify unit, isolated dialog and import tests with synthetic
+data. The operator has now requested a commit and push of the feature
+branch. No release, live device operation or qualification is in scope.
+
+### Follow-up verification
+
+- 115 optical, launch, timing, transport and parser cases passed. The three
+  supported CSV layouts reproduced the synthetic BDF latency on Python 3.11.
+  The regenerated example folders matched the checked-in evidence byte for byte.
+- 37 nonvisual dialog, fake-display and in-memory pixel cases passed. These
+  include five scaling factors from 1 to 2.75, cancellation, changing the
+  selected display, live opt-in reset, recorder refusal and report navigation.
+- The GUI scope passed 207 cases with 10 skipped. Packaging passed 228 with
+  31 skipped. The repository guard set passed 78 with one PowerShell skip.
+  Ruff, verification configuration, compilation and Windows-target mypy passed.
+- Direct broad verification passed 7,713 tests with 202 skips and the same
+  45 failing test IDs reproduced at the original base. The Python 3.11
+  environment and PowerShell limitations above still apply. No native display
+  was available for the eight visible layout and full-screen cases or the menu
+  smoke test. Hardware, Windows playback and installed checks remain open.
+- On the target PC, open Diagnostics > Photodiode Test and repeat the operator
+  guide on the intended monitor. Check both themes and display scaling, change
+  monitors, stop each level check with Escape and verify an unattended timeout.
+  Verify software-only playback before a staffed recording. Check each recorder
+  configuration independently. The presence of a software adapter provides no
+  evidence of receiver timing or electrical compatibility.

@@ -25,6 +25,43 @@ class StatusEvents:
     warnings: list[str]
 
 
+class TransitionReader:
+    """Count entries into nonzero codes and light transitions on one saved clock."""
+
+    def __init__(self, start: int) -> None:
+        self.start = start
+        self.triggers: list[tuple[int, int]] = []
+        self.optical: list[tuple[int, str]] = []
+        self.warnings: list[str] = []
+        self.code = 0
+        self.light = False
+
+    def append(self, sample: int, code: int, light: bool) -> None:
+        if sample == self.start:
+            if light or code:
+                self.warnings.append("Active at selection start. Initial onsets may be clipped.")
+        else:
+            if code and code != self.code:
+                self.triggers.append((sample, code))
+            if light != self.light:
+                self.optical.append((sample, "rising" if light else "falling"))
+        self.code, self.light = code, light
+
+    def finish(self, rate: float, count: int, stop: int) -> StatusEvents:
+        if self.code or self.light:
+            self.warnings.append("Active at selection end. Trailing pulses may be clipped.")
+        if not self.triggers:
+            self.warnings.append("No code entries. Check the line, masks and recording selection.")
+        if not self.optical:
+            state = "active" if self.light else "inactive"
+            self.warnings.append(
+                f"Detector stuck {state} or missing. Verify baseline and input wiring."
+            )
+        return StatusEvents(
+            rate, count, self.start, stop, self.triggers, self.optical, self.warnings
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class _Layout:
     header_size: int
@@ -87,16 +124,12 @@ def read_status(
         raise ValueError("Use nonzero masks within the 16 BioSemi trigger inputs.")
     if code_mask & detector_mask or detector_mask.bit_count() != 1:
         raise ValueError("Choose disjoint code inputs and exactly one detector bit.")
-    triggers: list[tuple[int, int]] = []
-    optical: list[tuple[int, str]] = []
-    warnings: list[str] = []
+    reader = TransitionReader(start_sample)
     with path.open("rb") as stream:
         info = _layout(stream)
         stop = info.sample_count if stop_sample is None else stop_sample
         if not 0 <= start_sample < stop <= info.sample_count or stop - start_sample < 2:
             raise ValueError(f"Select at least two Status samples within [0, {info.sample_count}).")
-        previous_code = 0
-        previous_light = False
         pos = start_sample
         while pos < stop:
             record, local = divmod(pos, info.status_samples)
@@ -111,23 +144,6 @@ def read_status(
                 word = block[i] | block[i + 1] << 8
                 code = word & code_mask
                 light = bool(word & detector_mask) != active_low
-                if pos == start_sample:
-                    if light or code:
-                        warnings.append("Active at selection start. Initial onsets may be clipped.")
-                else:
-                    if code and code != previous_code:
-                        triggers.append((pos, code))
-                    if light != previous_light:
-                        optical.append((pos, "rising" if light else "falling"))
-                previous_code, previous_light = code, light
+                reader.append(pos, code, light)
                 pos += 1
-    if previous_code or previous_light:
-        warnings.append("Active at selection end. Trailing pulses may be clipped.")
-    if not triggers:
-        warnings.append("No code entries. Check the line, masks and recording selection.")
-    if not optical:
-        state = "active" if previous_light else "inactive"
-        warnings.append(f"Detector stuck {state} or missing. Verify baseline and input wiring.")
-    return StatusEvents(
-        info.sample_rate_hz, info.sample_count, start_sample, stop, triggers, optical, warnings
-    )
+    return reader.finish(info.sample_rate_hz, info.sample_count, stop)

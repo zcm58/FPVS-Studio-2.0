@@ -119,7 +119,7 @@ For [bench timing validation](../TIMING_VALIDATION.md), trace the Diagnostics
 dialogs through `launch_timing_session`, the optical marker planner and the
 PsychoPy draw hook. The `tools/timing_*` modules own offline QC and reports.
 Use the GUI, core, engine, runtime and trigger scopes. Exercise
-`test_timing_dialog.py` separately on a visible desktop. Keep live receiver
+`test_timing_dialog.py` and `test_photodiode_preview.py` on a visible desktop. Keep live receiver
 and optical validation on a dedicated Windows bench.
 
 For [Windows Display Timing](../GUI_WORKFLOW.md#display-timing-diagnostics), use

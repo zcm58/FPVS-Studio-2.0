@@ -174,7 +174,9 @@ def test_disabled_and_refused_before_any_reservation_or_connection(plan, sample_
         options,
         bench,
         replace(bench, fullscreen=False),
-        replace(bench, recording_backend="biosemi_active_three", recording_operator_confirmed=True),
+        replace(
+            bench, recording_backend="biosemi_active_three", recording_operator_confirmed=False
+        ),
     ):
         with pytest.raises(LaunchSettingsError):
             launch_timing_session(

@@ -267,8 +267,9 @@ also rejects them before opening a window. Historical records remain decodable.
 
 `launch_timing_session` accepts an explicit transient pattern for full-screen
 Windows PsychoPy image sessions. The normal launch entry points reject bench
-parameters. Use the existing preflight, serial confirmation and Test/Pilot
-suppression. Leave the compiled frame schedule, trigger events, randomization
+parameters. Photodiode Test defaults to a temporary Test Mode override.
+Real output requires a new opt-in and operator confirmation. Apply the
+selected transport's existing preflight and Test/Pilot suppression. Leave the compiled frame schedule, trigger events, randomization
 and fixation intact. Render the independent command on the existing flip.
 The experiment supplies assets. Acquisition evidence and forced detailed
 exports use the isolated application data folder without visit reservation,
@@ -276,7 +277,9 @@ study results, sharing or Toolbox handoff.
 
 The [operator protocol and analysis contract](TIMING_VALIDATION.md) describe
 the versioned sidecar, per-frame commands and post-playback QC. Offline
-association reads raw BioSemi Status independently of Unicorn exports.
+association reads raw BioSemi Status or synchronized digital, analog or
+packed CSV samples independently of the Unicorn report. The desktop
+level check has no timed-playback or recording backend.
 Keep the host, receiver and optical evidence distinct.
 
 ## Display timing diagnostics

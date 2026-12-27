@@ -371,7 +371,7 @@ def launch_run(
 
     settings = launch_settings or LaunchSettings()
     if settings.timing_validation is not None or settings.timing_notes is not None:
-        raise LaunchSettingsError("Use Timing validation (bench only) outside a participant visit.")
+        raise LaunchSettingsError("Use Diagnostics > Photodiode Test outside a participant visit.")
     check_research_collection_open(
         project_root, local_testing=settings.experiment_test_mode or settings.pilot_mode,
     )
@@ -419,7 +419,7 @@ def launch_session(
 
     settings = launch_settings or LaunchSettings()
     if settings.timing_validation is not None or settings.timing_notes is not None:
-        raise LaunchSettingsError("Use Timing validation (bench only) outside a participant visit.")
+        raise LaunchSettingsError("Use Diagnostics > Photodiode Test outside a participant visit.")
     check_research_collection_open(
         project_root, local_testing=settings.experiment_test_mode or settings.pilot_mode,
     )

@@ -1,4 +1,4 @@
-"""Offline, sample-domain reconciliation of planned optical edges and BioSemi Status."""
+"""Offline, sample-domain reconciliation of planned edges and recorded sample streams."""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _plan(edges: Sequence[Mapping[str, Any]], code_mask: int) -> list[_Row]:
             }
         )
     if not rows:
-        raise ValueError("Supply a compiled optical edge plan for BDF analysis.")
+        raise ValueError("Supply a compiled optical edge plan for recording analysis.")
     return rows
 
 
@@ -119,7 +119,7 @@ def _anchor(
     alternating: bool,
     radius: float,
 ) -> tuple[float | None, int | None]:
-    """Project planned frame zero *only* in BDF samples. No host clock is involved."""
+    """Project planned frame zero *only* in recording samples. No host clock is involved."""
     if condition_code is not None:
         starts = [i for i, code in data.triggers if code == condition_code]
         if len(starts) > 1:
@@ -130,7 +130,7 @@ def _anchor(
             raise ValueError("Condition code collides with another planned event. Check mapping.")
         if starts:
             return starts[0] - condition_frame * scale, starts[0]
-        data.warnings.append("Missing condition start. Check the run selection and Status inputs.")
+        data.warnings.append("Missing condition start. Check the run selection and marker inputs.")
     coded = [r for r in rows if r["code"] is not None] if not alternating else []
     if coded:
         sequence = [r["code"] for r in coded]
@@ -454,9 +454,82 @@ def analyze_bdf(
     edges: Sequence[Mapping[str, Any]],
     refresh_hz: float,
     *,
-    pattern: str = "oddball",
     start_sample: int = 0,
     stop_sample: int | None = None,
+    code_mask: int = 0xFF,
+    detector_mask: int = 0x0400,
+    active_low: bool = True,
+    detector_threshold: float | None = None,
+    **options: Any,
+) -> _Row:
+    """Read BioSemi Status and reconcile the planned optical commands."""
+    if detector_threshold is not None:
+        raise ValueError("Use a detector threshold only for an analog detector CSV.")
+    data = read_status(
+        path,
+        start_sample=start_sample,
+        stop_sample=stop_sample,
+        code_mask=code_mask,
+        detector_mask=detector_mask,
+        active_low=active_low,
+    )
+    return _analyze_events(
+        data,
+        edges,
+        refresh_hz,
+        code_mask=code_mask,
+        detector_mask=detector_mask,
+        active_low=active_low,
+        **options,
+    )
+
+
+def analyze_csv(
+    path: Path,
+    edges: Sequence[Mapping[str, Any]],
+    refresh_hz: float,
+    *,
+    start_sample: int = 0,
+    stop_sample: int | None = None,
+    code_mask: int = 0xFF,
+    detector_mask: int = 0x0400,
+    active_low: bool = True,
+    detector_threshold: float | None = None,
+    **options: Any,
+) -> _Row:
+    """Use synchronized trigger and optical samples from a vendor-neutral export."""
+    from fpvs_studio.tools.timing_csv import read_samples
+
+    data, schema = read_samples(
+        path,
+        start_sample=start_sample,
+        stop_sample=stop_sample,
+        code_mask=code_mask,
+        detector_mask=detector_mask,
+        active_low=active_low,
+        detector_threshold=detector_threshold,
+    )
+    return _analyze_events(
+        data,
+        edges,
+        refresh_hz,
+        code_mask=code_mask,
+        detector_mask=detector_mask,
+        active_low=active_low,
+        recording_format=schema,
+        detector_threshold=detector_threshold,
+        **options,
+    )
+
+
+def _analyze_events(
+    data: StatusEvents,
+    edges: Sequence[Mapping[str, Any]],
+    refresh_hz: float,
+    *,
+    pattern: str = "oddball",
+    recording_format: str = "bdf",
+    detector_threshold: float | None = None,
     code_mask: int = 0x00FF,
     detector_mask: int = 0x0400,
     active_low: bool = True,
@@ -487,21 +560,13 @@ def analyze_bdf(
     alternating = pattern == "alternation"
     rows = _plan(edges, code_mask)
     window, plan_window = _window(rows, refresh_hz, alternating, window_ms)
-    data = read_status(
-        path,
-        start_sample=start_sample,
-        stop_sample=stop_sample,
-        code_mask=code_mask,
-        detector_mask=detector_mask,
-        active_low=active_low,
-    )
     rate = data.sample_rate_hz
     scale = rate / refresh_hz
     code_audit = _audit_codes(data, trigger_plan, condition_codes, condition_code, code_mask)
     if scale < 2:
         data.warnings.append("Fewer than two samples per refresh. Short states may be unresolved.")
     if window * rate < 1000:
-        data.warnings.append("Matching window is shorter than one Status sample.")
+        data.warnings.append("Matching window is shorter than one saved sample.")
     extras, origin = _match(
         rows,
         data,
@@ -600,6 +665,30 @@ def analyze_bdf(
             "Optical gaps alone do not identify individual lost frames.",
         ],
     }
+    if recording_format != "bdf":
+        masks = recording_format == "csv_status"
+        summary.update(
+            recording_format=recording_format,
+            detector_threshold=detector_threshold,
+            code_mask=code_mask if masks else None,
+            detector_mask=detector_mask if masks else None,
+            active_low=None if recording_format == "csv_logical" else active_low,
+        )
+        summary["assumptions"][:2] = [
+            "Contiguous CSV indices and constant Hz checked. Original acquisition continuity "
+            "and synchronization must be verified at the recorder.",
+            "Delay is optical minus received trigger on one saved sample clock. "
+            "No host timestamps are used.",
+            {
+                "csv_logical": "Light is predecoded. 0 means dark and 1 means bright.",
+                "csv_status": "Code and detector inputs are masked before detecting changes.",
+                "csv_analog": (
+                    "Detector values at or below the threshold mean bright."
+                    if active_low
+                    else "Detector values at or above the threshold mean bright."
+                ),
+            }[recording_format],
+        ]
     return {
         "summary": summary,
         "events": rows + extras,

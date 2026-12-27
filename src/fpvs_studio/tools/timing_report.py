@@ -177,9 +177,21 @@ def _section(run: Row, events: list[Row], intervals: list[Row]) -> str:
         ),
     ]
     if rx:
+        if run.get("recording_format"):
+            if run["recording_format"] == "csv_logical":
+                signal = "decoded light, 1 means bright"
+            elif run["recording_format"] == "csv_analog":
+                sign = "≤" if rx["active_low"] else "≥"
+                signal = (
+                    f"bright when detector {sign} {_text(rx['detector_threshold'])} in source units"
+                )
+            else:
+                polarity = "low" if rx["active_low"] else "high"
+                signal = f"packed status, active-{polarity} detector"
+            parts.append(f"<p>Sample CSV · {signal}. Verify both channels share one clock.</p>")
         parts.append(
             _table(
-                "Status Hz|ms/sample|Triggers|Edges|Matched / planned|Extra|Gaps|Window ±ms",
+                "Sample Hz|ms/sample|Triggers|Edges|Matched / planned|Extra|Gaps|Window ±ms",
                 [
                     [
                         rx["sample_rate_hz"],
@@ -352,7 +364,7 @@ are outside the denominator. Long means strictly above the chosen multiple of T.
 The percentage uses valid intervals only. For each long interval the missed opportunity
 estimate is max(0, round(interval / T) − 1), with exact ties rounded to even.</p>
 <p>Planned levels are commands. A host callback or completed write does not establish
-receipt or light output. Optical delay uses only the saved Status clock, in milliseconds
+receipt or light output. Optical delay uses only the shared recording clock, in milliseconds
 from received code to detector edge. Negative values mean light was earlier.
 Sample SD measures relative timing variation across pairs, including the display,
 detector and acquisition path. It cannot isolate USB jitter.</p>

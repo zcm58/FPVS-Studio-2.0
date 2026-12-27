@@ -923,14 +923,11 @@ class StudioMainWindow(QMainWindow):
             "Display Timing…", self.show_display_timing, "display_timing_action",
         )
         self.display_timing_action.setVisible(sys.platform == "win32")
-        self.timing_validation_action = action(
-            "Timing validation (bench only)…", lambda: self._show_timing_dialog(bench=True),
-            "timing_validation_action",
+        self.photodiode_test_action = action(
+            "Photodiode Test", self.show_photodiode_test, "photodiode_test_action",
         )
-        self.timing_validation_action.setVisible(sys.platform == "win32")
-        self.analyze_timing_action = action(
-            "Analyze timing…", lambda: self._show_timing_dialog(bench=False),
-            "analyze_timing_action",
+        self.photodiode_test_action.setToolTip(
+            "Check a detector, review bench playback or analyze saved timing."
         )
         self.image_order_action = QAction("Open Image Order Workbook", self)
         self.image_order_action.setObjectName("image_order_action")
@@ -990,6 +987,10 @@ class StudioMainWindow(QMainWindow):
             ),
             ActionEntry(self.condition_figure_action, "Tools", "fpvs sequence image 600 dpi png"),
             ActionEntry(self.stimulus_planning_action, "Tools", "repeat calculator base oddball"),
+            ActionEntry(
+                self.photodiode_test_action, "Diagnostics",
+                "timing validation light detector optical marker analyze BDF CSV bench",
+            ),
             ActionEntry(
                 self.image_order_action, "Diagnostics", "image_order.xlsx excel sequence runs",
             ),
@@ -1120,8 +1121,7 @@ class StudioMainWindow(QMainWindow):
         self.tools_menu.addAction(self.condition_figure_action)
         self.tools_menu.addAction(self.stimulus_planning_action)
         self.diagnostics_menu.addAction(self.display_timing_action)
-        self.diagnostics_menu.addAction(self.timing_validation_action)
-        self.diagnostics_menu.addAction(self.analyze_timing_action)
+        self.diagnostics_menu.addAction(self.photodiode_test_action)
         self.diagnostics_menu.addAction(self.image_order_action)
 
         # Native menus collapse neighboring separators around hidden actions.
@@ -1160,24 +1160,40 @@ class StudioMainWindow(QMainWindow):
         if dialog is not None:
             dialog.deleteLater()
 
-    def _show_timing_dialog(self, *, bench: bool) -> None:
-        from fpvs_studio.gui.timing_dialog import AnalyzeTimingDialog, TimingValidationDialog
+    def show_photodiode_test(self) -> None:
+        from fpvs_studio.gui.timing_dialog import PhotodiodeTestDialog
 
+        if self._timing_dialog is not None:
+            self._timing_dialog.raise_()
+            self._timing_dialog.activateWindow()
+            return
         if (
-            (bench and sys.platform != "win32") or self.is_launch_busy()
-            or self._launch_after_session_seed_ready or self._trigger_tester is not None
-            or self._display_timing is not None or self._bundle_import_processing_active
-            or self._project_update_reload_failed
+            self.is_launch_busy() or self._launch_after_session_seed_ready
+            or self._trigger_tester is not None or self._display_timing is not None
+            or self._bundle_import_processing_active or self._project_update_reload_failed
             or self.property("experimentDisplaySelectionPending")
             or self.property("windowsRefreshRecommendationPending")
         ):
             return
-        dialog = (
-            TimingValidationDialog(self, self._review_timing_validation)
-            if bench else AnalyzeTimingDialog(self)
+        project = self.document.project
+        blocker = ""
+        if project.experiment_category != ExperimentCategory.FPVS_ODDBALL or any(
+            condition.special_condition is not None for condition in project.conditions
+        ):
+            blocker = (
+                "Open an ordinary FPVS image project for a timed run. Detector setup and "
+                "analysis are available for all projects."
+            )
+        elif self._has_unsaved_changes():
+            blocker = "Save your project and reopen Photodiode Test to run the saved sequence."
+        dialog = PhotodiodeTestDialog(
+            self, self._review_timing_validation, last_folder=self._last_bench_folder,
+            bench_blocker=blocker,
+            recording_label=(
+                "" if self.document.local_testing_enabled or sys.platform != "win32" or blocker
+                else self.document.recording_setup_summary()
+            ),
         )
-        if isinstance(dialog, AnalyzeTimingDialog) and self._last_bench_folder:
-            dialog.source.setText(str(self._last_bench_folder))
         self._timing_dialog = dialog
         self._refresh_launch_action()
         dialog.finished.connect(self._timing_closed)
@@ -1192,24 +1208,32 @@ class StudioMainWindow(QMainWindow):
 
     def _review_timing_validation(
         self, marker: OpticalSettings, notes: dict[str, str], device_name: str,
+        software_only: bool = True,
     ) -> None:
         if self.is_launch_busy() or sys.platform != "win32":
             return
         try:
             if self._has_unsaved_changes():
                 raise DocumentError("Save your project before running timing validation.")
-            blocker = self.document.companion_blocker()
-            if blocker:
-                raise DocumentError(blocker)
             document = self.document
             project = document.project
-            settings = document.timing_launch_settings(marker, notes, device_name)
+            settings = document.timing_launch_settings(
+                marker, notes, device_name, software_only=software_only,
+            )
             refresh_hz = self._home_launch_refresh_hz()
             live = settings.serial_enabled
+            if live:
+                blocker = document.companion_blocker()
+                if blocker:
+                    raise DocumentError(blocker)
+            if live and software_only:
+                raise DocumentError("The software-only request cannot open a recording device.")
             device = (
                 self.document.recording_setup_summary() if live
                 else "Experiment Test Mode · no device or port opened"
             )
+            if live and settings.recording_backend == "unicorn_udp":
+                device += "\nConfirm that Unicorn Recorder is saving the raw BDF."
             question = (
                 "BENCH ONLY · No participant\n\n"
                 f"{device}\nDisplay {device_name} · {refresh_hz:g} Hz requested\n"
@@ -1220,13 +1244,18 @@ class StudioMainWindow(QMainWindow):
             )
             buttons = QMessageBox.StandardButton
             if QMessageBox.warning(
-                self, "Confirm timing validation", question, buttons.Ok | buttons.Cancel,
+                self, "Confirm Photodiode Test", question, buttons.Ok | buttons.Cancel,
                 buttons.Cancel,
             ) != buttons.Ok:
                 return
             if (
                 live and self.document.require_biosemi_recording_confirmation
                 and not self._confirm_biosemi_recording_started()
+            ):
+                return
+            if live and not confirm_brainvision_recording(
+                self, settings.recording_backend or "serial",
+                amplifier=settings.brainproducts_amplifier,
             ):
                 return
             visit = check_gamepads(self, False)
@@ -1242,7 +1271,7 @@ class StudioMainWindow(QMainWindow):
 
             task = ProgressTask(
                 parent_widget=self, label="Preparing bench playback…", callback=launch,
-                window_title="Timing validation", persistent_thread=True,
+                window_title="Photodiode Test", persistent_thread=True,
             )
             self._active_launch_task = task
             self.launch_action.setEnabled(False)
@@ -1261,7 +1290,10 @@ class StudioMainWindow(QMainWindow):
                         or self.document is not document or document.project is not project
                         or self._has_unsaved_changes()
                         or self._home_launch_refresh_hz() != refresh_hz
-                        or document.timing_launch_settings(marker, notes, device_name) != settings
+                        or (live and document.companion_blocker())
+                        or document.timing_launch_settings(
+                            marker, notes, device_name, software_only=software_only,
+                        ) != settings
                     ):
                         raise DocumentError(
                             "Setup changed or another dialog is open. Review the bench setup again."
@@ -1285,10 +1317,10 @@ class StudioMainWindow(QMainWindow):
         self._last_bench_folder = folder
         show = QMessageBox.information if state == "completed" else QMessageBox.warning
         show(
-            self, "Timing validation",
+            self, "Photodiode Test",
             f"Bench session {state}. Output saved at {folder}\n\n"
-            "Review software timing in analysis/report.html. Diagnostics > Analyze timing "
-            "will open this folder for later BDF selection. Hardware timing remains unverified.",
+            "Open Diagnostics > Photodiode Test > Analyze timing for the software report "
+            "or to add a recording. Physical timing remains unverified.",
         )
 
     @Slot()
@@ -2278,8 +2310,7 @@ class StudioMainWindow(QMainWindow):
             self.participant_results_action,
             self.image_order_action,
             self.display_timing_action,
-            self.timing_validation_action,
-            self.analyze_timing_action,
+            self.photodiode_test_action,
             self.interrupted_sessions_action,
             self.data_sharing_action,
             self.image_resizer_action,

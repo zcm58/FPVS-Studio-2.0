@@ -1,4 +1,4 @@
-"""Offline timing analysis for Studio logs and explicitly associated BioSemi files."""
+"""Offline timing analysis for Studio logs, BioSemi BDFs and synchronized sample CSVs."""
 
 from __future__ import annotations
 
@@ -37,18 +37,24 @@ def _selections(
     if mapping is None:
         if bdf is None:
             if start or stop is not None:
-                raise ValueError("Select a BDF before setting sample boundaries.")
+                raise ValueError("Select a recording before setting sample boundaries.")
             return {}
         if len(runs) > 1 and not run_id:
-            raise ValueError("Select a run ID and one BDF segment, or provide a run mapping.")
+            raise ValueError("Select a run ID and one recording segment, or provide a run mapping.")
         return {run_id or next(iter(runs)): (bdf, start, stop)}
     if bdf or run_id or start or stop is not None:
-        raise ValueError("Use a mapping alone or a single BDF selection.")
+        raise ValueError("Use a mapping alone or a single recording selection.")
     selections: dict[str, Selection] = {}
     for key, entry in read_object(mapping).items():
-        if key not in runs or not isinstance(entry, dict) or not entry.get("bdf"):
-            raise ValueError("Map existing run IDs to objects with a BDF path.")
-        path = (mapping.parent / entry["bdf"]).resolve(strict=True)
+        if key not in runs or not isinstance(entry, dict):
+            raise ValueError("Map existing run IDs to objects with a recording path.")
+        fields = set(entry) & {"recording", "bdf"}
+        if len(fields) != 1:
+            raise ValueError("Use exactly one recording or bdf path for each run.")
+        name = entry[fields.pop()]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("Select a recording path for each mapped run.")
+        path = (mapping.parent / name).resolve(strict=True)
         first, last = entry.get("start_sample", 0), entry.get("stop_sample")
         if (
             type(first) is not int
@@ -58,15 +64,15 @@ def _selections(
             raise ValueError("Supply ordered, nonnegative integer sample boundaries.")
         for other, a, b in selections.values():
             if path.samefile(other) and (b is None or first < b) and (last is None or a < last):
-                raise ValueError("A BDF sample range cannot be assigned to two runs.")
+                raise ValueError("A recording sample range cannot be assigned to two runs.")
         selections[key] = path, first, last
     if not selections:
-        raise ValueError("The BDF mapping is empty.")
+        raise ValueError("The recording mapping is empty.")
     return selections
 
 
 def _commands(run: RunLog) -> list[Row]:
-    """Preserve planned commands separately from PC callbacks and BDF receipts."""
+    """Preserve planned commands separately from PC callbacks and receiver observations."""
     rows = [
         {
             "source": "compiled",
@@ -98,6 +104,25 @@ def _revision(path: Path) -> tuple[int, ...]:
     return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns
 
 
+def _confirmed_backend(manifest: Row, sample_csv: bool) -> bool:
+    if manifest.get("operator_confirmed") is not True:
+        return False
+    transport = manifest.get("backend")
+    selected = manifest.get("recording_backend") or transport
+    if not sample_csv:
+        return transport == "serial" and selected in {"serial", "biosemi_active_three"}
+    from fpvs_studio.core.recording_hardware import (
+        recording_hardware_definitions,
+        recording_trigger_transport,
+    )
+
+    return any(
+        item.recording_backend == selected
+        and recording_trigger_transport(item.recording_backend) == transport
+        for item in recording_hardware_definitions()
+    )
+
+
 def _analyze(
     source: Path,
     *,
@@ -110,16 +135,19 @@ def _analyze(
     active_low: bool,
     code_mask: int,
     detector_mask: int,
+    detector_threshold: float | None,
     codes: Sequence[int] | None,
     window_ms: float | None,
 ) -> tuple[Row, list[Row], list[Row]]:
     manifest, runs = load_logs(source)
     selections = _selections(runs, bdf, mapping, run_id, start_sample, stop_sample)
+    if detector_threshold is not None and not selections:
+        raise ValueError("Choose a sample CSV before setting an analog detector threshold.")
     mode = manifest.get("mode")
     if selections and (not manifest or mode in {"test", "pilot"}):
         raise ValueError("Receiver matching requires a bench marker plan outside Test/Pilot.")
     if selections and mode not in {"bench", "synthetic"}:
-        raise ValueError("Cannot identify the acquisition mode for this BDF.")
+        raise ValueError("Cannot identify the acquisition mode for this recording.")
     synthetic = mode == "synthetic"
     report: Row = {
         "schema": "fpvs-timing-analysis/1",
@@ -137,6 +165,13 @@ def _analyze(
                 "mode",
                 "marker",
                 "backend",
+                "recording_backend",
+                "recording_selection_source",
+                "parallel_port_address",
+                "udp_port",
+                "brainproducts_amplifier",
+                "brainproducts_sampling_rate_hz",
+                "ant_sampling_rate_hz",
                 "serial_port",
                 "baudrate",
                 "pulse_width_ms",
@@ -213,27 +248,33 @@ def _analyze(
         if key not in selections:
             events.extend({"run_id": key, "source": "planned light", **r} for r in run.edges)
             continue
-        from fpvs_studio.tools.biosemi import analyze_bdf
+        from fpvs_studio.tools.biosemi import analyze_bdf, analyze_csv
+        from fpvs_studio.tools.timing_csv import is_sample_csv
 
         path, start, end = selections[key]
         if run.info["state"] in {"not_started", "planned"} or run.info.get("completed_frames") == 0:
             raise ValueError("Cannot align a run without recorded stimulation frames.")
+        revision = revisions.setdefault(path, _revision(path))
+        sample_csv = is_sample_csv(path)
         if not synthetic and (
-            manifest.get("backend") != "serial"
-            or not manifest.get("operator_confirmed")
+            not _confirmed_backend(manifest, sample_csv)
             or not run.info.get("geometry")
             or run.native.get("test_mode")
             or run.native.get("pilot_mode")
         ):
+            if sample_csv:
+                raise ValueError(
+                    "CSV matching requires a confirmed Studio recording bench and patch geometry."
+                )
             raise ValueError("BDF matching requires a confirmed serial bench and patch geometry.")
         completed = run.info.get("completed_frames")
         if type(completed) is not int or not 0 < completed <= run.info["expected_frames"]:
-            raise ValueError("BDF matching needs a valid count of presented frames.")
+            raise ValueError("Recording matching needs a valid count of presented frames.")
         edges = [row for row in run.edges if row["frame_index"] < completed]
         triggers = [t for t in run.info["triggers"] if t["frame_index"] < completed]
         if completed < run.info["expected_frames"]:
             full = False
-            warnings.append("Only the presented prefix was eligible for BDF matching.")
+            warnings.append("Only the presented prefix was eligible for receiver matching.")
             events.extend(
                 {"run_id": key, "source": "planned light", **r, "reason": "not_presented"}
                 for r in run.edges
@@ -242,7 +283,6 @@ def _analyze(
         if not edges:
             raise ValueError("No optical edges were commanded before playback stopped.")
         if path not in digests:
-            revisions[path] = _revision(path)
             digests[path] = file_digest(path)
         pattern = manifest["marker"]["pattern"]
         measured = (manifest.get("display") or {}).get("psychopy_measured_hz")
@@ -254,12 +294,13 @@ def _analyze(
                 "No independent preflight rate. The run estimate can absorb stalls or drift."
             )
         if not measured:
-            raise ValueError("BDF comparison needs a measured playback or preflight refresh.")
+            raise ValueError("Receiver comparison needs a measured playback or preflight refresh.")
         starts = [t for t in triggers if t["label"] == "condition_start"]
         if len(starts) > 1:
             raise ValueError("Multiple condition markers. Select an unambiguous bench run.")
         condition = starts[0] if starts else {}
-        observed = analyze_bdf(
+        analyze = analyze_csv if sample_csv else analyze_bdf
+        observed = analyze(
             path,
             edges,
             measured,
@@ -275,6 +316,7 @@ def _analyze(
             stop_sample=end,
             code_mask=code_mask,
             detector_mask=detector_mask,
+            detector_threshold=detector_threshold,
             active_low=active_low,
             window_ms=window_ms,
             codes=codes,
@@ -285,16 +327,39 @@ def _analyze(
             if full
             else None,
         )
-        if _revision(path) != revisions[path]:
-            raise ValueError("BDF changed during analysis. Select a finalized recording.")
-        result["bdf_sha256"] = digests[path]
+        if _revision(path) != revision:
+            raise ValueError("Recording changed during analysis. Select a finalized recording.")
+        if sample_csv:
+            result["recording_format"] = observed["summary"]["recording_format"]
+            result["recording_sha256"] = digests[path]
+            setting = {
+                "ant_mylab_ttl": "ant_sampling_rate_hz",
+                "brainproducts_parallel": "brainproducts_sampling_rate_hz",
+                "brainproducts_triggerbox": "brainproducts_sampling_rate_hz",
+            }.get(manifest.get("recording_backend", ""))
+            if (
+                setting
+                and manifest.get(setting)
+                and manifest[setting] != observed["summary"]["sample_rate_hz"]
+            ):
+                warnings.append(
+                    "Saved CSV rate differs from the recorder setting. "
+                    "Analysis uses the saved rate. Verify the export was not resampled."
+                )
+        else:
+            result["bdf_sha256"] = digests[path]
         result["comparison_refresh_hz"] = measured
         result["receiver"] = observed["summary"]
         warnings.extend(observed["warnings"])
         planned = {r["frame_index"]: r for r in run.edges}
         for item in observed["events"]:
             events.append(
-                {"run_id": key, "source": "BDF", **planned.get(item.get("frame_index"), {}), **item}
+                {
+                    "run_id": key,
+                    "source": "CSV" if sample_csv else "BDF",
+                    **planned.get(item.get("frame_index"), {}),
+                    **item,
+                }
             )
         intervals.extend({"run_id": key, "source": "optical", **r} for r in observed["intervals"])
     return report, events, intervals
@@ -313,6 +378,7 @@ def analyze_timing(
     active_low: bool = True,
     code_mask: int = 0xFF,
     detector_mask: int = 0x0400,
+    detector_threshold: float | None = None,
     codes: Sequence[int] | None = None,
     window_ms: float | None = None,
 ) -> Path:
@@ -340,6 +406,7 @@ def analyze_timing(
             active_low=active_low,
             code_mask=code_mask,
             detector_mask=detector_mask,
+            detector_threshold=detector_threshold,
             codes=codes,
             window_ms=window_ms,
         )
@@ -369,12 +436,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="New report folder (existing data kept)")
     parser.add_argument("--threshold", type=float, default=1.5, help="Diagnostic multiplier of T")
     parser.add_argument("--run-id")
-    parser.add_argument("--bdf", type=Path)
-    parser.add_argument("--mapping", type=Path, help="JSON from run ID to BDF and sample bounds")
+    parser.add_argument(
+        "--recording", "--bdf", dest="bdf", type=Path, help="BioSemi BDF or synchronized sample CSV"
+    )
+    parser.add_argument(
+        "--mapping", type=Path, help="JSON from run ID to recording and sample bounds"
+    )
     parser.add_argument("--start-sample", type=int, default=0)
     parser.add_argument("--stop-sample", type=int, help="Exclusive end sample")
     parser.add_argument("--code-mask", type=_mask, default=0x00FF)
     parser.add_argument("--detector-mask", type=_mask, default=0x0400)
+    parser.add_argument(
+        "--detector-threshold", type=float, help="Calibrated cutoff in analog CSV detector units"
+    )
     parser.add_argument("--active-high", dest="active_low", action="store_false")
     parser.add_argument("--code", dest="codes", type=_mask, action="append", help="Filter a code")
     parser.add_argument("--window-ms", type=float, help="Symmetric matching radius in ms")

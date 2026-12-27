@@ -6,7 +6,7 @@ from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
-from PySide6.QtCore import QObject, QRect, Qt, Signal
+from PySide6.QtCore import QObject, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton, QWidget
 from tests.gui.helpers import assert_visible_children_within_parent
@@ -15,7 +15,7 @@ from tests.platform_adapters import set_module_platform
 from fpvs_studio.core.enums import ExperimentCategory
 from fpvs_studio.core.optical_marker import OpticalSettings
 from fpvs_studio.engines import optical_marker
-from fpvs_studio.gui import document_runtime, main_window
+from fpvs_studio.gui import document_runtime, main_window, photodiode_analysis
 from fpvs_studio.gui import timing_dialog as ui
 from fpvs_studio.gui.document import ProjectDocument
 from fpvs_studio.runtime import launcher
@@ -40,7 +40,9 @@ class _Task(QObject):
 @pytest.fixture
 def parent(monkeypatch, qtbot):
     monkeypatch.setattr(ui, "ProgressTask", _Task)
-    monkeypatch.setattr(ui, "BackgroundTask", _Task)
+    set_module_platform(monkeypatch, ui, "win32")
+    monkeypatch.setattr(photodiode_analysis, "BackgroundTask", _Task)
+    monkeypatch.setattr(photodiode_analysis, "_show_error_dialog", Mock())
     monkeypatch.setattr(ui, "choose_experiment_display", lambda _w, fn: fn(DISPLAY))
     monkeypatch.setattr(ui, "check_windows_refresh", lambda _w, fn, **_: fn())
     monkeypatch.setattr(ui, "_show_error_dialog", Mock())
@@ -52,7 +54,7 @@ def parent(monkeypatch, qtbot):
 
 def test_pattern_consumed_on_error_cancel_and_review(parent, monkeypatch):
     review = Mock()
-    dialog = ui.TimingValidationDialog(parent, review)
+    dialog = ui.PhotodiodeTestDialog(parent, review)
     assert dialog.pattern.currentData() == "off" and not dialog.review.isEnabled()
     dialog.pattern.setCurrentIndex(1)
     assert dialog._settings() == OpticalSettings(pattern="oddball")
@@ -72,10 +74,11 @@ def test_pattern_consumed_on_error_cancel_and_review(parent, monkeypatch):
         review.assert_not_called()
     dialog.pattern.setCurrentIndex(3)
     assert not dialog.pulse.isEnabled() and not dialog.condition.isEnabled()
+    dialog.show_notes.setChecked(True)
     dialog.notes["gpu"].setText("  Synthetic graphics  ")
     dialog.review.click()
     review.assert_called_once_with(
-        OpticalSettings(pattern="alternation"), {"gpu": "Synthetic graphics"}, DISPLAY,
+        OpticalSettings(pattern="alternation"), {"gpu": "Synthetic graphics"}, DISPLAY, True,
     )
     assert dialog.pattern.currentData() == "off"
 
@@ -83,7 +86,8 @@ def test_pattern_consumed_on_error_cancel_and_review(parent, monkeypatch):
 @pytest.mark.parametrize("mode", ["black", "white", "slow"])
 def test_preview_stays_on_presentation_worker_without_launch(parent, mode):
     review = Mock()
-    dialog = ui.TimingValidationDialog(parent, review)
+    dialog = ui.PhotodiodeTestDialog(parent, review)
+    dialog.display.setCurrentIndex(dialog.display.findData("native"))
     dialog.preview_mode.setCurrentIndex(dialog.preview_mode.findData(mode))
     dialog.preview.click()
     task = dialog._job
@@ -108,11 +112,36 @@ def document(sample_project_root, sample_project, monkeypatch):
     return doc
 
 
-def test_unsupported_project_and_live_transports_are_blocked(document):
+def test_timing_setup_preserves_device_options_and_rejects_unsupported_project(document):
     marker = OpticalSettings(pattern="oddball")
-    document.set_recording_configuration({"recording_backend": "unicorn_udp"})
-    with pytest.raises(ValueError, match="BioSemi"):
+    triggerbox = {
+        "recording_backend": "brainproducts_triggerbox", "brainproducts_serial_port": "COM22",
+        "brainproducts_amplifier": "actichamp", "brainproducts_sampling_rate_hz": 500,
+        "brainproducts_pulse_width_ms": 17,
+    }
+    document.set_default_recording_configuration(triggerbox)
+    with pytest.raises(ValueError, match="Confirm this project's Brain Products"):
         document.timing_launch_settings(marker, {}, DISPLAY)
+    test = document.timing_launch_settings(marker, {}, DISPLAY, software_only=True)
+    assert test.experiment_test_mode and not test.serial_enabled
+    assert not document.experiment_test_mode_enabled
+    for config in (
+        {"recording_backend": "serial"},
+        {"recording_backend": "biosemi_active_three"},
+        {"recording_backend": "unicorn_udp", "unicorn_udp_port": 2432},
+        triggerbox,
+        dict(triggerbox, recording_backend="brainproducts_parallel",
+             brainproducts_parallel_address=0xD120),
+        {"recording_backend": "egi_din", "egi_parallel_address": 0xD130, "egi_pulse_width_ms": 11},
+        {"recording_backend": "ant_mylab_ttl", "ant_parallel_address": 0xD140,
+         "ant_pulse_width_ms": 12, "ant_sampling_rate_hz": 512},
+    ):
+        document.set_recording_configuration(config)
+        live = document.timing_launch_settings(marker, {}, DISPLAY)
+        assert live.serial_enabled and not live.recording_operator_confirmed
+        assert live.recording_selection_source == "project_settings"
+        for key, value in config.items():
+            assert getattr(live, key) == value
     document.set_experiment_test_mode_enabled(True)
     assert not document.timing_launch_settings(marker, {}, DISPLAY).serial_enabled
     blink = ProjectDocument(
@@ -126,23 +155,33 @@ def test_unsupported_project_and_live_transports_are_blocked(document):
         blink.timing_launch_settings(marker, {}, DISPLAY)
 
 
-def test_preparation_leaves_pending_randomization_and_export_preference(document, monkeypatch):
+@pytest.mark.parametrize("software_only", [False, True])
+def test_preparation_leaves_pending_randomization_and_export_preference(
+    document, monkeypatch, software_only,
+):
     launch = Mock(return_value=document.project_root)
     monkeypatch.setattr(launcher, "launch_timing_session", launch)
     monkeypatch.setattr(document, "ensure_unused_session_seed_for_launch", Mock(
         side_effect=AssertionError("bench must not change a visit seed"),
     ))
-    document.set_experiment_test_mode_enabled(True)
+    document.set_experiment_test_mode_enabled(not software_only)
+    companion = Mock(settings=(True, "offline", "fake"))
+    monkeypatch.setattr(document, "companion", companion)
+    assert document.companion_required is software_only
     before = document.project.model_dump_json()
     pending = document.prepare_participant_randomization("42", 1)
-    settings = document.timing_launch_settings(OpticalSettings(pattern="oddball"), {}, DISPLAY)
+    settings = document.timing_launch_settings(
+        OpticalSettings(pattern="oddball"), {}, DISPLAY, software_only=software_only,
+    )
     assert settings.experiment_test_mode and not settings.serial_enabled
     assert settings.export_mode == EXPORT_MODE_FULL
     document.launch_timing_validation(settings, 120.0)
     launch.assert_called_once()
+    companion.acquisition.assert_not_called()
     assert launch.call_args.kwargs["launch_settings"] == settings
     assert document.prepare_participant_randomization("42", 1) == pending
     assert document._session_export_mode == EXPORT_MODE_COMPACT
+    assert document.experiment_test_mode_enabled is not software_only
     assert document.project.model_dump_json() == before
     assert document.last_session_plan is None
     assert not (document.project_root / "logs").exists()
@@ -191,7 +230,9 @@ def test_deferred_live_request_requires_current_review(
     monkeypatch.setattr(bench_window, "_notify_session_started", gate)
     monkeypatch.setattr(bench_window, "_confirm_biosemi_recording_started", Mock(return_value=True))
     monkeypatch.setattr(_Task, "start", Mock())
-    bench_window._review_timing_validation(OpticalSettings(pattern="oddball"), {}, DISPLAY)
+    bench_window._review_timing_validation(
+        OpticalSettings(pattern="oddball"), {}, DISPLAY, software_only=False,
+    )
     gate.assert_called_once()
     resume = gate.call_args.args[0]
     if change == "test_mode":
@@ -220,7 +261,7 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
     launch = Mock(side_effect=ValueError("synthetic preflight failure"))
     monkeypatch.setattr(document, "launch_timing_validation", launch)
     settings = OpticalSettings(pattern="stimulus")
-    window._review_timing_validation(settings, {}, DISPLAY)
+    window._review_timing_validation(settings, {}, DISPLAY, software_only=False)
     assert not window.is_launch_busy()
     hardware.assert_not_called()
     message = confirm.call_args.args[2]
@@ -229,7 +270,7 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
     if not test_mode:
         assert "COM3" in message and "BioSemi" in message
     confirm.return_value = QMessageBox.StandardButton.Ok
-    window._review_timing_validation(settings, {}, DISPLAY)
+    window._review_timing_validation(settings, {}, DISPLAY, software_only=False)
     assert hardware.call_count == int(not test_mode)
     job = window._active_launch_task
     assert job is not None and window.is_launch_busy()
@@ -242,7 +283,7 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
     assert window.launch_action.isEnabled()
     if not test_mode:
         hardware.return_value = False
-        window._review_timing_validation(settings, {}, DISPLAY)
+        window._review_timing_validation(settings, {}, DISPLAY, software_only=False)
         assert not window.is_launch_busy()
         hardware.return_value = True
 
@@ -251,7 +292,7 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
     (folder / "timing.json").write_text('{"state":"cancelled"}', encoding="utf-8")
     launch.side_effect = None
     launch.return_value = folder
-    window._review_timing_validation(settings, {}, DISPLAY)
+    window._review_timing_validation(settings, {}, DISPLAY, software_only=False)
     job = window._active_launch_task
     job.succeeded.emit(job.kwargs["callback"]())
     job.finished.emit()
@@ -261,11 +302,11 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
 
 
 def test_analysis_maps_only_selected_inputs_and_retries(parent, tmp_path, monkeypatch):
-    from fpvs_studio.tools import timing_analysis
-
-    analyze = Mock(return_value=tmp_path / "report.html")
-    monkeypatch.setattr(timing_analysis, "analyze_timing", analyze)
-    dialog = ui.AnalyzeTimingDialog(parent)
+    analyze = Mock(return_value=(tmp_path / "report.html", "Results available"))
+    monkeypatch.setattr(photodiode_analysis, "_analyze", analyze)
+    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool.tabs.setCurrentIndex(2)
+    dialog = tool.analysis
     assert not dialog.analyze.isEnabled()
     dialog.source.setText(str(tmp_path))
     dialog.bdf.setText(str(tmp_path / "recording.bdf"))
@@ -283,6 +324,7 @@ def test_analysis_maps_only_selected_inputs_and_retries(parent, tmp_path, monkey
     analyze.assert_called_once_with(
         tmp_path, bdf=tmp_path / "recording.bdf", mapping=None, output=None, run_id="run-02",
         start_sample=256, stop_sample=4096, threshold=1.5, active_low=False,
+        code_mask=255, detector_mask=1024,
     )
     task.failed.emit(PermissionError("synthetic read error"))
     task.finished.emit()
@@ -307,43 +349,204 @@ def test_analysis_maps_only_selected_inputs_and_retries(parent, tmp_path, monkey
     assert dialog.open_output.isEnabled() and dialog.status.toolTip().endswith("report.html")
 
 
-@pytest.mark.parametrize("size", [(620, 460), (680, 520)])
+def test_opt_in_is_consumed_and_cannot_persist_across_reviews(parent, monkeypatch):
+    review = Mock()
+    tool = ui.PhotodiodeTestDialog(parent, review, recording_label="BioSemi · COM3")
+    assert tool.tabs.count() == 3
+    assert tool.windowTitle() == "Photodiode Test"
+    assert not tool.live.isChecked()
+    tool.tabs.setCurrentIndex(1)
+    tool.pattern.setCurrentIndex(1)
+    tool.live.setChecked(True)
+    assert "COM3" in tool.output_hint.text()
+    with monkeypatch.context() as patch:
+        patch.setattr(ui, "choose_experiment_display", Mock())
+        tool.review.click()
+    assert not tool.live.isChecked() and tool.pattern.currentIndex() == 0
+    review.assert_not_called()
+    tool.pattern.setCurrentIndex(1)
+    tool.live.setChecked(True)
+    tool.review.click()
+    review.assert_called_once_with(OpticalSettings(pattern="oddball"), {}, DISPLAY, False)
+    assert not tool.live.isChecked()
+
+
+def test_software_only_is_default_even_with_configured_live_device(
+    document, bench_window, monkeypatch,
+):
+    confirm = Mock(return_value=QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr(QMessageBox, "warning", confirm)
+    blocker = Mock(return_value="Offline")
+    monkeypatch.setattr(document, "companion_blocker", blocker)
+    launch = Mock(side_effect=RuntimeError("fake worker"))
+    monkeypatch.setattr(document, "launch_timing_validation", launch)
+    bench_window._review_timing_validation(OpticalSettings(pattern="stimulus"), {}, DISPLAY)
+    assert "Real markers OFF" in confirm.call_args.args[2]
+    bench_window._confirm_biosemi_recording_started.assert_not_called()
+    job = bench_window._active_launch_task
+    with pytest.raises(RuntimeError, match="fake worker"):
+        job.kwargs["callback"]()
+    assert launch.call_args.args[0].experiment_test_mode
+    assert not launch.call_args.args[0].serial_enabled
+    blocker.assert_not_called()
+    job.finished.emit()
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+def test_detector_and_analysis_do_not_require_windows_or_compatible_project(
+    parent, monkeypatch, tmp_path, platform,
+):
+    set_module_platform(monkeypatch, ui, platform)
+    tool = ui.PhotodiodeTestDialog(
+        parent, Mock(), last_folder=tmp_path, bench_blocker="Unsupported project",
+    )
+    assert tool.tabs.isTabEnabled(0) and tool.tabs.isTabEnabled(2)
+    tool.pattern.setCurrentIndex(1)
+    assert not tool.review.isEnabled()
+    tool.width_px.setValue(104)
+    tool.reset.click()
+    assert tool._settings(preview=True) == OpticalSettings()
+    assert tool.analysis.source.text() == str(tmp_path)
+    assert tool.analysis.open_report.isEnabled()
+    tool.analysis.bdf.setText("adc.csv")
+    assert not tool.analysis.open_report.isEnabled()
+    tool.analysis.cutoff.setText("0.125")
+    assert tool.analysis._parameters()["detector_threshold"] == 0.125
+    tool.analysis.cutoff.setText("nan")
+    tool.analysis.analyze.click()
+    assert tool.analysis._job is None and tool.analysis.advanced.isChecked()
+    tool.analysis.bdf.setText("raw.bdf")
+    assert "detector_threshold" not in tool.analysis._parameters()
+
+
+def test_desktop_preview_targets_selected_screen_without_a_recorder(parent, monkeypatch):
+    class Screen:
+        def __init__(self, label):
+            self.name = lambda: label
+
+    first, second = Screen("Laptop"), Screen("Lab monitor")
+
+    class Desktop:
+        screens = staticmethod(lambda: [first, second])
+        primaryScreen = staticmethod(lambda: first)
+        instance = staticmethod(lambda: None)
+
+    class Preview(QObject):
+        finished = Signal(int)
+        error_message = None
+        show_requested = False
+
+        def open(self):
+            self.show_requested = True
+
+        def reject(self):
+            self.finished.emit(0)
+
+    set_module_platform(monkeypatch, ui, "darwin")
+    preview = Preview()
+    make_window = Mock(return_value=preview)
+    monkeypatch.setattr(ui, "QGuiApplication", Desktop)
+    monkeypatch.setattr(ui, "QScreen", Screen)
+    monkeypatch.setattr(ui, "screen_size_px", lambda s: QSize(2560, 1440))
+    monkeypatch.setattr(ui, "DetectorPreview", make_window)
+    review = Mock()
+    tool = ui.PhotodiodeTestDialog(parent, review)
+    assert tool.display.currentData() is first
+    tool.display.setCurrentIndex(1)
+    tool.width_px.setValue(2600)
+    assert not tool.preview.isEnabled() and "clips" in tool.setup_hint.text()
+    tool.reset.click()
+    tool.preview_mode.setCurrentIndex(1)
+    tool.preview.click()
+    make_window.assert_called_once_with(tool, second, OpticalSettings(), "white")
+    assert preview.show_requested and not tool.tabs.isEnabled()
+    tool.reject()
+    assert tool._fullscreen is None and tool.tabs.isEnabled()
+    optical_marker.preview_marker.assert_not_called()
+    review.assert_not_called()
+
+
+def test_brainvision_refusal_stops_the_worker(bench_window, document, monkeypatch):
+    document.set_recording_configuration({
+        "recording_backend": "brainproducts_triggerbox", "brainproducts_serial_port": "COM22",
+        "brainproducts_amplifier": "actichamp", "brainproducts_sampling_rate_hz": 500,
+        "brainproducts_pulse_width_ms": 17,
+    })
+    confirm = Mock(return_value=QMessageBox.StandardButton.Ok)
+    hardware = Mock(return_value=False)
+    monkeypatch.setattr(QMessageBox, "warning", confirm)
+    monkeypatch.setattr(main_window, "confirm_brainvision_recording", hardware)
+    bench_window._review_timing_validation(
+        OpticalSettings(pattern="stimulus"), {}, DISPLAY, software_only=False,
+    )
+    assert "COM22" in confirm.call_args.args[2]
+    hardware.assert_called_once_with(
+        bench_window, "brainproducts_triggerbox", amplifier="actichamp",
+    )
+    assert bench_window._active_launch_task is None
+
+
+def test_analysis_summary_and_report_actions(parent, monkeypatch, tmp_path):
+    from tests.unit.timing_examples import synthetic
+
+    source = tmp_path / "bench"
+    recording = synthetic(source)
+    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool.tabs.setCurrentIndex(2)
+    panel = tool.analysis
+    panel.source.setText(str(source))
+    panel.bdf.setText(str(recording))
+    panel.analyze.click()
+    job = panel._job
+    assert job is not None and not tool.tabs.isEnabled()
+    job.succeeded.emit(job.kwargs["callback"]())
+    job.finished.emit()
+    assert tool.tabs.isEnabled() and "Synthetic" in panel.status.text()
+    assert "3 pairs, mean 4.883 ms" in panel.status.text()
+    open_url = Mock(return_value=True)
+    monkeypatch.setattr(photodiode_analysis.QDesktopServices, "openUrl", open_url)
+    panel.open_report.click()
+    assert open_url.call_args.args[0].toLocalFile().endswith("report.html")
+    panel.threshold.setValue(1.6)
+    assert not panel.open_report.isEnabled()
+
+
+@pytest.mark.parametrize("size", [(620, 460), (800, 600)])
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_visible_dialog_layout(controller, parent, qtbot, size, theme, request):
     old = controller.load_theme_mode()
     request.addfinalizer(lambda: controller.set_theme_mode(old))
     controller.set_theme_mode(theme)
-    bench = ui.TimingValidationDialog(parent, Mock())
-    audit = ui.AnalyzeTimingDialog(parent)
+    dialog = ui.PhotodiodeTestDialog(parent, Mock(), recording_label="BioSemi · COM3")
     parent.show()
-    for dialog in (bench, audit):
-        dialog.resize(*size)
-        dialog.open()
-        qtbot.waitUntil(dialog.isVisible)
-        for phase in range(3):
-            if phase == 1:
-                bench.pattern.setCurrentIndex(1)
-                audit.source.setText("a very long folder name " * 20)
-                audit.bdf.setText("a long file name " * 20 + ".bdf")
-                assert audit.bdf.toolTip() == audit.bdf.text()
-            if phase == 2:
-                bench.tabs.setCurrentIndex(1)
-                bench.notes["monitor"].setText("Long simulated monitor model " * 4)
-            QApplication.processEvents()
-            assert dialog.size().toTuple() == size
-            assert_visible_children_within_parent(dialog)
-            for label in dialog.findChildren(QLabel):
-                if not label.isVisible() or not label.text():
-                    continue
-                rect = label.contentsRect()
-                flags = Qt.TextFlag.TextWordWrap if label.wordWrap() else Qt.TextFlag.TextSingleLine
-                bounds = label.fontMetrics().boundingRect(
-                    QRect(0, 0, rect.width(), 2000), flags, label.text(),
-                )
-                assert bounds.height() <= rect.height() and bounds.width() <= rect.width()
-            for button in dialog.findChildren(QPushButton):
-                if button.isVisible():
-                    assert button.width() >= button.fontMetrics().horizontalAdvance(
-                        button.text(),
-                    ) + 12
-        dialog.reject()
+    dialog.resize(*size)
+    dialog.open()
+    qtbot.waitUntil(dialog.isVisible)
+    dialog.pattern.setCurrentIndex(1)
+    dialog.show_notes.setChecked(True)
+    dialog.notes["monitor"].setText("Long simulated monitor model " * 4)
+    audit = dialog.analysis
+    audit.source.setText("a very long folder name " * 20)
+    audit.bdf.setText("a long file name " * 20 + ".csv")
+    assert audit.bdf.toolTip() == audit.bdf.text()
+    audit.advanced.setChecked(True)
+    for phase in range(3):
+        dialog.tabs.setCurrentIndex(phase)
+        QApplication.processEvents()
+        assert dialog.size().toTuple() == size
+        assert_visible_children_within_parent(dialog, allow_scroll_content=True)
+        for label in dialog.findChildren(QLabel):
+            if not label.isVisible() or not label.text():
+                continue
+            rect = label.contentsRect()
+            flags = Qt.TextFlag.TextWordWrap if label.wordWrap() else Qt.TextFlag.TextSingleLine
+            bounds = label.fontMetrics().boundingRect(
+                QRect(0, 0, rect.width(), 2000), flags, label.text(),
+            )
+            assert bounds.height() <= rect.height() and bounds.width() <= rect.width()
+        for button in dialog.findChildren(QPushButton):
+            if button.isVisible():
+                assert button.width() >= button.fontMetrics().horizontalAdvance(
+                    button.text(),
+                ) + 12
+    dialog.reject()
