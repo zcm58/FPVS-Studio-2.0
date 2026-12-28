@@ -28,6 +28,8 @@ _INVALID = (
 
 def guidance(run: Row) -> list[str]:
     """Point the operator to relevant next checks without setting lab acceptance limits."""
+    if run.get("assessment") and run.get("evidence") == "synthetic":
+        return ["For real measurements, repeat the guided test with a detector and recorder."]
     tips = []
     sw = run["software"]
     if run["state"] != "completed" or sw["expected_count"] != sw["valid_count"]:
@@ -64,6 +66,7 @@ def _review(run: Row, rx: Row) -> bool:
     sw = run["software"]
     return bool(
         run.get("warnings")
+        or run.get("assessment", {}).get("color") == "red"
         or sw["long_count"] != 0
         or sw["valid_count"] != sw["expected_count"]
         or not sw["valid_count"]

@@ -1,4 +1,4 @@
-"""Ephemeral choices shared by the three steps of one workstation's bench wizard."""
+"""Ephemeral choices shared by the steps of one workstation's bench wizard."""
 
 from __future__ import annotations
 
@@ -18,7 +18,10 @@ class BenchSession:
     cycles: int | None = 12
     patch: OpticalSettings | None = None
     display: str = ""
+    calibrated_screen: str = ""
     calibration: Calibration | None = None
+    guided: bool = False
+    check_file: Path | None = None
     recording_folder: Path | None = None
     companion_file: str = ""
     companion_root: str = ""

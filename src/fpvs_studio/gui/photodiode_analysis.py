@@ -106,6 +106,7 @@ class AnalysisPanel(QWidget):
         last_state: str | None = None,
         *,
         session: BenchSession | None = None,
+        locate_recording: bool = True,
     ) -> None:
         super().__init__(parent)
         self.session = session or BenchSession()
@@ -170,7 +171,11 @@ class AnalysisPanel(QWidget):
             self.apply_calibration(self.session.calibration)
         if last_folder is not None:
             self._select_latest(last_folder, last_state)
-            if last_folder == self.session.result_folder and self.session.companion_file:
+            if (
+                locate_recording
+                and last_folder == self.session.result_folder
+                and self.session.companion_file
+            ):
                 QTimer.singleShot(0, self, self._locate)
 
     def _select_latest(self, folder: Path, state: str | None) -> None:

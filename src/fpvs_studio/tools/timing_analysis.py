@@ -8,9 +8,10 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fpvs_studio import __version__
+from fpvs_studio.tools.timing_criteria import LabCriteria, assess
 from fpvs_studio.tools.timing_logs import (
     Row,
     RunLog,
@@ -20,6 +21,9 @@ from fpvs_studio.tools.timing_logs import (
     software_qc,
 )
 from fpvs_studio.tools.timing_report import write_report
+
+if TYPE_CHECKING:
+    from fpvs_studio.tools.detector_calibration import Calibration
 
 Selection = tuple[Path, int, int | None]
 
@@ -447,6 +451,8 @@ def analyze_timing(
     window_ms: float | None = None,
     comparisons: tuple[Path, ...] = (),
     history: Path | None = None,
+    criteria: LabCriteria | None = None,
+    calibration: Calibration | None = None,
 ) -> Path:
     """Create a fresh report directory. Never update a source or a previous analysis."""
     if source.is_file():
@@ -494,6 +500,28 @@ def analyze_timing(
                     break
     from fpvs_studio.tools.timing_review import compare, remember
 
+    if calibration is not None:
+        # A logical light column and a packed Status word are both digital CSV
+        # recordings. Only the latter can use the calibrated input bit.
+        for run in report["runs"]:
+            rx = run.get("receiver") or {}
+            if (
+                not calibration.ok
+                or calibration.active_low is None
+                or rx.get("sample_rate_hz") != calibration.sample_rate_hz
+                or rx.get("detector_mask") != calibration.detector_mask
+                or rx.get("detector_threshold") != calibration.detector_threshold
+                or rx.get("channel") != calibration.channel
+                or rx.get("units") != calibration.units
+                or rx.get("active_low") not in (None, calibration.active_low)
+            ):
+                raise ValueError(
+                    "The detector settings or sample rate changed. Choose the matching "
+                    "timed recording or repeat the check with the new settings."
+                )
+        report["calibration"] = calibration.as_dict()
+    if criteria is not None:
+        assess(report, criteria)
     if history or comparisons:
         compare(report, comparisons, history)
     result = write_report(output, report, events, intervals)

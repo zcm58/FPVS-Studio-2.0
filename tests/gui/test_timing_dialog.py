@@ -53,9 +53,18 @@ def parent(monkeypatch, qtbot):
     return panel
 
 
+def _manual_dialog(parent, review, **kwargs):
+    dialog = ui.PhotodiodeTestDialog(parent, review, **kwargs)
+    assert dialog.guided and dialog.tabs.isHidden()
+    dialog.guide.advanced.click()
+    dialog.guide.manual.click()
+    assert not dialog.guided and not dialog.tabs.isHidden()
+    return dialog
+
+
 def test_pattern_consumed_on_error_cancel_and_review(parent, monkeypatch):
     review = Mock()
-    dialog = ui.PhotodiodeTestDialog(parent, review)
+    dialog = _manual_dialog(parent, review)
     assert dialog._pattern() == "off" and not dialog.review.isEnabled()
     dialog.patterns["oddball"].click()
     assert dialog._settings() == OpticalSettings(pattern="oddball")
@@ -91,7 +100,7 @@ def test_pattern_consumed_on_error_cancel_and_review(parent, monkeypatch):
 
 
 def test_detector_check_completion_and_reset(parent):
-    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool = _manual_dialog(parent, Mock())
     tool.display.setCurrentIndex(tool.display.findData("native"))
     tool.adjust_patch.click()
     tool.offset_px.setValue(25)
@@ -115,7 +124,7 @@ def test_detector_check_completion_and_reset(parent):
 
 
 def test_switching_pattern_preserves_only_compatible_options(parent):
-    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool = _manual_dialog(parent, Mock())
     tool.tabs.setCurrentIndex(1)
     tool.patterns["oddball"].click()
     tool.adjust_pulse.click()
@@ -135,7 +144,7 @@ def test_switching_pattern_preserves_only_compatible_options(parent):
 @pytest.mark.parametrize("mode", ["auto", "black", "white", "slow"])
 def test_preview_stays_on_presentation_worker_without_launch(parent, mode):
     review = Mock()
-    dialog = ui.PhotodiodeTestDialog(parent, review)
+    dialog = _manual_dialog(parent, review)
     dialog.display.setCurrentIndex(dialog.display.findData("native"))
     dialog.preview_mode.setCurrentIndex(dialog.preview_mode.findData(mode))
     dialog.preview.click()
@@ -357,6 +366,7 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
     assert window._last_bench_result == (folder, "cancelled")
     assert window._pending_bench_result is None
     results = window._timing_dialog
+    assert not results.guided
     assert results.tabs.currentIndex() == 2
     assert results.analysis.source.text() == str(folder)
     assert "incomplete (cancelled)" in results.analysis.status.text()
@@ -368,7 +378,8 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
     action = QAction(window)
     action.triggered.connect(window.show_photodiode_test)
     action.trigger()
-    assert window._timing_dialog.tabs.currentIndex() == 0
+    assert window._timing_dialog.guided and window._timing_dialog.guide.step == 1
+    assert window._timing_dialog.tabs.isHidden()
     assert window._timing_dialog.analysis.source.text() == str(folder)
     assert window._timing_dialog._pattern() == "off"
     assert not window._timing_dialog.live.isChecked()
@@ -378,7 +389,7 @@ def test_launch_confirmation_and_worker_cleanup(document, bench_window, monkeypa
 def test_analysis_maps_only_selected_inputs_and_retries(parent, tmp_path, monkeypatch):
     analyze = Mock(return_value=(tmp_path / "report.html", "Results available"))
     monkeypatch.setattr(photodiode_analysis, "_analyze", analyze)
-    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool = _manual_dialog(parent, Mock())
     tool.tabs.setCurrentIndex(2)
     dialog = tool.analysis
     assert not dialog.analyze.isEnabled()
@@ -427,7 +438,7 @@ def test_analysis_maps_only_selected_inputs_and_retries(parent, tmp_path, monkey
 
 def test_opt_in_is_consumed_and_cannot_persist_across_reviews(parent, monkeypatch):
     review = Mock()
-    tool = ui.PhotodiodeTestDialog(parent, review, recording_label="BioSemi · COM3")
+    tool = _manual_dialog(parent, review, recording_label="BioSemi · COM3")
     assert tool.tabs.count() == 3
     assert tool.windowTitle() == "Photodiode Test"
     assert not tool.live.isChecked()
@@ -478,7 +489,7 @@ def test_detector_and_analysis_do_not_require_windows_or_compatible_project(
     set_module_platform(monkeypatch, ui, platform)
     (tmp_path / "analysis").mkdir()
     (tmp_path / "analysis" / "report.html").write_text("Synthetic", encoding="utf-8")
-    tool = ui.PhotodiodeTestDialog(
+    tool = _manual_dialog(
         parent, Mock(), last_folder=tmp_path, bench_blocker="Unsupported project",
     )
     assert tool.tabs.isTabEnabled(0) and tool.tabs.isTabEnabled(2)
@@ -536,7 +547,7 @@ def test_desktop_preview_targets_selected_screen_without_a_recorder(parent, monk
     monkeypatch.setattr(ui, "screen_size_px", lambda s: QSize(2560, 1440))
     monkeypatch.setattr(ui, "DetectorPreview", make_window)
     review = Mock()
-    tool = ui.PhotodiodeTestDialog(parent, review)
+    tool = _manual_dialog(parent, review)
     assert tool.display.currentData() is first
     assert tool.preview_mode.currentData() == "auto" and tool.patch_options.isHidden()
     assert tool.tabs.currentIndex() == 0 and not tool.preview.isHidden()
@@ -590,7 +601,7 @@ def test_analysis_summary_and_report_actions(parent, monkeypatch, tmp_path):
 
     source = tmp_path / "bench"
     recording = synthetic(source)
-    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool = _manual_dialog(parent, Mock())
     tool.tabs.setCurrentIndex(2)
     panel = tool.analysis
     assert panel.options.isHidden()
@@ -625,6 +636,7 @@ def test_return_to_results_after_bench(parent, tmp_path, state, available):
     tool = ui.PhotodiodeTestDialog(
         parent, Mock(), last_folder=tmp_path, last_state=state, show_results=True,
     )
+    assert not tool.guided and not tool.tabs.isHidden()
     panel = tool.analysis
     assert tool.tabs.currentIndex() == 2 and tool.preview.isHidden() and tool.review.isHidden()
     assert panel.source.text() == str(tmp_path) and state in panel.status.text()
@@ -647,7 +659,7 @@ def test_visible_dialog_layout(controller, parent, qtbot, size, theme, request):
     old = controller.load_theme_mode()
     request.addfinalizer(lambda: controller.set_theme_mode(old))
     controller.set_theme_mode(theme)
-    dialog = ui.PhotodiodeTestDialog(parent, Mock(), recording_label="BioSemi · COM3")
+    dialog = _manual_dialog(parent, Mock(), recording_label="BioSemi · COM3")
     parent.show()
     dialog.resize(*size)
     dialog.open()
@@ -684,7 +696,7 @@ def test_visible_dialog_layout(controller, parent, qtbot, size, theme, request):
     dialog.reject()
 
 def test_guided_calibration_reaches_analysis_and_revokes_after_edits(parent, monkeypatch):
-    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    tool = _manual_dialog(parent, Mock())
     monkeypatch.setattr(ui.QFileDialog, "getOpenFileName", lambda *_: ("check.bdf", ""))
     tool.calibrate.click()
     job = tool._calibrating
@@ -719,7 +731,7 @@ def test_companion_readiness_waits_in_open_wizard(parent, document, monkeypatch)
     monkeypatch.setattr(type(document), "companion_required", property(lambda _: True))
     blocker = Mock(return_value="Waiting for a file")
     monkeypatch.setattr(document, "companion_blocker", blocker)
-    tool = ui.PhotodiodeTestDialog(parent, review, document=document, recording_label="BioSemi")
+    tool = _manual_dialog(parent, review, document=document, recording_label="BioSemi")
     tool.tabs.setCurrentIndex(1)
     tool.protocol.setCurrentIndex(2)
     tool.patterns["oddball"].click()

@@ -35,6 +35,7 @@ from fpvs_studio.tools.figure_style import (
     FIGURE_TICK_SIZE_PT,
     FIGURE_TITLE_SIZE_PT,
 )
+from fpvs_studio.tools.timing_criteria import ASSESSMENT_COLORS, describe_limits
 from fpvs_studio.tools.timing_logs import Row, read_object
 from fpvs_studio.tools.timing_review import guidance, methods
 
@@ -169,15 +170,20 @@ def _histogram(title: str, xlabel: str, values: list[float]) -> Any:
     return _graph(title, xlabel, "Count", [(f"{len(values)} observations", points)], histogram=True)
 
 
+def _assessment(story: list[Any], outcome: Row) -> None:
+    story.append(_text(outcome["title"], 11, HexColor(ASSESSMENT_COLORS[outcome["color"]])))
+    story.append(_text(outcome["message"]))
+    for issue in outcome["issues"]:
+        if issue != outcome["message"]:
+            story.append(_text(issue, 8))
+
+
 def _run(story: list[Any], run: Row, events: list[Row], spans: list[Row]) -> None:
     sw = run["software"]
-    story.extend(
-        [
-            _text(f"{run['run_id']}    /    {run['evidence']}", 13, _TEAL),
-            _text(" ".join(guidance(run))),
-            Spacer(1, 8),
-        ]
-    )
+    story.append(_text(f"{run['run_id']}    /    {run['evidence']}", 13, _TEAL))
+    if "assessment" in run:
+        _assessment(story, run["assessment"])
+    story.extend([_text(" ".join(guidance(run))), Spacer(1, 8)])
     story.append(
         _table(
             "Intervals|Expected|Long frames|Frame period (ms)|Long above (ms)",
@@ -367,6 +373,10 @@ def _pdf(path: Path, report: Row, folder: Path, draft: str) -> None:
         ),
         Spacer(1, 8),
     ]
+    if "assessment" in report:
+        if len(report["runs"]) > 1:
+            _assessment(story, report["assessment"])
+        story.append(_text(describe_limits(report["criteria"]), 8))
     story.append(
         _table(
             "Workstation|Monitor|Graphics|Driver|System",

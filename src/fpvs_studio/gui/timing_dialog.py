@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from fpvs_studio.core.optical_marker import MarkerPattern, OpticalSettings
 from fpvs_studio.core.validation import approved_monitor_refresh_rates_text
 from fpvs_studio.gui.bench_session import BenchSession
+from fpvs_studio.gui.biosemi_port_selector import BioSemiPortSelector
 from fpvs_studio.gui.components import (
     DialogHeader,
     apply_dialog_theme,
@@ -46,6 +47,7 @@ from fpvs_studio.gui.monitor_selection_dialog import (
     windows_monitor_screen,
 )
 from fpvs_studio.gui.photodiode_analysis import AnalysisPanel
+from fpvs_studio.gui.photodiode_guide import PhotodiodeGuide
 from fpvs_studio.gui.photodiode_preview import (
     DetectorPreview,
     PreviewMode,
@@ -166,6 +168,11 @@ class PhotodiodeTestDialog(QDialog):
         self.setMinimumSize(620, 460)
         self.resize(800, 600)
         self.session = session or BenchSession()
+        self.guide: PhotodiodeGuide | None = None
+        self.guided = not show_results or self.session.guided
+        self._request_id = 0
+        self._last_state = last_state
+        self.run_calibration = self.session.calibration if show_results else None
         self._port_selector = port_selector
         self._document = document
         self._calibrating: BackgroundTask | None = None
@@ -198,14 +205,22 @@ class PhotodiodeTestDialog(QDialog):
         layout.addWidget(self.tabs, 1)
         self._setup_tab()
         self._bench_tab()
-        self.analysis = AnalysisPanel(self, last_folder, last_state, session=self.session)
+        self.analysis = AnalysisPanel(
+            self, last_folder, last_state, session=self.session, locate_recording=show_results
+        )
         self.analysis.busy_changed.connect(self._analysis_busy)
         self.analysis.calibration_cleared.connect(self._forget_calibration)
         analysis_tab = self._tab(self.analysis, "3   Results")
         if show_results:
             self.tabs.setCurrentIndex(analysis_tab)
         footer = QHBoxLayout()
-        layout.addLayout(footer)
+        self.manual_footer = QWidget()
+        self.manual_footer.setLayout(footer)
+        footer.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.manual_footer)
+        self.guided_button = QPushButton("Walkthrough")
+        self.guided_button.clicked.connect(lambda: self.set_manual(False))
+        footer.addWidget(self.guided_button)
         self.analysis.report_changed.connect(self._sync)
         self.calibrate = QPushButton("Calibrate from file…")
         self.calibrate.clicked.connect(self._calibrate)
@@ -256,7 +271,9 @@ class PhotodiodeTestDialog(QDialog):
             for index in range(self.display.count()):
                 screen = self.display.itemData(index)
                 if isinstance(screen, QScreen) and (
-                    screen is matched or screen.name().casefold() == self.session.display.casefold()
+                    screen is matched
+                    or screen.name().casefold()
+                    == (self.session.calibrated_screen or self.session.display).casefold()
                 ):
                     self.display.setCurrentIndex(index)
                     break
@@ -272,6 +289,8 @@ class PhotodiodeTestDialog(QDialog):
         self.inverted.toggled.connect(self._sync)
         self.condition.toggled.connect(self._sync)
         self.live.toggled.connect(self._sync)
+        if isinstance(self._port_selector, BioSemiPortSelector):
+            self._port_selector.port_changed.connect(self._sync)
         if document is not None:
             document.companion.changed.connect(self._sync)
         self.edge.currentIndexChanged.connect(self._setup_changed)
@@ -282,8 +301,37 @@ class PhotodiodeTestDialog(QDialog):
         if isinstance(app, QGuiApplication):
             app.screenAdded.connect(self._displays)
             app.screenRemoved.connect(self._displays)
-        self._sync()
+        # Keep the calibration used during this acquisition for analysis, even if
+        # Windows has since removed the monitor. Repeat setup before a new run.
+        self.guide = PhotodiodeGuide(self, results=show_results and self.guided)
+        layout.addWidget(self.guide, 1)
+        self.set_manual(not self.guided, initial=True)
         apply_dialog_theme(self)
+
+    def set_manual(self, manual: bool, *, initial: bool = False) -> None:
+        guide = self.guide
+        if guide is None or guide.job or self._fullscreen or self._job or self._analyzing:
+            return
+        self.live.setChecked(False)
+        self._request_id += 1
+        self.guided = not manual
+        self.tabs.setVisible(manual)
+        self.manual_footer.setVisible(manual)
+        guide.setVisible(not manual)
+        if manual:
+            self.bench_layout.insertWidget(self.live_position, self.live_panel)
+            self.live_panel.show()
+        else:
+            guide.live_slot.addWidget(self.live_panel)
+            self.live_panel.setVisible(guide.step == 5 and not guide.simulation)
+            if not initial or guide.step == 1:
+                self._reset()
+                self.pulse.setValue(2)
+                self.condition.setChecked(False)
+                self.inverted.setChecked(False)
+                self.show_notes.setChecked(False)
+                guide._go(1)
+        self._sync()
 
     def _tab(self, page: QWidget, name: str) -> int:
         scroll = QScrollArea(self.tabs)
@@ -402,17 +450,23 @@ class PhotodiodeTestDialog(QDialog):
 
         self.bench_heading = _text("")
         layout.addWidget(self.bench_heading)
+        self.bench_layout = layout
+        self.live_position = layout.count()
+        self.live_panel = QWidget()
+        recorder_layout = QVBoxLayout(self.live_panel)
+        recorder_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.live_panel)
         self.live = QCheckBox("Send real markers with the configured recorder", self.bench_controls)
         self.live.setEnabled(bool(self._recording))
         self.live.setVisible(bool(self._recording))
         self.live.setToolTip(self._recording)
-        layout.addWidget(self.live)
+        recorder_layout.addWidget(self.live)
         if self._port_selector is not None:
-            layout.addWidget(self._port_selector)
+            recorder_layout.addWidget(self._port_selector)
             self._port_selector.hide()
             self.live.toggled.connect(self._port_selector.setVisible)
         self.output_hint = _text("")
-        layout.addWidget(self.output_hint)
+        recorder_layout.addWidget(self.output_hint)
 
         self.adjust_pulse = QCheckBox("Pulse settings")
         layout.addWidget(self.adjust_pulse)
@@ -482,10 +536,16 @@ class PhotodiodeTestDialog(QDialog):
             index = screens.index(previous) if previous in screens else -1
         self.display.setCurrentIndex(index)
         self.display.blockSignals(False)
+        if self.guide:
+            self.guide.display.setCurrentIndex(index)
         if not initial:
+            self._native_display = ""
             self._setup_changed()
+            if self.guide and self.guided:
+                self.guide.displays_changed()
 
     def _setup_changed(self) -> None:
+        self._request_id += 1
         self._checked_display = False
         self._calibration_hint = ""
         if self.session.calibration:
@@ -523,6 +583,7 @@ class PhotodiodeTestDialog(QDialog):
             or self._analyzing
             or self._fullscreen is not None
             or self._calibrating is not None
+            or (self.guide is not None and self.guide.job is not None)
         )
         self.calibrate.setVisible(active == 0 and self.preview_mode.currentData() == "auto")
         self.calibrate.setEnabled(not busy)
@@ -577,6 +638,8 @@ class PhotodiodeTestDialog(QDialog):
                 else "Software only · Exit Test Mode and configure a recorder for triggers."
             )
         )
+        if self.guided and self._recording:
+            self.output_hint.setText("Check the box to enable markers for this test only.")
         pending = ""
         if self.live.isChecked():
             prompt = "Start a new timed recording."
@@ -588,6 +651,12 @@ class PhotodiodeTestDialog(QDialog):
                     if pending
                     else "Companion · " + doc.companion.result[1]
                 )
+            if (
+                isinstance(self._port_selector, BioSemiPortSelector)
+                and not self._port_selector.port
+            ):
+                pending = "Choose the USB trigger port shown in Device Manager."
+                prompt = pending
             self.output_hint.setText(f"Real markers ON · {self._recording}\n{prompt}")
         self.bench_heading.setText(
             f"One session · {self.width_px.value()} × {self.height_px.value()} px"
@@ -599,6 +668,9 @@ class PhotodiodeTestDialog(QDialog):
             )
         self.review.setEnabled(not busy and not pending and not self._blocker and pattern != "off")
         self._update_diagram(busy)
+        self.guided_button.setEnabled(not busy)
+        if self.guide and self.guided:
+            self.guide.sync(busy, pending)
 
     def _update_diagram(self, busy: bool) -> None:
         screen = self.display.currentData()
@@ -744,6 +816,9 @@ class PhotodiodeTestDialog(QDialog):
             self.analysis.apply_calibration(result)
             self.session.patch = self._settings(preview=True)
             self.session.display = self._display_name()
+            self.session.calibrated_screen = (
+                self.session.display if isinstance(self.display.currentData(), QScreen) else ""
+            )
             self._checked_display = True
             self._calibration_hint += " Settings applied. Choose Next to run the test."
 
@@ -764,7 +839,13 @@ class PhotodiodeTestDialog(QDialog):
             mode = self.preview_mode.currentData()
             screen = self.display.currentData()
             if screen == "native":
-                choose_experiment_display(self, partial(self._preview_on, settings, mode))
+                request_id = self._request_id
+
+                def start(name: str | None) -> None:
+                    if self._request_id == request_id:
+                        self._preview_on(settings, mode, name)
+
+                choose_experiment_display(self, start)
             elif isinstance(screen, QScreen):
                 self._fullscreen = DetectorPreview(self, screen, settings, mode)
                 self._fullscreen.finished.connect(self._level_done)
@@ -781,6 +862,8 @@ class PhotodiodeTestDialog(QDialog):
         self._fullscreen = None
         self._checked_display = result == QDialog.DialogCode.Accepted and not message
         self._sync()
+        if self.guide and self.guided:
+            self.guide.preview_finished(self._checked_display)
         if message:
             self._failed(ValueError(message))
 
@@ -827,18 +910,39 @@ class PhotodiodeTestDialog(QDialog):
 
     def _finished(self) -> None:
         self._job = self._cancel = None
+        if self.guide and self.guided:
+            self.guide.preview_finished(self._checked_display)
         self._sync()
 
     def reject(self) -> None:
+        if self.guide and self.guide.job is not None:
+            return
         if self._fullscreen:
             self._fullscreen.reject()
         elif self._cancel:
             self._cancel.set()
         elif not self._analyzing and self._job is None and self._calibrating is None:
+            self._request_id += 1
             super().reject()
+
+    def _guide_ready(self) -> bool:
+        return bool(
+            self.guide
+            and self.guide.step == 5
+            and not self.guide.simulation
+            and self.guide.calibration
+            and self.guide.calibration.ok
+            and self.guide.calibration is self.session.calibration
+            and self.session.check_file
+            and self.live.isChecked()
+            and self._pattern() == "oddball"
+            and self.protocol.currentData() in (12, 120)
+        )
 
     def _choose(self) -> None:
         if not self.review.isEnabled():
+            return
+        if self.guided and not self._guide_ready():
             return
         software_only = not self.live.isChecked()
         try:
@@ -859,11 +963,28 @@ class PhotodiodeTestDialog(QDialog):
             if self.show_notes.isChecked() and v.text().strip()
         }
 
+        self._request_id += 1
+        request_id = self._request_id
+        cycles = self.protocol.currentData()
+
         def selected(name: str | None) -> None:
-            if name:
+            if name and self._request_id == request_id:
                 check_windows_refresh(self, lambda: submit(name), display_device_name=name)
 
         def submit(name: str) -> None:
+            if self._request_id != request_id:
+                return
+            self._request_id += 1
+            if self.guided and (
+                not self.guide
+                or self.guide.step != 5
+                or self.guide.simulation
+                or self.guide.duration.currentData() != cycles
+                or self.session.calibration is None
+                or self.session.calibration is not self.guide.calibration
+            ):
+                self._failed(ValueError("The setup changed. Repeat the detector check."))
+                return
             if not software_only and self._document:
                 blocker = self._document.companion_blocker()
                 if blocker:
@@ -893,17 +1014,19 @@ class PhotodiodeTestDialog(QDialog):
                     )
                 )
                 return
-            cycles = self.protocol.currentData()
             self.session.cycles = cycles
             hz = None
             if cycles and monitor and monitor.mode and monitor.device_name == name:
                 hz = approved_refresh_for_native_mode(native_windows_mode(monitor.mode))
                 if hz is None:
-                    self._failed(ValueError(
-                        "Choose a fixed Windows refresh rate supported by Studio "
-                        f"({approved_monitor_refresh_rates_text()}) and try again."
-                    ))
+                    self._failed(
+                        ValueError(
+                            "Choose a fixed Windows refresh rate supported by Studio "
+                            f"({approved_monitor_refresh_rates_text()}) and try again."
+                        )
+                    )
                     return
+            self.session.guided = self.guided
             self.accept()
             if cycles is None:
                 self._review(settings, notes, name, software_only)

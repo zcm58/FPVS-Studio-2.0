@@ -1,33 +1,58 @@
 # Photodiode Test
 
-Open **Diagnostics > Photodiode Test** from Welcome or a project.
+Open **Diagnostics > Photodiode Test** from Welcome or a project. The
+six-step walkthrough opens by default. Leave **Advanced settings** closed
+for a first run.
+
+To learn the steps without equipment, choose **Simulation · no equipment
+needed** in step 1. Continue through placement, then choose **Simulate
+check**, **Check sample signal** and **Run simulation**. Studio generates
+the check and test recordings, with no screen flashes, triggers or access
+to a recorder. **Simulation only** reports are kept out of the hardware
+history. In the lab, **Practice** is a short test with real equipment.
+
+## First test on a Windows PC
+
 For a first test, use a bench PC with **no participant**. Leave the
 electrodes disconnected. Read the [adapter warning](#short-acquisition-protocol)
 before connecting any detector. A digital detector can test timing. Measuring
 the shape of a contrast ramp requires an analog light signal.
 
-## First test on a Windows PC
+You need **two separate recordings** with the same format, sample rate
+and detector settings. Use a BioSemi BDF or [synchronized sample CSV](#csv-for-other-recorders) for both.
 
-1. In **Set up detector**, cover the marked spot. Start a short recording
-   in the acquisition program, then click **Start 10-second check**.
-2. Stop saving and close that file. Choose **Calibrate from file…** and
-   select the check BDF or synchronized sample CSV. Resolve any signal
-   warning. Click **Next** to select the recommended oddball test.
-3. Leave **Practice** selected. Start a **new** recording. If you use
-   Recording Companion, select that file there. Check **Send real markers
-   with the configured recorder**. From Welcome, choose your BioSemi port
-   if prompted. Check the port and display in **Review run…**. Without
-   the check mark you get software timing only.
-4. After playback, stop saving and close the timed recording. In **Results**,
-   check the filename or browse to the timed file. Click **Analyze**.
-   For the standard oddball pattern, look for 12 oddball pairs, one
-   condition-start code, 24 matched light transitions and no extra
-   transitions. Investigate gaps, code differences or missing intervals.
-   The condition start has no light pulse by default.
-5. Use **Validation** to repeat with 120 oddballs. Inspect the delay, its
-   variability and the event counts. **Open report** shows the details.
-   **Export PDF** creates a separate shareable folder. Review all files
-   before sharing. Studio does not set a universal passing threshold.
+1. **Choose your recorder.** Select the configured recorder and choose
+   **Continue**. If only a sensor check is available, configure the recorder
+   under **Settings > Recording** and exit Test or Pilot Mode for timed runs.
+2. **Connect and position the sensor.** Select the display used for testing.
+   Connect the detector through the approved interface and cover the patch
+   halfway down the right edge as shown. Choose **I’m connected**.
+3. **Record the 10-second check.** In ActiView, start saving a new BDF.
+   For other systems, start saving in your acquisition software. Click
+   **Start 10-second check**. Keep recording until the patch disappears.
+   This step sends no triggers.
+4. **Check the detector signal.** Stop saving and close the file. Click
+   **Choose check recording…** and select it. Studio looks for the black
+   and white pattern. A match opens step 5 with the recorded signal.
+   If there is a problem, follow the [detector setup tips](#detector-setup)
+   and choose **Record a new check**.
+5. **Run the timing test.** Check the signal graph and choose **Practice**.
+   Leave the sensor and settings unchanged. Start a **new** recording. If
+   you use Recording Companion, select the new file there. Check **Send
+   real markers with the configured recorder** for this run. From Welcome,
+   select the BioSemi port if prompted. Choose **Review run…** and verify
+   the display, port and **Real markers ON** before starting playback.
+6. **Review the results.** After playback, stop saving and close the timed
+   file. Click **Choose timed recording…** to select it and start analysis.
+   If Studio suggests a file, check the name and select **Analyze recording**
+   or **Choose a different recording…**. Use **Open report** for details or
+   **Export PDF** for a shareable copy. Review all files before sharing.
+
+For Practice, look for **12 of 12 matched oddballs**, one condition-start
+code and 24 matched light changes with none missing or extra. Each oddball
+has a pulse with two changes. The condition start has no pulse. Investigate
+gaps, code differences and missing intervals. Choose **Run again**, select
+**Validation** and make a fresh recording for the longer test.
 
 Both presets use generated images with a sinusoidal contrast envelope,
 a target of six images per second, four base images then one oddball, start
@@ -35,10 +60,69 @@ code 1 and oddball code 55. Practice targets 10 seconds. Validation targets
 100 seconds. Allow additional time for preparation, warm-up and lead-in.
 Use the saved frame plan for actual cadence on each display. Generated
 inputs are temporary. No study, participant visit or stimulus folders
-are needed. To exercise the images and settings in a saved ordinary FPVS
-project, choose **My saved experiment** instead.
+are needed.
+
+## Reading the guided results
+
+**Mean light delay** is the average time from a recorded trigger to its
+paired light change. A positive value means light arrived later. **Jitter
+(SD)** describes how much that delay varied. It requires at least two
+pairs. **Long frames** shows how often Studio logged an unusually long
+display interval. Missing and extra light changes come from the detector recording.
+
+| Result | What to do |
+| --- | --- |
+| Green · Within lab limits | This recorded run met the selected limits with complete timing evidence and no flagged issues. Check repeats before drawing conclusions. |
+| Amber · Review needed | Read the reason shown. A blank delay or jitter limit, incomplete coverage, noisy signal or unpaired event can require review. |
+| Red · Check failed | A limit was exceeded or the trigger sequence was missing or different. Check the selected file, sensor and trigger connections, then repeat. |
+| Amber · Simulation only | Use the example to learn the report. No equipment was tested. |
+
+Use limits defined by your lab. Studio provides no universal delay or
+jitter cutoff. In step 1 or after analysis in step 6, open **Advanced
+settings > Lab limits…**. Each maximum applies per run and includes the
+entered value. The delay limit uses the absolute value of the mean.
+The two count limits default to zero long frames and zero missing plus
+extra light changes combined. Leave either timing limit blank to require
+review even when the measurements look clean.
+
+**Save limits** stores these settings for your user account on this
+computer. In step 6 it also starts a new analysis, keeping the previous
+report. Choose **Reset** and then **Save limits** to restore the defaults.
 
 ## Detector setup
+
+Record **one complete automatic check** in a file up to two minutes long.
+Leave a short steady margin at both ends. Studio looks for one matching
+sequence in the recorded samples. For BDF it checks Status inputs 9–16
+and labeled analog sensors. If more than one channel matches, open
+**Advanced settings** in step 4 or in the manual setup tab. Enter the
+specific BDF label, such as **Erg1**, or **Status** for digital inputs only.
+
+The graph in step 5 shows whether the signal rises or falls in light. Both
+can work. For analog input, Studio checks that the dark and bright levels
+are stable, sets the cutoff halfway between their medians and checks the
+sequence again. For digital input it identifies which state means light.
+Studio cannot adjust the detector's physical threshold. A flat trace calls
+for a placement and connection check. For noisy signals, shield the sensor
+from room light and check the detector threshold before repeating.
+Keep the channel, gain, levels and placement unchanged. A failed calibration
+clears the prior choice. Calibration applies to this wizard session only.
+The guided report saves the detected settings without embedding the signal
+trace. If the timed file has a different sample rate or detector format,
+select the matching recording or repeat the check at the new settings.
+
+## Manual tools
+
+In step 1, open **Advanced settings > Manual tools…** for the **Set up
+detector**, **Run test** and **Results** tabs. Use these for custom patch
+settings, other patterns, software-only runs and offline analysis. To
+exercise a saved ordinary FPVS project, select **My saved experiment** in
+**Run test** when available. **Walkthrough** returns to step 1.
+
+### Patch settings
+
+These controls are in **Manual tools… > Set up detector**. The walkthrough
+uses the default patch and automatic sequence.
 
 1. Confirm the display and position. Studio starts with the primary display
    and an 80 × 80 pixel patch centered on its right edge. Place the sensor
@@ -48,22 +132,11 @@ project, choose **My saved experiment** instead.
    white for two seconds, then alternates every second for six seconds.
    Check levels, polarity and threshold on your detector or recorder. Esc
    stops the check. **Repeat 10-second check** runs it again.
-3. For individual checks, open **Advanced settings** and change **Signal**
+3. Choose **Calibrate from file…** to analyze a saved automatic check.
+   For individual checks, open **Advanced settings** and change **Signal**
    to **Steady black**, **Steady white** or **Slow alternation**. You can also
    change the inset, dimensions or black and white levels (0–255).
    **Reset patch** restores the defaults including the automatic signal.
-
-Calibration recognizes one complete automatic sequence in a finalized
-recording of up to two minutes. Use a short steady margin at both ends.
-It looks for a unique match on Status inputs 9–16 or labeled analog sensors
-and reports polarity. For a specific analog input, enter its BDF label under
-**Advanced settings**. Enter **Status** to check digital inputs alone.
-An analog match supplies the dark and bright reference levels and cutoff
-in recorded units. A digital match cannot set the physical comparator
-threshold. If the signal stays flat or changes too often, check the wiring,
-detector placement, room light and comparator setting before repeating.
-Keep the channel, gain, levels and placement unchanged. A failed calibration
-clears the prior choice. Settings apply to this wizard session only.
 
 The desktop preview uses Qt on a gray background. It sends no triggers and
 measures neither detector output nor refresh timing. On Windows, **Choose in
@@ -73,16 +146,19 @@ at the selected display scaling before use.
 
 ## Timed Windows playback
 
+Use **Manual tools…** for the options below.
+
 1. From the branch checkout, run **Setup Windows.cmd**, then `fpvs-studio`
    in its activated PowerShell window. See [Windows source setup](ENVIRONMENT.md#windows-source-setup).
-   Open the wizard. Use fullscreen PsychoPy, refresh verification
+   Open **Photodiode Test**. Use fullscreen PsychoPy, refresh verification
    and black patch warm-up. The timed path rejects clipping or overlap with
    prepared image and fixation bounds.
-2. In **Run test**, choose a pattern. **Next** suggests oddball onset. Open **Pulse
-   settings** to change the pulse length or oddball options. For a software
-   check, leave **Send real markers with the configured recorder** unchecked
-   and choose **Review run…**. This applies Test Mode for one launch without
-   changing saved settings. Test and Pilot modes hide the hardware option.
+2. In **Run test**, choose a pattern. **Next** from the setup tab suggests
+   oddball onset. Open **Pulse settings** to change the pulse length or
+   oddball options. For a software check, leave **Send real markers with
+   the configured recorder** unchecked and choose **Review run…**. This
+   applies Test Mode for one launch without changing saved settings.
+   Test and Pilot modes hide the hardware option.
 3. Optionally use **Add equipment notes** to record monitor, connection, GPU,
    variable refresh, threshold and sampling settings. Omit names and participant
    details. Free text stays in the local sidecar.
@@ -159,7 +235,8 @@ including the function keys sharing those inputs. Keep F3 inactive.
 
 ## Offline analysis
 
-In **Photodiode Test > Results**, select the folder containing
+In step 1, open **Advanced settings > Manual tools… > Results**.
+Select the folder containing
 `timing.json`, or a detailed session or single-run export for a software
 audit. The latest bench folder is prefilled in this Studio window. Leave
 **Recording** blank for software only. Otherwise choose a finalized BDF,
@@ -179,7 +256,9 @@ the selection and stop recording before clicking **Analyze**. Browse
 manually if the file is still growing or appears on a different share.
 
 In the activated Studio environment, the same analysis is available from
-PowerShell. Substitute your paths, IDs and measured boundaries in these examples.
+PowerShell. Manual and command-line analyses report measurements without
+applying the walkthrough's saved lab limits. Substitute your paths, IDs
+and measured boundaries in these examples.
 
 ```powershell
 $bench = 'D:\Bench\session-A'
@@ -258,8 +337,9 @@ states, code order, missing transitions and the alignment reference.
 ## Contrast waveform
 
 Use the same analog detector channel and gain for the level check and timed
-recording. A digital thresholded signal loses the ramp shape. Choose
-**Contrast waveform** and record the entire run with real triggers.
+recording. A digital thresholded signal loses the ramp shape. In **Manual
+tools… > Run test**, choose **Contrast waveform** and record the entire
+run with real triggers.
 For CSV, export the raw detector samples in the `detector` column.
 For command-line analysis, add `--dark-level` and `--white-level`
 from the independent level check and confirm polarity.
@@ -280,12 +360,12 @@ from the independent level check and confirm polarity.
 ## Comparisons and export
 
 The GUI compares completed recorded standard tests of the same duration
-and patch configuration. To compare a different computer, add its
-`summary.json` under **Advanced settings > Compare other runs…** before
-analysis, or repeat `--compare` in the command line. Reanalyzing one
-acquisition counts once. Repeat statistics keep different workstations
-and equipment settings separate and omit flagged runs. Review those runs
-individually, including interruptions and missing signals.
+and patch configuration. To compare a different computer, go to **Manual
+tools… > Results** and add its `summary.json` under **Advanced settings >
+Compare other runs…** before analysis, or repeat `--compare` in the command
+line. Reanalyzing one acquisition counts once. Repeat statistics keep
+different workstations and equipment settings separate and omit flagged
+runs. Review those runs individually, including interruptions and missing signals.
 
 Studio retains up to 100 summary observations, a random station identifier
 and the last unflagged recorded full-test configuration in the local
@@ -300,6 +380,9 @@ Analog waveform exports also include plotted trace and spectrum samples.
 Only completed hardware recordings contribute to the draft `Methods.txt`.
 Check the measurements, settings and any flags before using this text.
 Synthetic and software-only reports remain labeled throughout.
+Guided reports include the lab limits, result and reasons in the HTML,
+PDF and `summary.json`. Simulation reports are saved separately under
+`timing-validation/simulations` in local application data.
 
 ## Evidence and interpretation
 
@@ -324,7 +407,8 @@ sidecar. Old logs and Test/Pilot runs cannot establish receiver timing.
 Reports omit equipment free text and participant fields. Use neutral run IDs.
 A command, a flip, a host write, a received code and detected light are
 different observations. A recorded-hardware label identifies the selected
-data source only. No report certifies hardware or scores a pass/fail.
+data source only. The [guided result](#reading-the-guided-results) applies
+to the measured run and selected limits. It cannot certify the hardware.
 
 - **Software.** Use the native expected interval T, falling back to inverse
   requested refresh. Count each stimulation flip through the next flip,

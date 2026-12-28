@@ -176,3 +176,42 @@ threshold adjustment and measurement of an actual analog waveform.
   changing the selected monitor, Companion readiness, cancellation, a new
   timed file, repeat comparisons and PDF export. Confirm that the trigger
   checkbox is clear on every return. Keep the plan active for those checks.
+
+### Six-step operator walkthrough
+
+Make recorder selection, positioning, short capture, automatic signal
+verification, timed playback and results the default route. Keep manual
+diagnostics available on request. Use a successful calibration to gate each
+guided hardware review, keep detector and timed recordings separate, and
+revoke approval on cancellation or configuration changes. Use the original
+preflight and one-run recording confirmations.
+
+- Replay generated check and timing samples in an isolated simulation.
+  No recorded hardware verdict, baseline, device launch or Methods draft.
+- Show the recorded signal and specific recovery steps. Assess complete
+  measurements using editable local lab limits with no assumed delay or
+  jitter standard. Include limits and decisions in the exported evidence.
+- Exercise the operator flow, interrupted transitions, recovery, GUI sizes
+  and themes, typed analysis and export. Retain physical qualification as
+  a separate Windows bench step.
+
+#### Walkthrough verification
+
+- The final focused selection passed 272 unit and contract tests and 39
+  nonvisual Qt behavior cases. These used isolated settings and generated
+  signals, including digital BioSemi BDF and analog sample CSV. Both
+  simulations recovered the programmed 8.333 ms mean delay. This is not
+  a measurement of the lab display.
+- A broad run during development passed 7,833 tests with 207 skips.
+  The same 41 failures occurred on a clean archive of 3ce322d. The
+  available Mac environment used Python 3.10 with a UTC compatibility
+  alias and a local ReportLab dependency. Direct Ruff, Windows-targeted
+  mypy, Python 3.11 compilation and verification configuration passed.
+  The precommit harness needs PowerShell and the Python 3.11 environment
+  lacks the project test tools.
+- Native Qt reported no screen in this sandbox. On a visible Windows
+  desktop check 620 × 460 and 800 × 600 in both themes. Open the guide
+  from Welcome and a project, follow Simulation all the way to PDF, and
+  check the graph, scroll area, long paths and hidden settings. Exercise
+  a failed check, a retry and a display change. Check the BioSemi port
+  selector and confirmation with a dedicated bench before live use.

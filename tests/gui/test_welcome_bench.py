@@ -29,6 +29,12 @@ def test_welcome_bench_has_two_presets_and_a_temporary_biosemi_port(controller, 
     welcome.photodiode_test_action.trigger()
     dialog = welcome._timing_dialog
     assert dialog.isVisible() and not dialog.live.isChecked()
+    assert dialog.guide.isVisible() and dialog.guide.step == 1
+    assert not dialog.guide.manual.isVisible() and not dialog.tabs.isVisible()
+    dialog.guide.advanced.click()
+    assert dialog.guide.manual.isVisible()
+    dialog.guide.manual.click()
+    assert dialog.tabs.isVisible()
     assert [dialog.protocol.itemData(i) for i in range(dialog.protocol.count())] == [12, 120]
     dialog.tabs.setCurrentIndex(1)
     dialog.protocol.setCurrentIndex(1)
@@ -45,6 +51,7 @@ def test_welcome_bench_has_two_presets_and_a_temporary_biosemi_port(controller, 
     assert not welcome.document.project_root.exists()
     assert controller.main_window is None and controller.load_recent_project_roots() == before
     welcome.photodiode_test_action.trigger()
+    assert welcome._timing_dialog.guided and welcome._timing_dialog.guide.step == 1
     assert not welcome._timing_dialog.live.isChecked()
     assert welcome._bench_port.port == "COM3"
     welcome._timing_dialog.reject()

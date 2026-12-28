@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from fpvs_studio.tools.figure_style import FIGURE_DOUBLE_COLUMN_WIDTH_MM, FIGURE_FONT_FAMILY
+from fpvs_studio.tools.timing_criteria import ASSESSMENT_COLORS, describe_limits
 from fpvs_studio.tools.timing_logs import Row
 from fpvs_studio.tools.timing_review import guidance, methods
 
@@ -431,6 +432,18 @@ def _section(run: Row, events: list[Row], intervals: list[Row]) -> str:
     return "".join(parts)
 
 
+def _assessment(outcome: Row) -> str:
+    color = ASSESSMENT_COLORS[outcome["color"]]
+    findings = [
+        _text(reason) for reason in outcome["issues"] if reason != outcome["message"]
+    ]
+    extra = "<ul><li>" + "</li><li>".join(findings) + "</li></ul>" if findings else ""
+    return (
+        f'<h3 style="color:{color}">{_text(outcome["title"])}</h3>'
+        f'<p>{_text(outcome["message"])}</p>{extra}'
+    )
+
+
 def _html(report: Row, events: list[Row], intervals: list[Row]) -> str:
     grouped: dict[str, list[Row]] = defaultdict(list)
     spans: dict[str, list[Row]] = defaultdict(list)
@@ -459,7 +472,13 @@ An em dash means unavailable. Dashed lines mark diagnostic thresholds.</p>
             escape(json.dumps(report["configuration"], indent=2, sort_keys=True))
         }</pre></details>"""
     ]
+    if "assessment" in report:
+        parts.append(_assessment(report["assessment"]))
+        parts.append(f'<p>{_text(describe_limits(report["criteria"]))}</p>')
     for run in report["runs"]:
+        if len(report["runs"]) > 1 and "assessment" in run:
+            parts.append(f'<h3>{_text(run["run_id"])}</h3>')
+            parts.append(_assessment(run["assessment"]))
         parts.append(
             "<h3>Next steps</h3><ul>"
             + "".join(f"<li>{_text(tip)}</li>" for tip in guidance(run))

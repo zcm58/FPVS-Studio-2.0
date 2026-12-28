@@ -52,6 +52,7 @@ tests/gui/test_participant_playback.py
 tests/gui/test_participant_probe.py
 tests/gui/test_participant_results_action.py
 tests/gui/test_participant_screen.py
+tests/gui/test_photodiode_guide.py
 tests/gui/test_photodiode_preview.py
 tests/gui/test_post_questions_dialog.py
 tests/gui/test_presentation_settings_dialog.py

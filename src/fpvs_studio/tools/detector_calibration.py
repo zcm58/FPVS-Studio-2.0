@@ -6,7 +6,7 @@ latency, calibrate luminance, or adjust an external comparator voltage.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field, fields
 from math import ceil, isfinite
 from pathlib import Path
 from typing import Any
@@ -40,8 +40,37 @@ class Calibration:
     white_level: float | None = None
     first_light_sample: int | None = None
 
+    # These display fields stay in the wizard, outside the saved scalar settings.
+    trace: tuple[tuple[float, float], ...] = field(default=(), repr=False)
+    issue: str = ""
+    recovery: str = ""
+
     def as_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        return {
+            item.name: getattr(self, item.name)
+            for item in fields(self)
+            if item.name not in {"trace", "issue", "recovery"}
+        }
+
+
+def _trace(
+    values: NDArray[np.float64] | NDArray[np.bool_], first: int, hz: float
+) -> tuple[tuple[float, float], ...]:
+    """Display only the matched check, with the first light transition at two seconds.
+
+    Each bucket keeps the samples at its minimum and maximum in time order.
+    This limits the graph to 484 points while retaining isolated excursions.
+    No interpolation, filtering or change to the calibration data is involved.
+    """
+    start = max(0, first - int(_DWELLS[0] * hz))
+    stop = min(len(values), first + ceil((_DURATION - _DWELLS[0]) * hz))
+    stride = ceil((stop - start) / 240)
+    indices = {start, first - 1, first, stop - 1}
+    for i in range(start, stop, stride):
+        window = values[i : min(i + stride, stop)]
+        indices.add(i + int(window.argmin()))
+        indices.add(i + int(window.argmax()))
+    return tuple(((i - first) / hz + _DWELLS[0], float(values[i])) for i in sorted(indices))
 
 
 def analog_channels(path: Path) -> list[str]:
@@ -168,6 +197,8 @@ def _analog_matches(values: NDArray[np.float64], data: StatusEvents) -> list[Cal
             if len(verified) != 1:
                 continue
             first = lo + verified[0]
+            if first in found:
+                continue
             sensor = data.channel or "detector column"
             polarity = "falls" if inverted else "rises"
             found[first] = Calibration(
@@ -182,6 +213,7 @@ def _analog_matches(values: NDArray[np.float64], data: StatusEvents) -> list[Cal
                 dark_level=black_level,
                 white_level=white_level,
                 first_light_sample=first,
+                trace=_trace(values, first, hz),
             )
             if len(found) > 1:
                 return list(found.values())
@@ -202,10 +234,30 @@ def _calibrate(path: Path, channel: str | None) -> Calibration:
         data = read_status(path, channel=channel, capture=capture)
         schema = "bdf_analog" if channel else "bdf_status"
     hz = data.sample_rate_hz
-    if hz < 10 or data.sample_count < (_DURATION - 0.15) * hz:
-        return Calibration(False, "Record the entire 10-second check at 10 Hz or faster.", hz)
+    if hz < 10:
+        return Calibration(
+            False,
+            "The recording has too few samples per second.",
+            hz,
+            issue="sample_rate",
+            recovery="Set the recorder to at least 10 Hz and repeat the detector check.",
+        )
+    if data.sample_count < (_DURATION - 0.15) * hz:
+        return Calibration(
+            False,
+            "The recording is shorter than the 10-second check.",
+            hz,
+            issue="too_short",
+            recovery="Start saving before the check and wait for the patch to finish.",
+        )
     if len(capture.values) > 120 * hz:
-        return Calibration(False, "Use a short recording of one detector check, under 2 min.", hz)
+        return Calibration(
+            False,
+            "The recording is longer than two minutes.",
+            hz,
+            issue="too_long",
+            recovery="Choose the short calibration file or record one new 10-second check.",
+        )
     matches: list[Calibration] = []
     changed = False
     if schema.endswith("_analog"):
@@ -224,8 +276,10 @@ def _calibrate(path: Path, channel: str | None) -> Calibration:
                 if logical and active_low:
                     return Calibration(
                         False,
-                        "The light column is reversed. Export 1 for light and 0 for dark.",
+                        "The light column is reversed.",
                         hz,
+                        issue="polarity",
+                        recovery="Export the light column with 1 for light and 0 for dark.",
                     )
                 polarity = "low" if active_low else "high"
                 label = "Light column" if logical else f"Input {bit + 1}"
@@ -237,6 +291,7 @@ def _calibrate(path: Path, channel: str | None) -> Calibration:
                         active_low,
                         detector_mask=None if logical else mask,
                         first_light_sample=first,
+                        trace=_trace(high, first, hz),
                     )
                 )
     if not csv and not explicit and len(matches) < 2:
@@ -246,7 +301,11 @@ def _calibrate(path: Path, channel: str | None) -> Calibration:
         ]
         if len(sensors) > 8:
             return Calibration(
-                False, "Several sensors found. Enter Status or one detector channel name.", hz
+                False,
+                "Several sensor channels are available.",
+                hz,
+                issue="ambiguous",
+                recovery="In advanced settings, choose Status or enter one detector channel.",
             )
         for name in sensors:
             signal = SignalCapture(_CALIBRATION_LIMIT)
@@ -257,19 +316,28 @@ def _calibrate(path: Path, channel: str | None) -> Calibration:
                 break
     if len(matches) > 1:
         return Calibration(
-            False, "More than one match. Select one detector and record just one check.", hz
+            False,
+            "More than one signal or check matched the pattern.",
+            hz,
+            issue="ambiguous",
+            recovery="Record a single check with one detector or select its channel manually.",
         )
     if matches:
         return matches[0]
     if not changed:
         return Calibration(
-            False, "The signal stayed flat. Check sensor position, wiring and threshold.", hz
+            False,
+            "The signal stayed flat.",
+            hz,
+            issue="flat",
+            recovery="Center the sensor over the patch. Check its connection and repeat.",
         )
     return Calibration(
         False,
-        "The signal was noisy or incomplete. Shield the sensor from room light, "
-        "check its threshold and record the full automatic check again.",
+        "The signal was noisy or incomplete.",
         hz,
+        issue="unstable",
+        recovery="Shield the sensor from room light and record the full check again.",
     )
 
 

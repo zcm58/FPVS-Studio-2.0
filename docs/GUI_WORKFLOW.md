@@ -1324,22 +1324,35 @@ Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 ### Photodiode Test
 
 Open **Diagnostics > Photodiode Test** on Welcome or in a project.
-The three steps can also be opened individually.
+The six-step walkthrough opens by default. Choose **Simulation** in step 1
+to practice with generated signals and no screen flashes or markers.
+For a real test, use a Windows bench PC without a participant or electrodes.
+Read the [BioSemi adapter warning](TIMING_VALIDATION.md#short-acquisition-protocol)
+before connecting a detector.
 
-- **Set up detector** shows where to place the sensor. Record the 10-second
-  automatic check separately. Use **Calibrate from file…** to identify the
-  signal, then **Next** to select oddball timing.
-- **Run test** offers built-in practice and validation sequences on Windows,
-  plus a saved ordinary image experiment when available. The default sends
-  no triggers. To measure light against triggers, start a new recording
-  and opt in to real markers for that run. Check the recorder and display
-  during review. The contrast waveform option requires an analog signal.
-- **Results** opens after a saved run. Close the timed recording, check the
-  suggested filename or select a BDF or synchronized CSV, then **Analyze**.
-  View the report or export a PDF and supporting tables. Advanced settings
-  include shared-file boundaries, JSON mappings and comparisons across PCs.
+1. **Choose your recorder.** Select the configured recorder.
+2. **Connect and position the sensor.** Choose the display and follow
+   the diagram to cover the patch halfway down the right edge.
+3. **Record the 10-second check.** Start saving in the acquisition software,
+   then start the check. Keep recording until the patch disappears.
+4. **Check the detector signal.** Close the check file and choose it in
+   Studio. A successful match opens the signal graph in step 5.
+5. **Run the timing test.** Start a new recording for **Practice** (12
+   oddballs) or **Validation** (120 oddballs). Enable real markers for this
+   run and check the recorder and display in **Review run…**.
+6. **Review the results.** Close the timed file and select it or confirm
+   the suggested file. Use the same format for both recordings, either BDF
+   or synchronized sample CSV. Check the matched counts, delay, jitter and
+   any warnings. Open the report, export a PDF or choose **Run again**.
 
-See the [bench protocol and examples](TIMING_VALIDATION.md).
+**Advanced settings** stays hidden until requested. Use **Lab limits…**
+in step 1 or after analysis in step 6. Saving limits in step 6 creates a
+new report. Leave delay or jitter unset to require review. For custom
+patterns, saved experiments, software-only tests and offline analysis,
+choose **Advanced settings > Manual tools…** in step 1.
+
+See the [bench protocol and examples](TIMING_VALIDATION.md) and
+[guide to results](TIMING_VALIDATION.md#reading-the-guided-results).
 
 ### Display timing diagnostics
 
