@@ -75,7 +75,8 @@ class DataSharingController(QObject):
         self._review_library_link = review_library_link
         self._off_job: UpdateJob | None = None
         self._off_error = ""
-        self._launch_waiter: tuple[StudioMainWindow, Callable[[], None]] | None = None
+        self._launch_waiter: tuple[StudioMainWindow | None, Callable[[], None]] | None = None
+        self._welcome_bench_active = False
         self._pending: tuple[str, ActionValue] | None = None
         self._generation = 0
         self._view: SharingView | None = None
@@ -98,7 +99,7 @@ class DataSharingController(QObject):
         if (
             self._startup_source is None or self._job is not None
             or self._off_job is not None or self._lifecycle.is_shutting_down
-            or self._launch_waiter is not None
+            or self._launch_waiter is not None or self._welcome_bench_active
             or (self._window is not None and self._window.is_launch_busy())
         ):
             return
@@ -265,11 +266,25 @@ class DataSharingController(QObject):
             else:
                 self._release_launch_gate()
 
+    def begin_welcome_bench(self, on_ready: Callable[[], None]) -> None:
+        """Pause startup uploads without treating the bench as a study."""
+        if self._lifecycle.is_shutting_down or self._current_window() is not None:
+            raise RuntimeError("Close the project before starting a Welcome test.")
+        self._welcome_bench_active = True
+        self._launch_waiter = (None, on_ready)
+        if self._job is not None:
+            self._job.cancel()
+        self._release_launch_gate()
+
+    def finish_welcome_bench(self) -> None:
+        self._welcome_bench_active = False
+        self._resume_startup()
+
     def _release_launch_gate(self) -> None:
         if self._job is not None or self._off_job is not None:
             return
         waiter, self._launch_waiter = self._launch_waiter, None
-        if waiter is not None and self._current(waiter[0]):
+        if waiter is not None and (waiter[0] is None or self._current(waiter[0])):
             waiter[1]()
 
     def session_completed(self, window: StudioMainWindow) -> None:

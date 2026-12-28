@@ -39,6 +39,8 @@ _NOTE_KEYS = {
     "variable_refresh",
     "sensor_threshold",
     "bdf_sampling",
+    "standard_protocol",
+    "standard_cycles",
 }
 
 
@@ -78,6 +80,13 @@ def validate_bench(settings: LaunchSettings, session: SessionPlan) -> None:
             raise LaunchSettingsError("Timing validation needs unique, safe run IDs.")
         seen.add(name.casefold())
         compile_marker(entry.run_spec, marker)
+        if marker.pattern == "waveform" and backend != "null":
+            if len(entry.run_spec.stimulus_sequence) < 8:
+                raise LaunchSettingsError("Record at least eight images for waveform analysis.")
+            events = entry.run_spec.trigger_events
+            starts = [t for t in events if t.label == "condition_start"]
+            if len(starts) != 1 or sum(t.code == starts[0].code for t in events) != 1:
+                raise LaunchSettingsError("Waveform analysis needs a unique condition-start code.")
 
 
 def _revision() -> dict[str, Any]:
@@ -109,6 +118,7 @@ def write_plan(path: Path, spec: RunSpec, marker: OpticalSettings) -> dict[str, 
     images = {image.on_start_frame: image for image in spec.stimulus_sequence}
     image = spec.stimulus_sequence[0]
     previous = plan.baseline
+    levels = plan.palette or (marker.black, marker.white)
     triggers: dict[int, list[int]] = {}
     for event in spec.trigger_events:
         triggers.setdefault(event.frame_index, []).append(event.code)
@@ -132,7 +142,10 @@ def write_plan(path: Path, spec: RunSpec, marker: OpticalSettings) -> dict[str, 
         for frame, state in enumerate(plan.states):
             image = images.get(frame, image)
             pulse = pulses.get(frame)
-            edge = ("rising" if state else "falling") if state != previous else ""
+            # Grayscale commands have no binary edges or trigger-to-light pairs.
+            edge = ""
+            if not plan.palette and state != previous:
+                edge = "rising" if state else "falling"
             # Preserve image-onset phase when cadence rounds to whole frames.
             requested = (
                 image.sequence_index / condition.base_hz
@@ -144,7 +157,7 @@ def write_plan(path: Path, spec: RunSpec, marker: OpticalSettings) -> dict[str, 
                     image.sequence_index,
                     image.role,
                     int(frame in images),
-                    marker.white if state else marker.black,
+                    levels[state],
                     edge,
                     f"f{frame}" if edge else "",
                     pulse.mapping if pulse else "",
@@ -162,7 +175,7 @@ def write_plan(path: Path, spec: RunSpec, marker: OpticalSettings) -> dict[str, 
         "lead_in_frames": spec.pre_stream_fixation_frames,
         "baseline_level": marker.black,
         "offset_level": marker.black,
-        "last_level": marker.white if previous else marker.black,
+        "last_level": levels[previous],
         "requested_refresh_hz": display.refresh_hz,
         "requested_base_hz": condition.base_hz,
         "requested_oddball_hz": condition.oddball_hz,
@@ -204,7 +217,13 @@ def execute_bench(
     recording = recording_snapshot(options)
     backend = recording.effective_backend
     runs: list[dict[str, Any]] = []
+    from fpvs_studio.tools.timing_workstation import workstation
+
+    station = workstation(settings.display_device_name)
+    if session.total_runs:
+        station["refresh"] = f"{session.ordered_entries()[0].run_spec.display.refresh_hz:g}"
     manifest: dict[str, Any] = {
+        "workstation": station,
         "schema": "fpvs-timing/1",
         "state": "preparing",
         "session_id": session.session_id,

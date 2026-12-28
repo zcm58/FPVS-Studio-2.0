@@ -1323,20 +1323,21 @@ Registered GUI coverage stubs the workbook service and spreadsheet launcher.
 
 ### Photodiode Test
 
-Open **Diagnostics > Photodiode Test** or use **Find Action**. The three
-tabs work independently.
+Open **Diagnostics > Photodiode Test** on Welcome or in a project.
+The three steps can also be opened individually.
 
-- **Detector setup** opens on the primary display. Position your sensor as
-  shown and choose **Start 10-second check**. Watch your detector for black,
-  white and slow alternation. No trigger or recording device is required.
-  **Advanced settings** offers manual levels and patch adjustments.
-- **Bench run** uses a saved ordinary image project on Windows. Select a
-  pattern and review the display. Real markers require explicit opt-in for
-  each review. Device confirmation and preflight still apply.
-- **Analyze timing** opens automatically after a saved run. Open the software
-  report or add a recording to compare light and trigger timing. For earlier
-  sessions, browse to the folder and optionally select a BioSemi BDF,
-  synchronized CSV or JSON mapping.
+- **Set up detector** shows where to place the sensor. Record the 10-second
+  automatic check separately. Use **Calibrate from file…** to identify the
+  signal, then **Next** to select oddball timing.
+- **Run test** offers built-in practice and validation sequences on Windows,
+  plus a saved ordinary image experiment when available. The default sends
+  no triggers. To measure light against triggers, start a new recording
+  and opt in to real markers for that run. Check the recorder and display
+  during review. The contrast waveform option requires an analog signal.
+- **Results** opens after a saved run. Close the timed recording, check the
+  suggested filename or select a BDF or synchronized CSV, then **Analyze**.
+  View the report or export a PDF and supporting tables. Advanced settings
+  include shared-file boundaries, JSON mappings and comparisons across PCs.
 
 See the [bench protocol and examples](TIMING_VALIDATION.md).
 

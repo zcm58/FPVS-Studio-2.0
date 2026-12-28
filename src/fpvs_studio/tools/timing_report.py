@@ -11,6 +11,7 @@ from typing import Any
 
 from fpvs_studio.tools.figure_style import FIGURE_DOUBLE_COLUMN_WIDTH_MM, FIGURE_FONT_FAMILY
 from fpvs_studio.tools.timing_logs import Row
+from fpvs_studio.tools.timing_review import guidance, methods
 
 _EVENT_COLUMNS = (
     "run_id source frame_index sequence_index event_id edge mapping code label requested_s "
@@ -120,6 +121,104 @@ def _plot(
     return heading + "".join(svg) + "</svg>"
 
 
+def _wave_plot(wave: Row, *, spectrum: bool) -> str:
+    """Two aligned series, with held frame commands shown as steps."""
+    series = "spectrum" if spectrum else "trace"
+    xs: list[float] = wave["spectrum_hz" if spectrum else "time_ms"]
+    planned: list[float] = wave[f"planned_{series}"]
+    measured: list[float] = wave[f"measured_{series}"]
+    title = "Frequency spectrum · % of peak" if spectrum else "Contrast trace · % of range"
+    xlabel = "Frequency (Hz)" if spectrum else "Time from second image (ms)"
+    lower, upper = min(0, min(measured)), max(100, max(measured))
+
+    def x(value: float) -> float:
+        return 64 + 558 * value / xs[-1]
+
+    def y(value: float) -> float:
+        return 166 - 146 * (value - lower) / (upper - lower)
+
+    def line(values: list[float], *, steps: bool) -> str:
+        path = [f"M64 {y(values[0]):.2f}"]
+        for u, v in zip(xs[1:], values[1:], strict=True):
+            if steps:
+                path.append(f"H{x(u):.2f}V{y(v):.2f}")
+            else:
+                path.append(f"L{x(u):.2f} {y(v):.2f}")
+        return "".join(path)
+
+    svg = [
+        f'<h3>{title}</h3><svg viewBox="0 0 660 244" role="img" aria-label="{title}">',
+        '<path d="M64 20V166H622" stroke="#818a93" fill="none"/>',
+        f'<path d="{line(measured, steps=False)}" stroke="#14546a" '
+        'stroke-width="1.5" fill="none"/>',
+        f'<path d="{line(planned, steps=not spectrum)}" stroke="#ad4615" stroke-width="2" '
+        'stroke-dasharray="1 4" stroke-linecap="round" fill="none"/>',
+    ]
+    for value in (lower, (upper + lower) / 2, upper):
+        svg.append(f'<text x="56" y="{y(value)+4:.1f}" text-anchor="end">{value:.4g}</text>')
+    for tick in range(5):
+        value = tick * xs[-1] / 4
+        svg.append(f'<text x="{x(value):.1f}" y="184" text-anchor="middle">{value:.4g}</text>')
+    svg.extend([
+        f'<text x="343" y="206" text-anchor="middle">{xlabel}</text>',
+        '<path d="M221 228h30" stroke="#ad4615" stroke-dasharray="1 4" '
+        'stroke-linecap="round" stroke-width="2"/><text x="258" y="232">Planned</text>',
+        '<path d="M348 228h30" stroke="#14546a" stroke-width="1.5"/>'
+        '<text x="385" y="232">Measured</text></svg>',
+    ])
+    return "".join(svg)
+
+
+def _wave_section(wave: Row) -> str:
+    def table(headings: str, rows: list[list[Any]]) -> str:
+        # Keep the compact view readable. The JSON export retains full precision.
+        return _table(headings, [
+            [round(v, 3) if isinstance(v, float) else v for v in row] for row in rows
+        ])
+
+    channel = _text(wave.get("channel") or "detector")
+    harmonics = wave["harmonics"]
+    return "".join([
+        "<h3>Optical waveform</h3>",
+        f"<p>Compared the grayscale patch with {channel} at {_text(wave['sample_rate_hz'])} Hz. "
+        f"The received start code at sample {_text(wave['condition_sample'])} anchors the "
+        "comparison. The first and last images are excluded.</p>",
+        table("Measure|Planned|Measured", [
+            ["Dominant frequency (Hz)", wave["planned_hz"], wave["measured_hz"]],
+            ["Rise from 10% to 90% (ms)", wave["planned_rise_ms"], wave["rise_ms"]],
+            ["Fall from 90% to 10% (ms)", wave["planned_fall_ms"], wave["fall_ms"]],
+            ["Total harmonic distortion (%)", wave["planned_thd_pct"], wave["thd_pct"]],
+        ]),
+        table("Light lag (ms)|Phase (°)|Trace error (%)|Aligned ramp error (%)|Depth (%)", [[
+            wave["lag_ms"], wave["phase_deg"], wave["waveform_rmse_pct"],
+            wave["ramp_rmse_pct"], wave["modulation_depth_pct"],
+        ]]),
+        "<p>Positive lag means the light followed the command. Phase wraps every cycle, "
+        "so this test cannot distinguish whole-cycle delays. Rise and fall describe the "
+        "contrast ramp. Depth compares the detector range with a separate black and white "
+        "calibration and is unavailable without it.</p>",
+        _wave_plot(wave, spectrum=False),
+        "<p>Two cycles, each signal scaled to its own range. Trace error includes timing "
+        "differences. Aligned ramp error compares the average cycle after shifting by the "
+        "estimated lag. Both use root mean square error as a percentage of range.</p>",
+        _wave_plot(wave, spectrum=True),
+        "<p>The optical peak is the strongest nonzero frequency in the analysis "
+        f"window. Frequency resolution is {_text(wave['frequency_resolution_hz'])} Hz. "
+        "Extra peaks can also arise from the frame steps in the planned waveform.</p>",
+        "<details><summary>Harmonics and measurement details</summary>",
+        table("Order|Planned Hz|Measured Hz|Planned amplitude (%)|Measured amplitude (%)", [
+            [h["order"], h["planned_hz"], h["measured_hz"], h["planned_pct"], h["measured_pct"]]
+            for h in harmonics
+        ]),
+        "<p>Each spectrum uses a Hann window. Harmonics are estimated at multiples of each "
+        "signal’s own frequency and are relative to its fundamental. Distortion combines "
+        f"orders 2–{len(harmonics)} by root sum of squares. The alignment step is "
+        f"{_text(wave['phase_step_ms'])} ms. The detector range spans the 0.5th to 99.5th "
+        f"percentiles, {_text(wave['signal_span'])} in recorded units. The patch command "
+        f"spans {_text(wave['planned_depth_pct'])}% of the 8-bit range.</p></details>",
+    ])
+
+
 def _section(run: Row, events: list[Row], intervals: list[Row]) -> str:
     qc = run["software"]
     native = qc["native"]
@@ -176,19 +275,23 @@ def _section(run: Row, events: list[Row], intervals: list[Row]) -> str:
             ],
         ),
     ]
+    if run.get("waveform"):
+        parts.append(_wave_section(run["waveform"]))
     if rx:
         if run.get("recording_format"):
+            source = "Sample CSV"
             if run["recording_format"] == "csv_logical":
                 signal = "decoded light, 1 means bright"
-            elif run["recording_format"] == "csv_analog":
+            elif run["recording_format"] in {"csv_analog", "bdf_analog"}:
+                if run["recording_format"] == "bdf_analog":
+                    source = f"Analog BDF · {_text(rx['channel'])}"
                 sign = "≤" if rx["active_low"] else "≥"
-                signal = (
-                    f"bright when detector {sign} {_text(rx['detector_threshold'])} in source units"
-                )
+                units = _text(rx.get("units") or "source units")
+                signal = f"bright when detector {sign} {_text(rx['detector_threshold'])} {units}"
             else:
                 polarity = "low" if rx["active_low"] else "high"
                 signal = f"packed status, active-{polarity} detector"
-            parts.append(f"<p>Sample CSV · {signal}. Verify both channels share one clock.</p>")
+            parts.append(f"<p>{source} · {signal}. Verify both channels share one clock.</p>")
         parts.append(
             _table(
                 "Sample Hz|ms/sample|Triggers|Edges|Matched / planned|Extra|Gaps|Window ±ms",
@@ -357,7 +460,55 @@ An em dash means unavailable. Dashed lines mark diagnostic thresholds.</p>
         }</pre></details>"""
     ]
     for run in report["runs"]:
+        parts.append(
+            "<h3>Next steps</h3><ul>"
+            + "".join(f"<li>{_text(tip)}</li>" for tip in guidance(run))
+            + "</ul>"
+        )
         parts.append(_section(run, grouped[run["run_id"]], spans[run["run_id"]]))
+    comparison = report.get("comparison")
+    if comparison and len(comparison["runs"]) > 1:
+        parts.append(
+            "<h2>Repeated standard tests</h2><p>Current run first. Check setup differences. "
+            "Statistics omit flagged runs and use one observation per acquisition.</p>"
+        )
+        columns = [
+            "station",
+            "setup",
+            "recorded",
+            "monitor",
+            "driver",
+            "refresh_hz",
+            "sample_hz",
+            "pairs",
+            "mean_ms",
+            "sd_ms",
+            "measured_hz",
+            "thd_pct",
+            "long_frames",
+            "optical_gaps",
+            "review",
+        ]
+        parts.append(
+            _table(
+                "Station|Setup|UTC|Display|Driver|Refresh Hz|Sample Hz|Pairs|"
+                "Delay ms|SD ms|Light Hz|THD %|Long|Gaps|Review",
+                [[r[k] for k in columns] for r in comparison["runs"]],
+            )
+        )
+        if comparison["statistics"]:
+            parts.append(
+                _table(
+                    "Station|Setup|Measure|Runs|Mean|Between-run SD",
+                    [
+                        [r[k] for k in ("station", "setup", "metric", "n", "mean", "sd")]
+                        for r in comparison["statistics"]
+                    ],
+                )
+            )
+    draft = methods(report)
+    if draft:
+        parts.append(f"<h2>Draft methods</h2><p>{_text(draft)}</p>")
     parts.append("""<h2>Interpretation</h2>
 <p>Software intervals span stimulation flips through the neutral offset. Warmup and lead-in
 are outside the denominator. Long means strictly above the chosen multiple of T.

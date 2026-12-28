@@ -129,3 +129,50 @@ branch. No release, live device operation or qualification is in scope.
   PsychoPy preview. Verify that a cancelled software-only bench run returns
   to analysis as incomplete and that adding a recording offers Analyze.
   Use the operator guide for independent hardware measurements.
+
+## Guided workstation validation
+
+Offer a short built-in protocol from Welcome and Diagnostics, preserving
+the independent saved-project path. Keep device output an explicit one-run
+choice. Run calibration on a short, finalized detector recording, and apply
+only a unique mapping. Keep detector level calibration distinct from physical
+threshold adjustment and measurement of an actual analog waveform.
+
+- Use the existing compiled Windows path for generated 6 Hz images, repeatable
+  counts and analog envelope playback. Preserve original visit state.
+- Reuse Companion's verified recording name with an operator-selected folder.
+  Keep raw signals local. Keep previews, calibration and measurement separate.
+- Add guidance, report comparisons, hardware change prompts and a portable
+  export with figures, methods and tables. Test synthetic Status, analog and
+  malformed cases, non-overwrite behavior, cancellation and launch isolation.
+- Verify against the existing branch tip f01523b. Physical Windows/EEG
+  measurements and release packaging remain separate from software tests.
+
+### Guided workflow implementation and checks
+
+- Welcome and the project menu share one review and launch path. The default
+  practice protocol targets 10 seconds. The full test targets 100 seconds.
+  Generated inputs use the ordinary compiler and are removed after playback.
+  Operator approval, Companion readiness and live output are checked per run.
+- The calibration worker checks a separate short BDF or sample CSV. The
+  waveform path records a precomputed grayscale schedule and analyzes analog
+  signal shape offline. The GUI compares matching tests locally, groups
+  repeat statistics by setup and exports a new PDF and tables on request.
+- The focused selection passed 207 tests, including synthetic BDF and CSV,
+  calibration, waveform, export, imports and registration. A synthetic
+  100-second signal at 2,048 Hz yielded 6.000 Hz, 95% span and 8.775 ms
+  for a commanded 18-sample delay (8.789 ms). These are software checks.
+- Ruff on changed Python, compilation, Windows-targeted mypy on 427 sources
+  and verification configuration passed. GUI, engine and trigger focused
+  checks passed. The direct suite passed 7,811 tests and skipped 215.
+  The three mixed-session failures from the missing Linux display reproduced
+  on the unmodified f01523b source. A subsequent test of analog BDF units
+  and channel labeling passed in the focused selection.
+- No PowerShell host was available for the precommit and documentation
+  audits. Direct harness, registry and verification tests passed with one
+  PowerShell skip. Visible Qt testing and physical Windows qualification
+  remain open. Check Welcome and project entry at minimum and default sizes
+  in both themes. Follow the operator guide, including failed calibration,
+  changing the selected monitor, Companion readiness, cancellation, a new
+  timed file, repeat comparisons and PDF export. Confirm that the trigger
+  checkbox is clear on every return. Keep the plan active for those checks.

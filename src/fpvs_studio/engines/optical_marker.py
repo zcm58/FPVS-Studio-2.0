@@ -70,7 +70,7 @@ def _check_occlusion(
                 check(x, y, w, h, "a fixation cue")
 
 
-def _bind_levels(geometry: PatchGeometry, settings: OpticalSettings) -> tuple[Draw, Draw]:
+def _bind_levels(geometry: PatchGeometry, levels: tuple[int, ...]) -> tuple[Draw, ...]:
     """Scissored clear bypasses blending, contrast, sampling and texture allocation.
 
     Studio uses one full viewport and a fixed clear color throughout the condition.
@@ -107,7 +107,7 @@ def _bind_levels(geometry: PatchGeometry, settings: OpticalSettings) -> tuple[Dr
 
         return draw
 
-    return bind(settings.black / 255), bind(settings.white / 255)
+    return tuple(bind(level / 255) for level in levels)
 
 
 def prepare_baseline(window: Any, marker: object) -> Draw | None:
@@ -115,7 +115,7 @@ def prepare_baseline(window: Any, marker: object) -> Draw | None:
     settings = OpticalSettings.model_validate(marker)
     if settings.pattern == "off":
         return None
-    return _bind_levels(patch_geometry(window, settings), settings)[0]
+    return _bind_levels(patch_geometry(window, settings), (settings.black,))[0]
 
 
 def prepare_patch(
@@ -130,7 +130,7 @@ def prepare_patch(
     plan = compile_marker(run_spec, settings)
     geometry = patch_geometry(window, settings)
     _check_occlusion(geometry, run_spec, images)
-    levels = _bind_levels(geometry, settings)
+    levels = _bind_levels(geometry, plan.palette or (settings.black, settings.white))
     actual = options.get("optical_geometry")
     if isinstance(actual, dict):
         actual[run_spec.run_id] = geometry
@@ -173,7 +173,7 @@ def preview_marker(
             monitor.pixel_width, monitor.pixel_height,
         ):
             raise ValueError("Display and preview pixel sizes differ. Check Windows scaling.")
-        levels = _bind_levels(geometry, settings)
+        levels = _bind_levels(geometry, (settings.black, settings.white))
         draws = tuple(levels[bright] for bright, seconds in steps for _ in range(seconds))
         start = perf_counter()
         while not cancel.is_set():

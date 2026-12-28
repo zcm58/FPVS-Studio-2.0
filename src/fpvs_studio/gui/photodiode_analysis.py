@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -24,9 +24,12 @@ from PySide6.QtWidgets import (
 
 from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.gui import folder_actions
+from fpvs_studio.gui.bench_session import BenchSession
 from fpvs_studio.gui.components import TextRole, mark_primary_action, mark_text_role
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
 from fpvs_studio.gui.workers import BackgroundTask
+from fpvs_studio.tools.detector_calibration import Calibration
+from fpvs_studio.tools.timing_review import guidance, history_path
 
 
 def _result(path: Path) -> tuple[Path, str]:
@@ -39,25 +42,36 @@ def _result(path: Path) -> tuple[Path, str]:
         return path, f"{scope}  ·  {count} runs  ·  See report for individual results."
     run = runs[0]
     qc = run["software"]
-    parts = [scope, f"{qc['valid_count']} / {qc['expected_count']} intervals"]
+    parts = [f"Display  ·  {qc['valid_count']} / {qc['expected_count']} intervals"]
     if qc["long_count"] is not None:
-        parts.append(f"{qc['long_count']} long")
+        parts[0] += f"  ·  {qc['long_count']} long"
     if "receiver" in run:
         rx = run["receiver"]
         stats = rx["delay_ms"]
         if stats["n"]:
-            parts.append(f"{stats['n']} pairs, mean {stats['mean']:.3f} ms")
+            parts.append(f"Light delay  ·  {stats['n']} pairs, mean {stats['mean']:.3f} ms")
         else:
             parts.append(f"{rx['matched_edge_count']} / {rx['expected_edge_count']} edges")
+        if stats["sd"] is not None:
+            parts[-1] += f"  ·  Jitter (SD) {stats['sd']:.3f} ms"
+        if rx["unmatched_edge_count"] or rx["extra_edge_count"]:
+            parts.append(f"{rx['unmatched_edge_count']} missing · {rx['extra_edge_count']} extra")
+    if "waveform" in run:
+        wave = run["waveform"]
+        parts.append(f"Light {wave['measured_hz']:.3f} Hz · target {wave['planned_hz']:.3f} Hz")
+        parts.append(f"Distortion {wave['thd_pct']:.2f}%")
+    comparison = summary.get("comparison", {}).get("runs", [])
+    if len(comparison) > 1:
+        parts.append(f"{len(comparison)} comparable runs")
     if run.get("warnings") or run.get("state") != "completed":
         parts.append("Review warnings")
-    return path, "  ·  ".join(parts)
+    return path, "\n".join([scope, *parts]) + "\n\n" + " ".join(guidance(run)[:2])
 
 
 def _analyze(source: Path, **options: Any) -> tuple[Path, str]:
     from fpvs_studio.tools.timing_analysis import analyze_timing
 
-    return _result(analyze_timing(source, **options))
+    return _result(analyze_timing(source, history=history_path(), **options))
 
 
 def _label(role: TextRole) -> QLabel:
@@ -83,11 +97,19 @@ class AnalysisPanel(QWidget):
 
     busy_changed = Signal(bool)
     report_changed = Signal()
+    calibration_cleared = Signal()
 
     def __init__(
-        self, parent: QWidget, last_folder: Path | None, last_state: str | None = None
+        self,
+        parent: QWidget,
+        last_folder: Path | None,
+        last_state: str | None = None,
+        *,
+        session: BenchSession | None = None,
     ) -> None:
         super().__init__(parent)
+        self.session = session or BenchSession()
+        self._comparisons: tuple[Path, ...] = ()
         self._job: BackgroundTask | None = None
         self._report: Path | None = None
         layout = QVBoxLayout(self)
@@ -114,6 +136,11 @@ class AnalysisPanel(QWidget):
         self.advanced.toggled.connect(self.options.setVisible)
         layout.addWidget(self.options)
         layout.addStretch()
+        self.export_report = QPushButton("Export PDF")
+        self.export_report.setToolTip(
+            "Save a validation PDF, tables and available draft methods beside this report."
+        )
+        self.export_report.clicked.connect(self._export)
         self.open_output = QPushButton("Show folder")
         self.open_output.clicked.connect(self._open_folder)
         self.open_report = QPushButton("Open report")
@@ -133,13 +160,18 @@ class AnalysisPanel(QWidget):
             self.code_mask,
             self.detector_mask,
             self.cutoff,
+            self.channel,
         ):
             edit.textChanged.connect(self._changed)
         self.threshold.valueChanged.connect(self._changed)
         self.active_low.toggled.connect(self._changed)
         self._changed()
+        if self.session.calibration:
+            self.apply_calibration(self.session.calibration)
         if last_folder is not None:
             self._select_latest(last_folder, last_state)
+            if last_folder == self.session.result_folder and self.session.companion_file:
+                QTimer.singleShot(0, self, self._locate)
 
     def _select_latest(self, folder: Path, state: str | None) -> None:
         self.source.setText(str(folder))
@@ -155,10 +187,14 @@ class AnalysisPanel(QWidget):
         except OSError:
             available = False
         if available:
-            self._set_result(
-                report,
-                f"{summary} Software timing only. Add a recording to compare light and triggers.",
-            )
+            instruction = "Add a recording to compare light and triggers."
+            if folder == self.session.result_folder:
+                instruction = (
+                    "Stop saving, then select the timed recording and choose Analyze."
+                    if self.session.live
+                    else "To compare light and triggers, repeat with Send real markers checked."
+                )
+            self._set_result(report, f"{summary} Software timing only. {instruction}")
         else:
             self._set_result(
                 None, f"{summary} Report unavailable. Check the folder and click Analyze."
@@ -203,8 +239,11 @@ class AnalysisPanel(QWidget):
             *_field(grid, 3, 2, "Detector mask", self.detector_mask),
         )
         self.cutoff = QLineEdit()
-        self.cutoff.setPlaceholderText("Analog CSV only, in recorded units")
-        self._cutoff_fields = _field(grid, 4, 0, "Analog cutoff", self.cutoff, 3)
+        self.cutoff.setPlaceholderText("In recorded units")
+        self.channel = QLineEdit()
+        self.channel.setPlaceholderText("Blank for Status")
+        self._channel_fields = _field(grid, 4, 2, "BDF channel", self.channel)
+        self._cutoff_fields = _field(grid, 4, 0, "Analog cutoff", self.cutoff)
         destination = QGridLayout()
         destination.setColumnStretch(1, 1)
         grid.addLayout(destination, 5, 0, 1, 4)
@@ -212,7 +251,92 @@ class AnalysisPanel(QWidget):
         self.output.setClearButtonEnabled(True)
         self.analyze_again = QPushButton("Analyze again")
         grid.addWidget(self.analyze_again, 6, 2, 1, 2, Qt.AlignmentFlag.AlignRight)
+        self.preset = QPushButton("BioSemi · Input 11")
+        self.preset.setToolTip("Codes on inputs 1–8, detector on input 11, active low")
+        self.preset.clicked.connect(self._reset_detector)
+        grid.addWidget(self.preset, 6, 0, 1, 2)
+        self.compare = QPushButton("Compare other runs…")
+        self.compare.clicked.connect(self._compare)
+        grid.addWidget(self.compare, 7, 0, 1, 2)
+        self.shared = QPushButton("Recording folder…")
+        self.shared.clicked.connect(self._shared)
+        grid.addWidget(self.shared, 7, 2, 1, 2)
+        self.shared.setVisible(bool(self.session.companion_file))
         return options
+
+    def _reset_detector(self) -> None:
+        self.apply_calibration(None)
+        self.calibration_cleared.emit()
+
+    def apply_calibration(self, result: Calibration | None) -> None:
+        self.session.calibration = None
+        self.active_low.setChecked(bool(result.active_low) if result else True)
+        self.code_mask.setText("0x00FF")
+        self.detector_mask.setText(
+            f"0x{result.detector_mask:04X}" if result and result.detector_mask else "0x0400"
+        )
+        self.channel.setText(result.channel if result and result.channel else "")
+        self.cutoff.setText(
+            str(result.detector_threshold)
+            if result and result.detector_threshold is not None
+            else ""
+        )
+        self.session.calibration = result
+        self._changed()
+
+    def _compare(self) -> None:
+        if self._comparisons:
+            self._comparisons = ()
+            self.compare.setText("Compare other runs…")
+            self._changed()
+            return
+        names, _ = QFileDialog.getOpenFileNames(
+            self, "Choose other standard test results", "", "Timing summaries (summary.json)"
+        )
+        if names:
+            self._comparisons = tuple(Path(name) for name in names)
+            self.compare.setText(f"Compare {len(names)} files · Clear")
+            self._changed()
+
+    def _shared(self) -> None:
+        folder = QFileDialog.getExistingDirectory(self, "Folder containing Companion recordings")
+        if folder:
+            self.session.recording_folder = Path(folder)
+            self._locate()
+
+    def _locate(self) -> None:
+        if (
+            self._job
+            or not self.session.companion_file
+            or self.session.result_folder != Path(self.source.text())
+        ):
+            return
+        job = BackgroundTask(parent_widget=self, callback=self.session.find_recording)
+        self._run_job(job, self._located)
+
+    def _located(self, path: Path | None) -> None:
+        if path is not None:
+            self.bdf.setText(str(path))
+            self.mapping_hint.setText(
+                "Companion found a match. Stop saving and confirm this file before Analyze."
+            )
+        else:
+            self.status.setText(
+                "Close and browse to the recording, or set its folder under Advanced settings."
+            )
+
+    def _export(self) -> None:
+        if self._job or not self._report:
+            return
+        from fpvs_studio.tools.timing_export import export_validation
+
+        job = BackgroundTask(parent_widget=self, callback=partial(export_validation, self._report))
+        self._run_job(job, self._exported)
+
+    def _exported(self, path: Path) -> None:
+        self.status.setText(f"Export saved in {path.parent}")
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            folder_actions.open_folder(path.parent)
 
     def _path(
         self, grid: QGridLayout, row: int, label: str, placeholder: str, *, file: bool = False
@@ -245,6 +369,7 @@ class AnalysisPanel(QWidget):
         idle = self._job is None
         self.analyze.setEnabled(bool(self.source.text().strip()) and idle)
         self.analyze_again.setVisible(self.report_ready and idle)
+        self.export_report.setEnabled(self.report_ready and idle)
         self.open_output.setEnabled(self.report_ready and idle)
         self.open_report.setEnabled(self.report_ready and idle)
 
@@ -260,35 +385,51 @@ class AnalysisPanel(QWidget):
             self.report_changed.emit()
 
     def _changed(self) -> None:
+        if self.session.calibration and self.sender() in (
+            self.active_low, self.detector_mask, self.channel, self.cutoff, self.code_mask
+        ):
+            self.session.calibration = None
+            self.calibration_cleared.emit()
         selected = self.bdf.text().strip().lower()
         mapped = selected.endswith(".json")
         csv = selected.endswith(".csv")
+        analog_bdf = selected.endswith(".bdf") and bool(self.channel.text().strip())
         for fields, relevant in (
             (self._run_fields, not mapped),
             (self._sample_fields, bool(selected) and not mapped),
             (self._detector_fields, bool(selected)),
-            (self._cutoff_fields, csv or mapped),
+            (self._cutoff_fields, csv or mapped or analog_bdf),
+            (self._channel_fields, selected.endswith(".bdf") or mapped),
         ):
             for field in fields:
                 field.setVisible(relevant)
                 field.setEnabled(relevant)
         # Retain edits across analyses, but make reused overrides explicit.
         custom = (
-            self.output.text().strip() or self.threshold.value() != 1.5
+            self.output.text().strip()
+            or self.threshold.value() != 1.5
             or (not mapped and self.run_id.text().strip())
             or (selected and not mapped and (self.start_sample.text() or self.stop_sample.text()))
+            or self._comparisons
+            or analog_bdf
             or ((csv or mapped) and self.cutoff.text().strip())
-            or (selected and (
-                not self.active_low.isChecked() or self.code_mask.text() != "0x00FF"
-                or self.detector_mask.text() != "0x0400"
-            ))
+            or (
+                selected
+                and (
+                    not self.active_low.isChecked()
+                    or self.code_mask.text() != "0x00FF"
+                    or self.detector_mask.text() != "0x0400"
+                )
+            )
         )
         self.advanced.setText(
             "Advanced settings · Custom values in use" if custom else "Advanced settings"
         )
-        if custom and self.sender() in (self.source, self.bdf):
+        if custom and not self.session.calibration and self.sender() in (self.source, self.bdf):
             self.advanced.setChecked(True)
-        if csv:
+        if self.session.calibration:
+            hint = self.session.calibration.message + " Choose the separate timed recording."
+        elif csv:
             hint = "For analog CSV data, enter the detector cutoff in Advanced settings."
         elif mapped:
             hint = "The mapping supplies the run IDs and sample ranges."
@@ -348,6 +489,19 @@ class AnalysisPanel(QWidget):
             except ValueError as exc:
                 raise ValueError("Enter a finite numeric detector cutoff.") from exc
             params["detector_threshold"] = value
+        if self.channel.isEnabled() and self.channel.text().strip():
+            params["channel"] = self.channel.text().strip()
+        calibration = self.session.calibration
+        if (
+            calibration
+            and calibration.dark_level is not None
+            and calibration.channel == params.get("channel")
+            and calibration.detector_threshold == params.get("detector_threshold")
+            and calibration.active_low == params["active_low"]
+        ):
+            params.update(dark_level=calibration.dark_level, white_level=calibration.white_level)
+        if self._comparisons:
+            params["comparisons"] = self._comparisons
         return params
 
     def _start(self) -> None:
@@ -364,10 +518,14 @@ class AnalysisPanel(QWidget):
             parent_widget=self,
             callback=partial(_analyze, Path(self.source.text().strip()), **params),
         )
-        self._job = job
         self._set_result(None, "Analyzing timing…")
+        self._run_job(job, self._saved)
+
+    def _run_job(self, job: BackgroundTask, done: Any) -> None:
+        self._job = job
+        self._buttons()
         self.busy_changed.emit(True)
-        job.succeeded.connect(self._saved)
+        job.succeeded.connect(done)
         job.failed.connect(self._failed)
         job.finished.connect(self._finished)
         try:
@@ -387,5 +545,5 @@ class AnalysisPanel(QWidget):
         self._job = None
         self.busy_changed.emit(False)
         self._buttons()
-        if self._report is None:
+        if self._report is None and self.status.text() == "Analyzing timing…":
             self.status.setText("Analysis failed. Check the inputs and retry.")

@@ -6,7 +6,7 @@ import csv
 from math import isfinite
 from pathlib import Path
 
-from fpvs_studio.tools.biosemi_status import StatusEvents, TransitionReader
+from fpvs_studio.tools.biosemi_status import SignalCapture, StatusEvents, TransitionReader
 
 
 def is_sample_csv(path: Path) -> bool:
@@ -31,6 +31,7 @@ def read_samples(
     detector_mask: int = 0x0400,
     active_low: bool = True,
     detector_threshold: float | None = None,
+    capture: SignalCapture | None = None,
 ) -> tuple[StatusEvents, str]:
     """Validate the entire recording, retaining transitions only in [start, stop).
 
@@ -55,7 +56,7 @@ def read_samples(
                 "or sample,hz,status. Supply one row for every saved sample."
             )
         if schema == "csv_analog":
-            if detector_threshold is None or not isfinite(detector_threshold):
+            if capture is None and (detector_threshold is None or not isfinite(detector_threshold)):
                 raise ValueError(
                     "Analog detector CSV needs a finite calibrated detector threshold."
                 )
@@ -89,19 +90,20 @@ def read_samples(
                         raise ValueError("Expected an unsigned 32-bit status word.")
                     code = value & code_mask
                     light = bool(value & detector_mask) != active_low
+                    detector = float(value)
                 else:
                     code = value
                     if not 0 <= code <= 255:
                         raise ValueError("Set code to 0 for idle or the received code from 1–255.")
                     detector = float(row[light_col])
-                    if detector_threshold is None:
+                    if schema == "csv_logical":
                         if detector not in (0, 1):
                             raise ValueError("Logical light must be 0 for dark or 1 for bright.")
                         light = bool(detector)
                     else:
                         if not isfinite(detector):
                             raise ValueError("A detector sample must be finite.")
-                        light = (
+                        light = detector_threshold is not None and (
                             detector <= detector_threshold
                             if active_low
                             else detector >= detector_threshold
@@ -119,9 +121,14 @@ def read_samples(
                 )
             rate = hz
             if start_sample <= sample and (stop_sample is None or sample < stop_sample):
-                reader.append(sample, code, light)
+                if capture is None:
+                    reader.append(sample, code, light)
+                else:
+                    capture.add(detector)
+                    if capture.keep_codes:
+                        reader.append(sample, code, False)
             count += 1
     stop = count if stop_sample is None else stop_sample
     if not 0 <= start_sample < stop <= count or stop - start_sample < 2:
         raise ValueError(f"Select at least two recorded CSV samples within [0, {count}).")
-    return reader.finish(rate, count, stop), schema
+    return reader.finish(rate, count, stop, captured=capture is not None), schema

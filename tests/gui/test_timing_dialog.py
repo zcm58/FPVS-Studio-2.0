@@ -40,6 +40,7 @@ class _Task(QObject):
 @pytest.fixture
 def parent(monkeypatch, qtbot):
     monkeypatch.setattr(ui, "ProgressTask", _Task)
+    monkeypatch.setattr(ui, "BackgroundTask", _Task)
     set_module_platform(monkeypatch, ui, "win32")
     monkeypatch.setattr(photodiode_analysis, "BackgroundTask", _Task)
     monkeypatch.setattr(photodiode_analysis, "_show_error_dialog", Mock())
@@ -84,6 +85,7 @@ def test_pattern_consumed_on_error_cancel_and_review(parent, monkeypatch):
     dialog.review.click()
     review.assert_called_once_with(
         OpticalSettings(pattern="alternation"), {"gpu": "Synthetic graphics"}, DISPLAY, True,
+        standard_cycles=12, standard_hz=None,
     )
     assert dialog._pattern() == "off"
 
@@ -441,7 +443,10 @@ def test_opt_in_is_consumed_and_cannot_persist_across_reviews(parent, monkeypatc
     tool.patterns["oddball"].click()
     tool.live.setChecked(True)
     tool.review.click()
-    review.assert_called_once_with(OpticalSettings(pattern="oddball"), {}, DISPLAY, False)
+    review.assert_called_once_with(
+        OpticalSettings(pattern="oddball"), {}, DISPLAY, False,
+        standard_cycles=12, standard_hz=None,
+    )
     assert not tool.live.isChecked()
 
 
@@ -479,8 +484,10 @@ def test_detector_and_analysis_do_not_require_windows_or_compatible_project(
     assert tool.tabs.isTabEnabled(0) and tool.tabs.isTabEnabled(2)
     tool.patterns["oddball"].click()
     tool.tabs.setCurrentIndex(1)
-    assert tool.bench_controls.isHidden() and tool.review.isHidden()
-    assert not tool.review.isEnabled()
+    assert tool.bench_controls.isHidden() == (platform != "win32")
+    assert tool.review.isHidden() == (platform != "win32")
+    assert tool.review.isEnabled() == (platform == "win32")
+    assert tool.protocol.count() == 2
     tool.tabs.setCurrentIndex(0)
     tool.width_px.setValue(104)
     tool.reset.click()
@@ -675,3 +682,52 @@ def test_visible_dialog_layout(controller, parent, qtbot, size, theme, request):
                     button.text(),
                 ) + 12
     dialog.reject()
+
+def test_guided_calibration_reaches_analysis_and_revokes_after_edits(parent, monkeypatch):
+    tool = ui.PhotodiodeTestDialog(parent, Mock())
+    monkeypatch.setattr(ui.QFileDialog, "getOpenFileName", lambda *_: ("check.bdf", ""))
+    tool.calibrate.click()
+    job = tool._calibrating
+    assert not tool.tabs.isEnabled()
+    job.succeeded.emit(ui.Calibration(
+        True, "Sensor found", 2048, active_low=False, detector_threshold=1.25,
+        channel="Erg1", dark_level=0.5, white_level=2.0,
+    ))
+    job.finished.emit()
+    assert "Sensor found" in tool.setup_hint.text()
+    tool.next_step.click()
+    assert tool.tabs.currentIndex() == 1 and tool._pattern() == "oddball"
+    assert not tool.live.isChecked()
+    tool.analysis.bdf.setText("run.bdf")
+    options = tool.analysis._parameters()
+    assert options["channel"] == "Erg1" and options["detector_threshold"] == 1.25
+    assert options["white_level"] == 2.0 and options["dark_level"] == 0.5
+    assert not options["active_low"]
+    tool.analysis.cutoff.setText("1")
+    assert "dark_level" not in tool.analysis._parameters()
+    assert not tool.session.calibration
+    tool.calibrate.click()
+    job = tool._calibrating
+    job.succeeded.emit(ui.Calibration(False, "Flat signal", 2048))
+    job.finished.emit()
+    assert tool.next_step.isHidden() and "Flat signal" in tool.setup_hint.text()
+    assert "detector_threshold" not in tool.analysis._parameters()
+
+
+def test_companion_readiness_waits_in_open_wizard(parent, document, monkeypatch):
+    review = Mock()
+    monkeypatch.setattr(type(document), "companion_required", property(lambda _: True))
+    blocker = Mock(return_value="Waiting for a file")
+    monkeypatch.setattr(document, "companion_blocker", blocker)
+    tool = ui.PhotodiodeTestDialog(parent, review, document=document, recording_label="BioSemi")
+    tool.tabs.setCurrentIndex(1)
+    tool.protocol.setCurrentIndex(2)
+    tool.patterns["oddball"].click()
+    tool.live.click()
+    assert not tool.review.isEnabled() and "Waiting for a file" in tool.output_hint.text()
+    blocker.return_value = ""
+    document.companion.result = True, "timed.bdf"
+    document.companion.changed.emit()
+    assert tool.review.isEnabled() and "timed.bdf" in tool.output_hint.text()
+    tool.review.click()
+    review.assert_called_once_with(OpticalSettings(pattern="oddball"), {}, DISPLAY, False)

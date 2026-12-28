@@ -295,6 +295,11 @@ manual_smoke = [
 [scopes.runtime]
 checks = []
 tests = [
+  "tests/unit/test_standard_bench.py",
+  "tests/unit/test_timing_waveform.py",
+  "tests/unit/test_timing_workstation.py",
+  "tests/unit/test_timing_export.py",
+  "tests/unit/test_timing_review.py",
   "tests/unit/test_timing_analysis.py",
   "tests/unit/test_timing_transports.py",
   "tests/unit/test_timing_csv.py",
@@ -338,7 +343,7 @@ tests = [
   "tests/unit/test_memory_modifier_runtime.py",
 ]
 full_tests = []
-include = ["tests/unit/test_timing_transports.py", "tests/unit/test_timing_csv.py", "tests/unit/test_timing_analysis.py", "src/fpvs_studio/tools/timing*.py", "tests/unit/timing_examples.py", "scripts/consolidate_existing_results.py", "tests/unit/test_workbook_layout.py", "tests/unit/test_results_consolidation.py", "tests/unit/test_participant_results.py", "tests/unit/test_post_question_lifecycle.py", "tests/unit/test_post_condition_responses.py", "tests/unit/test_saved_condition_order.py", "tests/unit/test_saved_order_integrations.py", "src/fpvs_studio/core/randomization.py", "tests/unit/test_randomization_integrations.py", "src/fpvs_studio/core/session_ordering.py", "tests/unit/test_condition_presentations.py", "tests/unit/test_condition_presentation_integrations.py", "tests/unit/test_condition_duration_integrations.py", "tests/unit/test_condition_duration_preflight.py", "src/fpvs_studio/runtime/**", "tests/unit/test_condition_recovery.py", "src/fpvs_studio/core/execution.py", "tests/unit/test_runtime_*.py", "tests/unit/test_attentional_blink*_runtime.py", "tests/unit/test_windows_image_paths.py"]
+include = ["tests/unit/test_standard_bench.py", "tests/unit/test_timing_*.py", "src/fpvs_studio/tools/timing*.py", "tests/unit/timing_examples.py", "scripts/consolidate_existing_results.py", "tests/unit/test_workbook_layout.py", "tests/unit/test_results_consolidation.py", "tests/unit/test_participant_results.py", "tests/unit/test_post_question_lifecycle.py", "tests/unit/test_post_condition_responses.py", "tests/unit/test_saved_condition_order.py", "tests/unit/test_saved_order_integrations.py", "src/fpvs_studio/core/randomization.py", "tests/unit/test_randomization_integrations.py", "src/fpvs_studio/core/session_ordering.py", "tests/unit/test_condition_presentations.py", "tests/unit/test_condition_presentation_integrations.py", "tests/unit/test_condition_duration_integrations.py", "tests/unit/test_condition_duration_preflight.py", "src/fpvs_studio/runtime/**", "tests/unit/test_condition_recovery.py", "src/fpvs_studio/core/execution.py", "tests/unit/test_runtime_*.py", "tests/unit/test_attentional_blink*_runtime.py", "tests/unit/test_windows_image_paths.py"]
 manual_smoke = []
 
 [scopes.engine]
@@ -370,9 +375,9 @@ manual_smoke = ["Run a short experiment on the intended presentation machine whe
 
 [scopes.triggers]
 checks = []
-tests = ["tests/unit/test_timing_transports.py", "tests/unit/test_timing_csv.py", "tests/unit/test_biosemi.py", "tests/unit/test_serial_trigger_backend.py", "tests/unit/test_biosemi_discovery.py", "tests/unit/test_biosemi_errors.py", "tests/unit/test_biosemi_windows_writes.py", "tests/unit/test_serial_port_access.py", "tests/unit/test_unicorn_udp_backend.py", "tests/unit/test_brainproducts_trigger_backend.py", "tests/unit/test_brainproducts_windows_writes.py", "tests/unit/test_brainproducts_discovery.py", "tests/unit/test_parallel_backend.py", "tests/unit/test_parallel_discovery.py", "tests/unit/test_unicorn_bdf.py", "tests/unit/test_unicorn_timing.py"]
+tests = ["tests/unit/test_timing_transports.py", "tests/unit/test_timing_csv.py", "tests/unit/test_detector_calibration.py", "tests/unit/test_biosemi.py", "tests/unit/test_serial_trigger_backend.py", "tests/unit/test_biosemi_discovery.py", "tests/unit/test_biosemi_errors.py", "tests/unit/test_biosemi_windows_writes.py", "tests/unit/test_serial_port_access.py", "tests/unit/test_unicorn_udp_backend.py", "tests/unit/test_brainproducts_trigger_backend.py", "tests/unit/test_brainproducts_windows_writes.py", "tests/unit/test_brainproducts_discovery.py", "tests/unit/test_parallel_backend.py", "tests/unit/test_parallel_discovery.py", "tests/unit/test_unicorn_bdf.py", "tests/unit/test_unicorn_timing.py"]
 full_tests = []
-include = ["tests/unit/test_timing_transports.py", "tests/unit/test_timing_csv.py", "src/fpvs_studio/tools/timing_csv.py", "tests/unit/test_biosemi.py", "src/fpvs_studio/tools/biosemi*.py", "src/fpvs_studio/triggers/**", "src/fpvs_studio/runtime/triggers.py", "src/fpvs_studio/tools/unicorn_bdf.py", "src/fpvs_studio/tools/unicorn_timing.py", "tests/unit/test_serial_trigger_backend.py", "tests/unit/test_biosemi_discovery.py", "tests/unit/test_biosemi_errors.py", "tests/unit/test_biosemi_windows_writes.py", "tests/unit/test_serial_port_access.py", "tests/unit/test_unicorn_udp_backend.py", "tests/unit/test_brainproducts_trigger_backend.py", "tests/unit/test_brainproducts_windows_writes.py", "tests/unit/test_brainproducts_discovery.py", "tests/unit/test_parallel_backend.py", "tests/unit/test_parallel_discovery.py", "tests/unit/test_unicorn_bdf.py", "tests/unit/test_unicorn_timing.py"]
+include = ["tests/unit/test_timing_transports.py", "tests/unit/test_timing_csv.py", "src/fpvs_studio/tools/timing_csv.py", "tests/unit/test_detector_calibration.py", "tests/unit/test_biosemi.py", "src/fpvs_studio/tools/detector_calibration.py", "src/fpvs_studio/tools/biosemi*.py", "src/fpvs_studio/triggers/**", "src/fpvs_studio/runtime/triggers.py", "src/fpvs_studio/tools/unicorn_bdf.py", "src/fpvs_studio/tools/unicorn_timing.py", "tests/unit/test_serial_trigger_backend.py", "tests/unit/test_biosemi_discovery.py", "tests/unit/test_biosemi_errors.py", "tests/unit/test_biosemi_windows_writes.py", "tests/unit/test_serial_port_access.py", "tests/unit/test_unicorn_udp_backend.py", "tests/unit/test_brainproducts_trigger_backend.py", "tests/unit/test_brainproducts_windows_writes.py", "tests/unit/test_brainproducts_discovery.py", "tests/unit/test_parallel_backend.py", "tests/unit/test_parallel_discovery.py", "tests/unit/test_unicorn_bdf.py", "tests/unit/test_unicorn_timing.py"]
 manual_smoke = ["Select each recording device in Settings; verify Test/Pilot sends no markers. With the configured vendor interface and acquisition software, inspect saved boundary/repeated markers separately from port or Recorder readiness and measure physical timing. See docs/RUNTIME_EXECUTION.md for ActiveThree, TriggerBox and actiCHamp parallel-port setup."]
 
 [scopes.updates]

@@ -293,6 +293,7 @@ class StudioController(QObject):
             )
             self.welcome_window.settings_requested.connect(self.show_settings_dialog)
             self.welcome_window.update_requested.connect(self._open_update_dialog)
+            self.welcome_window.photodiode_requested.connect(self._welcome_photodiode_test)
         self._refresh_update_actions()
         self._apply_display_preferences(self.welcome_window)
         self.welcome_window.show()
@@ -302,11 +303,42 @@ class StudioController(QObject):
         assert self._fpvs_root_dir is not None
         self._data_sharing().startup(self._fpvs_root_dir, tuple(self.load_recent_project_roots()))
 
+    @Slot()
+    def _welcome_photodiode_test(self) -> None:
+        """Use computer preferences without opening, saving or registering a study."""
+        from fpvs_studio.gui.standard_bench import standard_project
+
+        welcome = self.welcome_window
+        if (
+            welcome is None or self.main_window is not None or self._fpvs_root_dir is None
+            or not welcome.isVisible() or welcome.is_launch_busy()
+            or self._project_open_job or self._update_lifecycle.is_shutting_down
+        ):
+            return
+        try:
+            document = ProjectDocument(
+                project_root=self._fpvs_root_dir / ".photodiode", project=standard_project(12),
+            )
+            default = self.load_default_recording_configuration()
+            if default is not None:
+                document.set_default_recording_configuration(default)
+            document.set_experiment_test_mode_enabled(
+                default is None or self.experiment_test_mode_enabled(),
+            )
+            document.set_require_biosemi_recording_confirmation(
+                self.require_biosemi_recording_confirmation(),
+            )
+            document.companion.configure(*self.recording_companion_settings())
+            welcome.open_bench(document, self._data_sharing())
+        except Exception as error:
+            _show_error(welcome, "Photodiode Test", error)
+
     def _update_blocked(self) -> bool:
         window = self.main_window or self.welcome_window
         return bool(
             (window and not isValid(window))
             or (self.main_window and self.main_window.update_blocked_by_session())
+            or (self.welcome_window and self.welcome_window.is_launch_busy())
             or self._startup_update_job or self._project_open_job
             or self._library_import_job or self._manage_projects_job
             or (window and (not window.isVisible() or window.isMinimized()))

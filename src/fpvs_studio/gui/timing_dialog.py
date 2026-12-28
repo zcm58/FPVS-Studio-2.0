@@ -7,6 +7,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from threading import Event
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Slot
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPaintEvent, QPen, QScreen
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -30,13 +32,19 @@ from PySide6.QtWidgets import (
 )
 
 from fpvs_studio.core.optical_marker import MarkerPattern, OpticalSettings
+from fpvs_studio.core.validation import approved_monitor_refresh_rates_text
+from fpvs_studio.gui.bench_session import BenchSession
 from fpvs_studio.gui.components import (
     DialogHeader,
     apply_dialog_theme,
     mark_primary_action,
     mark_text_role,
 )
-from fpvs_studio.gui.monitor_selection_dialog import choose_experiment_display
+from fpvs_studio.gui.monitor_selection_dialog import (
+    choose_experiment_display,
+    selected_windows_monitor,
+    windows_monitor_screen,
+)
 from fpvs_studio.gui.photodiode_analysis import AnalysisPanel
 from fpvs_studio.gui.photodiode_preview import (
     DetectorPreview,
@@ -47,15 +55,22 @@ from fpvs_studio.gui.photodiode_preview import (
 )
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
 from fpvs_studio.gui.window_helpers import _coerce_exception, _show_error_dialog
-from fpvs_studio.gui.workers import ProgressTask
+from fpvs_studio.gui.workers import BackgroundTask, ProgressTask
+from fpvs_studio.runtime.display_mode import native_windows_mode
+from fpvs_studio.runtime.display_refresh import approved_refresh_for_native_mode
+from fpvs_studio.tools.detector_calibration import Calibration, calibrate
+
+if TYPE_CHECKING:
+    from fpvs_studio.gui.document import ProjectDocument
 
 PATTERN_NAMES: dict[MarkerPattern, str] = {
-    "oddball": "Oddball onset",
+    "oddball": "Oddball onset · recommended for trigger timing",
     "stimulus": "Every stimulus onset",
-    "alternation": "Frame alternation",
+    "alternation": "Frame alternation · check for gaps",
+    "waveform": "Contrast waveform · analog sensor only",
 }
 
-Review = Callable[[OpticalSettings, dict[str, str], str, bool], None]
+Review = Callable[..., None]
 
 
 def _text(value: str, *, heading: bool = False) -> QLabel:
@@ -141,19 +156,29 @@ class PhotodiodeTestDialog(QDialog):
         show_results: bool = False,
         bench_blocker: str = "",
         recording_label: str = "",
+        session: BenchSession | None = None,
+        port_selector: QWidget | None = None,
+        document: ProjectDocument | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Photodiode Test")
         self.setObjectName("photodiode_test_dialog")
         self.setMinimumSize(620, 460)
         self.resize(800, 600)
+        self.session = session or BenchSession()
+        self._port_selector = port_selector
+        self._document = document
+        self._calibrating: BackgroundTask | None = None
+        self._calibration_hint = ""
+        self._native_display = ""
         self._review = review
         self._job: ProgressTask | None = None
         self._cancel: Event | None = None
         self._fullscreen: DetectorPreview | None = None
         self._analyzing = False
         self._checked_display = False
-        self._blocker = bench_blocker
+        self._project_blocker = bench_blocker
+        self._blocker = ""
         if sys.platform != "win32":
             self._blocker = (
                 "Timed runs require Windows and PsychoPy. Detector setup and analysis work here."
@@ -173,14 +198,19 @@ class PhotodiodeTestDialog(QDialog):
         layout.addWidget(self.tabs, 1)
         self._setup_tab()
         self._bench_tab()
-        self.analysis = AnalysisPanel(self, last_folder, last_state)
+        self.analysis = AnalysisPanel(self, last_folder, last_state, session=self.session)
         self.analysis.busy_changed.connect(self._analysis_busy)
-        analysis_tab = self._tab(self.analysis, "Analyze timing")
+        self.analysis.calibration_cleared.connect(self._forget_calibration)
+        analysis_tab = self._tab(self.analysis, "3   Results")
         if show_results:
             self.tabs.setCurrentIndex(analysis_tab)
         footer = QHBoxLayout()
         layout.addLayout(footer)
         self.analysis.report_changed.connect(self._sync)
+        self.calibrate = QPushButton("Calibrate from file…")
+        self.calibrate.clicked.connect(self._calibrate)
+        self.next_step = QPushButton("Next")
+        self.next_step.clicked.connect(self._continue)
         self.preview = QPushButton("Start 10-second check")
         self.preview.clicked.connect(self._preview)
         self.review = QPushButton("Review run…")
@@ -189,21 +219,61 @@ class PhotodiodeTestDialog(QDialog):
         self.close_button.clicked.connect(self.reject)
         mark_primary_action(self.review)
         mark_primary_action(self.preview)
+        footer.addWidget(self.calibrate)
         footer.addWidget(self.analysis.open_output)
+        footer.addWidget(self.analysis.export_report)
+        mark_primary_action(self.next_step)
         footer.addStretch()
         for button in (
-            self.close_button, self.preview, self.review,
-            self.analysis.analyze, self.analysis.open_report,
+            self.close_button,
+            self.preview,
+            self.next_step,
+            self.review,
+            self.analysis.analyze,
+            self.analysis.open_report,
         ):
             footer.addWidget(button)
         for button in self.findChildren(QPushButton):
             button.setAutoDefault(False)
         self.tabs.currentChanged.connect(self._sync)
+        self.protocol.currentIndexChanged.connect(self._sync)
+        self._displays()
+        if self.session.patch:
+            saved = self.session.patch
+            self.edge.setCurrentIndex(self.edge.findData(saved.edge))
+            self.offset_px.setValue(saved.offset_px)
+            self.width_px.setValue(saved.width_px)
+            self.height_px.setValue(saved.height_px)
+            self.black.setValue(saved.black)
+            self.white.setValue(saved.white)
+            remembered = selected_windows_monitor(self)
+            matched = None
+            if remembered and remembered.device_name == self.session.display:
+                try:
+                    matched = windows_monitor_screen(remembered)
+                except RuntimeError:
+                    pass
+            for index in range(self.display.count()):
+                screen = self.display.itemData(index)
+                if isinstance(screen, QScreen) and (
+                    screen is matched or screen.name().casefold() == self.session.display.casefold()
+                ):
+                    self.display.setCurrentIndex(index)
+                    break
+            else:
+                if self.session.calibration and self.session.display:
+                    self.analysis.apply_calibration(None)
+                    self._calibration_hint = "Display changed. Repeat the detector check."
+        if self.session.calibration:
+            self._calibration_hint = self.session.calibration.message
+            self._checked_display = True
         self.preview_mode.currentIndexChanged.connect(self._setup_changed)
         self.pulse.valueChanged.connect(self._sync)
         self.inverted.toggled.connect(self._sync)
         self.condition.toggled.connect(self._sync)
         self.live.toggled.connect(self._sync)
+        if document is not None:
+            document.companion.changed.connect(self._sync)
         self.edge.currentIndexChanged.connect(self._setup_changed)
         for box in (self.width_px, self.height_px, self.offset_px, self.black, self.white):
             box.valueChanged.connect(self._setup_changed)
@@ -212,7 +282,7 @@ class PhotodiodeTestDialog(QDialog):
         if isinstance(app, QGuiApplication):
             app.screenAdded.connect(self._displays)
             app.screenRemoved.connect(self._displays)
-        self._displays()
+        self._sync()
         apply_dialog_theme(self)
 
     def _tab(self, page: QWidget, name: str) -> int:
@@ -224,7 +294,7 @@ class PhotodiodeTestDialog(QDialog):
 
     def _setup_tab(self) -> None:
         page = QWidget()
-        self._tab(page, "Detector setup")
+        self._tab(page, "1   Set up detector")
         body = QVBoxLayout(page)
         body.setContentsMargins(16, 14, 16, 14)
         body.setSpacing(8)
@@ -283,11 +353,18 @@ class PhotodiodeTestDialog(QDialog):
         _field(options, 2, 2, "White level", self.white)
         self.reset = QPushButton("Reset patch")
         self.reset.clicked.connect(self._reset)
+        self.channel = QLineEdit()
+        self.channel.setPlaceholderText("Automatic")
+        self.channel.setToolTip(
+            "Optional BDF sensor label, e.g. ERG1. Leave blank for automatic selection."
+        )
+        _field(options, 3, 0, "BDF channel", self.channel)
+        self.channel.textChanged.connect(self._setup_changed)
         options.addWidget(self.reset, 3, 3, Qt.AlignmentFlag.AlignRight)
 
     def _bench_tab(self) -> None:
         page = QWidget()
-        self._tab(page, "Bench run")
+        self._tab(page, "2   Run test")
         body = QVBoxLayout(page)
         body.setContentsMargins(16, 14, 16, 14)
         body.setSpacing(10)
@@ -302,7 +379,20 @@ class PhotodiodeTestDialog(QDialog):
         layout = QVBoxLayout(self.bench_controls)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        layout.addWidget(_text("Choose when the patch changes", heading=True))
+        self.protocol = QComboBox()
+        self.protocol.setAccessibleName("Test sequence")
+        self.protocol.addItem("Practice · 10 seconds · 12 oddballs", 12)
+        self.protocol.addItem("Validation · 100 seconds · 120 oddballs", 120)
+        if not self._project_blocker:
+            self.protocol.addItem("My saved experiment", None)
+        if self.session.cycles == 120:
+            self.protocol.setCurrentIndex(1)
+        elif not self._project_blocker and self.session.cycles is None:
+            self.protocol.setCurrentIndex(2)
+        layout.addWidget(self.protocol)
+        self.sequence_hint = _text("")
+        layout.addWidget(self.sequence_hint)
+        layout.addWidget(_text("What do you want to measure?", heading=True))
         self.patterns: dict[MarkerPattern, QRadioButton] = {}
         for pattern, name in PATTERN_NAMES.items():
             option = QRadioButton(name)
@@ -317,6 +407,10 @@ class PhotodiodeTestDialog(QDialog):
         self.live.setVisible(bool(self._recording))
         self.live.setToolTip(self._recording)
         layout.addWidget(self.live)
+        if self._port_selector is not None:
+            layout.addWidget(self._port_selector)
+            self._port_selector.hide()
+            self.live.toggled.connect(self._port_selector.setVisible)
         self.output_hint = _text("")
         layout.addWidget(self.output_hint)
 
@@ -388,13 +482,20 @@ class PhotodiodeTestDialog(QDialog):
             index = screens.index(previous) if previous in screens else -1
         self.display.setCurrentIndex(index)
         self.display.blockSignals(False)
-        self._setup_changed()
+        if not initial:
+            self._setup_changed()
 
     def _setup_changed(self) -> None:
         self._checked_display = False
+        self._calibration_hint = ""
+        if self.session.calibration:
+            self.analysis.apply_calibration(None)
+        if self.sender() is self.display:
+            self._native_display = ""
         self._sync()
 
     def _reset(self) -> None:
+        self.channel.clear()
         self.preview_mode.setCurrentIndex(0)
         self.edge.setCurrentIndex(0)
         for field, value in (
@@ -406,13 +507,32 @@ class PhotodiodeTestDialog(QDialog):
         ):
             field.setValue(value)
 
+    def _forget_calibration(self) -> None:
+        self._checked_display = False
+        self._calibration_hint = ""
+        self._sync()
+
     def _analysis_busy(self, busy: bool) -> None:
         self._analyzing = busy
         self._sync()
 
     def _sync(self) -> None:
         active = self.tabs.currentIndex()
-        busy = self._job is not None or self._analyzing or self._fullscreen is not None
+        busy = (
+            self._job is not None
+            or self._analyzing
+            or self._fullscreen is not None
+            or self._calibrating is not None
+        )
+        self.calibrate.setVisible(active == 0 and self.preview_mode.currentData() == "auto")
+        self.calibrate.setEnabled(not busy)
+        self.next_step.setVisible(active == 0 and self._checked_display and not self._blocker)
+        self.next_step.setEnabled(not busy)
+        self.sequence_hint.setText(
+            "Built-in images · 6 per second · every fifth is an oddball."
+            if self.protocol.currentData()
+            else "Use the timing and images in your saved experiment."
+        )
         self.tabs.setEnabled(not busy)
         self.close_button.setEnabled(not busy or self._cancel is not None)
         self.close_button.setText("Stop preview" if self._cancel else "Close")
@@ -420,7 +540,11 @@ class PhotodiodeTestDialog(QDialog):
         self.review.setVisible(active == 1 and not self._blocker)
         ready = self.analysis.report_ready
         self.analysis.analyze.setVisible(active == 2 and not ready)
-        for button in (self.analysis.open_report, self.analysis.open_output):
+        for button in (
+            self.analysis.open_report,
+            self.analysis.open_output,
+            self.analysis.export_report,
+        ):
             button.setVisible(active == 2 and ready)
 
         pattern = self._pattern()
@@ -445,14 +569,35 @@ class PhotodiodeTestDialog(QDialog):
             pulse += " including condition start"
         self.adjust_pulse.setText(f"Pulse settings · {pulse}")
         self.output_hint.setText(
-            "Real markers ON · " + self._recording if self.live.isChecked()
-            else "Software only · No recording device opens."
+            "Real markers ON · " + self._recording
+            if self.live.isChecked()
+            else (
+                "Software only · Check the box above to measure light against triggers."
+                if self._recording
+                else "Software only · Exit Test Mode and configure a recorder for triggers."
+            )
         )
+        pending = ""
+        if self.live.isChecked():
+            prompt = "Start a new timed recording."
+            doc = self._document
+            if doc is not None and doc.companion_required:
+                pending = doc.companion_blocker()
+                prompt = (
+                    "Start a new recording and select it in Companion. " + pending
+                    if pending
+                    else "Companion · " + doc.companion.result[1]
+                )
+            self.output_hint.setText(f"Real markers ON · {self._recording}\n{prompt}")
         self.bench_heading.setText(
             f"One session · {self.width_px.value()} × {self.height_px.value()} px"
             f" · {self.edge.currentText()} edge · {self.offset_px.value()} px inset"
         )
-        self.review.setEnabled(not busy and not self._blocker and pattern != "off")
+        if pattern == "waveform":
+            self.bench_heading.setText(
+                "Use an analog light recording with triggers. Digital switches cannot measure it."
+            )
+        self.review.setEnabled(not busy and not pending and not self._blocker and pattern != "off")
         self._update_diagram(busy)
 
     def _update_diagram(self, busy: bool) -> None:
@@ -465,6 +610,7 @@ class PhotodiodeTestDialog(QDialog):
         self.diagram.bright = self.preview_mode.currentData() == "white"
         self.diagram.update()
         self.preview.setEnabled(False)
+        self.calibrate.setEnabled(False)
         self.preview.setText(
             "Repeat 10-second check" if self._checked_display else "Start 10-second check"
         )
@@ -476,7 +622,8 @@ class PhotodiodeTestDialog(QDialog):
                 raise ValueError("Choose a connected display for detector setup.")
         except ValueError as exc:
             self.location.setText(
-                "Check patch settings" if native or isinstance(screen, QScreen)
+                "Check patch settings"
+                if native or isinstance(screen, QScreen)
                 else "No display selected"
             )
             self.setup_hint.setText(
@@ -514,8 +661,19 @@ class PhotodiodeTestDialog(QDialog):
                 f"Place the sensor on the outlined spot. Look for {signal}.\n"
                 "Esc stops the check. No triggers are sent."
             )
+        if self.preview_mode.currentData() == "auto":
+            if self._checked_display:
+                hint = "Check finished. Close the recording and choose Calibrate from file."
+            else:
+                hint = (
+                    "Cover the outlined spot. Start a separate recording, then run the check. "
+                    "Esc stops it. No triggers are sent."
+                )
+            if self._calibration_hint:
+                hint = self._calibration_hint
         self.setup_hint.setText(hint)
         self.preview.setEnabled(not busy)
+        self.calibrate.setEnabled(not busy)
 
     def _pattern(self) -> MarkerPattern:
         return next((key for key, option in self.patterns.items() if option.isChecked()), "off")
@@ -539,10 +697,69 @@ class PhotodiodeTestDialog(QDialog):
     def _failed(self, error: object) -> None:
         _show_error_dialog(self, self.windowTitle(), _coerce_exception(error))
 
+    def _continue(self) -> None:
+        if self._pattern() == "off":
+            self.patterns["oddball"].setChecked(True)
+        self.tabs.setCurrentIndex(1)
+
+    def _calibrate(self) -> None:
+        if self._calibrating:
+            return
+        name, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select the finished 10-second check",
+            "",
+            "Detector recording (*.bdf *.BDF *.csv *.CSV)",
+        )
+        if not name:
+            return
+        self.analysis.apply_calibration(None)
+        self._checked_display = False
+        self._calibration_hint = "Checking the recorded signal…"
+        job = BackgroundTask(
+            parent_widget=self,
+            callback=partial(
+                calibrate,
+                Path(name),
+                channel=self.channel.text().strip() or None,
+            ),
+        )
+        self._calibrating = job
+        job.succeeded.connect(self._calibrated)
+        job.failed.connect(self._calibration_failed)
+        job.finished.connect(self._calibration_finished)
+        self._sync()
+        try:
+            job.start()
+        except Exception as exc:
+            self._calibration_failed(exc)
+            self._calibration_finished()
+
+    def _calibration_failed(self, error: object) -> None:
+        self._calibration_hint = f"Check the recording and try again. {error}"
+
+    def _calibrated(self, result: Calibration) -> None:
+        self._calibration_hint = result.message
+        if result.ok:
+            self.analysis.apply_calibration(result)
+            self.session.patch = self._settings(preview=True)
+            self.session.display = self._display_name()
+            self._checked_display = True
+            self._calibration_hint += " Settings applied. Choose Next to run the test."
+
+    def _calibration_finished(self) -> None:
+        self._calibrating = None
+        self._sync()
+
+    def _display_name(self) -> str:
+        screen = self.display.currentData()
+        return screen.name() if isinstance(screen, QScreen) else self._native_display
+
     def _preview(self) -> None:
         if not self.preview.isEnabled():
             return
         try:
+            self._setup_changed()
             settings = self._settings(preview=True)
             mode = self.preview_mode.currentData()
             screen = self.display.currentData()
@@ -578,6 +795,7 @@ class PhotodiodeTestDialog(QDialog):
         if not name or self._job is not None:
             return
         self._checked_display = False
+        self._native_display = name
         self._cancel = Event()
         self._job = ProgressTask(
             parent_widget=self,
@@ -605,9 +823,7 @@ class PhotodiodeTestDialog(QDialog):
 
     @Slot(object)
     def _preview_completed(self, completed: bool) -> None:
-        self._checked_display = (
-            completed and self._cancel is not None and not self._cancel.is_set()
-        )
+        self._checked_display = completed and self._cancel is not None and not self._cancel.is_set()
 
     def _finished(self) -> None:
         self._job = self._cancel = None
@@ -618,7 +834,7 @@ class PhotodiodeTestDialog(QDialog):
             self._fullscreen.reject()
         elif self._cancel:
             self._cancel.set()
-        elif not self._analyzing and self._job is None:
+        elif not self._analyzing and self._job is None and self._calibrating is None:
             super().reject()
 
     def _choose(self) -> None:
@@ -648,7 +864,52 @@ class PhotodiodeTestDialog(QDialog):
                 check_windows_refresh(self, lambda: submit(name), display_device_name=name)
 
         def submit(name: str) -> None:
+            if not software_only and self._document:
+                blocker = self._document.companion_blocker()
+                if blocker:
+                    self._failed(ValueError(blocker))
+                    return
+            display = self.session.display
+            monitor = selected_windows_monitor(self)
+            if self.session.calibration and monitor and monitor.device_name == name:
+                screen = self.display.currentData()
+                if isinstance(screen, QScreen):
+                    try:
+                        if windows_monitor_screen(monitor) is not screen:
+                            self._failed(ValueError("Choose the display you calibrated."))
+                            return
+                    except RuntimeError as exc:
+                        self._failed(exc)
+                        return
+            if (
+                self.session.calibration
+                and display
+                and display.casefold() != name.casefold()
+                and display.upper().startswith("\\\\.\\DISPLAY")
+            ):
+                self._failed(
+                    ValueError(
+                        "Choose the display you calibrated or repeat setup on the new display."
+                    )
+                )
+                return
+            cycles = self.protocol.currentData()
+            self.session.cycles = cycles
+            hz = None
+            if cycles and monitor and monitor.mode and monitor.device_name == name:
+                hz = approved_refresh_for_native_mode(native_windows_mode(monitor.mode))
+                if hz is None:
+                    self._failed(ValueError(
+                        "Choose a fixed Windows refresh rate supported by Studio "
+                        f"({approved_monitor_refresh_rates_text()}) and try again."
+                    ))
+                    return
             self.accept()
-            self._review(settings, notes, name, software_only)
+            if cycles is None:
+                self._review(settings, notes, name, software_only)
+            else:
+                self._review(
+                    settings, notes, name, software_only, standard_cycles=cycles, standard_hz=hz
+                )
 
         choose_experiment_display(self, selected)

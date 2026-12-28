@@ -136,13 +136,18 @@ def _analyze(
     code_mask: int,
     detector_mask: int,
     detector_threshold: float | None,
+    channel: str | None,
+    dark_level: float | None,
+    white_level: float | None,
     codes: Sequence[int] | None,
     window_ms: float | None,
 ) -> tuple[Row, list[Row], list[Row]]:
     manifest, runs = load_logs(source)
     selections = _selections(runs, bdf, mapping, run_id, start_sample, stop_sample)
-    if detector_threshold is not None and not selections:
-        raise ValueError("Choose a sample CSV before setting an analog detector threshold.")
+    if not selections and any(
+        item is not None for item in (detector_threshold, channel, dark_level, white_level)
+    ):
+        raise ValueError("Choose a sample CSV or BDF before setting analog detector options.")
     mode = manifest.get("mode")
     if selections and (not manifest or mode in {"test", "pilot"}):
         raise ValueError("Receiver matching requires a bench marker plan outside Test/Pilot.")
@@ -187,6 +192,21 @@ def _analyze(
         "sidecar_sha256": file_digest(source / "timing.json") if manifest else None,
         "runs": [],
     }
+    notes = manifest.get("notes") or {}
+    if notes.get("standard_protocol") == "fpvs-6hz-v1" and notes.get("standard_cycles") in (
+        "12",
+        "120",
+    ):
+        report["configuration"].update(
+            standard_protocol="fpvs-6hz-v1", standard_cycles=int(notes["standard_cycles"])
+        )
+    station = manifest.get("workstation") or {}
+    if station:
+        report["configuration"]["workstation"] = {
+            key: station[key]
+            for key in ("station", "os", "monitor", "gpu", "driver", "refresh")
+            if isinstance(station.get(key), str)
+        }
     events: list[Row] = []
     intervals: list[Row] = []
     digests: dict[Path, str] = {}
@@ -242,6 +262,8 @@ def _analyze(
             if synthetic
             else ("recorded hardware" if key in selections else "software-only"),
         }
+        if mode in {"test", "pilot"}:
+            result["software_only_launch"] = True
         report["runs"].append(result)
         events.extend({"run_id": key, **row} for row in _commands(run))
         intervals.extend({"run_id": key, "source": "flip", **r} for r in software)
@@ -280,7 +302,7 @@ def _analyze(
                 for r in run.edges
                 if r["frame_index"] >= completed
             )
-        if not edges:
+        if not edges and manifest["marker"]["pattern"] != "waveform":
             raise ValueError("No optical edges were commanded before playback stopped.")
         if path not in digests:
             digests[path] = file_digest(path)
@@ -295,6 +317,42 @@ def _analyze(
             )
         if not measured:
             raise ValueError("Receiver comparison needs a measured playback or preflight refresh.")
+        if pattern == "waveform":
+            from fpvs_studio.tools.timing_waveform import analyze_waveform
+
+            if completed != run.info["expected_frames"] or run.info["state"] != "completed":
+                raise ValueError(
+                    "Repeat the complete waveform test before analyzing the recording."
+                )
+            wave = analyze_waveform(
+                path,
+                source / run.info["plan"],
+                run.info,
+                measured,
+                channel=channel,
+                active_low=active_low,
+                start_sample=start,
+                stop_sample=end,
+                code_mask=code_mask,
+                dark_level=dark_level,
+                white_level=white_level,
+            )
+            if _revision(path) != revision:
+                raise ValueError("Recording changed during analysis. Select a finalized recording.")
+            result["waveform"] = {**wave, "channel": channel}
+            result["comparison_refresh_hz"] = measured
+            result["recording_sha256" if sample_csv else "bdf_sha256"] = digests[path]
+            result["recording_format"] = "csv_analog" if sample_csv else "bdf_analog"
+            warnings.extend(wave["warnings"])
+            events.append(
+                {
+                    "run_id": key,
+                    "source": "CSV" if sample_csv else "BDF",
+                    "trigger_sample": wave["condition_sample"],
+                    "label": "condition_start",
+                }
+            )
+            continue
         starts = [t for t in triggers if t["label"] == "condition_start"]
         if len(starts) > 1:
             raise ValueError("Multiple condition markers. Select an unambiguous bench run.")
@@ -319,6 +377,7 @@ def _analyze(
             detector_threshold=detector_threshold,
             active_low=active_low,
             window_ms=window_ms,
+            channel=channel,
             codes=codes,
             threshold=threshold,
             condition_code=condition.get("code"),
@@ -348,6 +407,8 @@ def _analyze(
                 )
         else:
             result["bdf_sha256"] = digests[path]
+            if channel:
+                result["recording_format"] = "bdf_analog"
         result["comparison_refresh_hz"] = measured
         result["receiver"] = observed["summary"]
         warnings.extend(observed["warnings"])
@@ -379,8 +440,13 @@ def analyze_timing(
     code_mask: int = 0xFF,
     detector_mask: int = 0x0400,
     detector_threshold: float | None = None,
+    channel: str | None = None,
+    dark_level: float | None = None,
+    white_level: float | None = None,
     codes: Sequence[int] | None = None,
     window_ms: float | None = None,
+    comparisons: tuple[Path, ...] = (),
+    history: Path | None = None,
 ) -> Path:
     """Create a fresh report directory. Never update a source or a previous analysis."""
     if source.is_file():
@@ -407,6 +473,9 @@ def analyze_timing(
             code_mask=code_mask,
             detector_mask=detector_mask,
             detector_threshold=detector_threshold,
+            channel=channel,
+            dark_level=dark_level,
+            white_level=white_level,
             codes=codes,
             window_ms=window_ms,
         )
@@ -423,7 +492,14 @@ def analyze_timing(
                 if parent.name.casefold() == "runs":
                     output = parent.parent.parent / ".fpvs-studio" / "timing-analysis"
                     break
-    return write_report(output, report, events, intervals)
+    from fpvs_studio.tools.timing_review import compare, remember
+
+    if history or comparisons:
+        compare(report, comparisons, history)
+    result = write_report(output, report, events, intervals)
+    if history:
+        remember(report, history)
+    return result
 
 
 def _mask(value: str) -> int:
@@ -447,7 +523,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--code-mask", type=_mask, default=0x00FF)
     parser.add_argument("--detector-mask", type=_mask, default=0x0400)
     parser.add_argument(
-        "--detector-threshold", type=float, help="Calibrated cutoff in analog CSV detector units"
+        "--detector-threshold", type=float, help="Calibrated cutoff in analog detector units"
+    )
+    parser.add_argument(
+        "--compare",
+        dest="comparisons",
+        type=Path,
+        action="append",
+        default=[],
+        help="Another standard run summary.json, repeatable",
+    )
+    parser.add_argument("--channel", help="Analog BDF detector channel label")
+    parser.add_argument(
+        "--dark-level", type=float, help="Measured dark reference for waveform depth"
+    )
+    parser.add_argument(
+        "--white-level", type=float, help="Measured white reference for waveform depth"
     )
     parser.add_argument("--active-high", dest="active_low", action="store_false")
     parser.add_argument("--code", dest="codes", type=_mask, action="append", help="Filter a code")

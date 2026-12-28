@@ -319,6 +319,14 @@ include base images without codes. Frame alternation starts white and uses both
 edges throughout stimulation, including blank halves. The pattern does not sample
 the image contrast or establish when its content becomes perceptible.
 
+The separate waveform option precomputes grayscale values from the same
+sinusoidal contrast schedule as the image. The marker plan stores the
+commanded intensity per frame. Waveform recording requires at least eight
+images and a unique condition-start trigger. Analysis uses a continuous
+analog signal with that code on the same sample clock. The built-in 6 Hz
+test compiles temporary images through the ordinary FPVS pipeline. No
+detector processing or reporting runs inside the playback loop.
+
 `engines/optical_marker.py` maps the patch into the actual framebuffer. Its
 top-left coordinates, dimensions and edge inset use backing pixels. The other
 axis is centered, rounding toward the top or left by at most half a pixel.

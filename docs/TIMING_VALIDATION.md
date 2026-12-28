@@ -1,11 +1,42 @@
 # Photodiode Test
 
-Open **Diagnostics > Photodiode Test** from any project. Choose **Detector
-setup** to position a sensor and check its response. No recording device or
-prepared experiment is required for this step. Choose **Bench run** for
-timed Windows playback of a saved FPVS Oddball image sequence, or **Analyze
-timing** to review existing logs and recordings. Use a dedicated bench copy
-with no participant. The examples below are synthetic.
+Open **Diagnostics > Photodiode Test** from Welcome or a project.
+For a first test, use a bench PC with **no participant**. Leave the
+electrodes disconnected. Read the [adapter warning](#short-acquisition-protocol)
+before connecting any detector. A digital detector can test timing. Measuring
+the shape of a contrast ramp requires an analog light signal.
+
+## First test on a Windows PC
+
+1. In **Set up detector**, cover the marked spot. Start a short recording
+   in the acquisition program, then click **Start 10-second check**.
+2. Stop saving and close that file. Choose **Calibrate from file…** and
+   select the check BDF or synchronized sample CSV. Resolve any signal
+   warning. Click **Next** to select the recommended oddball test.
+3. Leave **Practice** selected. Start a **new** recording. If you use
+   Recording Companion, select that file there. Check **Send real markers
+   with the configured recorder**. From Welcome, choose your BioSemi port
+   if prompted. Check the port and display in **Review run…**. Without
+   the check mark you get software timing only.
+4. After playback, stop saving and close the timed recording. In **Results**,
+   check the filename or browse to the timed file. Click **Analyze**.
+   For the standard oddball pattern, look for 12 oddball pairs, one
+   condition-start code, 24 matched light transitions and no extra
+   transitions. Investigate gaps, code differences or missing intervals.
+   The condition start has no light pulse by default.
+5. Use **Validation** to repeat with 120 oddballs. Inspect the delay, its
+   variability and the event counts. **Open report** shows the details.
+   **Export PDF** creates a separate shareable folder. Review all files
+   before sharing. Studio does not set a universal passing threshold.
+
+Both presets use generated images with a sinusoidal contrast envelope,
+a target of six images per second, four base images then one oddball, start
+code 1 and oddball code 55. Practice targets 10 seconds. Validation targets
+100 seconds. Allow additional time for preparation, warm-up and lead-in.
+Use the saved frame plan for actual cadence on each display. Generated
+inputs are temporary. No study, participant visit or stimulus folders
+are needed. To exercise the images and settings in a saved ordinary FPVS
+project, choose **My saved experiment** instead.
 
 ## Detector setup
 
@@ -22,6 +53,18 @@ with no participant. The examples below are synthetic.
    change the inset, dimensions or black and white levels (0–255).
    **Reset patch** restores the defaults including the automatic signal.
 
+Calibration recognizes one complete automatic sequence in a finalized
+recording of up to two minutes. Use a short steady margin at both ends.
+It looks for a unique match on Status inputs 9–16 or labeled analog sensors
+and reports polarity. For a specific analog input, enter its BDF label under
+**Advanced settings**. Enter **Status** to check digital inputs alone.
+An analog match supplies the dark and bright reference levels and cutoff
+in recorded units. A digital match cannot set the physical comparator
+threshold. If the signal stays flat or changes too often, check the wiring,
+detector placement, room light and comparator setting before repeating.
+Keep the channel, gain, levels and placement unchanged. A failed calibration
+clears the prior choice. Settings apply to this wizard session only.
+
 The desktop preview uses Qt on a gray background. It sends no triggers and
 measures neither detector output nor refresh timing. On Windows, **Choose in
 PsychoPy…** in the display list uses Studio's native monitor picker to check
@@ -32,10 +75,10 @@ at the selected display scaling before use.
 
 1. From the branch checkout, run **Setup Windows.cmd**, then `fpvs-studio`
    in its activated PowerShell window. See [Windows source setup](ENVIRONMENT.md#windows-source-setup).
-   Open the saved bench copy. Use fullscreen PsychoPy, refresh verification
+   Open the wizard. Use fullscreen PsychoPy, refresh verification
    and black patch warm-up. The timed path rejects clipping or overlap with
    prepared image and fixation bounds.
-2. In **Bench run**, choose a pattern. All start unselected. Open **Pulse
+2. In **Run test**, choose a pattern. **Next** suggests oddball onset. Open **Pulse
    settings** to change the pulse length or oddball options. For a software
    check, leave **Send real markers with the configured recorder** unchecked
    and choose **Review run…**. This applies Test Mode for one launch without
@@ -50,7 +93,7 @@ at the selected display scaling before use.
    recorder and companion checks. Wait for a dark return and trigger reset
    before stopping the recording.
 5. Review consumes the pattern and hardware opt-in even after cancellation or
-   failure. After a saved run, **Analyze timing** opens with the folder
+   failure. After a saved run, **Results** opens with the folder
    selected. Check the completion status, then choose **Open report** for
    software timing or add the recording. Interrupted runs are incomplete.
 
@@ -66,12 +109,13 @@ Inspect the laboratory's actual wiring, thresholds, recorder and saved file.
 | Oddball onset | Two white frames by default at each compiled oddball onset | Uses that frame's actual code, commonly 55. Include condition start only with a unique frame-zero mapping. |
 | Every stimulus onset | Pulse at each compiled image onset, including base images | Inspect optical cadence. Only uniquely mapped commands qualify for trigger delay. |
 | Frame alternation | White on frame 0, black on frame 1, then alternate | Inspect both edge polarities and intervals. No per-frame trigger is sent. |
+| Contrast waveform | Grayscale patch follows the compiled sinusoidal contrast on each frame | Use an analog channel and one unique received condition start. |
 
 Pulse width is in frames. Pulses need a distinct return to baseline. **Dark
 pulse on light** is available for oddballs without a condition-start pulse,
 since a dark start at frame zero would blend into the black lead-in. Detector
-electrical polarity is an independent analysis option. The patch is opaque
-through ramps, shares the original flip after fixation and uses black during
+electrical polarity is an independent analysis option. The timing pulses stay opaque
+through ramps. The patch shares the original flip and uses black during
 warm-up, lead-in and offset. Physically measured transitions depend on the
 panel, scan position and detector. They cannot establish when a modulated
 image becomes perceptible. No extra markers are added to the compiled protocol.
@@ -115,7 +159,7 @@ including the function keys sharing those inputs. Keep F3 inactive.
 
 ## Offline analysis
 
-In **Photodiode Test > Analyze timing**, select the folder containing
+In **Photodiode Test > Results**, select the folder containing
 `timing.json`, or a detailed session or single-run export for a software
 audit. The latest bench folder is prefilled in this Studio window. Leave
 **Recording** blank for software only. Otherwise choose a finalized BDF,
@@ -126,6 +170,13 @@ when switching inputs. **Save under** sets a separate output parent.
 Click **Analyze**, then **Open report** or **Show folder**. To repeat with
 the same inputs, select **Analyze again** under **Advanced settings**.
 Repeating the analysis creates a new numbered directory.
+
+**Recording Companion** supplies a filename. Studio looks only for a
+recent matching file in the configured shared folder or a folder you choose
+under **Advanced settings > Recording folder…**. The acquisition file must
+be accessible to Studio. An IP address alone does not transfer it. Check
+the selection and stop recording before clicking **Analyze**. Browse
+manually if the file is still growing or appears on a different share.
 
 In the activated Studio environment, the same analysis is available from
 PowerShell. Substitute your paths, IDs and measured boundaries in these examples.
@@ -179,9 +230,13 @@ The built-in reader needs no additional BDF package. It reads one raw
 [BioSemi Status channel](https://www.biosemi.com/faq/file_format.htm) from
 continuous 24BIT or BDF+C files and derives its saved Hz from the record layout.
 It rejects discontinuous BDF+D, incomplete records and conflicting selections.
-Continuity within a structurally valid file remains an assumption. No analog
-ERGO, calibration, EEG filtering or resampling is used. A single whole-file
-selection requires an unambiguous recording. Inspect warnings about boundary
+Continuity within a structurally valid file remains an assumption. For
+analog input, add the BDF channel label under **Advanced settings** or
+use `--channel Erg1`. Studio applies the saved physical scaling of that
+channel and requires the same sample grid as Status. Calibrate first or
+set `--detector-threshold` for pulse timing. No filtering or resampling is
+applied. The **BioSemi · Input 11** preset restores digital defaults.
+A single whole-file selection requires an unambiguous recording. Inspect warnings about boundary
 states, code order, missing transitions and the alignment reference.
 
 - Default code is `status & 0x00FF`. An entry is counted on change into a
@@ -199,6 +254,52 @@ states, code order, missing transitions and the alignment reference.
   and ambiguous observations in the event CSV. Alternation uses both edges,
   with ordered correspondence for a complete clean train. Check raw gaps
   even when phase alignment is uncertain.
+
+## Contrast waveform
+
+Use the same analog detector channel and gain for the level check and timed
+recording. A digital thresholded signal loses the ramp shape. Choose
+**Contrast waveform** and record the entire run with real triggers.
+For CSV, export the raw detector samples in the `detector` column.
+For command-line analysis, add `--dark-level` and `--white-level`
+from the independent level check and confirm polarity.
+
+- Compare the planned and recorded trace, spectrum, fundamental frequency
+  and harmonic amplitudes. The plan uses the compiled frames per image
+  and the measured refresh. A delay is positive when the light lags.
+  Phase wraps at half a cycle and cannot determine whole-cycle delays.
+- Depth compares the robust detector span to the dark-to-white calibration
+  span. It is unavailable without both reference levels. The 10–90% rise and
+  fall times describe the contrast cycle. They do not measure pixel step
+  response or absolute luminance.
+- Trace error includes the delay. Ramp error compares the average cycles
+  after phase alignment. Both use normalized signals. Distortion includes
+  the display, sensor and acquisition chain. The patch measures a small
+  region of the display. Check the actual stimulus separately.
+
+## Comparisons and export
+
+The GUI compares completed recorded standard tests of the same duration
+and patch configuration. To compare a different computer, add its
+`summary.json` under **Advanced settings > Compare other runs…** before
+analysis, or repeat `--compare` in the command line. Reanalyzing one
+acquisition counts once. Repeat statistics keep different workstations
+and equipment settings separate and omit flagged runs. Review those runs
+individually, including interruptions and missing signals.
+
+Studio retains up to 100 summary observations, a random station identifier
+and the last unflagged recorded full-test configuration in the local
+application data folder under `timing-validation`. Changes in available
+monitor, graphics adapter, driver, OS or refresh settings prompt another
+check. Missing hardware details remain unknown. No raw EEG is kept in the
+comparison history.
+
+**Export PDF** saves a new `Validation` folder beside the HTML report.
+It contains a PDF, event and interval CSVs, and the analysis summary.
+Analog waveform exports also include plotted trace and spectrum samples.
+Only completed hardware recordings contribute to the draft `Methods.txt`.
+Check the measurements, settings and any flags before using this text.
+Synthetic and software-only reports remain labeled throughout.
 
 ## Evidence and interpretation
 

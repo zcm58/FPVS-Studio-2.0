@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Sequence
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypedDict, cast
@@ -39,6 +39,11 @@ from fpvs_studio.gui.document_support import (
     DocumentError,
     LaunchSummary,
     format_validation_report,
+)
+from fpvs_studio.gui.standard_bench import (
+    STANDARD_NOTE_KEYS,
+    standard_inputs,
+    standard_notes,
 )
 from fpvs_studio.runtime.launcher import LaunchSettings
 from fpvs_studio.runtime.participant_history import find_completed_sessions_for_participant
@@ -381,13 +386,17 @@ class DocumentRuntimeMixin:
 
     def timing_launch_settings(
         self, marker: OpticalSettings, notes: dict[str, str], display_device_name: str,
-        *, software_only: bool = False,
+        *, software_only: bool = False, standard_cycles: int | None = None,
     ) -> LaunchSettings:
         """Snapshot the same machine options the researcher will review, without saving."""
         from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL
 
         project = self._project
-        if project.experiment_category != ExperimentCategory.FPVS_ODDBALL or any(
+        if STANDARD_NOTE_KEYS.intersection(notes):
+            raise DocumentError("Use the test selector to choose a standard test.")
+        if standard_cycles is not None:
+            notes = {**notes, **standard_notes(standard_cycles)}
+        elif project.experiment_category != ExperimentCategory.FPVS_ODDBALL or any(
             c.special_condition is not None for c in project.conditions
         ):
             raise DocumentError("Timing validation requires an ordinary FPVS image project.")
@@ -434,7 +443,9 @@ class DocumentRuntimeMixin:
             timing_validation=marker, timing_notes=notes, export_mode=EXPORT_MODE_FULL,
         )
 
-    def launch_timing_validation(self, settings: LaunchSettings, refresh_hz: float) -> Path:
+    def launch_timing_validation(
+        self, settings: LaunchSettings, refresh_hz: float, *, standard_cycles: int | None = None,
+    ) -> Path:
         """Compile in the presentation worker without consuming any pending visit state."""
         from fpvs_studio.core.randomization import (
             generate_randomization_seeds,
@@ -444,24 +455,36 @@ class DocumentRuntimeMixin:
         from fpvs_studio.gui.participant_appearance import participant_engine_factory
         from fpvs_studio.runtime.launcher import launch_timing_session
 
-        self.check_setup_lock_for_launch(verify_stimuli=True)
-        project = self._project.model_copy(deep=True)
-        report = validate_project(project, refresh_hz=refresh_hz)
-        if not report.is_valid:
-            raise DocumentError(format_validation_report(report))
-        seeds = (
-            participant_randomization_seeds(project, generate_randomization_seeds())
-            if supports_independent_randomization(project) else None
-        )
-        plan = compile_session_plan(
-            project, project_root=self._project_root, refresh_hz=refresh_hz, resolved_seeds=seeds,
-        )
-        factory = participant_engine_factory(project, project_root=self._project_root)
-        live = not (settings.experiment_test_mode or settings.pilot_mode)
-        gate = self.companion.acquisition() if live and self.companion_required else nullcontext()
-        with gate:
+        notes = settings.timing_notes or {}
+        reviewed = {key: notes[key] for key in STANDARD_NOTE_KEYS if key in notes}
+        expected = standard_notes(standard_cycles) if standard_cycles is not None else {}
+        if reviewed != expected:
+            raise DocumentError("The test changed. Review your selection before starting.")
+
+        with ExitStack() as stack:
+            if standard_cycles is None:
+                self.check_setup_lock_for_launch(verify_stimuli=True)
+                project, root = self._project.model_copy(deep=True), self._project_root
+            else:
+                project, root = stack.enter_context(
+                    standard_inputs(self._project_root.parent, standard_cycles),
+                )
+            report = validate_project(project, refresh_hz=refresh_hz)
+            if not report.is_valid:
+                raise DocumentError(format_validation_report(report))
+            seeds = (
+                participant_randomization_seeds(project, generate_randomization_seeds())
+                if standard_cycles is None and supports_independent_randomization(project) else None
+            )
+            plan = compile_session_plan(
+                project, project_root=root, refresh_hz=refresh_hz, resolved_seeds=seeds,
+            )
+            factory = participant_engine_factory(project, project_root=root)
+            live = not (settings.experiment_test_mode or settings.pilot_mode)
+            if live and self.companion_required:
+                stack.enter_context(self.companion.acquisition())
             return launch_timing_session(
-                self._project_root, plan, launch_settings=settings, engine_factory=factory,
+                root, plan, launch_settings=settings, engine_factory=factory,
             )
 
     def launch_compiled_session(

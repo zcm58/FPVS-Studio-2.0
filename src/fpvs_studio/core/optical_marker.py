@@ -8,10 +8,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from fpvs_studio.core.enums import StimulusModality
+from fpvs_studio.core.contrast_modulation import sinusoidal_contrast_envelope
+from fpvs_studio.core.enums import DutyCycleMode, StimulusModality
 from fpvs_studio.core.run_spec import RunSpec, TriggerEvent
 
-MarkerPattern = Literal["off", "oddball", "stimulus", "alternation"]
+MarkerPattern = Literal["off", "oddball", "stimulus", "alternation", "waveform"]
 PreviewMode = Literal["auto", "black", "white", "slow"]
 
 
@@ -101,10 +102,39 @@ class MarkerOnset:
 class MarkerPlan:
     """One command per stimulation frame. The lead-in and offset are separate."""
 
-    states: bytes  # 0 = dark, 1 = bright, irrespective of the electrical detector polarity
+    states: bytes  # Indices into the waveform palette, or 0 = dark and 1 = bright.
     onsets: tuple[MarkerOnset, ...] = ()
     warnings: tuple[str, ...] = ()
     baseline: int = 0
+    palette: tuple[int, ...] = ()
+
+
+def _waveform_plan(run_spec: RunSpec, settings: OpticalSettings) -> MarkerPlan:
+    """Track the image contrast command, irrespective of individual image content."""
+    display = run_spec.display
+    period = display.frames_per_stimulus
+    if (
+        display.duty_cycle_mode != DutyCycleMode.SINUSOIDAL
+        or display.total_frames != period * len(run_spec.stimulus_sequence)
+        or any(
+            event.on_start_frame != index * period or event.on_frames != period
+            for index, event in enumerate(run_spec.stimulus_sequence)
+        )
+    ):
+        raise ValueError(
+            "Waveform requires image Contrast Modulation. Choose the built-in test "
+            "or use a sinusoidal image project."
+        )
+    levels = tuple(
+        round(settings.black + value * (settings.white - settings.black))
+        for value in sinusoidal_contrast_envelope(period)
+    )
+    palette = tuple(sorted(set(levels)))
+    if len(palette) < 3:
+        raise ValueError("Increase the difference between black and white for a grayscale patch.")
+    indices = {level: index for index, level in enumerate(palette)}
+    cycle = bytes(indices[level] for level in levels)
+    return MarkerPlan(cycle * len(run_spec.stimulus_sequence), palette=palette)
 
 
 def compile_marker(run_spec: RunSpec, settings: OpticalSettings) -> MarkerPlan:
@@ -125,6 +155,8 @@ def compile_marker(run_spec: RunSpec, settings: OpticalSettings) -> MarkerPlan:
         )
     ):
         raise ValueError("Timing validation requires an ordinary FPVS image stream.")
+    if settings.pattern == "waveform":
+        return _waveform_plan(run_spec, settings)
     if settings.pattern == "alternation":
         return MarkerPlan((b"\x01\x00" * ((total + 1) // 2))[:total])
 

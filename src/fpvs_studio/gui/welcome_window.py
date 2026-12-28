@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QGridLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QStyle,
     QVBoxLayout,
@@ -29,9 +30,10 @@ from fpvs_studio.gui.components import (
     refresh_widget_style,
 )
 from fpvs_studio.gui.update_lifecycle import wait_for_website_export
+from fpvs_studio.gui.welcome_bench import WelcomeBenchHost
 
 
-class WelcomeWindow(QWidget):
+class WelcomeWindow(WelcomeBenchHost):
     """Responsive start page for creating/opening FPVS projects."""
 
     create_requested = Signal()
@@ -41,6 +43,7 @@ class WelcomeWindow(QWidget):
     root_folder_setup_requested = Signal()
     settings_requested = Signal()
     update_requested = Signal()
+    photodiode_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -61,6 +64,21 @@ class WelcomeWindow(QWidget):
         hero_layout = self.launch_surface.hero_layout
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        # Keep the five central actions in place and use the frame's top inset.
+        self.diagnostics_button = QPushButton("Diagnostics", self.content_frame)
+        self.diagnostics_button.setObjectName("welcome_diagnostics_button")
+        mark_welcome_action(self.diagnostics_button, "secondary")
+        self.diagnostics_button.setStyleSheet("padding: 4px 18px 4px 10px;")
+        self.diagnostics_menu = QMenu("Diagnostics", self.diagnostics_button)
+        self.diagnostics_button.setMenu(self.diagnostics_menu)
+        self.photodiode_test_action = self.diagnostics_menu.addAction("Photodiode Test")
+        self.photodiode_test_action.setObjectName("photodiode_test_action")
+        self.photodiode_test_action.triggered.connect(self.photodiode_requested.emit)
+        self.launch_action = self.photodiode_test_action
+        self.launch_surface.content_layout.setContentsMargins(44, 10, 44, 40)
+        self.launch_surface.content_layout.insertWidget(
+            0, self.diagnostics_button, 0, Qt.AlignmentFlag.AlignRight,
+        )
         layout.addWidget(self.launch_surface)
 
         self.headline_label = QLabel(f"{APP_NAME} Version {__version__}", self.hero_container)
@@ -145,10 +163,11 @@ class WelcomeWindow(QWidget):
         self.setTabOrder(self.create_button, self.import_project_button)
         self.setTabOrder(self.import_project_button, self.root_folder_setup_button)
         self.setTabOrder(self.root_folder_setup_button, self.settings_button)
+        self.setTabOrder(self.settings_button, self.diagnostics_button)
         self.manage_projects_button.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802
-        if self._import_busy or wait_for_website_export(self):
+        if self._import_busy or self.is_launch_busy() or wait_for_website_export(self):
             event.ignore()
             return
         bundle_path = self._bundle_path_from_mime_data(event.mimeData())
@@ -158,7 +177,7 @@ class WelcomeWindow(QWidget):
         event.acceptProposedAction()
 
     def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802
-        if self._import_busy:
+        if self._import_busy or self.is_launch_busy():
             event.ignore()
             return
         bundle_path = self._bundle_path_from_mime_data(event.mimeData())
@@ -172,12 +191,14 @@ class WelcomeWindow(QWidget):
         """Prevent conflicting Welcome actions while a bundle import is active."""
 
         self._import_busy = bool(busy)
+        self.launch_action.setEnabled(not self._import_busy and not self.is_launch_busy())
         for button in (
             self.create_button,
             self.import_project_button,
             self.manage_projects_button,
             self.root_folder_setup_button,
             self.settings_button,
+            self.diagnostics_button,
             self.update_button,
         ):
             button.setEnabled(not self._import_busy)
@@ -199,7 +220,7 @@ class WelcomeWindow(QWidget):
         super().keyPressEvent(event)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
-        if self._import_busy:
+        if self._import_busy or self.is_launch_busy():
             event.ignore()
             return
         super().closeEvent(event)

@@ -460,11 +460,10 @@ def analyze_bdf(
     detector_mask: int = 0x0400,
     active_low: bool = True,
     detector_threshold: float | None = None,
+    channel: str | None = None,
     **options: Any,
 ) -> _Row:
     """Read BioSemi Status and reconcile the planned optical commands."""
-    if detector_threshold is not None:
-        raise ValueError("Use a detector threshold only for an analog detector CSV.")
     data = read_status(
         path,
         start_sample=start_sample,
@@ -472,6 +471,8 @@ def analyze_bdf(
         code_mask=code_mask,
         detector_mask=detector_mask,
         active_low=active_low,
+        detector_threshold=detector_threshold,
+        channel=channel,
     )
     return _analyze_events(
         data,
@@ -480,6 +481,7 @@ def analyze_bdf(
         code_mask=code_mask,
         detector_mask=detector_mask,
         active_low=active_low,
+        detector_threshold=detector_threshold,
         **options,
     )
 
@@ -495,11 +497,14 @@ def analyze_csv(
     detector_mask: int = 0x0400,
     active_low: bool = True,
     detector_threshold: float | None = None,
+    channel: str | None = None,
     **options: Any,
 ) -> _Row:
     """Use synchronized trigger and optical samples from a vendor-neutral export."""
     from fpvs_studio.tools.timing_csv import read_samples
 
+    if channel is not None:
+        raise ValueError("Choose an analog channel only for BDF. CSV uses the detector column.")
     data, schema = read_samples(
         path,
         start_sample=start_sample,
@@ -665,7 +670,16 @@ def _analyze_events(
             "Optical gaps alone do not identify individual lost frames.",
         ],
     }
-    if recording_format != "bdf":
+    if data.channel is not None:
+        summary.update(
+            recording_format="bdf_analog", channel=data.channel, units=data.units,
+            detector_threshold=detector_threshold, detector_mask=None,
+        )
+        summary["assumptions"].append(
+            "Physical units from BDF scaling, same sample grid as Status. "
+            "Threshold crossings include sensor response and acquisition delay."
+        )
+    elif recording_format != "bdf":
         masks = recording_format == "csv_status"
         summary.update(
             recording_format=recording_format,

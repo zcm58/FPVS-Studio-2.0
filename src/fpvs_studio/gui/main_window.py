@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from PySide6.QtCore import QEvent, Qt, QTimer, QUrl, Slot
 from PySide6.QtGui import (
@@ -59,6 +59,7 @@ from fpvs_studio.gui import folder_actions
 from fpvs_studio.gui.about_dialog import AboutDialog, CreditsDialog
 from fpvs_studio.gui.action_palette import ActionEntry, ActionPaletteDialog
 from fpvs_studio.gui.attentional_blink_data_dialog import AttentionalBlinkDataDialog
+from fpvs_studio.gui.bench_session import BenchSession
 from fpvs_studio.gui.bundle_export_dialog import BundleExportOptionsDialog
 from fpvs_studio.gui.components import StatusBadgeLabel, apply_studio_theme, mark_secondary_action
 from fpvs_studio.gui.condition_figure_dialog import ConditionFigureDialog
@@ -1182,17 +1183,22 @@ class StudioMainWindow(QMainWindow):
             condition.special_condition is not None for condition in project.conditions
         ):
             blocker = (
-                "Open an ordinary FPVS image project for a timed run. Detector setup and "
-                "analysis are available for all projects."
+                "Open an ordinary FPVS image project to test your own sequence. "
+                "The standard tests are available here."
             )
         elif self._has_unsaved_changes():
             blocker = "Save your project and reopen Photodiode Test to run the saved sequence."
+        if not hasattr(self, "_bench_session"):
+            self._bench_session = BenchSession()
         folder, state = self._last_bench_result or (None, None)
+        if show_results:
+            self._bench_session.result_folder = folder
         dialog = PhotodiodeTestDialog(
             self, self._review_timing_validation, last_folder=folder, last_state=state,
-            bench_blocker=blocker, show_results=show_results,
+            bench_blocker=blocker, show_results=show_results, session=self._bench_session,
+            document=self.document,
             recording_label=(
-                "" if self.document.local_testing_enabled or sys.platform != "win32" or blocker
+                "" if self.document.local_testing_enabled or sys.platform != "win32"
                 else self.document.recording_setup_summary()
             ),
         )
@@ -1210,110 +1216,13 @@ class StudioMainWindow(QMainWindow):
 
     def _review_timing_validation(
         self, marker: OpticalSettings, notes: dict[str, str], device_name: str,
-        software_only: bool = True,
+        software_only: bool = True, *, standard_cycles: int | None = None,
+        standard_hz: float | None = None,
     ) -> None:
-        from fpvs_studio.gui.timing_dialog import PATTERN_NAMES
-
-        if self.is_launch_busy() or sys.platform != "win32":
-            return
-        try:
-            if self._has_unsaved_changes():
-                raise DocumentError("Save your project before running timing validation.")
-            document = self.document
-            project = document.project
-            settings = document.timing_launch_settings(
-                marker, notes, device_name, software_only=software_only,
-            )
-            refresh_hz = self._home_launch_refresh_hz()
-            live = settings.serial_enabled
-            if live:
-                blocker = document.companion_blocker()
-                if blocker:
-                    raise DocumentError(blocker)
-            if live and software_only:
-                raise DocumentError("The software-only request cannot open a recording device.")
-            device = (
-                self.document.recording_setup_summary() if live
-                else "Software only · No device or port opens"
-            )
-            if live and settings.recording_backend == "unicorn_udp":
-                device += "\nConfirm that Unicorn Recorder is saving the raw BDF."
-            question = (
-                "BENCH ONLY · No participant\n\n"
-                f"{device}\nDisplay {device_name} · {refresh_hz:g} Hz requested\n"
-                f"{PATTERN_NAMES[marker.pattern]} · {marker.width_px} × {marker.height_px} px "
-                f"at {marker.edge} edge\n"
-                f"Real markers {'ON' if live else 'OFF'} · one session only\n\n"
-                "Detailed timing is saved separately. Start this bench session?"
-            )
-            buttons = QMessageBox.StandardButton
-            if QMessageBox.warning(
-                self, "Confirm Photodiode Test", question, buttons.Ok | buttons.Cancel,
-                buttons.Cancel,
-            ) != buttons.Ok:
-                return
-            if (
-                live and self.document.require_biosemi_recording_confirmation
-                and not self._confirm_biosemi_recording_started()
-            ):
-                return
-            if live and not confirm_brainvision_recording(
-                self, settings.recording_backend or "serial",
-                amplifier=settings.brainproducts_amplifier,
-            ):
-                return
-            visit = check_gamepads(self, False)
-            if visit is None or not isValid(self):
-                return
-            confirmed = replace(settings, recording_operator_confirmed=live)
-
-            def launch() -> tuple[Path, str]:
-                with visit.activate():
-                    folder = document.launch_timing_validation(confirmed, refresh_hz)
-                evidence = json.loads((folder / "timing.json").read_text(encoding="utf-8"))
-                return folder, str(evidence["state"])
-
-            task = ProgressTask(
-                parent_widget=self, label="Preparing bench playback…", callback=launch,
-                window_title="Photodiode Test", persistent_thread=True,
-            )
-            self._active_launch_task = task
-            self.launch_action.setEnabled(False)
-            task.succeeded.connect(self._bench_saved)
-            task.failed.connect(self._on_home_launch_failed)
-            task.finished.connect(self._bench_finished)
-
-            def start() -> None:
-                # The sharing gate may defer dispatch while the user can still change
-                # Test Mode, the serial port or the project. Never reuse a stale review.
-                if not isValid(self) or self._active_launch_task is not task:
-                    return
-                try:
-                    if (
-                        QApplication.activeModalWidget() is not None
-                        or self.document is not document or document.project is not project
-                        or self._has_unsaved_changes()
-                        or self._home_launch_refresh_hz() != refresh_hz
-                        or (live and document.companion_blocker())
-                        or document.timing_launch_settings(
-                            marker, notes, device_name, software_only=software_only,
-                        ) != settings
-                    ):
-                        raise DocumentError(
-                            "Setup changed or another dialog is open. Review the bench setup again."
-                        )
-                    task.start()
-                except Exception as error:
-                    task.deleteLater()
-                    self._bench_finished()
-                    _show_error_dialog(self, "Bench launch blocked", error)
-
-            self._notify_session_started(start)
-        except Exception as error:
-            if isValid(self):
-                if self._active_launch_task is not None:
-                    self._bench_finished()
-                _show_error_dialog(self, "Bench launch blocked", error)
+        review_timing_validation(
+            self, marker, notes, device_name, software_only,
+            standard_cycles=standard_cycles, standard_hz=standard_hz,
+        )
 
     @Slot(object)
     def _bench_saved(self, result: tuple[Path, str]) -> None:
@@ -2846,3 +2755,167 @@ class StudioMainWindow(QMainWindow):
             self.menuBar().setCornerWidget(self.save_state_label)
         self.save_state_label.setToolTip(tooltip)
         self.save_state_label.setVisible(state != "ready")
+
+
+def review_timing_validation(
+    self: Any,
+    marker: OpticalSettings,
+    notes: dict[str, str],
+    device_name: str,
+    software_only: bool = True,
+    *,
+    standard_cycles: int | None = None,
+    standard_hz: float | None = None,
+) -> None:
+    from fpvs_studio.gui.timing_dialog import PATTERN_NAMES
+    from fpvs_studio.tools.timing_workstation import changes, workstation
+
+    if self.is_launch_busy() or sys.platform != "win32":
+        return
+    try:
+        if standard_cycles is None and self._has_unsaved_changes():
+            raise DocumentError("Save your project before running timing validation.")
+        document = self.document
+        project = document.project
+        settings = document.timing_launch_settings(
+            marker,
+            notes,
+            device_name,
+            software_only=software_only,
+            standard_cycles=standard_cycles,
+        )
+        refresh_hz = (standard_hz or 60.0) if standard_cycles else self._home_launch_refresh_hz()
+        station = workstation(device_name)
+        station["refresh"] = f"{refresh_hz:g}"
+        changed = changes(station)
+        protocol = (
+            "Saved experiment"
+            if standard_cycles is None
+            else f"6 Hz · {standard_cycles} oddballs · {standard_cycles * 5 / 6:g} s target"
+        )
+        if changed:
+            protocol += (
+                "\nChanged since last recorded validation: "
+                + ", ".join(changed)
+                + ". Repeat validation."
+            )
+        live = settings.serial_enabled
+        if live:
+            blocker = document.companion_blocker()
+            if blocker:
+                raise DocumentError(blocker)
+        companion = document.companion.result[1] if live and document.companion_required else ""
+        if live and software_only:
+            raise DocumentError("The software-only request cannot open a recording device.")
+        device = (
+            self.document.recording_setup_summary()
+            if live
+            else "Software only · No device or port opens"
+        )
+        if live and settings.recording_backend == "unicorn_udp":
+            device += "\nConfirm that Unicorn Recorder is saving the raw BDF."
+        question = (
+            "BENCH ONLY · No participant\n\n"
+            f"{protocol}\n{device}\nDisplay {device_name} · {refresh_hz:g} Hz requested\n"
+            f"{PATTERN_NAMES[marker.pattern]} · {marker.width_px} × {marker.height_px} px "
+            f"at {marker.edge} edge\n"
+            f"Real markers {'ON' if live else 'OFF'} · one session only\n\n"
+            "Detailed timing is saved separately. Start this bench session?"
+        )
+        buttons = QMessageBox.StandardButton
+        if (
+            QMessageBox.warning(
+                self,
+                "Confirm Photodiode Test",
+                question,
+                buttons.Ok | buttons.Cancel,
+                buttons.Cancel,
+            )
+            != buttons.Ok
+        ):
+            return
+        if (
+            live
+            and self.document.require_biosemi_recording_confirmation
+            and not self._confirm_biosemi_recording_started()
+        ):
+            return
+        if live and not confirm_brainvision_recording(
+            self,
+            settings.recording_backend or "serial",
+            amplifier=settings.brainproducts_amplifier,
+        ):
+            return
+        visit = check_gamepads(self, False)
+        if visit is None or not isValid(self):
+            return
+        confirmed = replace(settings, recording_operator_confirmed=live)
+
+        def launch() -> tuple[Path, str]:
+            with visit.activate():
+                folder = document.launch_timing_validation(
+                    confirmed, refresh_hz, standard_cycles=standard_cycles
+                )
+            evidence = json.loads((folder / "timing.json").read_text(encoding="utf-8"))
+            return folder, str(evidence["state"])
+
+        task = ProgressTask(
+            parent_widget=self,
+            label="Preparing bench playback…",
+            callback=launch,
+            window_title="Photodiode Test",
+            persistent_thread=True,
+        )
+        self._active_launch_task = task
+        self.launch_action.setEnabled(False)
+        task.succeeded.connect(self._bench_saved)
+        task.failed.connect(self._on_home_launch_failed)
+        task.finished.connect(self._bench_finished)
+
+        def start() -> None:
+            # The sharing gate may defer dispatch while the user can still change
+            # Test Mode, the serial port or the project. Never reuse a stale review.
+            if not isValid(self) or self._active_launch_task is not task:
+                return
+            try:
+                if (
+                    QApplication.activeModalWidget() is not None
+                    or self.document is not document
+                    or document.project is not project
+                    or (standard_cycles is None and self._has_unsaved_changes())
+                    or (standard_cycles is None and self._home_launch_refresh_hz() != refresh_hz)
+                    or (
+                        live
+                        and companion
+                        != (document.companion.result[1] if document.companion_required else "")
+                    )
+                    or (live and document.companion_blocker())
+                    or document.timing_launch_settings(
+                        marker,
+                        notes,
+                        device_name,
+                        software_only=software_only,
+                        standard_cycles=standard_cycles,
+                    )
+                    != settings
+                ):
+                    raise DocumentError(
+                        "Setup changed or another dialog is open. Review the bench setup again."
+                    )
+                if not hasattr(self, "_bench_session"):
+                    self._bench_session = BenchSession()
+                self._bench_session.begin(
+                    companion, document.companion.settings[1], device_name, marker, live=live
+                )
+                task.start()
+            except Exception as error:
+                task.deleteLater()
+                self._bench_finished()
+                _show_error_dialog(self, "Bench launch blocked", error)
+
+        self._notify_session_started(start)
+    except Exception as error:
+        if isValid(self):
+            if self._active_launch_task is not None:
+                self._bench_finished()
+            _show_error_dialog(self, "Bench launch blocked", error)
