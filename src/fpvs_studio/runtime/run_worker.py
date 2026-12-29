@@ -47,7 +47,11 @@ from fpvs_studio.runtime.image_order_exports import record_session_orders, recor
 from fpvs_studio.runtime.masking_report import write_masking_plan_checkpoint
 from fpvs_studio.runtime.participant_results import capture_participant_results
 from fpvs_studio.runtime.post_condition_responses import PostConditionResponseRecorder
-from fpvs_studio.runtime.preflight import PreflightError, validate_session_structure
+from fpvs_studio.runtime.preflight import (
+    PreflightError,
+    validate_session_structure,
+    validate_stimulus_exposure,
+)
 from fpvs_studio.runtime.recording import (
     recording_backend_label,
     recording_snapshot,
@@ -158,6 +162,7 @@ class RuntimeWorker:
             participant_number=participant_number,
         )
         try:
+            validate_stimulus_exposure(run_spec)
             validate_recording_trigger_schedule(run_spec, runtime_options)
             trigger_backend, trigger_warnings = _build_and_connect_trigger_backend(runtime_options)
         except Exception as exc:
@@ -401,6 +406,7 @@ class RuntimeWorker:
         try:
             session_codes: dict[int, str] = {}
             for entry in session_plan.ordered_entries():
+                validate_stimulus_exposure(entry.run_spec)
                 validate_recording_trigger_schedule(
                     entry.run_spec, runtime_options, session_codes=session_codes,
                 )

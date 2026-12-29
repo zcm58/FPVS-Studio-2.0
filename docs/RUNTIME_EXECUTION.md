@@ -485,6 +485,9 @@ capability and the distinct `serial`, `brainproducts_triggerbox`, `unicorn_udp`,
 Playback independently rejects a log-only backend unless an explicit boolean test or
 pilot flag is true, including callers that bypass runtime's factory. Preflight and
 playback also reject an empty trigger schedule instead of silently running without markers.
+Preflight and the worker check the display duty cycle and each stimulus's on/off frames
+against the compiled mode before connecting. A correct marker cadence alone cannot
+establish how long each image or word is shown.
 
 Project trigger settings such as COM port, baudrate, pulse width, reset code, and reset
 delay are mapped into runtime-only launch options. They are not stored in `RunSpec` or

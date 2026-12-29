@@ -19,6 +19,7 @@ from fpvs_studio.core.attentional_blink_stream import (
 )
 from fpvs_studio.core.enums import BLOCK_ORDERING_POLICIES, DutyCycleMode, StimulusModality
 from fpvs_studio.core.experiment_categories import RETIRED_IMAGE_PAIR_MESSAGE
+from fpvs_studio.core.frame_validation import FrameValidationError, on_off_frames
 from fpvs_studio.core.paths import ProjectPathResolver
 from fpvs_studio.core.run_spec import (
     AttentionalBlinkRunSpec,
@@ -151,24 +152,34 @@ def _validate_display_refresh_timing(run_spec: RunSpec) -> None:
         )
 
 
-def _validate_sinusoidal_presentation(run_spec: RunSpec) -> None:
-    if run_spec.display.duty_cycle_mode != DutyCycleMode.SINUSOIDAL:
-        return
-    if run_spec.condition.stimulus_modality != StimulusModality.IMAGE or any(
-        event.stimulus_modality != StimulusModality.IMAGE
-        for event in run_spec.stimulus_sequence
+def validate_stimulus_exposure(run_spec: RunSpec) -> None:
+    """Check the actual draw intervals before opening any trigger connection."""
+    display = run_spec.display
+    mode = display.duty_cycle_mode
+    if mode == DutyCycleMode.SINUSOIDAL and (
+        run_spec.condition.stimulus_modality != StimulusModality.IMAGE
+        or any(e.stimulus_modality != StimulusModality.IMAGE for e in run_spec.stimulus_sequence)
     ):
         raise PreflightError(
             "Run preflight failed because Contrast Modulation supports image stimuli only."
         )
-    if (
-        run_spec.display.on_frames != run_spec.display.frames_per_stimulus
-        or run_spec.display.off_frames != 0
-        or not isclose(run_spec.display.duty_cycle, 1.0, rel_tol=0.0, abs_tol=1e-9)
-    ):
+    frames = display.frames_per_stimulus
+    if type(frames) is not int or frames < 1:
+        raise PreflightError("Compiled frames_per_stimulus must be a positive integer.")
+    try:
+        on, off = on_off_frames(frames, mode)
+    except FrameValidationError as exc:
+        raise PreflightError(str(exc)) from exc
+    if ((display.on_frames, display.off_frames) != (on, off)
+            or not isclose(display.duty_cycle, on / frames, rel_tol=0.0, abs_tol=1e-9)):
+        expected = "the full stimulus cycle" if not off else "half the stimulus cycle"
         raise PreflightError(
-            "Run preflight failed because Contrast Modulation must retain the image for "
-            "the full stimulus cycle (on_frames=frames_per_stimulus, off_frames=0)."
+            f"The {mode.value} duty cycle requires {expected} ({on} frames on, {off} off)."
+        )
+    if any(e.on_frames != on or e.off_frames != off for e in run_spec.stimulus_sequence):
+        raise PreflightError(
+            "Run preflight failed because stimulus event timing does not "
+            "match the compiled display timing."
         )
 
 
@@ -203,14 +214,6 @@ def _validate_stimulus_timing(run_spec: RunSpec) -> None:
             raise PreflightError(
                 "Run preflight failed because stimulus on_start_frame values "
                 "do not align with frames_per_stimulus."
-            )
-        if (
-            event.on_frames != run_spec.display.on_frames
-            or event.off_frames != run_spec.display.off_frames
-        ):
-            raise PreflightError(
-                "Run preflight failed because stimulus event timing does not "
-                "match the compiled display timing."
             )
         expected_start_frame += run_spec.display.frames_per_stimulus
 
@@ -796,17 +799,10 @@ def _preflight_run_spec(
             open_gamepad()
         except (ControllerError, OSError) as exc:
             raise PreflightError(str(exc)) from exc
-    _validate_sinusoidal_presentation(run_spec)
     _validate_image_assets(project_paths, run_spec, decode=decode_image_assets)
-    if (
-        run_spec.display.on_frames + run_spec.display.off_frames
-        != run_spec.display.frames_per_stimulus
-    ):
-        raise PreflightError(
-            "Run preflight failed because on/off frame timing does not match frames_per_stimulus."
-        )
     _validate_display_refresh_timing(run_spec)
     _validate_stimulus_timing(run_spec)
+    validate_stimulus_exposure(run_spec)
     _validate_stimulus_payloads(run_spec)
     _validate_fixation_timing(run_spec)
     _validate_trigger_timing(run_spec)

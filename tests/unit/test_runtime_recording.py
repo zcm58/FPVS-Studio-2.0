@@ -181,6 +181,23 @@ def test_worker_rejects_incomplete_marker_plan_before_connection(execution, monk
     connect.assert_not_called()
 
 
+@pytest.mark.parametrize("single", [False, True])
+def test_worker_rejects_invisible_stimulus_before_connection(execution, monkeypatch, single):
+    root, plan = execution
+    spec = plan.ordered_entries()[-1].run_spec
+    stimulus = spec.stimulus_sequence[-1]
+    stimulus.on_frames, stimulus.off_frames = 0, spec.display.frames_per_stimulus
+    connect = Mock(side_effect=AssertionError("Invalid plan reached the trigger backend"))
+    monkeypatch.setattr(run_worker, "_build_and_connect_trigger_backend", connect)
+    worker = RuntimeWorker(StubEngine({}))
+    with pytest.raises(PreflightError, match="stimulus event timing"):
+        if single:
+            worker.execute(root, spec, root / "runs" / spec.run_id, participant_number="007")
+        else:
+            _execute(root, plan, worker)
+    connect.assert_not_called()
+
+
 def _evidence(root):
     paths = list((root / "logs" / "acquisition").glob("*.acquisition-v1.json"))
     assert len(paths) == 1
