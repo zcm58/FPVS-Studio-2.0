@@ -32,6 +32,11 @@ class _Signal:
     physical_max: float
     digital_min: int
     digital_max: int
+    dimension: bytes
+
+    @property
+    def identity_scaling(self) -> bool:
+        return (self.physical_min, self.physical_max) == (self.digital_min, self.digital_max)
 
     @property
     def scale(self) -> float:
@@ -87,6 +92,9 @@ def read_unicorn_bdf(path: Path) -> UnicornBdf:
         invalid: list[int] = []
         previous_count: int | None = None
         counter_scale = counter.scale if counter is not None else 0.0
+        # Unitless identity counts encode true as 1. A calibrated 0–1
+        # channel encodes the same value at the declared digital maximum.
+        valid_code = valid.digital_max if valid and not valid.identity_scaling else 1
         for record_index in range(complete_records):
             record = bdf.read(record_size)
             if len(record) != record_size:
@@ -116,7 +124,7 @@ def read_unicorn_bdf(path: Path) -> UnicornBdf:
                         raise ValueError(
                             f"Unicorn VALID value outside its range at sample {index}."
                         )
-                    if flag != valid.digital_max:
+                    if flag != valid_code:
                         invalid.append(index)
 
     return UnicornBdf(
@@ -153,6 +161,7 @@ def _read_signals(header: bytes, count: int) -> tuple[dict[str, _Signal], int]:
                     float(_signal_field(header, count, index, 112)),
                     int(_signal_field(header, count, index, 120)),
                     int(_signal_field(header, count, index, 128)),
+                    _signal_field(header, count, index, 96).strip(),
                 )
             except ValueError as exc:
                 raise ValueError(f"Invalid Unicorn BDF {label.upper()} calibration.") from exc
@@ -177,12 +186,16 @@ def _diagnostic_signals(
         if not -8388608 <= signal.digital_min < signal.digital_max <= 8388607:
             raise ValueError(f"Invalid Unicorn BDF {name.upper()} digital range.")
 
-    if (status.physical_min, status.physical_max) != (status.digital_min, status.digital_max):
+    if not status.identity_scaling:
         raise ValueError("Expected identity calibration for the Unicorn Status signal.")
     counter = signals.get("cnt")
     if counter is not None and not 0 < counter.scale <= 1:
         raise ValueError("Unicorn BDF CNT calibration cannot recover integer counter values.")
     valid = signals.get("valid")
     if valid is not None and (valid.physical_min, valid.physical_max) != (0, 1):
-        raise ValueError("Expected a physical range of 0 to 1 for the Unicorn VALID signal.")
+        if not (
+            valid.identity_scaling and valid.dimension in {b"", b"-"}
+            and valid.digital_min <= 0 and valid.digital_max >= 1
+        ):
+            raise ValueError("Expected unitless counts or a 0 to 1 range for Unicorn VALID.")
     return status, counter, valid
