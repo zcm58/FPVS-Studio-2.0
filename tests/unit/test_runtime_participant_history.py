@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
+import pytest
+
 from fpvs_studio.core.enums import RunMode
 from fpvs_studio.core.execution import SessionExecutionSummary
 from fpvs_studio.core.serialization import write_json_file
@@ -191,6 +193,30 @@ def test_completed_session_seeds_include_only_completed_non_aborted_sessions(
     )
 
     assert completed_session_seeds(project_root) == {101}
+    assert not find_completed_sessions_for_participant(project_root, "0003")
+
+
+@pytest.mark.parametrize("session_flag", ["", "False"])
+def test_compact_aborted_run_does_not_complete_a_visit(tmp_path: Path, session_flag: str):
+    row = {
+        "participant_number": "0001", "session_id": "compact", "session_seed": "505",
+        "session_aborted": session_flag, "run_aborted": "True",
+        "run_finished_at": "2026-01-01T00:00:01+00:00",
+    }
+    _write_condition_history_rows(tmp_path, [row])
+    assert not find_completed_sessions_for_participant(tmp_path, "0001")
+    assert not completed_session_seeds(tmp_path)
+    _write_condition_history_rows(tmp_path, [dict(row, run_aborted="False"), row])
+    assert not find_completed_sessions_for_participant(tmp_path, "0001")
+
+
+@pytest.mark.parametrize("field", ["session_aborted", "run_aborted"])
+def test_invalid_abort_flag_stops_compact_history_lookup(tmp_path: Path, field: str):
+    _write_condition_history_rows(tmp_path, [
+        {"participant_number": "0001", "session_id": "compact", field: "perhaps"},
+    ])
+    with pytest.raises(ValueError, match=f"invalid {field}"):
+        completed_session_seeds(tmp_path)
 
 
 def test_completed_session_seeds_include_compact_history_rows(tmp_path: Path) -> None:

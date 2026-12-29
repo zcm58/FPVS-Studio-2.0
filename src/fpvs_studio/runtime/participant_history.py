@@ -247,9 +247,7 @@ def find_completed_sessions_for_participant(
     for output_label, summary in _iter_session_history_summaries(project_root):
         if summary.participant_number != participant_number:
             continue
-        if summary.aborted:
-            continue
-        if summary.completed_condition_count <= 0:
+        if not _session_completed(summary):
             continue
         completed_records.append(
             CompletedParticipantSessionRecord(
@@ -280,7 +278,7 @@ def completed_session_seeds(project_root: Path) -> set[int]:
 
     seeds: set[int] = set()
     for _output_label, summary in _iter_session_history_summaries(project_root):
-        if not _summary_consumes_seed(summary):
+        if not _session_completed(summary):
             continue
         if summary.random_seed is not None:
             seeds.add(summary.random_seed)
@@ -373,7 +371,9 @@ def _iter_session_condition_history_summaries(
         raise ValueError("Participant session history has an incompatible header.")
 
     grouped_rows: dict[tuple[str, str, str, str], list[dict[str, str]]] = {}
-    for row in rows:
+    for row_number, row in enumerate(rows, start=2):
+        _history_bool(row, "session_aborted", row_number=row_number)
+        _history_bool(row, "run_aborted", row_number=row_number)
         session_id = row.get("session_id", "")
         participant_number = row.get("participant_number", "")
         if not session_id:
@@ -398,7 +398,7 @@ def _iter_session_condition_history_summaries(
             raise ValueError("Participant history contains an invalid electrode review flag.")
         if recorded is False and first_row.get("manual_removed_electrodes"):
             raise ValueError("Unknown electrode snapshots cannot contain recorded labels.")
-        session_aborted = any(_csv_bool(row.get("session_aborted")) for row in session_rows)
+        session_aborted = session_history_rows_aborted(session_rows)
         total_condition_count = len(session_rows)
         completed_condition_count = sum(
             1
@@ -448,12 +448,12 @@ def _iter_session_condition_history_summaries(
     return summaries
 
 
-def _summary_consumes_seed(summary: SessionExecutionSummary) -> bool:
+def _session_completed(summary: SessionExecutionSummary) -> bool:
     if summary.aborted:
         return False
     if summary.total_condition_count <= 0:
         return False
-    return summary.completed_condition_count >= summary.total_condition_count
+    return summary.completed_condition_count == summary.total_condition_count
 
 
 def _csv_bool(value: str | None) -> bool:
