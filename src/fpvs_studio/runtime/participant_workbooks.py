@@ -27,7 +27,9 @@ from fpvs_studio.runtime.participant_history import (
     SESSION_CONDITION_HISTORY_FILENAME,
     ParticipantSessionNumberSource,
     group_participant_history,
+    included_history_sessions,
     infer_participant_session_numbers,
+    participant_session_history_identity,
     session_history_rows_aborted,
     validate_history_scores,
 )
@@ -240,7 +242,8 @@ def write_group_summary(project_root: Path, output_path: Path) -> Path:
 
     path = _ensure_xlsx_path(output_path)
     generated_at = datetime.now(timezone.utc).isoformat()
-    _write_group_summary_xlsx(path, participant_rows, generated_at=generated_at)
+    rows = _group_summary_rows(participant_rows, history_rows, generated_at=generated_at)
+    _write_group_summary_xlsx(path, rows)
     return path
 
 
@@ -342,16 +345,14 @@ def _write_participant_summary_xlsx(
 
 def _write_group_summary_xlsx(
     path: Path,
-    participant_rows: list[dict[str, str]],
-    *,
-    generated_at: str,
+    rows: list[dict[str, object]],
 ) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook = Workbook()
     worksheet = workbook.active
     worksheet.title = GROUP_SUMMARY_XLSX_SHEET_NAME
     worksheet.append(GROUP_SUMMARY_HEADER)
-    for row in _group_summary_rows(participant_rows, generated_at=generated_at):
+    for row in rows:
         worksheet.append(
             [
                 _summary_xlsx_value(
@@ -378,6 +379,7 @@ def _write_group_summary_xlsx(
 
 def _group_summary_rows(
     participant_rows: list[dict[str, str]],
+    history_rows: list[dict[str, str]],
     *,
     generated_at: str,
 ) -> list[dict[str, object]]:
@@ -390,11 +392,12 @@ def _group_summary_rows(
     hit_count = sum(_csv_int(row.get("Hits")) or 0 for row in included_rows)
     false_alarm_count = sum(_csv_int(row.get("False Alarms")) or 0 for row in included_rows)
     mean_accuracy = (hit_count / total_targets) * 100.0 if total_targets > 0 else None
-    mean_rt_ms = _weighted_mean_rt_ms(
-        included_rows,
-        hit_count_column="Hits",
-        mean_rt_column="Mean Reaction Time Across All Conditions (ms)",
-    )
+    # Pool run-level values in history order before rounding any session mean.
+    included_sessions = included_history_sessions(history_rows)
+    mean_rt_ms = _weighted_mean_rt_ms([
+        row for row in history_rows
+        if participant_session_history_identity(row) in included_sessions
+    ])
     included_aborted = any(
         row.get("Aborted Y/N", "").strip().upper() == "Y" for row in included_rows
     )
