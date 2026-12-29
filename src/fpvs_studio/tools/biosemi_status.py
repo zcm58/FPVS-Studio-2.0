@@ -28,6 +28,14 @@ class StatusEvents:
     warnings: list[str]
     channel: str | None = None
     units: str | None = None
+    sample_period_ms: Fraction | None = None
+
+    def elapsed_ms(self, samples: int) -> float:
+        """Round once, including when the BDF rate is a recurring decimal."""
+        period = self.sample_period_ms
+        if period is None:
+            return 1000 * samples / self.sample_rate_hz
+        return samples * period.numerator / period.denominator
 
 
 @dataclass(slots=True)
@@ -68,7 +76,7 @@ class TransitionReader:
 
     def finish(
         self,
-        rate: float,
+        rate: float | Fraction,
         count: int,
         stop: int,
         *,
@@ -86,7 +94,7 @@ class TransitionReader:
                 f"Detector stuck {state} or missing. Verify baseline and input wiring."
             )
         return StatusEvents(
-            rate,
+            float(rate),
             count,
             self.start,
             stop,
@@ -95,6 +103,7 @@ class TransitionReader:
             self.warnings,
             channel,
             units,
+            1000 / rate if isinstance(rate, Fraction) else None,
         )
 
 
@@ -121,7 +130,7 @@ class _Layout:
     record_size: int
     status_offset: int
     status_samples: int
-    sample_rate_hz: float
+    sample_rate_hz: Fraction
     sample_count: int
     analog: dict[str, _Analog]
 
@@ -240,12 +249,13 @@ def _layout(
     whole, tail = divmod(stream.seek(0, SEEK_END) - size, record_size)
     if tail or not whole or records not in {-1, whole}:
         raise ValueError("Truncated or inconsistent BDF records. Use a finalized continuous file.")
+    duration = Fraction(header[244:252].decode("ascii").strip())
     layout = _Layout(
         size,
         record_size,
         3 * sum(counts[:status]),
         counts[status],
-        hz,
+        counts[status] / duration,
         whole * counts[status],
         _analog_signals(fields, counts, status) if with_analog else {},
     )
@@ -258,7 +268,6 @@ def _layout(
     if timing and not header_only:
         if record_size > 15 * 1024 * 1024:
             raise ValueError("BDF+ record exceeds the 15 MiB format limit.")
-        duration = Fraction(header[244:252].decode("ascii").strip())
         _check_record_clock(stream, layout, timing, duration)
     return layout
 

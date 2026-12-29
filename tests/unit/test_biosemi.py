@@ -19,8 +19,9 @@ RATE = 2048
 
 def write_fixture(
     path: Path, words: Sequence[int], hz: int = RATE, *, timing: Sequence[bytes] | None = None,
+    record_duration: str = "1",
 ) -> None:
-    """Write complete one-second records including a leading slower dummy EEG signal."""
+    """Write complete records with hz samples and a leading slower dummy EEG signal."""
     records = (len(words) + hz - 1) // hz
     padded = list(words) + [words[-1]] * (records * hz - len(words))
 
@@ -39,7 +40,7 @@ def write_fixture(
             (768, 8),
             ("24BIT" if timing is None else "BDF+C", 44),
             (records, 8),
-            (1, 8),
+            (record_duration, 8),
             (2, 4),
         )
     )
@@ -202,6 +203,21 @@ def test_delay_window_includes_only_samples_within_reported_limit(
     exact = analyze_bdf(path, edges, 60, window_ms=limit)
     assert exact["events"][0]["delay_ms"] == 1000 * offset / 1200
     outside = analyze_bdf(path, edges, 60, window_ms=nextafter(limit, 0.0))
+    assert outside["events"][0]["delay_ms"] is None
+
+
+@pytest.mark.parametrize("offset", [-1, 1])
+def test_decimal_record_duration_preserves_exact_delay(tmp_path: Path, offset: int) -> None:
+    path = tmp_path / "decimal.bdf"
+    words = [DARK] * 100
+    _pulse(words, 50, 2, 55)
+    _pulse(words, 50 + offset, 3, 0)
+    write_fixture(path, words, 100, record_duration="0.3")
+    edges = [{"frame_index": 0, "edge": "rising", "code": 55}]
+    exact = analyze_bdf(path, edges, 60, window_ms=3.0)
+    assert exact["summary"]["resolution_ms"] == 3.0
+    assert exact["events"][0]["delay_ms"] == 3.0 * offset
+    outside = analyze_bdf(path, edges, 60, window_ms=nextafter(3.0, 0.0))
     assert outside["events"][0]["delay_ms"] is None
 
 

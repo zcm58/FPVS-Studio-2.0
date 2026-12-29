@@ -250,7 +250,7 @@ def _match(
                 row["delay_window_ms"] = limit
                 # Compare the reported delay before adding a potentially large sample index.
                 local_radius = round(limit * rate / 1000)
-                if 1000 * local_radius / rate > limit:
+                if data.elapsed_ms(local_radius) > limit:
                     local_radius -= 1
                 target = marker
             else:
@@ -281,7 +281,7 @@ def _match(
             previous = light
             used_light.add(light)
             if marker is not None:
-                row["delay_ms"] = 1000 * (light - marker) / data.sample_rate_hz
+                row["delay_ms"] = data.elapsed_ms(light - marker)
         else:
             reasons.append(reason + "_optical")
         row["reason"] = ", ".join(reasons)
@@ -377,7 +377,7 @@ def _intervals(
         ]
         for (start, _), (stop, edge) in pairwise(samples):
             i, j = indices.get(start), indices.get(stop)
-            actual = 1000 * (stop - start) / data.sample_rate_hz
+            actual = data.elapsed_ms(stop - start)
             # Where alignment is lost, use a period only if it is unique.
             if i is not None and i < len(periods):
                 expected = periods[i]
@@ -576,7 +576,7 @@ def _analyze_events(
     code_audit = _audit_codes(data, trigger_plan, condition_codes, condition_code, code_mask)
     if scale < 2:
         data.warnings.append("Fewer than two samples per refresh. Short states may be unresolved.")
-    if window * rate < 1000:
+    if window < data.elapsed_ms(1):
         data.warnings.append("Matching window is shorter than one saved sample.")
     extras, origin = _match(
         rows,
@@ -640,7 +640,7 @@ def _analyze_events(
     summary = {
         "sample_rate_hz": rate,
         "sample_count": data.sample_count,
-        "resolution_ms": 1000 / rate,
+        "resolution_ms": data.elapsed_ms(1),
         "start_sample": data.start_sample,
         "stop_sample": data.stop_sample,
         "requested_window_ms": float(window_ms) if window_ms is not None else None,
