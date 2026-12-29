@@ -32,9 +32,11 @@ verifies that its completed-session analysis view agrees with the full evidence
 when reopening the handoff. Receiver timing and optical onset require separate
 measurements.
 
-When only a historical plan remains, Studio compares its start and
-oddball markers with the current study before generating a new config.
-Use the recorded version if the map has changed. Editing today's project
+Studio checks project and condition identity, effective base rate, oddball
+interval, duty cycle and ordinary FPVS stream length against each compiled
+run before capturing or finalizing a handoff. Historical plan exports also
+check the current study against the recorded start and oddball markers.
+Use the recorded version if the protocol has changed. Editing today's project
 cannot repair conflicting markers in a recording. Existing captured
 configs and archived plans remain intact.
 

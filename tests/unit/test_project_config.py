@@ -11,6 +11,7 @@ from tests.unit.studio_handoff_fixtures import legacy_config_payload
 
 from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.enums import (
+    DutyCycleMode,
     ImageGeometryMode,
     PresentationUnit,
     RunMode,
@@ -230,6 +231,32 @@ def test_launch_rejects_montage_mismatch_before_writing_evidence(sample_project,
             },
         )
     assert not (tmp_path / "logs" / "acquisition").exists()
+
+
+def test_handoff_rejects_stale_protocol_before_capture_and_when_finalizing(
+    sample_project, sample_project_root, captured_completed_config, tmp_path,
+):
+    from fpvs_studio.runtime.acquisition_evidence import AcquisitionEvidenceRecorder
+
+    config = captured_completed_config
+    plan = compile_session_plan(
+        sample_project, project_root=sample_project_root, refresh_hz=60, random_seed=12,
+    )
+    evidence = config.completed_session.acquisition_evidence
+    setup = config.model_copy(update={"kind": "setup", "completed_session": None})
+    setup.protocol.base_hz = 7.5
+    with pytest.raises(ProjectConfigError, match="recorded session"):
+        AcquisitionEvidenceRecorder(
+            tmp_path, [entry.run_spec for entry in plan.ordered_entries()],
+            project_id=plan.project_id, participant_number="007",
+            runtime_options={
+                "recording_backend": "unicorn_udp", "unicorn_udp_port": 4567,
+                "toolbox_handoff_config": setup.model_dump(mode="json"),
+            },
+        )
+    assert not (tmp_path / "logs" / "acquisition").exists()
+    with pytest.raises(ProjectConfigError, match="recorded session"):
+        completed_toolbox_config(setup, sample_project_root, plan, evidence)
 
 
 @pytest.fixture
@@ -575,6 +602,53 @@ def test_completed_config_exports_session_order_run_seeds_and_manifest_provenanc
     derivative = config.stimulus_provenance.sets[0].assets[0].derivatives[0]
     assert derivative.seed == 12345
     assert derivative.deterministic_policy == "fft-amplitude-preserved-noise-phase-v1"
+
+
+@pytest.mark.parametrize("change", [
+    "project", "name", "base", "condition base", "cadence", "cycles", "duration", "duty",
+])
+def test_plan_only_handoff_rejects_changed_protocol(sample_project, sample_project_root, change):
+    project, root = sample_project, sample_project_root
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    directory = root / "runs" / plan.session_id
+    write_json_file(directory / "session_plan.json", plan)
+    condition = project.conditions[0]
+    if change == "project":
+        project.meta.project_id = "other"
+    elif change == "name":
+        condition.name = "Other"
+    elif change == "base":
+        project.settings.protocol.base_hz = 7.5
+    elif change == "condition base":
+        condition.base_hz = 7.5
+    elif change == "cadence":
+        project.settings.protocol.oddball_every_n = 7
+    elif change == "cycles":
+        condition.oddball_cycle_repeats_per_sequence += 1
+    elif change == "duration":
+        condition.stream_duration_seconds = 65
+    elif change == "duty":
+        condition.duty_cycle_mode = DutyCycleMode.BLANK_50
+    with pytest.raises(ProjectConfigError, match="recorded session"):
+        export_project_config(project, root, completed_session_dir=directory)
+
+
+def test_plan_only_handoff_uses_effective_protocol_and_compiled_display(
+    sample_project, sample_project_root,
+):
+    project, root = sample_project, sample_project_root
+    condition = project.conditions[0]
+    condition.base_hz = 7.5
+    condition.stream_duration_seconds = 20
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    directory = root / "runs" / plan.session_id
+    write_json_file(directory / "session_plan.json", plan)
+    project.settings.display.preferred_refresh_hz = 120
+    project.settings.protocol.base_hz = 5
+    condition.sequence_count += 1  # Inactive while the duration is explicit.
+    config = export_project_config(project, root, completed_session_dir=directory)
+    assert config.conditions[0].base_hz == 7.5
+    assert config.completed_session.refresh_hz == 60
 
 
 def test_completed_config_rejects_different_run_and_session_refresh(

@@ -7,7 +7,9 @@ import binascii
 import hashlib
 import re
 from collections import Counter
+from collections.abc import Iterable
 from datetime import datetime
+from math import isclose
 from pathlib import PurePosixPath
 from typing import Any, Literal
 
@@ -42,6 +44,7 @@ from fpvs_studio.core.execution import (
     RecordingSnapshot,
 )
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
+from fpvs_studio.core.frame_validation import FRAME_TOLERANCE
 from fpvs_studio.core.marker_handoff import restore_completed_marker_evidence
 from fpvs_studio.core.models import (
     AttentionalBlinkSettings,
@@ -72,7 +75,7 @@ from fpvs_studio.core.recording_hardware import (
     AcquisitionProfile,
     acquisition_profile_for_recording,
 )
-from fpvs_studio.core.run_spec import RunRandomizationSpec
+from fpvs_studio.core.run_spec import RunRandomizationSpec, RunSpec
 from fpvs_studio.core.session_ordering import validate_saved_condition_order
 from fpvs_studio.core.task_assets import owned_image_references
 from fpvs_studio.core.trigger_codes import (
@@ -657,6 +660,38 @@ class ProjectConfigFile(FPVSBaseModel):
             ):
                 raise ValueError("The handoff fixation lead-in marker code is shared or reserved.")
         return self
+
+    def check_run_protocol(self, specs: Iterable[RunSpec]) -> None:
+        """Compare effective FPVS settings with the frozen runs, using their display clock."""
+        conditions = {condition.condition_id: condition for condition in self.conditions}
+        for spec in specs:
+            run = spec.condition
+            condition = conditions.get(run.condition_id)
+            if (spec.project_id != self.project.project_id or condition is None
+                    or condition.name != run.name):
+                raise ProjectConfigError(
+                    f"Project or condition for {run.name!r} differs from the recorded session."
+                )
+            if spec.scene_stream is not None or spec.attentional_blink is not None:
+                continue
+            base = condition.base_hz if condition.base_hz is not None else self.protocol.base_hz
+            seconds = condition.stream_duration_seconds
+            if seconds is None:
+                cycles = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
+                length_matches = cycles == run.total_oddball_cycles
+            else:
+                length_matches = isclose(
+                    seconds * spec.display.refresh_hz, spec.display.total_frames,
+                    rel_tol=0, abs_tol=FRAME_TOLERANCE,
+                )
+            if (condition.attentional_blink is not None or base != run.base_hz
+                    or self.protocol.oddball_every_n != run.oddball_every_n
+                    or condition.duty_cycle_mode != spec.display.duty_cycle_mode
+                    or not length_matches):
+                raise ProjectConfigError(
+                    f"FPVS timing for {run.name!r} differs from the recorded session. "
+                    "Export from the study version used for recording."
+                )
 
     def matches_recording(self, snapshot: RecordingSnapshot) -> bool:
         """Compare the saved recorder declaration with the available launch evidence."""
