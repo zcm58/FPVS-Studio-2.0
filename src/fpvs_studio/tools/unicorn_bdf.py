@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 from math import isfinite
 from os import SEEK_END
 from pathlib import Path
@@ -73,9 +74,10 @@ def read_unicorn_bdf(path: Path) -> UnicornBdf:
             raise ValueError("Truncated BDF signal header.")
         signals, record_size = _read_signals(signal_header, signal_count)
         status, counter, valid = _diagnostic_signals(signals)
-        sample_rate_hz = status.samples / record_seconds
-        if not isfinite(sample_rate_hz):
+        if not isfinite(status.samples / record_seconds):
             raise ValueError("Invalid BDF sample rate.")
+        duration = Fraction(header[244:252].decode("ascii").strip())
+        sample_rate_hz = float(status.samples / duration)
 
         payload_size = bdf.seek(0, SEEK_END) - header_size
         complete_records, remainder = divmod(payload_size, record_size)

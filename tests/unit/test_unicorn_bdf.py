@@ -63,6 +63,19 @@ def _bdf_bytes(
     return header + signal_header + data
 
 
+@pytest.mark.parametrize(("samples", "duration"), [(70, "0.28"), (51, "0.204")])
+def test_decimal_record_duration_preserves_native_clock(
+    tmp_path: Path, samples: int, duration: str,
+) -> None:
+    path = tmp_path / "clock.bdf"
+    raw = _bdf_bytes(("Status",), (((0,) * (samples - 1) + (55,),),))
+    path.write_bytes(raw[:244] + _field(duration, 8) + raw[252:])
+
+    recording = read_unicorn_bdf(path)
+    assert recording.sample_rate_hz == 250
+    assert recording.markers == ((samples - 1, 55),)
+
+
 def test_reads_every_marker_and_checks_integrity_across_records(tmp_path: Path) -> None:
     path = tmp_path / "run.bdf"
     raw = _bdf_bytes(
