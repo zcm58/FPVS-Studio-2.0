@@ -235,6 +235,30 @@ def _validate_fpvs_marker_coverage(run_spec: RunSpec) -> None:
             raise RecordingConfigurationError("An oddball marker misses its compiled onset.")
 
 
+def _validate_masking_marker_coverage(run_spec: RunSpec) -> None:
+    scene = run_spec.scene_stream
+    assert scene is not None
+    markers = run_spec.trigger_events
+    condition = run_spec.condition
+    if (not markers or markers[0].label != "condition_start" or markers[0].frame_index != 0
+            or markers[0].code != condition.trigger_code or condition.oddball_every_n < 2
+            or condition.oddball_hz != condition.base_hz / condition.oddball_every_n):
+        raise RecordingConfigurationError("Invalid masking condition start or target frequency.")
+    if len(markers) == 1:
+        return  # Target and mask markers are optional as a set.
+    masks = [event for event in scene.events if event.role == "mask"]
+    if len(masks) != condition.total_oddball_cycles or len(markers) != 1 + 2 * len(masks):
+        raise RecordingConfigurationError("Expected one marker pair per masking cycle.")
+    label = "catch_slot_onset" if scene.is_catch_trial else "oddball_onset"
+    for mask, target, pulse in zip(masks, markers[1::2], markers[2::2], strict=True):
+        if (target.label != label or target.frame_index != mask.start_frame - scene.soa_frames
+                or pulse.label != "mask_onset" or pulse.frame_index != mask.start_frame
+                or target.code != markers[1].code or pulse.code != markers[2].code):
+            raise RecordingConfigurationError(
+                "Markers disagree with the compiled masking onsets or codes."
+            )
+
+
 def validate_recording_trigger_schedule(
     run_spec: RunSpec, options: Mapping[str, object] | None = None,
     *, session_codes: dict[int, str] | None = None,
@@ -244,7 +268,7 @@ def validate_recording_trigger_schedule(
     try:
         if run_spec.marker_mode == "every_image" or run_spec.fixation_lead_in_marker is not None:
             run_spec.validate_marker_schedule()
-        if run_spec.detection is not None and run_spec.detection.event_markers is not None:
+        if run_spec.detection is not None:
             run_spec.validate_detection_schedule()
     except ValueError as error:
         raise RecordingConfigurationError(str(error)) from error
@@ -256,6 +280,8 @@ def validate_recording_trigger_schedule(
     ordinary = scene is None and run_spec.attentional_blink is None and run_spec.detection is None
 
     def claim(code: int, role: str) -> None:
+        if type(code) is not int or not 1 <= code <= 255:
+            raise RecordingConfigurationError("Trigger codes must be integers from 1 to 255.")
         if ordinary and code not in owners and role in owners.values():
             previous = next(key for key, value in owners.items() if value == role)
             raise RecordingConfigurationError(
@@ -276,6 +302,8 @@ def validate_recording_trigger_schedule(
     if start is not None:
         claim(start, owner)
     for event in run_spec.trigger_events:
+        if type(event.frame_index) is not int:
+            raise RecordingConfigurationError("Trigger frame indices must be integers.")
         oddball = event.label in ("oddball_onset", "t1_onset")
         if is_reserved_assignment(event.code, oddball=oddball):
             raise RecordingConfigurationError(reserved_code_message(event.code))
@@ -294,6 +322,8 @@ def validate_recording_trigger_schedule(
         claim(event.code, role)
     if ordinary:
         _validate_fpvs_marker_coverage(run_spec)
+    elif scene is not None:
+        _validate_masking_marker_coverage(run_spec)
     effective = validate_recording_configuration(options)
     if effective not in ("brainproducts_triggerbox", "brainproducts_parallel", *_TTL_OUTPUTS):
         return

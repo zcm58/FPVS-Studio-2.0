@@ -154,6 +154,7 @@ def _validate_display_refresh_timing(run_spec: RunSpec) -> None:
 
 def validate_stimulus_exposure(run_spec: RunSpec) -> None:
     """Check the actual draw intervals before opening any trigger connection."""
+    _validate_stimulus_timing(run_spec)
     display = run_spec.display
     mode = display.duty_cycle_mode
     if mode == DutyCycleMode.SINUSOIDAL and (
@@ -267,6 +268,7 @@ def _validate_attentional_blink_stream_timing(
         )
     if (
         condition.oddball_every_n != slots
+        or condition.oddball_hz != condition.base_hz / (timing.target_interval_slots or slots)
         or frames != preview.frames_per_item
         or timing.t1_slot_index != preview.description.t1_slot_index
         or timing.lag != preview.description.lag
@@ -351,8 +353,9 @@ def _validate_attentional_blink_stream_timing(
         or starts[0].code != condition.trigger_code
         or len(t1_codes) != 1
         or starts[0].code in t1_codes
-        or len({event.frame_index for event in run_spec.trigger_events})
-        != len(run_spec.trigger_events)
+        or any(b.frame_index <= a.frame_index for a, b in zip(
+            run_spec.trigger_events, run_spec.trigger_events[1:], strict=False,
+        ))
         or any(event.label not in allowed_labels for event in run_spec.trigger_events)
     ):
         raise PreflightError(
@@ -801,7 +804,6 @@ def _preflight_run_spec(
             raise PreflightError(str(exc)) from exc
     _validate_image_assets(project_paths, run_spec, decode=decode_image_assets)
     _validate_display_refresh_timing(run_spec)
-    _validate_stimulus_timing(run_spec)
     validate_stimulus_exposure(run_spec)
     _validate_stimulus_payloads(run_spec)
     _validate_fixation_timing(run_spec)

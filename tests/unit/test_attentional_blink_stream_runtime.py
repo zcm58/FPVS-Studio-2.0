@@ -394,6 +394,26 @@ def _compile_marked_repeated_burst(*, soa_ms=300, refresh_hz=60):
     return compile_run_spec(project, refresh_hz=refresh_hz, random_seed=41)
 
 
+@pytest.mark.parametrize("fault", ["rate", "onset", "order"])
+def test_worker_checks_compiled_burst_before_connecting(tmp_path, monkeypatch, fault):
+    from fpvs_studio.runtime import run_worker
+
+    run = _compile_marked_repeated_burst()
+    if fault == "rate":
+        run.condition.oddball_hz = run.condition.base_hz / run.condition.oddball_every_n
+    elif fault == "onset":
+        next(e for e in run.trigger_events if e.label == "t2_onset").frame_index += 1
+    else:
+        run.trigger_events[1], run.trigger_events[2] = run.trigger_events[2], run.trigger_events[1]
+    monkeypatch.setattr(
+        run_worker, "_build_and_connect_trigger_backend", lambda *_: pytest.fail("connected"),
+    )
+    with pytest.raises(PreflightError, match="Attentional-blink"):
+        run_worker.RuntimeWorker(_PreflightEngine()).execute(
+            tmp_path, run, tmp_path / "run", participant_number="001",
+        )
+
+
 @pytest.mark.parametrize("soa_ms", [100, 300, 500])
 @pytest.mark.parametrize("refresh_hz", [60, 120, 240])
 def test_preflight_accepts_every_character_marker_and_pre_stream_start(
