@@ -208,6 +208,30 @@ def test_waveform_report(tmp_path, plan):
     assert not (pdf.parent / "Methods.txt").exists()
 
 
+@pytest.mark.parametrize(
+    "backend,setting",
+    [
+        ("ant_mylab_ttl", "ant_sampling_rate_hz"),
+        ("brainproducts_parallel", "brainproducts_sampling_rate_hz"),
+        ("brainproducts_triggerbox", "brainproducts_sampling_rate_hz"),
+    ],
+)
+def test_waveform_reports_mismatched_csv_recorder_rate(tmp_path, plan, backend, setting):
+    path = tmp_path / "samples.csv"
+    _record(path, rate=1000)
+    sidecar = tmp_path / "timing.json"
+    manifest = json.loads(sidecar.read_text(encoding="utf-8"))
+    manifest["recording_backend"] = backend
+    for configured in (500, 1000):
+        manifest[setting] = configured
+        sidecar.write_text(json.dumps(manifest), encoding="utf-8")
+        report = analyze_timing(tmp_path, bdf=path)
+        summary = json.loads((report.parent / "summary.json").read_text(encoding="utf-8"))
+        run = summary["runs"][0]
+        assert run["waveform"]["sample_rate_hz"] == 1000
+        assert any("CSV rate differs" in w for w in run["warnings"]) == (configured != 1000)
+
+
 def test_analog_bdf_and_condition_clock(tmp_path, plan):
     from tests.unit.test_detector_calibration import write_analog_fixture
 

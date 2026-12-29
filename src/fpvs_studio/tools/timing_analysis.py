@@ -128,6 +128,19 @@ def _confirmed_backend(manifest: Row, sample_csv: bool) -> bool:
     )
 
 
+def _check_csv_rate(manifest: Row, saved_hz: float, warnings: list[str]) -> None:
+    setting = {
+        "ant_mylab_ttl": "ant_sampling_rate_hz",
+        "brainproducts_parallel": "brainproducts_sampling_rate_hz",
+        "brainproducts_triggerbox": "brainproducts_sampling_rate_hz",
+    }.get(manifest.get("recording_backend", ""))
+    if setting and manifest.get(setting) and manifest[setting] != saved_hz:
+        warnings.append(
+            "Saved CSV rate differs from the recorder setting. "
+            "Analysis uses the saved rate. Verify the export was not resampled."
+        )
+
+
 def _analyze(
     source: Path,
     *,
@@ -364,6 +377,8 @@ def _analyze(
             result["recording_sha256" if sample_csv else "bdf_sha256"] = digests[path]
             result["recording_format"] = "csv_analog" if sample_csv else "bdf_analog"
             warnings.extend(wave["warnings"])
+            if sample_csv:
+                _check_csv_rate(manifest, wave["sample_rate_hz"], warnings)
             events.append(
                 {
                     "run_id": key,
@@ -411,20 +426,7 @@ def _analyze(
         if sample_csv:
             result["recording_format"] = observed["summary"]["recording_format"]
             result["recording_sha256"] = digests[path]
-            setting = {
-                "ant_mylab_ttl": "ant_sampling_rate_hz",
-                "brainproducts_parallel": "brainproducts_sampling_rate_hz",
-                "brainproducts_triggerbox": "brainproducts_sampling_rate_hz",
-            }.get(manifest.get("recording_backend", ""))
-            if (
-                setting
-                and manifest.get(setting)
-                and manifest[setting] != observed["summary"]["sample_rate_hz"]
-            ):
-                warnings.append(
-                    "Saved CSV rate differs from the recorder setting. "
-                    "Analysis uses the saved rate. Verify the export was not resampled."
-                )
+            _check_csv_rate(manifest, observed["summary"]["sample_rate_hz"], warnings)
         else:
             result["bdf_sha256"] = digests[path]
             if channel:
