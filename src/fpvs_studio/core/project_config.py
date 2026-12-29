@@ -180,7 +180,7 @@ def export_project_config(
     for task in task_modules:
         for step in task.steps:
             step.screen_designs.clear()
-    return ProjectConfigFile(
+    config = ProjectConfigFile(
         format=HANDOFF_FORMAT,
         format_version=HANDOFF_FORMAT_VERSION,
         kind="completed_session" if session_plan is not None else "setup",
@@ -238,6 +238,9 @@ def export_project_config(
             else None
         ),
     )
+    if session_plan is not None:
+        config.check_run_protocol(entry.run_spec for entry in session_plan.ordered_entries())
+    return config
 
 
 def completed_toolbox_config(
@@ -276,6 +279,7 @@ def completed_toolbox_config(
         raise ProjectConfigError(
             "Completed handoff hardware does not match its prelaunch snapshot."
         )
+    config.check_run_protocol(entry.run_spec for entry in entries)
     for entry, run in zip(entries, evidence.runs, strict=True):
         if (run.completed_frames is not None
                 and run.completed_frames != entry.run_spec.display.total_frames):
@@ -656,6 +660,8 @@ def _check_recorded_markers(project: ProjectFile, session_plan: SessionPlan) -> 
     """Do not pair an edited map with an older plan that lacks a launch snapshot."""
     from fpvs_studio.core.masking import condition_masking
 
+    if session_plan.project_id != project.meta.project_id:
+        raise ProjectConfigError("Project identity differs from the recorded session.")
     conditions = {item.condition_id: item for item in project.conditions}
     oddball = project.settings.triggers.oddball_trigger_code
     for entry in session_plan.ordered_entries():

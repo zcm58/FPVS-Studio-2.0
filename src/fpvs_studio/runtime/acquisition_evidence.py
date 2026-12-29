@@ -65,6 +65,8 @@ class AcquisitionEvidenceRecorder:
             raise ProjectConfigError(
                 "Prelaunch handoff project or hardware selection does not match."
             )
+        if self._config is not None:
+            self._config.check_run_protocol(run_specs)
         now = datetime.now(timezone.utc)
         execution_id = execution_id or uuid4().hex
         self.path = resolve_project_relative_path(
