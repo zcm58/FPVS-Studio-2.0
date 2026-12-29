@@ -86,6 +86,7 @@ from fpvs_studio.engines.psychopy_tasks import render_task_step
 from fpvs_studio.engines.psychopy_text_screens import show_text_screen
 from fpvs_studio.engines.psychopy_timing import (
     TimingConfig,
+    completion_screen_seconds,
     measure_playback_cadence,
     measure_window_refresh_hz,
     timing_config_for_run,
@@ -1223,17 +1224,7 @@ class PsychoPyEngine(PresentationEngine):
                 f"Completed all {total_condition_count} conditions."
             )
         )
-        raw_countdown_seconds = self._runtime_options.get(
-            "completion_screen_seconds",
-            0.5,
-        )
-        countdown_seconds = (
-            float(raw_countdown_seconds)
-            if isinstance(raw_countdown_seconds, (int, float))
-            and not isinstance(raw_countdown_seconds, bool)
-            and raw_countdown_seconds >= 0
-            else 0.5
-        )
+        countdown_seconds = completion_screen_seconds(self._runtime_options)
         return self._show_text_screen(
             heading=heading,
             body=body,

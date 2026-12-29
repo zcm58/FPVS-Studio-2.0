@@ -34,6 +34,7 @@ from fpvs_studio.engines.base import (
     PresentationEngine,
     ResolvedTaskStep,
 )
+from fpvs_studio.engines.psychopy_timing import validate_timing_options
 from fpvs_studio.runtime.acquisition_evidence import AcquisitionEvidenceRecorder
 from fpvs_studio.runtime.attentional_blink_report import AttentionalBlinkSessionRecorder
 from fpvs_studio.runtime.backward_counting import BackwardCountingSession
@@ -1608,6 +1609,10 @@ def _build_and_connect_trigger_backend(
 ) -> tuple[LoggedTriggerBackend, list[str]]:
     """Create and open the trigger backend before the engine session starts."""
 
+    try:
+        validate_timing_options(runtime_options or {})
+    except ValueError as exc:
+        raise PreflightError(str(exc)) from exc
     trigger_backend: LoggedTriggerBackend | None = None
     try:
         trigger_backend, warnings = build_trigger_backend(runtime_options)

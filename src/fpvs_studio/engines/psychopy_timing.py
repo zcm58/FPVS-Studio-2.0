@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from math import fsum, isfinite
+from sys import float_info
 from typing import Any
 
 from fpvs_studio.core.execution import FrameIntervalRecord, PlaybackCadence
@@ -55,27 +56,42 @@ class TimingConfig:
     warmup_settle_frames: int
 
 
+def completion_screen_seconds(options: Mapping[str, object]) -> float:
+    duration = options.get("completion_screen_seconds", 0.5)
+    if (isinstance(duration, bool) or not isinstance(duration, (int, float))
+            or not 0 <= duration <= float_info.max):
+        raise ValueError("completion_screen_seconds must be a finite non-negative number.")
+    return float(duration)
+
+
+def validate_timing_options(options: Mapping[str, object]) -> tuple[bool, bool, float, int]:
+    """Check explicit overrides before opening a recorder or starting playback."""
+    strict = options.get("strict_timing", True)
+    warmup_qc = options.get("strict_timing_warmup", True)
+    if not isinstance(strict, bool):
+        raise ValueError("strict_timing must be a boolean.")
+    if not isinstance(warmup_qc, bool):
+        raise ValueError("strict_timing_warmup must be a boolean.")
+    multiplier = options.get("timing_miss_threshold_multiplier", 1.5)
+    if not isinstance(multiplier, (int, float)) or not 1.0 < multiplier <= float_info.max:
+        raise ValueError("timing_miss_threshold_multiplier must be finite and greater than 1.0.")
+    warmup = options.get("timing_warmup_frames", DEFAULT_WARMUP_FRAMES)
+    if type(warmup) is not int or warmup < 0:
+        raise ValueError("timing_warmup_frames must be a non-negative integer.")
+    completion_screen_seconds(options)
+    return strict, warmup_qc, float(multiplier), warmup
+
+
 def timing_config_for_run(
     run_spec: RunSpec,
     runtime_options: Mapping[str, object],
 ) -> TimingConfig:
     """Resolve runtime timing-QC settings for one run."""
 
-    strict_timing = bool(runtime_options.get("strict_timing", True))
-    strict_timing_warmup = bool(runtime_options.get("strict_timing_warmup", True))
+    strict_timing, strict_timing_warmup, multiplier, warmup_frames = validate_timing_options(
+        runtime_options,
+    )
     expected_interval_s = 1.0 / run_spec.display.refresh_hz
-    raw_multiplier = runtime_options.get("timing_miss_threshold_multiplier", 1.5)
-    multiplier = (
-        float(raw_multiplier)
-        if isinstance(raw_multiplier, (int, float)) and raw_multiplier > 1.0
-        else 1.5
-    )
-    raw_warmup_frames = runtime_options.get("timing_warmup_frames", DEFAULT_WARMUP_FRAMES)
-    warmup_frames = (
-        raw_warmup_frames
-        if isinstance(raw_warmup_frames, int) and raw_warmup_frames >= 0
-        else DEFAULT_WARMUP_FRAMES
-    )
     return TimingConfig(
         strict_timing=strict_timing,
         strict_timing_warmup=strict_timing_warmup,
