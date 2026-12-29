@@ -15,10 +15,8 @@ import pytest
 from tests.unit.runtime_launcher_helpers import StubEngine
 
 from fpvs_studio.core.compiler import compile_session_plan
-from fpvs_studio.core.enums import StimulusModality
 from fpvs_studio.core.execution import AcquisitionEvidence, RunExecutionSummary
 from fpvs_studio.core.paths import filesystem_path
-from fpvs_studio.core.scene_models import SceneEvent, SceneStreamSpec, SceneVisual
 from fpvs_studio.core.serialization import read_json_file, write_json_file
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.task_models import TaskModuleSpec, TaskStepSpec
@@ -467,27 +465,15 @@ def test_trigger_failure_keeps_exact_interrupted_occurrence_available(
 @pytest.mark.parametrize("export_mode", ["compact", "full"])
 @pytest.mark.parametrize("interrupted", [False, True])
 def test_native_timed_pre_task_to_playback_has_no_recovery_writes(
-    execution, monkeypatch, export_mode, interrupted
+    multi_condition_project, multi_condition_project_root, monkeypatch, export_mode, interrupted,
 ):
-    root, original = execution
+    from tests.unit.test_masking_runtime import _plan
+
+    root = multi_condition_project_root
+    original = _plan(multi_condition_project, root)
     plan = build_replacement_session_plan(original, original.ordered_entries()[0].condition_id)
     entry = plan.ordered_entries()[0]
-    entry.run_spec = entry.run_spec.model_copy(
-        update={
-            "schema_version": "1.4.0",
-                "randomization": None,
-            "condition": entry.run_spec.condition.model_copy(
-                update={"stimulus_modality": StimulusModality.SCENE}
-            ),
-            "stimulus_sequence": [],
-            "scene_stream": SceneStreamSpec(
-                visuals=[SceneVisual(visual_id="base", kind="circle", size=(5, 5))],
-                events=[SceneEvent(visual_id="base", start_frame=0, duration_frames=1)],
-                requested_soa_ms=50,
-                soa_frames=3,
-            ),
-        }
-    )
+    entry.post_tasks = []
     entry.pre_tasks = [
         TaskModuleSpec(
             task_id="lead-in",

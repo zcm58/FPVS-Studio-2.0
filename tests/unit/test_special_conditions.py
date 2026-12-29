@@ -238,6 +238,7 @@ def test_draft_timing_and_guardrails(multi_condition_project):
 @pytest.mark.parametrize("count", [0, 3, 7])
 def test_frame_zero_detection_and_static_cross(multi_condition_project, count):
     from fpvs_studio.runtime.preflight import _validate_trigger_timing
+    from fpvs_studio.runtime.recording import validate_recording_trigger_schedule
 
     project = multi_condition_project
     condition = project.conditions[0]
@@ -250,8 +251,11 @@ def test_frame_zero_detection_and_static_cross(multi_condition_project, count):
     assert run.trigger_events[0].frame_index == (-1 if count == 7 else 0)
     assert len(run.trigger_events) == count + 1
     _validate_trigger_timing(run)
+    validate_recording_trigger_schedule(run)
     assert type(run).model_validate_json(run.model_dump_json()) == run
     run.stimulus_sequence[1].role = "oddball"
+    with pytest.raises(ValueError, match="trial order"):
+        validate_recording_trigger_schedule(run)
     with pytest.raises(ValidationError, match="trial order"):
         type(run).model_validate_json(run.model_dump_json())
 

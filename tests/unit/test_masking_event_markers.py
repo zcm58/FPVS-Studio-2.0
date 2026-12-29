@@ -23,6 +23,45 @@ def enable_markers(project):
     return project
 
 
+@pytest.mark.parametrize("catch", [False, True])
+@pytest.mark.parametrize("fault", [
+    "start", "target", "mask", "missing", "extra", "swapped", "code", "role", "frequency",
+])
+def test_recording_rejects_misaligned_masking_markers(tmp_path, catch, fault):
+    from fpvs_studio.runtime.recording import (
+        RecordingConfigurationError,
+        validate_recording_trigger_schedule,
+    )
+
+    project = enable_markers(catch_project() if catch else ordinary_project())
+    condition = project.conditions[0]
+    condition.oddball_cycle_repeats_per_sequence = 2
+    run = compile_masking_run(
+        project, condition, condition_masking(project, condition), refresh_hz=60,
+        project_root=tmp_path, random_seed=79, run_id="check", is_catch_trial=catch,
+    )
+    validate_recording_trigger_schedule(run)
+    events = run.trigger_events
+    if fault in {"start", "target", "mask"}:
+        events[("start", "target", "mask").index(fault)].frame_index += 1
+    elif fault == "missing":
+        events.pop()
+    elif fault == "extra":
+        events.append(events[-1])
+    elif fault == "swapped":
+        events[1], events[2] = events[2], events[1]
+    elif fault == "code":
+        events[2].code = 201
+    elif fault == "role":
+        for marker in events[1::2]:
+            marker.label = "oddball_onset" if catch else "catch_slot_onset"
+            marker.code = 201
+    else:
+        run.condition.oddball_hz *= 2
+    with pytest.raises(RecordingConfigurationError, match="masking"):
+        validate_recording_trigger_schedule(run)
+
+
 @pytest.mark.parametrize("variant", ["color", "faces", "number"])
 @pytest.mark.parametrize("soa_index, soa_frames", [(1, 1), (2, 3), (3, 6)])
 @pytest.mark.parametrize("kind", ["ordinary", "explicit", "automatic"])

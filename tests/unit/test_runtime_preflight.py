@@ -260,6 +260,7 @@ def test_preflight_rejects_trigger_events_outside_run_duration(
 @pytest.mark.parametrize("every_image", [False, True])
 @pytest.mark.parametrize("fault", [
     "count", "rate", "cadence", "role", "missing", "shifted", "code", "late_start",
+    "flag", "fraction", "range",
 ])
 def test_preflight_checks_ordinary_fpvs_marker_coverage(
     sample_project, sample_project_root, every_image, fault,
@@ -289,6 +290,14 @@ def test_preflight_checks_ordinary_fpvs_marker_coverage(
         oddball.code = 201
     elif fault == "late_start":
         spec.trigger_events[0].frame_index = 1
+    elif fault == "flag":
+        spec.trigger_events[0].frame_index = False
+    elif fault == "fraction":
+        spec.trigger_events[0].code = float(spec.trigger_events[0].code)
+    elif fault == "range":
+        for marker in spec.trigger_events:
+            if marker.label == "oddball_onset":
+                marker.code = 256
     engine = _PreflightEngine()
     with pytest.raises(PreflightError):
         preflight_run_spec(sample_project_root, spec, engine=engine)
