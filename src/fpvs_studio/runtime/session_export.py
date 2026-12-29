@@ -862,7 +862,7 @@ def _session_condition_history_row(
         fixation.hit_count if fixation is not None else "",
         fixation.miss_count if fixation is not None else "",
         fixation.false_alarm_count if fixation is not None else "",
-        format_float(fixation.accuracy_percent if fixation is not None else None),
+        format_float(fixation.accuracy_percent if fixation and fixation.total_targets else None),
         format_float(fixation.mean_rt_ms if fixation is not None else None),
         format_float(block_accuracy_percent),
         entry.run_spec.condition.requested_duration_seconds
