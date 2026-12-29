@@ -69,6 +69,20 @@ def test_completed_identity_cannot_be_repaired_by_coercion(field):
         ProjectConfigFile.model_validate(payload)
 
 
+@pytest.mark.parametrize("field", [
+    "stimulus_order_seed", "fixation_count_seed", "fixation_onset_seed",
+    "condition_presentation_index",
+])
+def test_completed_schedule_seeds_must_still_identify_the_recorded_presentation(field):
+    payload = json.loads((FIXTURES / "v2-completed-biosemi.fpvsconfig").read_bytes())
+    run = payload["completed_session"]["ordered_runs"][0]
+    run["randomization"][field] += 1
+    if field == "stimulus_order_seed":
+        run["random_seed"] += 1
+    with pytest.raises(ValidationError, match="schedule seeds"):
+        ProjectConfigFile.model_validate(payload)
+
+
 @pytest.mark.parametrize("second", [1, 2, 3, 4])
 def test_completed_continuation_has_consecutive_occurrences(second):
     from fpvs_studio.core.project_config_models import ProjectConfigCompletedSession
@@ -78,11 +92,19 @@ def test_completed_continuation_has_consecutive_occurrences(second):
     completed.update(session_id="continuation-example", acquisition_evidence=None,
                      ordering_policy="randomized_blocks")
     run = completed["ordered_runs"][0]
-    run["randomization"]["condition_presentation_index"] = 2
+    # Studio v1 seeds for the original second and third presentations of "words".
+    run["random_seed"] = 527888552
+    run["randomization"].update(
+        condition_presentation_index=2, stimulus_order_seed=run["random_seed"],
+        fixation_count_seed=2048369176, fixation_onset_seed=626815072,
+    )
     completed["block_orders"].append([run["condition_id"]])
     completed["ordered_runs"].append({
         **run, "run_id": "next", "block_index": 1, "global_order_index": 1,
-        "randomization": {**run["randomization"], "condition_presentation_index": second},
+        "random_seed": 2020306021,
+        "randomization": {**run["randomization"], "condition_presentation_index": second,
+                          "stimulus_order_seed": 2020306021, "fixation_count_seed": 750786344,
+                          "fixation_onset_seed": 717488804},
     })
     if second == 3:
         ProjectConfigCompletedSession.model_validate(completed)

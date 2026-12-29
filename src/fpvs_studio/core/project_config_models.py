@@ -527,6 +527,7 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
                 prior = last.get(run.condition_id)
                 if prior is not None and index != prior + 1:
                     raise ValueError("Each condition needs consecutive presentation numbers.")
+                run.randomization.check_schedule_seeds(run.condition_id)
                 last[run.condition_id] = index
         elif any(run.randomization is not None for run in self.ordered_runs):
             raise ValueError("Completed run randomization requires session provenance.")
