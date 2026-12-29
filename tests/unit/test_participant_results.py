@@ -16,6 +16,7 @@ from fpvs_studio.core.compiler import compile_session_plan
 from fpvs_studio.core.demographics import DemographicsAnswer
 from fpvs_studio.core.execution import (
     FixationResponseRecord,
+    FixationTaskSummary,
     ParticipantMetadata,
     ResponseRecord,
     RunExecutionSummary,
@@ -532,6 +533,25 @@ def test_workbook_preserves_multiline_choices_and_skipped_demographic_answers(tm
             assert cells[key].alignment.wrap_text
     finally:
         workbook.close()
+
+
+@pytest.mark.parametrize("targets", [0, 1])
+def test_accuracy_needs_a_scored_target_in_history_and_workbook(tmp_path, results, targets):
+    from fpvs_studio.runtime.run_worker import _format_condition_feedback_comparison
+
+    plan, summary = results
+    task = FixationTaskSummary(total_targets=targets, hit_count=0, miss_count=targets,
+                               false_alarm_count=0, accuracy_percent=0)
+    summary.run_results[0].fixation_task_summary = task
+    append_session_condition_history(tmp_path, plan, summary, refresh_reports=False)
+    with (tmp_path / "logs/session_condition_history.csv").open(encoding="utf-8-sig") as stream:
+        row = next(csv.DictReader(stream))
+    assert row["accuracy_percent"] == ("0.00" if targets else "")
+    # Older histories also wrote 0.00 when the denominator was zero.
+    row["accuracy_percent"] = "0.00"
+    result, = _rows(_workbook(tmp_path, [row]), "Fixation by Condition")
+    assert result["Accuracy (%)"] == (0 if targets else None)
+    assert bool(_format_condition_feedback_comparison(task, task)) == bool(targets)
 
 
 def test_aborted_test_visit_and_missing_rt_are_retained(tmp_path, results):

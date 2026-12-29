@@ -2007,7 +2007,7 @@ def _format_condition_feedback_comparison(
     summary: FixationTaskSummary,
     previous_summary: FixationTaskSummary | None,
 ) -> str | None:
-    if previous_summary is None:
+    if previous_summary is None or not previous_summary.total_targets or not summary.total_targets:
         return None
 
     accuracy_delta = summary.accuracy_percent - previous_summary.accuracy_percent

@@ -895,6 +895,8 @@ def _fixation_rows(
     enriched: list[dict[str, Any]] = []
     for raw in history_rows:
         row: dict[str, Any] = dict(raw)
+        if _number(row.get("total_targets")) == 0:
+            row["accuracy_percent"] = None
         mode = modes.get(_visit_key(row, _history_source(raw)))
         if mode is not None:
             row["test_mode"], row["pilot_mode"] = mode
