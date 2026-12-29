@@ -690,7 +690,7 @@ class FixationTaskSettings(FPVSBaseModel):
     min_gap_ms: int = Field(default=1500, ge=0)
     max_gap_ms: int = Field(default=3000, ge=0)
     response_key: str = "space"
-    response_window_seconds: float = Field(default=1.0, gt=0)
+    response_window_seconds: float = Field(default=1.0, gt=0, strict=True, allow_inf_nan=False)
     response_keys: list[str] = Field(default_factory=lambda: ["space"])
     cross_size_px: int = Field(default=27, gt=0)
     line_width_px: int = Field(default=2, gt=0)

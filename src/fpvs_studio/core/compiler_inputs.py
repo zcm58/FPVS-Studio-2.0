@@ -26,6 +26,7 @@ from fpvs_studio.core.models import (
 from fpvs_studio.core.run_spec import ConditionPresentationSpec, StimulusRole
 from fpvs_studio.core.template_library import get_template
 from fpvs_studio.core.validation import (
+    fixation_response_window_issue,
     validate_condition_repeat_cycle_consistency,
     validate_mixed_image_refresh_rates,
 )
@@ -47,6 +48,9 @@ class CompilationInputs:
         self, project: ProjectFile, *, refresh_hz: float,
         project_root: Path | None, manifest: StimulusManifest | None,
     ) -> None:
+        window_issue = fixation_response_window_issue(project.settings.fixation_task)
+        if window_issue is not None:
+            raise CompileError(window_issue.message)
         mixed_rate_issues = validate_mixed_image_refresh_rates(project, refresh_hz=refresh_hz)
         if mixed_rate_issues:
             raise CompileError(" ".join(issue.message for issue in mixed_rate_issues))
