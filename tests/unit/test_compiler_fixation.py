@@ -7,7 +7,7 @@ import random
 import pytest
 from pydantic import ValidationError
 
-from fpvs_studio.core.compiler_fixation import build_fixation_events
+from fpvs_studio.core.compiler_fixation import build_fixation_events, resolve_realized_target_count
 from fpvs_studio.core.compiler_support import CompileError
 from fpvs_studio.core.models import FixationTargetOnsetWindow, FixationTaskSettings
 
@@ -23,6 +23,22 @@ def _starts(total_event_count: int, *, seed: int = 42) -> list[int]:
             rng=random.Random(seed),
         )
     ]
+
+
+def test_large_count_range_draws_only_from_feasible_counts_without_changing_seed() -> None:
+    settings = FixationTaskSettings(
+        target_count_mode="randomized", target_count_min=1, target_count_max=10**30,
+    )
+    rng = random.Random(2026)
+    expected = random.Random(2026)
+    for previous in (None, 1, 2, 4, 6):
+        selected = resolve_realized_target_count(
+            settings, rng=rng, previous_count=previous, max_supported_count=4,
+        )
+        assert selected == expected.choice([i for i in range(1, 5) if i != previous])
+        assert rng.getstate() == expected.getstate()
+    with pytest.raises(CompileError, match="no-immediate-repeat"):
+        resolve_realized_target_count(settings, rng=rng, previous_count=1, max_supported_count=1)
 
 
 def test_balanced_fixation_events_span_full_condition() -> None:
