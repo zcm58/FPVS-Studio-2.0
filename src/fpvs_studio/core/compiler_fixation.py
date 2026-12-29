@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 
 from fpvs_studio.core.compiler_support import CompileError, check_compilation_cancelled
-from fpvs_studio.core.fixation_planning import response_tail_frames
+from fpvs_studio.core.fixation_planning import fixation_start_spacing, response_tail_frames
 from fpvs_studio.core.models import FixationTaskSettings
 from fpvs_studio.core.run_spec import FixationEvent
 
@@ -18,6 +18,7 @@ def build_fixation_events(
     min_gap_frames: int,
     rng: random.Random,
     response_window_frames: int = 0,
+    peripheral: bool = False,
     onset_window_frames: tuple[int, int] | None = None,
     randomized_onsets: bool = False,
 ) -> list[FixationEvent]:
@@ -54,7 +55,12 @@ def build_fixation_events(
         return []
 
     available_gap_space = total_frames - (total_event_count * target_duration_frames)
-    required_minimum = (total_event_count + 1) * min_gap_frames
+    required_start_spacing = fixation_start_spacing(
+        target_duration_frames, min_gap_frames, response_window_frames, peripheral=peripheral,
+    )
+    required_minimum = 2 * min_gap_frames + (
+        (total_event_count - 1) * (required_start_spacing - target_duration_frames)
+    )
     if available_gap_space < required_minimum:
         raise CompileError(
             "Fixation settings do not fit within one condition run at the selected refresh rate. "
@@ -71,7 +77,6 @@ def build_fixation_events(
             "the minimum-gap edge buffers."
         )
 
-    required_start_spacing = target_duration_frames + min_gap_frames
     if total_event_count == 1:
         anchor = (first_start_frame + last_start_frame) / 2
         jitter_radius = (last_start_frame - first_start_frame) * 0.25
@@ -134,6 +139,7 @@ def build_fixation_events(
         total_frames=total_frames,
         target_duration_frames=target_duration_frames,
         min_gap_frames=min_gap_frames,
+        required_start_spacing=required_start_spacing,
     )
     return fixation_events
 
@@ -170,6 +176,7 @@ def _validate_balanced_fixation_events(
     total_frames: int,
     target_duration_frames: int,
     min_gap_frames: int,
+    required_start_spacing: int,
 ) -> None:
     previous_event: FixationEvent | None = None
     for event in fixation_events:
@@ -180,8 +187,7 @@ def _validate_balanced_fixation_events(
         if event.start_frame + event.duration_frames > total_frames - min_gap_frames:
             raise CompileError("Fixation event scheduling violated the ending edge buffer.")
         if previous_event is not None:
-            previous_end = previous_event.start_frame + previous_event.duration_frames
-            if event.start_frame - previous_end < min_gap_frames:
+            if event.start_frame - previous_event.start_frame < required_start_spacing:
                 raise CompileError(
                     "Fixation event scheduling violated the configured minimum gap."
                 )

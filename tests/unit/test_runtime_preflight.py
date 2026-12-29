@@ -168,6 +168,16 @@ def test_preflight_rejects_fixation_events_beyond_run_duration(
         preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
 
 
+def test_preflight_rejects_a_single_continuous_cross_scored_twice(
+    sample_project, sample_project_root,
+) -> None:
+    run = compile_run_spec(sample_project, refresh_hz=60, project_root=sample_project_root)
+    first, second = run.fixation_events[:2]
+    second.start_frame = first.start_frame + first.duration_frames
+    with pytest.raises(PreflightError, match="normal fixation"):
+        preflight_run_spec(sample_project_root, run, engine=_PreflightEngine())
+
+
 def test_preflight_rejects_trigger_events_outside_run_duration(
     sample_project,
     sample_project_root,

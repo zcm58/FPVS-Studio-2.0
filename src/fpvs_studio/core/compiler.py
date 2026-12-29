@@ -309,6 +309,7 @@ def _compile_prepared_run(
     scored_window = response_window_frames if fixation_settings.accuracy_task_enabled else 0
     max_supported_count = max_supported_color_changes(
         response_window_frames=scored_window,
+        peripheral=fixation_settings.peripheral is not None,
         total_frames=total_frames,
         target_duration_frames=target_duration_frames,
         min_gap_frames=min_gap_frames,
@@ -337,6 +338,7 @@ def _compile_prepared_run(
     )
     required_frames = required_fixation_frames(
         response_window_frames=scored_window,
+        peripheral=fixation_settings.peripheral is not None,
         color_change_count=resolved_target_count,
         target_duration_frames=target_duration_frames,
         min_gap_frames=min_gap_frames,
@@ -371,6 +373,7 @@ def _compile_prepared_run(
     fixation_events = (
         build_fixation_events(
             response_window_frames=scored_window,
+            peripheral=fixation_settings.peripheral is not None,
             total_frames=total_frames,
             total_event_count=resolved_target_count,
             target_duration_frames=target_duration_frames,
@@ -784,6 +787,7 @@ def _compile_session_plan(
             condition_total_frames = condition_timings[condition.condition_id].total_frames
             max_supported_count = max_supported_color_changes(
                 response_window_frames=scored_window,
+                peripheral=fixation_settings.peripheral is not None,
                 total_frames=condition_total_frames,
                 target_duration_frames=target_duration_frames,
                 min_gap_frames=min_gap_frames,

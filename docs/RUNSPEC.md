@@ -425,6 +425,11 @@ the full response window and the target plus its trailing gap before the termina
 flip. These intervals may overlap. This can move seeded targets in a short-gap
 design. It never extends the stream or changes previously compiled plans or scores.
 
+New schedules reserve at least one normal frame between changes even with a zero
+minimum gap. This does not add a gap at the start or end. Scored peripheral cues
+also reserve the entire response window before the next cue. Preflight rejects
+adjacent identical cues that would appear as one continuous change.
+
 Editable `FixationTaskSettings.target_onset_window` optionally restricts the single
 target's onset using `earliest_seconds_before_end` and
 `latest_seconds_before_end`, measured backward from the end of the stimulus stream.

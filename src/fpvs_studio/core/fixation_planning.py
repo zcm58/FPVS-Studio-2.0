@@ -45,22 +45,35 @@ def response_tail_frames(
     return max(0, response_window_frames - target_duration_frames - min_gap_frames)
 
 
+def fixation_start_spacing(
+    target_duration_frames: int, min_gap_frames: int, response_window_frames: int,
+    *, peripheral: bool,
+) -> int:
+    """Separate visible changes and protect each scored peripheral response."""
+
+    return max(
+        target_duration_frames + max(1, min_gap_frames),
+        response_window_frames if peripheral else 0,
+    )
+
+
 def required_fixation_frames(
     *,
     color_change_count: int,
     target_duration_frames: int,
     min_gap_frames: int,
     response_window_frames: int = 0,
+    peripheral: bool = False,
 ) -> int:
     """Return minimum frames required to fit color changes within one condition run."""
 
     if color_change_count <= 0:
         return min_gap_frames
-    return response_tail_frames(
-        target_duration_frames, min_gap_frames, response_window_frames,
-    ) + (color_change_count * target_duration_frames) + (
-        (color_change_count + 1) * min_gap_frames
+    spacing = fixation_start_spacing(
+        target_duration_frames, min_gap_frames, response_window_frames, peripheral=peripheral,
     )
+    last_target = max(target_duration_frames + min_gap_frames, response_window_frames)
+    return min_gap_frames + (color_change_count - 1) * spacing + last_target
 
 
 def max_supported_color_changes(
@@ -69,16 +82,18 @@ def max_supported_color_changes(
     target_duration_frames: int,
     min_gap_frames: int,
     response_window_frames: int = 0,
+    peripheral: bool = False,
 ) -> int:
     """Return max color changes that fit one condition run under min-gap rules."""
 
     if total_frames <= 0 or target_duration_frames <= 0:
         return 0
-    if total_frames < min_gap_frames:
-        return 0
-    tail = response_tail_frames(target_duration_frames, min_gap_frames, response_window_frames)
-    available = total_frames - min_gap_frames - tail
-    return max(0, available // (target_duration_frames + min_gap_frames))
+    spacing = fixation_start_spacing(
+        target_duration_frames, min_gap_frames, response_window_frames, peripheral=peripheral,
+    )
+    last_target = max(target_duration_frames + min_gap_frames, response_window_frames)
+    available = total_frames - min_gap_frames - last_target
+    return max(0, 1 + available // spacing)
 
 
 def minimum_cycles_required(
