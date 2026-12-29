@@ -1049,6 +1049,10 @@ quantization. A steady change in BDF elapsed time relative to callback elapsed t
 is measured separately from this interval variation. The report gives the drift
 slope and RMS residual where the sequence and timing evidence support a fit. It
 withholds the fit if marker matching or required timing checks fail.
+An optional fixation lead-in must match in the saved sequence. Its clock
+precedes stimulus playback, so the fit starts at the condition marker. The
+report checks transport, marker roles, frame order and session completion
+before fitting even when the received codes match.
 
 The comparison uses Studio's callback clock. The apparent sample rate can reflect
 both acquisition clock error and Recorder's marker placement. The acquisition-v1

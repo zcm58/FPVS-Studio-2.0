@@ -14,6 +14,8 @@ from statistics import fmean, linear_regression
 from pydantic import ValidationError
 
 from fpvs_studio.core.execution import AcquisitionEvidence, TriggerRecord
+from fpvs_studio.core.project_config_storage import read_retained_acquisition
+from fpvs_studio.core.trigger_codes import FIXATION_LEAD_IN
 from fpvs_studio.tools.unicorn_bdf import UnicornBdf, read_unicorn_bdf
 
 
@@ -97,14 +99,17 @@ def build_timing_report(
     marker_samples = [sample for sample, _ in bdf.markers]
     saved_codes = [code for _, code in bdf.markers]
     codes_match = sent_codes == saved_codes
-    callback_times = _callback_times(sent)
+    # The fixation marker belongs to the recording but precedes the playback clock.
+    offset = 1 if sent and sent[0].label == FIXATION_LEAD_IN else 0
+    stream = sent[offset:]
+    callback_times = _callback_times(stream)
     oddball_frames = [event.frame_index for event in sent if event.code == oddball_code]
     oddball_samples = [sample for sample, code in bdf.markers if code == oddball_code]
     oddball_callbacks = []
     if callback_times is not None:
         oddball_callbacks = [
             seconds
-            for event, seconds in zip(sent, callback_times, strict=True)
+            for event, seconds in zip(stream, callback_times, strict=True)
             if event.code == oddball_code
         ]
     frame_gap = refresh_hz / oddball_hz
@@ -142,8 +147,10 @@ def build_timing_report(
         "- The acquisition log contains marker frame indices and callback times. "
         "Dropped display frames require per-frame timing data.",
     ]
-    if callback_times and len(callback_times) >= 2 and sent[0].frame_index >= 0:
-        ideal_span = (sent[-1].frame_index - sent[0].frame_index) / refresh_hz
+    if offset:
+        lines.append("- Pre-stream fixation is included in code checks and excluded from the fit.")
+    if callback_times and len(callback_times) >= 2 and stream[0].frame_index >= 0:
+        ideal_span = (stream[-1].frame_index - stream[0].frame_index) / refresh_hz
         studio_span = callback_times[-1] - callback_times[0]
         lines += [
             f"- First-to-last marker frame span at reference refresh: {ideal_span:.6f} s",
@@ -184,11 +191,34 @@ def build_timing_report(
     issues = []
     if not codes_match:
         issues.append("saved marker sequence differs from Studio sends")
-    if run.state != "completed" or len(sent) != run.planned_event_count or other_attempts:
+    if (evidence.state != "completed" or run.state != "completed"
+            or len(sent) != run.planned_event_count or other_attempts):
         issues.append("Studio did not complete all planned sends successfully")
+    try:
+        evidence.check_trigger_transport()
+    except ValueError as error:
+        issues.append(str(error).removesuffix("."))
     starts = [event for event in sent if event.label == "condition_start"]
-    if len(starts) != 1 or starts[0] is not sent[0] or starts[0].code == oddball_code:
+    start_frames = (0,) if offset else (-1, 0)
+    if (len(starts) != 1 or not stream or starts[0] is not stream[0]
+            or starts[0].frame_index not in start_frames
+            or starts[0].code == oddball_code):
         issues.append("expected one leading condition-start marker distinct from the oddball code")
+    if any(
+        b.trigger_index != a.trigger_index + 1 or b.frame_index <= a.frame_index
+        for a, b in pairwise(sent)
+    ) or (
+        sent and run.completed_frames is not None and sent[-1].frame_index >= run.completed_frames
+    ):
+        issues.append("Studio trigger order or frame range is inconsistent")
+    roles = {entry.code: entry.label for entry in run.code_map}
+    if len(roles) != len(run.code_map) or any(
+        (event.code == oddball_code) != (event.label in {"oddball", "oddball_onset"})
+        or (roles.get(event.code) != event.label
+            and (roles.get(event.code), event.label) != ("oddball", "oddball_onset"))
+        for event in sent
+    ):
+        issues.append("trigger labels disagree with the code map or selected oddball code")
     if len(oddball_frames) < 2:
         issues.append("at least two oddball callbacks are required")
     if callback_times is None or len(callback_times) < 3:
@@ -200,7 +230,7 @@ def build_timing_report(
     if issues:
         lines.append(f"- Drift fit withheld: {'; '.join(issues)}.")
     elif callback_times is not None:
-        lines += _drift_lines(callback_times, marker_samples, bdf.sample_rate_hz)
+        lines += _drift_lines(callback_times, marker_samples[offset:], bdf.sample_rate_hz)
     lines += [
         "",
         "The fit compares Studio callbacks with Recorder's marker placement. "
@@ -229,10 +259,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not 1 <= args.oddball_code <= 255:
         parser.error("oddball code must be between 1 and 255")
     try:
-        evidence = AcquisitionEvidence.model_validate_json(args.studio_log.read_bytes())
+        evidence = read_retained_acquisition(args.studio_log, archived=None)
     except ValidationError:
         parser.error("Studio log does not match the acquisition v1 schema")
-    except OSError as error:
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     try:
         report = build_timing_report(
