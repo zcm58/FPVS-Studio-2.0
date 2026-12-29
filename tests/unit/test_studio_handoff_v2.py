@@ -142,6 +142,7 @@ def test_session_trigger_numbers_continue_across_complete_logs(shift):
     "repeated map entry", "wrong map", "incomplete map", "empty map",
     "missing log", "backwards time", "duplicate frame", "false start", "false oddball",
     "false lead", "late start", "false role", "shortened plan",
+    "shifted oddball", "changed cadence", "extra frame", "wrong refresh", "partial cycle",
 ])
 def test_completed_receipt_cannot_replace_a_valid_handoff(tmp_path, fault):
     path = tmp_path / "shared.fpvsconfig"
@@ -158,6 +159,17 @@ def test_completed_receipt_cannot_replace_a_valid_handoff(tmp_path, fault):
         run.completed_frames = attempts[-1].frame_index
     elif fault == "changed frame":
         attempts[-1].frame_index += 1
+    elif fault == "shifted oddball":
+        attempts[1].frame_index += 1
+        completed.ordered_runs[0].trigger_events[1].frame_index += 1
+    elif fault == "changed cadence":
+        config.protocol.oddball_every_n += 1
+    elif fault == "extra frame":
+        run.completed_frames = 7301  # 146 cycles of 50 frames plus one.
+    elif fault == "wrong refresh":
+        completed.refresh_hz *= 2
+    elif fault == "partial cycle":
+        config.conditions[0].stream_duration_seconds = 7299 / completed.refresh_hz
     elif fault == "wrong code":
         attempts[0].code = 19
     elif fault == "changed label":

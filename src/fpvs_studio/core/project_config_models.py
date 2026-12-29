@@ -26,6 +26,7 @@ from pydantic import (
 )
 
 from fpvs_studio.core.condition_modifiers import ConditionModifier
+from fpvs_studio.core.condition_timing import exact_cycle_count
 from fpvs_studio.core.demographics import DemographicsQuestions
 from fpvs_studio.core.enums import (
     BLOCK_ORDERING_POLICIES,
@@ -45,7 +46,7 @@ from fpvs_studio.core.execution import (
 )
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
 from fpvs_studio.core.fixation_planning import seconds_to_frames
-from fpvs_studio.core.frame_validation import FRAME_TOLERANCE
+from fpvs_studio.core.frame_validation import FRAME_TOLERANCE, frames_per_stimulus, on_off_frames
 from fpvs_studio.core.marker_handoff import restore_completed_marker_evidence
 from fpvs_studio.core.models import (
     AttentionalBlinkSettings,
@@ -433,6 +434,34 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
                     raise ValueError(
                         f"Marker attempt disagrees with the plan for run {self.run_id}."
                     )
+
+    def check_periodic_frames(
+        self, run: AcquisitionRunEvidence, condition: ProjectConfigCondition,
+        protocol: ProjectConfigProtocol, refresh_hz: float, *, every_image: bool,
+    ) -> None:
+        """The plan and sender can agree on a frame that is not a stimulus onset."""
+        step = frames_per_stimulus(refresh_hz, condition.base_hz or protocol.base_hz)
+        on_off_frames(step, condition.duty_cycle_mode)
+        every = protocol.oddball_every_n
+        seconds = condition.stream_duration_seconds
+        cycles = (condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
+                  if seconds is None else exact_cycle_count(seconds, refresh_hz, every * step))
+        counts = Counter(event.label for event in run.attempted_events)
+        if cycles is None or counts["oddball_onset"] != cycles:
+            raise ValueError(f"Oddball count conflicts with setup for run {self.run_id}.")
+        if run.completed_frames is not None and run.completed_frames != cycles * every * step:
+            raise ValueError(f"Completed frame count conflicts with setup for run {self.run_id}.")
+        # The first base image carries the condition start.
+        if every_image and counts["base_onset"] != cycles * (every - 1) - 1:
+            raise ValueError(f"Base marker count conflicts with setup for run {self.run_id}.")
+        start = counts[FIXATION_LEAD_IN]
+        for position, event in enumerate(run.attempted_events, start=-start):
+            if position <= 0:
+                continue  # The lead-in and frame-zero start have been checked separately.
+            image = position if every_image else position * every - 1
+            label = "oddball_onset" if (image + 1) % every == 0 else "base_onset"
+            if event.label != label or event.frame_index != image * step:
+                raise ValueError(f"Marker misses its stimulus frame in run {self.run_id}.")
 
     @model_serializer(mode="wrap")
     def serialize_optional_randomization(
@@ -905,19 +934,12 @@ class ProjectConfigFile(FPVSBaseModel):
                 base_code=base_code,
                 fixation_lead_in_code=markers.fixation_lead_in_code if markers else None,
             )
-            if (actual.attempted_events and stream is None and not bound
-                    and not condition.masking_catch and condition.stream_duration_seconds is None):
-                cycles = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
-                counts = Counter(event.label for event in actual.attempted_events)
-                if counts["oddball_onset"] != cycles:
-                    raise ValueError(f"Oddball count conflicts with setup for run {run.run_id}.")
-                if base_code is not None:
-                    # The first base image carries the condition start instead.
-                    expected = cycles * (self.protocol.oddball_every_n - 1) - 1
-                    if counts["base_onset"] != expected:
-                        raise ValueError(
-                            f"Base marker count conflicts with setup for run {run.run_id}."
-                        )
+            if (actual.attempted_events and stream is None
+                    and not bound and not condition.masking_catch):
+                run.check_periodic_frames(
+                    actual, condition, self.protocol, completed.refresh_hz,
+                    every_image=base_code is not None,
+                )
         return self
 
     @model_validator(mode="after")

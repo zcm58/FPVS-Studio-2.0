@@ -981,6 +981,13 @@ def test_per_image_markers_keep_full_receipts_and_toolbox_analysis_anchors(
         with pytest.raises(ProjectConfigError, match="image marker .* conflicts"):
             read_project_config(invalid)
 
+    # Matching full copies cannot move a base onset off its compiled frame.
+    shifted = completed.model_copy(deep=True)
+    shifted.completed_session.ordered_runs[0].trigger_events[1].frame_index += 1
+    shifted.completed_session.acquisition_evidence.runs[0].attempted_events[1].frame_index += 1
+    with pytest.raises(ProjectConfigError, match="stimulus frame"):
+        write_project_config(invalid, shifted)
+
     # Deleting a base marker from both records leaves the sparse anchors intact.
     receipt = completed.completed_session.acquisition_evidence.runs[0]
     assert completed.completed_session.ordered_runs[0].trigger_events.pop(1).label == "base_onset"

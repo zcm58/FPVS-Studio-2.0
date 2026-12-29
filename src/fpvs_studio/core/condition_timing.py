@@ -84,7 +84,7 @@ def resolve_condition_stream_timing(
             raise ValueError(
                 f"{condition.name}: stream duration is too large for this display rate."
             )
-        count = _exact_cycles(condition.stream_duration_seconds, refresh_hz, cycle_frames)
+        count = exact_cycle_count(condition.stream_duration_seconds, refresh_hz, cycle_frames)
         if count is None:
             raise ConditionDurationError(
                 condition, requested_seconds=condition.stream_duration_seconds,
@@ -127,7 +127,7 @@ def cycle_based_project(project: ProjectFile) -> ProjectFile:
             cycle_frames = frames_per_stimulus(refresh, protocol.base_hz) * protocol.oddball_every_n
         except ValueError:
             return draft
-        count = _exact_cycles(defaults.stream_duration_seconds, refresh, cycle_frames)
+        count = exact_cycle_count(defaults.stream_duration_seconds, refresh, cycle_frames)
         if count is not None:
             target = draft.settings.condition_defaults
             target.sequence_count = 1
@@ -136,7 +136,8 @@ def cycle_based_project(project: ProjectFile) -> ProjectFile:
     return draft
 
 
-def _exact_cycles(seconds: float, refresh_hz: float, cycle_frames: int) -> int | None:
+def exact_cycle_count(seconds: float, refresh_hz: float, cycle_frames: int) -> int | None:
+    """Return a whole number of oddball cycles only if it fits the display clock."""
     frames = seconds * refresh_hz
     if not isfinite(frames):
         return None

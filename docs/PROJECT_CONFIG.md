@@ -31,8 +31,10 @@ supplemental markers. Revision 1 covers base-image events. Revision 2 also
 covers a fixation lead-in event with a negative frame offset. The standard
 analysis fields carry the condition-start and shared oddball anchors. Studio
 verifies that its completed-session analysis view agrees with the full evidence
-when reopening the handoff. Receiver timing and optical onset require separate
-measurements.
+when reopening the handoff. For ordinary FPVS runs with a send log, Studio
+also checks marker frames and the recorded run length against the compiled
+refresh rate and the condition's stimulus cadence. Receiver timing and
+optical onset require separate measurements.
 
 Studio checks project and condition identity, effective base rate, oddball
 interval, duty cycle and ordinary FPVS stream length against each compiled
