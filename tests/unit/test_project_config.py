@@ -957,17 +957,25 @@ def test_recording_device_and_port_survive_config_interchange(
     ("ant_mylab_ttl", "parallel_port_address", 0xD010),
     ("ant_mylab_ttl", "trigger_pulse_width_ms", 9),
     ("ant_mylab_ttl", "ant_sampling_rate_hz", 2048),
+    ("brainproducts_triggerbox", "trigger_pulse_width_ms", 9),
+    ("brainproducts_triggerbox", "brainproducts_amplifier", "brainamp"),
+    ("brainproducts_triggerbox", "brainproducts_sampling_rate_hz", 1000),
+    ("brainproducts_parallel", "parallel_port_address", 0xD010),
+    ("brainproducts_parallel", "trigger_pulse_width_ms", 9),
+    ("brainproducts_parallel", "brainproducts_sampling_rate_hz", 1000),
 ])
 def test_completed_wired_handoff_compares_available_transport_fields(
     tmp_path, captured_completed_config, backend, field, changed,
 ):
     from fpvs_studio.runtime.recording import recording_snapshot
 
-    prefix = "egi" if backend == "egi_din" else "ant"
+    prefix = backend.split("_")[0]
     options = {"recording_backend": backend, f"{prefix}_parallel_address": 0x378,
                f"{prefix}_pulse_width_ms": 7}
     if backend == "ant_mylab_ttl":
         options["ant_sampling_rate_hz"] = 512
+    elif prefix == "brainproducts":
+        options.update(brainproducts_amplifier="actichamp", brainproducts_sampling_rate_hz=500)
     payload = captured_completed_config.model_dump(mode="json", exclude_none=True)
     payload["recording"] = options
     payload["toolbox"].pop("acquisition_profile")

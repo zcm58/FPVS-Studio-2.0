@@ -853,7 +853,7 @@ class ProjectConfigFile(FPVSBaseModel):
         """Compare the saved recorder declaration with the available launch evidence."""
         selected = self.recording.recording_backend if self.recording else "serial"
         montage = self.recording.electrode_montage if self.recording else None
-        wired_fields: tuple[tuple[int | None, int | None], ...] = ()
+        wired_fields: tuple[tuple[int | str | None, int | str | None], ...] = ()
         if self.recording and snapshot.effective_backend == "egi_din":
             wired_fields = (
                 (self.recording.egi_parallel_address, snapshot.parallel_port_address),
@@ -865,6 +865,19 @@ class ProjectConfigFile(FPVSBaseModel):
                 (self.recording.ant_pulse_width_ms, snapshot.trigger_pulse_width_ms),
                 (self.recording.ant_sampling_rate_hz, snapshot.ant_sampling_rate_hz),
             )
+        elif self.recording and snapshot.effective_backend in (
+            "brainproducts_triggerbox", "brainproducts_parallel",
+        ):
+            wired_fields = (
+                (self.recording.brainproducts_amplifier, snapshot.brainproducts_amplifier),
+                (self.recording.brainproducts_sampling_rate_hz,
+                 snapshot.brainproducts_sampling_rate_hz),
+                (self.recording.brainproducts_pulse_width_ms, snapshot.trigger_pulse_width_ms),
+            )
+            if snapshot.effective_backend == "brainproducts_parallel":
+                wired_fields += (
+                    (self.recording.brainproducts_parallel_address, snapshot.parallel_port_address),
+                )
         return (
             selected == snapshot.selected_backend
             and montage == snapshot.electrode_montage

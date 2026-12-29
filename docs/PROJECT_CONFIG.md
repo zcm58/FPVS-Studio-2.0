@@ -269,10 +269,12 @@ orders have one block. Randomized blocks present each remaining condition
 once per round. A restart can leave the first recorded round incomplete.
 In either design, multiple conditions must appear without adjacent repeats.
 
-For EGI DIN and ANT
-TTL, any parallel address and pulse width declared in both the setup and the
-active recording snapshot must agree. The same check applies to the ANT eego
-Recorder sampling rate. Historical missing fields remain unknown.
+For EGI DIN, ANT TTL and Brain Products, the setup and active recording
+snapshot must agree on pulse width and any active parallel address. Studio
+also checks the ANT and Brain Products recorder rates and the Brain Products
+amplifier family. Missing snapshot fields remain unknown. The Brain Products
+setup defaults to a 10 ms pulse. The saved EEG and physical timing need
+independent verification.
 
 ### Display cadence in the handoff
 
