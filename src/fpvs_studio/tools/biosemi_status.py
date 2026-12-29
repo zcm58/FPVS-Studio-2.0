@@ -102,14 +102,14 @@ class TransitionReader:
 class _Analog:
     offset: int
     units: str
-    digital_min: int
-    physical_min: float
-    gain: float
+    slope: int
+    intercept: int
+    denominator: int
 
     def level(self, block: bytes, index: int) -> float:
         # BDF signal samples are little-endian, signed 24-bit integers. Status is not.
         raw = int.from_bytes(block[index : index + 3], "little", signed=True)
-        level = self.physical_min + (raw - self.digital_min) * self.gain
+        level = (raw * self.slope + self.intercept) / self.denominator
         if not isfinite(level):
             raise ValueError("Invalid BDF detector scale. Check the physical range.")
         return level
@@ -162,8 +162,18 @@ def _analog_signals(fields: bytes, counts: list[int], status: int) -> dict[str, 
             continue
         if not (-8388608 <= dmin < dmax <= 8388607) or hi == lo or not isfinite(hi - lo):
             continue
+        # Keep the decimal header calibration exact until the final conversion.
+        # An intermediate float offset can put a sample just below its threshold.
+        low = Fraction(str(lo))
+        gain = (Fraction(str(hi)) - low) / (dmax - dmin)
+        slope = gain.numerator * low.denominator
+        intercept = low.numerator * gain.denominator - dmin * slope
         analog[label] = _Analog(
-            pos, column(96, i).decode("latin-1"), dmin, lo, (hi - lo) / (dmax - dmin)
+            pos,
+            column(96, i).decode("latin-1"),
+            slope,
+            intercept,
+            gain.denominator * low.denominator,
         )
     return analog
 

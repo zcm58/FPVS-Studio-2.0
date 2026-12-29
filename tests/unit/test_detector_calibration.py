@@ -146,6 +146,31 @@ def write_analog_fixture(
             stream.write(original[offset : offset + rate * 3])
 
 
+@pytest.mark.parametrize("inverted", [False, True])
+def test_detector_threshold_uses_signed_bdf_calibration(tmp_path: Path, inverted: bool) -> None:
+    from math import inf, nextafter
+
+    from fpvs_studio.tools.biosemi_status import read_status
+
+    path = tmp_path / "threshold.bdf"
+    write_analog_fixture(path, [0, 7, 0, 0, 0], [0, 19, 20, 21, 0], 5)
+    # One µV per count, reversed for negative gain.
+    data = bytearray(path.read_bytes())
+    lo, hi = ("0.4", "-0.4") if inverted else ("-0.4", "0.4")
+    for pos, value in ((104, lo), (112, hi), (120, "-400"), (128, "400")):
+        start = 256 + 2 * pos
+        data[start : start + 8] = value.encode().ljust(8)
+    path.write_bytes(data)
+    for threshold, edge in [(0.02, 2), (nextafter(0.02, inf), 3)]:
+        result = read_status(
+            path,
+            channel="Erg1",
+            active_low=inverted,
+            detector_threshold=-threshold if inverted else threshold,
+        )
+        assert result.optical == [(edge, "rising"), (4, "falling")]
+
+
 def test_analog_bdf_uses_physical_units_and_common_status_clock(tmp_path: Path) -> None:
     path = tmp_path / "ergo.bdf"
     _analog_bdf(path)
