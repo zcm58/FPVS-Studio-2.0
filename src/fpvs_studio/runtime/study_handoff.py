@@ -15,15 +15,17 @@ from uuid import UUID
 
 from fpvs_studio import __version__
 from fpvs_studio.core.execution import AcquisitionEvidence
-from fpvs_studio.core.marker_handoff import project_cohort_run_markers
+from fpvs_studio.core.marker_handoff import project_cohort_run_markers, same_marker_data
 from fpvs_studio.core.paths import project_json_path, resolve_project_relative_path
 from fpvs_studio.core.project_config_models import ProjectConfigFile
 from fpvs_studio.core.project_config_storage import (
+    read_retained_acquisition,
     read_retained_session_config,
+    read_study_record,
     toolbox_electrode_snapshot,
 )
 from fpvs_studio.core.run_spec import RunSpec
-from fpvs_studio.core.serialization import atomic_text_write, load_project_file, read_json_file
+from fpvs_studio.core.serialization import atomic_text_write, load_project_file
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.study_lifecycle import get_study, study_transaction
 from fpvs_studio.core.study_visit_versions import (
@@ -374,7 +376,7 @@ def _build_study_evidence(
             completed = config.completed_session if config else None
             archived = completed.acquisition_evidence if completed else None
             evidence = (
-                read_json_file(acquisitions[key], AcquisitionEvidence)
+                read_retained_acquisition(acquisitions[key], archived)
                 if key in acquisitions
                 else archived
             )
@@ -385,10 +387,6 @@ def _build_study_evidence(
             ):
                 raise ValueError(
                     f"Study evidence for {key} has a missing or conflicting execution identity."
-                )
-            if archived is not None and archived != evidence:
-                raise ValueError(
-                    f"Completed handoff conflicts with retained acquisition evidence for {key}."
                 )
             if evidence.recording.effective_backend == "null" or evidence.participant_number in {
                 "0",
@@ -438,7 +436,7 @@ def _build_study_evidence(
                         ],
                     )
             if key in snapshots:
-                snapshot = json.loads(snapshots[key].read_text(encoding="utf-8"))
+                snapshot = read_study_record(snapshots[key])
                 recording = evidence.recording
                 declared_cap = (
                     recording.model_dump(
@@ -447,7 +445,8 @@ def _build_study_evidence(
                     if recording.electrode_montage is not None else None
                 )
                 if (
-                    snapshot["format_version"] != 1
+                    type(snapshot.get("format_version")) is not int
+                    or snapshot["format_version"] != 1
                     or snapshot["project_id"] != project_id
                     or snapshot["execution_id"] != key
                     or _identity(snapshot) != _identity(visit)
@@ -476,7 +475,9 @@ def _build_study_evidence(
                             raise ValueError(
                                 f"Compiled frame count conflicts with completion for {key}."
                             )
-                    if completed and run["planned_markers"] != entry["planned_markers"]:
+                    if completed and not same_marker_data(
+                        run["planned_markers"], entry["planned_markers"],
+                    ):
                         raise ValueError(
                             f"The marker schedules disagree for run {run['run_id']}."
                         )
@@ -527,15 +528,16 @@ def _build_study_evidence(
                 visit["issues"].append("missing_as_run_protocol")
             visits[key] = visit
             if include_occurrence_progress:
-                record = study_run_progress(root, evidence)
-                if record is not None:
-                    progress[key] = record
+                run_progress = study_run_progress(root, evidence)
+                if run_progress is not None:
+                    progress[key] = run_progress
         if include_occurrence_progress:
             _annotate_run_occurrences(visits, progress)
         identities = Counter(_identity(visit) for visit in visits.values())
         for path in _local_files(root, "logs/.participant-results", "*.json"):
-            record = json.loads(path.read_text(encoding="utf-8"))
-            if record.get("schema_version") != 1 or record.get("project_id") != project_id:
+            record = read_study_record(path)
+            if (type(record.get("schema_version")) is not int or record["schema_version"] != 1
+                    or record.get("project_id") != project_id):
                 raise ValueError(f"Invalid participant results identity or version in {path.name}.")
             if record.get("test_mode") or record.get("pilot_mode"):
                 tests_and_pilots.add(_identity(record))

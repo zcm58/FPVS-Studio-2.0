@@ -6,6 +6,7 @@ import base64
 import binascii
 import hashlib
 import re
+from collections import Counter
 from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -729,18 +730,20 @@ class ProjectConfigFile(FPVSBaseModel):
                        for run, actual in zip(planned, evidence.runs, strict=True))):
             raise ValueError("Recorded runs must match the project conditions and compiled order.")
         # Legacy masking can bind a separate catch trigger to the same source condition.
-        catch = {
-            task_id: modifier.masking.catch_trial.trigger_code
+        masking = {
+            task_id: modifier.masking.catch_trial
             for modifier in self.condition_modifiers
-            if modifier.masking is not None and modifier.masking.catch_trial is not None
+            if modifier.masking is not None
             for task_id in modifier.pre_task_ids
         }
         for run, actual in zip(planned, evidence.runs, strict=True):
             condition = conditions[run.condition_id]
             starts = {condition.trigger_code}
+            bound = [
+                masking[b.task_id] for b in condition.pre_task_bindings if b.task_id in masking
+            ]
             if not condition.masking_catch:
-                starts.update(catch[b.task_id] for b in condition.pre_task_bindings
-                              if b.task_id in catch)
+                starts.update(catch.trigger_code for catch in bound if catch is not None)
             stream = condition.attentional_blink
             markers = self.toolbox.image_markers
             base_code = (markers.base_codes.get(run.condition_id)
@@ -752,6 +755,19 @@ class ProjectConfigFile(FPVSBaseModel):
                 base_code=base_code,
                 fixation_lead_in_code=markers.fixation_lead_in_code if markers else None,
             )
+            if (actual.attempted_events and stream is None and not bound
+                    and not condition.masking_catch and condition.stream_duration_seconds is None):
+                cycles = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
+                counts = Counter(event.label for event in actual.attempted_events)
+                if counts["oddball_onset"] != cycles:
+                    raise ValueError(f"Oddball count conflicts with setup for run {run.run_id}.")
+                if base_code is not None:
+                    # The first base image carries the condition start instead.
+                    expected = cycles * (self.protocol.oddball_every_n - 1) - 1
+                    if counts["base_onset"] != expected:
+                        raise ValueError(
+                            f"Base marker count conflicts with setup for run {run.run_id}."
+                        )
         return self
 
     @model_validator(mode="after")

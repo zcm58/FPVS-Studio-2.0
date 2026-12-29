@@ -12,7 +12,7 @@ from typing import Any, TypeVar
 
 from pydantic import ValidationError
 
-from fpvs_studio.core.execution import SessionExecutionSummary
+from fpvs_studio.core.execution import AcquisitionEvidence, SessionExecutionSummary
 from fpvs_studio.core.marker_handoff import SUPPLEMENTAL_ONSETS, project_completed_marker_evidence
 from fpvs_studio.core.paths import (
     project_json_path,
@@ -90,6 +90,26 @@ def _unique_handoff_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return fields
 
 
+def read_study_record(path: Path) -> dict[str, Any]:
+    """Read retained evidence with the handoff's duplicate-field check."""
+    row = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_handoff_fields)
+    if not isinstance(row, dict):
+        raise ProjectConfigError(f"Invalid study record in {path.name}.")
+    return row
+
+
+def read_retained_acquisition(
+    path: Path, archived: AcquisitionEvidence | None,
+) -> AcquisitionEvidence:
+    """Reconcile an acquisition log with a separately retained completed handoff."""
+    evidence = AcquisitionEvidence.model_validate(read_study_record(path))
+    if archived is not None and archived != evidence:
+        raise ProjectConfigError(
+            f"Completed handoff conflicts with retained acquisition evidence for {path.name}."
+        )
+    return evidence
+
+
 def read_project_config(path: Path) -> ProjectConfigFile:
     """Read a UTF-8 JSON `.fpvsconfig` file."""
 
@@ -148,8 +168,12 @@ def find_latest_completed_toolbox_config(project_root: Path) -> ProjectConfigFil
         root = resolve_project_relative_path(project_root, "logs/acquisition")
         candidates = [path for pattern in ("*-completed.fpvsconfig", "*.study-session-v1.json")
                       for path in root.glob(pattern) if path.is_file()]
+        acquisitions = {
+            path.name.removesuffix(".acquisition-v1.json"): path.name
+            for path in root.glob("*.acquisition-v1.json") if path.is_file()
+        }
         if not candidates:
-            if any(path.is_file() for path in root.glob("*.acquisition-v1.json")):
+            if acquisitions:
                 raise ProjectConfigError(
                     "No completed recording handoff is available. Complete a recording "
                     "session successfully before exporting its completed config."
@@ -165,8 +189,15 @@ def find_latest_completed_toolbox_config(project_root: Path) -> ProjectConfigFil
                 config = read_retained_session_config(path, project.meta.project_id)
                 completed = config.completed_session
                 assert completed is not None and completed.acquisition_evidence is not None
+                evidence = completed.acquisition_evidence
+                if path.suffix == ".fpvsconfig" and evidence.execution_id in acquisitions:
+                    name = acquisitions[evidence.execution_id]
+                    read_retained_acquisition(
+                        resolve_project_relative_path(project_root, f"logs/acquisition/{name}"),
+                        evidence,
+                    )
                 # The final acquisition write is finish(), not the earlier setup export.
-                yield completed.acquisition_evidence.updated_at_utc, config
+                yield evidence.updated_at_utc, config
 
         return _latest_completion(visits())
     except (OSError, ValueError) as exc:
@@ -219,10 +250,11 @@ def retain_session_snapshot(root: Path, config: ProjectConfigFile) -> Path:
 def _read_session_snapshot(path: Path) -> ProjectConfigFile:
     root = path.parent.parent.parent
     try:
-        row = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_handoff_fields)
+        row = read_study_record(path)
         key = path.name.removesuffix(".study-session-v1.json")
         digest = row["setup_sha256"]
-        if (row["format_version"] != 1 or not re.fullmatch(r"[0-9a-f]{64}", digest)
+        if (type(row["format_version"]) is not int or row["format_version"] != 1
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or row["completed"]["execution_id"] != key):
             raise ValueError("Invalid stored study completion receipt.")
         setup = resolve_project_relative_path(root, f"logs/acquisition/setups/{digest}.json")
@@ -236,10 +268,7 @@ def _read_session_snapshot(path: Path) -> ProjectConfigFile:
         evidence_path = resolve_project_relative_path(
             root, f"logs/acquisition/{key}.acquisition-v1.json",
         )
-        evidence = json.loads(
-            evidence_path.read_text(encoding="utf-8"), object_pairs_hook=_unique_handoff_fields,
-        )
-        data["completed_session"]["acquisition_evidence"] = evidence
+        data["completed_session"]["acquisition_evidence"] = read_study_record(evidence_path)
         return ProjectConfigFile.model_validate(data)
     except (KeyError, TypeError, ValueError, OSError) as exc:
         raise ProjectConfigError(f"Cannot reconstruct recorded session {path.name}: {exc}") from exc

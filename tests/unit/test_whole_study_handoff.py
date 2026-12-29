@@ -518,6 +518,20 @@ def test_cohort_retains_actual_versions_hardware_and_missing_evidence(tmp_path):
     launch_path = folder / f"{updated['execution_id']}.study-run-v1.json"
     launch = json.loads(launch_path.read_text(encoding="utf-8"))
     original = launch_path.read_bytes()
+    for bad_launch, message in (
+        (b'{"format_version":2,' + original[1:], "Duplicate JSON field"),
+        (json.dumps({**launch, "format_version": True}).encode(), "settings conflict"),
+    ):
+        launch_path.write_bytes(bad_launch)
+        with pytest.raises(ValueError, match=message):
+            export_study_handoff(root, destination)
+        assert destination.read_bytes() == first
+    changed = json.loads(original)
+    changed["compiled_runs"][0]["planned_markers"][0][0] = False
+    launch_path.write_text(json.dumps(changed), encoding="utf-8")
+    with pytest.raises(ValueError, match="marker schedules disagree"):
+        export_study_handoff(root, destination)
+    assert destination.read_bytes() == first
     changed = json.loads(original)
     changed["compiled_runs"][0]["planned_markers"][0][1] = 199
     launch_path.write_text(json.dumps(changed), encoding="utf-8")
@@ -570,6 +584,33 @@ def test_older_session_is_readable_and_mismatched_local_evidence_blocks_export(t
     write_json_file(folder / f"{key}.acquisition-v1.json", evidence)
     with pytest.raises(ValueError, match="conflicts"):
         build_study_handoff(root)
+    with pytest.raises(ProjectConfigError, match="conflicts"):
+        find_latest_completed_toolbox_config(root)
+
+
+@pytest.mark.parametrize("field", ["receipt", "acquisition"])
+def test_ambiguous_retained_records_block_both_exports(tmp_path, field):
+    config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
+    root = create_project_from_config(tmp_path, config).project_root
+    evidence = config.completed_session.acquisition_evidence
+    folder = root / "logs" / "acquisition"
+    folder.mkdir()
+    acquisition = folder / f"{evidence.execution_id}.acquisition-v1.json"
+    write_json_file(acquisition, evidence)
+    if field == "receipt":
+        receipt = retain_session_snapshot(root, config)
+        data = json.loads(receipt.read_bytes())
+        data["format_version"] = 1.0
+        receipt.write_text(json.dumps(data), encoding="utf-8")
+        message = "Invalid stored study completion"
+    else:
+        # A historical full config can coexist with a separate acquisition log.
+        write_project_config(folder / f"{evidence.execution_id}-completed.fpvsconfig", config)
+        acquisition.write_bytes(b'{"state":"aborted",' + acquisition.read_bytes()[1:])
+        message = "Duplicate JSON field"
+    for export in (build_study_handoff, find_latest_completed_toolbox_config):
+        with pytest.raises(ValueError, match=message):
+            export(root)
 
 
 def test_manual_visit_version_is_a_reversible_annotation_with_audit_history(tmp_path):
@@ -898,7 +939,27 @@ def test_per_image_markers_keep_full_receipts_and_toolbox_analysis_anchors(
     with pytest.raises(ProjectConfigError, match="image marker schedule conflicts"):
         read_project_config(invalid)
 
+    # Python considers False and 0 equal. A projected frame must remain an integer.
+    for section, key in (("ordered_runs", "trigger_events"),
+                         ("acquisition_evidence", "attempted_events")):
+        tampered = json.loads(completed_path.read_text(encoding="utf-8"))
+        runs = tampered["completed_session"][section]
+        if section == "acquisition_evidence":
+            runs = runs["runs"]
+        runs[0][key][0]["frame_index"] = False
+        invalid.write_text(json.dumps(tampered), encoding="utf-8")
+        with pytest.raises(ProjectConfigError, match="image marker .* conflicts"):
+            read_project_config(invalid)
 
+    # Deleting a base marker from both records leaves the sparse anchors intact.
+    receipt = completed.completed_session.acquisition_evidence.runs[0]
+    assert completed.completed_session.ordered_runs[0].trigger_events.pop(1).label == "base_onset"
+    receipt.attempted_events.pop(1)
+    receipt.planned_event_count -= 1
+    for attempt in receipt.attempted_events[1:]:
+        attempt.trigger_index -= 1
+    with pytest.raises(ProjectConfigError, match="Base marker count"):
+        write_project_config(invalid, completed)
 
 
 def test_missing_image_marker_plan_keeps_unknown_analysis_count_explicit():
