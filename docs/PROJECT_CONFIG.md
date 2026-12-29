@@ -112,6 +112,9 @@ Use **File > Export** and choose the artifact for the next operator.
 
 Single-session export validates the retained receipts and selects the unique
 latest recording by its recorded completion time (`acquisition_evidence.updated_at_utc`).
+For an older self-contained handoff, both export routes check any separate
+acquisition log for the same execution. Conflicting records, duplicate JSON
+fields and invalid receipt revisions stop export.
 Copying or touching a file cannot reorder visits. A damaged receipt, a tie at
 the latest time or missing chronology across candidates blocks automatic choice.
 Check individual visits in the study handoff before choosing the recording.
@@ -222,7 +225,12 @@ log, each attempt must have succeeded, follow the preceding trigger index
 and match its role in the code map and its planned frame, code and label
 when available. Both oddball map spellings are accepted. Start and oddball
 codes must also agree with the setup, including a bound masking catch
-when applicable. Marker frames increase strictly within a run. Recorded
+when applicable. Ordinary FPVS condition starts must be on stream frame zero,
+including after a fixation lead-in. For cycle-based FPVS, the logged oddball
+count must equal the sequence count times the cycles per sequence. Every image
+mode uses the condition start for the first base image and a base marker for
+each remaining base image. Projected markers must retain the original field
+types. Marker frames increase strictly within a run. Recorded
 callback times cannot decrease, even across a missing timestamp. Neither
 clock is compared across runs.
 
@@ -357,7 +365,7 @@ The completion status covers the occurrence, including its required tasks.
 The separate run `state` describes playback. A linked retry keeps its planned
 presentation number. A later presentation starts at attempt 1 when it is
 first attempted. Fields with insufficient evidence are omitted. Toolbox
-shows the details in cohort import review. Toolbox uses the EEG recording
+can flag incomplete occurrences during cohort review. It uses the EEG recording
 for sample positions and marker review.
 
 The optional `session_markers` array in the acquisition receipt, completed

@@ -6,6 +6,7 @@ import base64
 import binascii
 import hashlib
 import re
+from collections import Counter
 from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any, Literal
@@ -396,6 +397,7 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
         if lead_in is not None and (lead_in.code != fixation_lead_in_code or len(attempts) < 2):
             raise ValueError(f"Invalid recorded fixation lead-in for run {self.run_id}.")
         start_position = 1 if lead_in is not None else 0
+        start_frames = (-1, 0) if allow_lead and lead_in is None else (0,)
         last_time = 0.0
         last_frame = lead_in.frame_index - 1 if lead_in is not None else (-2 if allow_lead else -1)
         for position, event in enumerate(attempts):
@@ -410,7 +412,7 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
                 or (event.label == FIXATION_LEAD_IN) != (start_position == 1 and position == 0)
                 or (event.label == "condition_start") != (position == start_position)
                 or (position == start_position and event.code not in start_codes)
-                or (start_position == 1 and position == 1 and event.frame_index != 0)
+                or (position == start_position and event.frame_index not in start_frames)
                 or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball_code)
                 or (event.label == "base_onset" and event.code != base_code)
                 or event.trigger_index != attempts[0].trigger_index + position
@@ -728,18 +730,20 @@ class ProjectConfigFile(FPVSBaseModel):
                        for run, actual in zip(planned, evidence.runs, strict=True))):
             raise ValueError("Recorded runs must match the project conditions and compiled order.")
         # Legacy masking can bind a separate catch trigger to the same source condition.
-        catch = {
-            task_id: modifier.masking.catch_trial.trigger_code
+        masking = {
+            task_id: modifier.masking.catch_trial
             for modifier in self.condition_modifiers
-            if modifier.masking is not None and modifier.masking.catch_trial is not None
+            if modifier.masking is not None
             for task_id in modifier.pre_task_ids
         }
         for run, actual in zip(planned, evidence.runs, strict=True):
             condition = conditions[run.condition_id]
             starts = {condition.trigger_code}
+            bound = [
+                masking[b.task_id] for b in condition.pre_task_bindings if b.task_id in masking
+            ]
             if not condition.masking_catch:
-                starts.update(catch[b.task_id] for b in condition.pre_task_bindings
-                              if b.task_id in catch)
+                starts.update(catch.trigger_code for catch in bound if catch is not None)
             stream = condition.attentional_blink
             markers = self.toolbox.image_markers
             base_code = (markers.base_codes.get(run.condition_id)
@@ -751,6 +755,19 @@ class ProjectConfigFile(FPVSBaseModel):
                 base_code=base_code,
                 fixation_lead_in_code=markers.fixation_lead_in_code if markers else None,
             )
+            if (actual.attempted_events and stream is None and not bound
+                    and not condition.masking_catch and condition.stream_duration_seconds is None):
+                cycles = condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
+                counts = Counter(event.label for event in actual.attempted_events)
+                if counts["oddball_onset"] != cycles:
+                    raise ValueError(f"Oddball count conflicts with setup for run {run.run_id}.")
+                if base_code is not None:
+                    # The first base image carries the condition start instead.
+                    expected = cycles * (self.protocol.oddball_every_n - 1) - 1
+                    if counts["base_onset"] != expected:
+                        raise ValueError(
+                            f"Base marker count conflicts with setup for run {run.run_id}."
+                        )
         return self
 
     @model_validator(mode="after")

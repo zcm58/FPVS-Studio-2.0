@@ -12,6 +12,21 @@ IMAGE_MARKER_EVIDENCE = "image_marker_evidence"
 ANALYSIS_VIEW = "condition_starts_and_oddballs"
 
 
+def same_marker_data(expected: Any, actual: Any) -> bool:
+    """Compare JSON markers without accepting False for frame 0 or 1.0 for code 1."""
+    if type(expected) is not type(actual):
+        return False
+    if isinstance(expected, list):
+        return len(expected) == len(actual) and all(
+            same_marker_data(a, b) for a, b in zip(expected, actual, strict=True)
+        )
+    if isinstance(expected, dict):
+        return expected.keys() == actual.keys() and all(
+            same_marker_data(v, actual[k]) for k, v in expected.items()
+        )
+    return bool(expected == actual)
+
+
 def _analysis_run_receipt(full: dict[str, Any]) -> dict[str, Any]:
     # Legacy readers require consecutive attempt indices within each analysis run.
     # The unprojected sender indices are retained in image_marker_evidence.
@@ -99,14 +114,14 @@ def restore_completed_marker_evidence(payload: Any) -> Any:
             sparse_plan = [
                 event for event in full_plan if event["label"] not in SUPPLEMENTAL_ONSETS
             ]
-            if sparse_plan != run["trigger_events"]:
+            if not same_marker_data(sparse_plan, run["trigger_events"]):
                 raise ValueError(
                     "The image marker schedule conflicts with its analysis projection."
                 )
             restored["trigger_events"] = full_plan
             if evidence_runs is not None:
                 full_receipt = extension["acquisition_run"]
-                if _analysis_run_receipt(full_receipt) != evidence_runs[index]:
+                if not same_marker_data(_analysis_run_receipt(full_receipt), evidence_runs[index]):
                     raise ValueError(
                         "The image marker receipt conflicts with its analysis projection."
                     )

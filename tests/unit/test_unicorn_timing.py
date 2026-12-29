@@ -79,7 +79,9 @@ def recording_paths(tmp_path: Path) -> tuple[Path, Path]:
     return bdf_path, evidence_path
 
 
-def _mock_bdf(monkeypatch: pytest.MonkeyPatch, condition_start_code: int = 1) -> None:
+def _mock_bdf(
+    monkeypatch: pytest.MonkeyPatch, condition_start_code: int = 1, *, lead: bool = False,
+) -> None:
     oddballs = tuple(
         (540 + round(index * 250.25 * 5 / 6), 55)
         for index in range(1, 121)
@@ -87,19 +89,34 @@ def _mock_bdf(monkeypatch: pytest.MonkeyPatch, condition_start_code: int = 1) ->
     recording = unicorn_timing.UnicornBdf(
         sample_rate_hz=250.0,
         sample_count=30_000,
-        markers=((540, condition_start_code), *oddballs),
+        markers=(((40, 101),) if lead else ()) + ((540, condition_start_code), *oddballs),
         counter_discontinuities=(),
         invalid_samples=(),
     )
     monkeypatch.setattr(unicorn_timing, "read_unicorn_bdf", lambda path: recording)
 
 
+@pytest.mark.parametrize("lead", [True, False])
 def test_report_quantifies_relative_drift(
     recording_paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+    lead: bool,
 ) -> None:
-    _mock_bdf(monkeypatch)
+    _mock_bdf(monkeypatch, lead=lead)
     bdf_path, evidence_path = recording_paths
     report_path = bdf_path.with_name("timing report.md")
+    if lead:
+        evidence = AcquisitionEvidence.model_validate_json(evidence_path.read_bytes())
+        run = evidence.runs[0]
+        run.attempted_events[0].frame_index = 0
+        for event in run.attempted_events:
+            event.trigger_index += 1
+        run.attempted_events.insert(0, TriggerRecord(
+            trigger_index=0, frame_index=-120, code=101, label="fixation_lead_in",
+            backend_name="unicorn_udp",
+        ))
+        run.planned_event_count += 1
+        run.code_map.append(AcquisitionCodeMapEntry(code=101, label="fixation_lead_in"))
+        evidence_path.write_text(evidence.model_dump_json(), encoding="utf-8")
 
     args = [str(bdf_path), str(evidence_path), "--output", str(report_path)]
     assert unicorn_timing.main(args) == 0
@@ -107,6 +124,10 @@ def test_report_quantifies_relative_drift(
     report = report_path.read_text(encoding="utf-8")
     assert report.startswith("# Unicorn timing report")
     assert "Ordered marker codes match: yes" in report
+    if lead:
+        assert "| 101 | 1 | 1 |" in report
+        assert "Matched markers: 121" in report
+        assert "Oddball callback intervals (min / mean / max): 833.333" in report
     assert "Endpoint drift (BDF minus Studio): +100.000 ms" in report
     rate = re.search(r"Apparent sample rate relative to Studio: ([\d.]+) samples/s", report)
     assert rate is not None
@@ -114,6 +135,41 @@ def test_report_quantifies_relative_drift(
     residual = re.search(r"Fit residual RMS: ([\d.]+) ms", report)
     assert residual is not None
     assert 0.0 < float(residual[1]) < 2.0
+
+
+@pytest.mark.parametrize(
+    "issue", ["interrupted", "wrong_backend", "wrong_role", "late", "truncated", "index", "clock"],
+)
+def test_matching_bdf_cannot_hide_inconsistent_studio_evidence(
+    recording_paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str], issue: str,
+) -> None:
+    _mock_bdf(monkeypatch)
+    bdf, path = recording_paths
+    evidence = AcquisitionEvidence.model_validate_json(path.read_bytes())
+    run = evidence.runs[0]
+    if issue == "interrupted":
+        evidence.state = "interrupted"
+    elif issue == "wrong_backend":
+        run.attempted_events[-1].backend_name = "serial"
+    elif issue == "wrong_role":
+        run.code_map[1].label = "base_onset"
+        for event in run.attempted_events[1:]:
+            event.label = "base_onset"
+    elif issue == "late":
+        run.attempted_events[0].frame_index = 1
+    elif issue == "truncated":
+        run.completed_frames = 6000
+    elif issue == "index":
+        run.attempted_events[-1].trigger_index -= 1
+    else:
+        run.attempted_events[3].time_s = None
+    path.write_text(evidence.model_dump_json(), encoding="utf-8")
+    assert unicorn_timing.main([str(bdf), str(path)]) == 0
+    report = capsys.readouterr().out
+    assert "Ordered marker codes match: yes" in report
+    assert "Drift fit withheld:" in report
+    assert "Apparent sample rate relative to Studio:" not in report
 
 
 def test_report_withholds_fit_for_marker_code_mismatch(
@@ -150,6 +206,19 @@ def test_report_refuses_to_overwrite_existing_file(
 
     assert error.value.code == 2
     assert report_path.read_bytes() == original
+
+
+def test_report_rejects_conflicting_duplicate_log_fields(
+    recording_paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _mock_bdf(monkeypatch)
+    bdf, path = recording_paths
+    path.write_bytes(b'{"state":"interrupted",' + path.read_bytes()[1:])
+    with pytest.raises(SystemExit) as error:
+        unicorn_timing.main([str(bdf), str(path)])
+    assert error.value.code == 2
+    assert "Duplicate JSON field" in capsys.readouterr().err
 
 
 def test_report_rejects_missing_input_without_creating_output(
