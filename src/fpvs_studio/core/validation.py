@@ -30,6 +30,7 @@ from fpvs_studio.core.fixation_planning import (
 from fpvs_studio.core.frame_validation import (
     FrameValidationError,
     frames_per_stimulus,
+    raw_frames_per_stimulus,
     validate_blank_mode_frames,
     validate_sinusoidal_mode_frames,
 )
@@ -169,7 +170,9 @@ def validate_display_refresh(
 
     template = default_template()
     base_rate = base_hz if base_hz is not None else template.base_hz
-    frames_per_cycle_raw = refresh_hz / base_rate
+    frames_per_cycle_raw = raw_frames_per_stimulus(refresh_hz, base_rate)
+    if oddball_every_n is not None and (type(oddball_every_n) is not int or oddball_every_n < 1):
+        raise FrameValidationError("Oddball interval must be a positive integer.")
     errors: list[str] = []
     warnings: list[str] = []
     frames_per_cycle: int | None = None

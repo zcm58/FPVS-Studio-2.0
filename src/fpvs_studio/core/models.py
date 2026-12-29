@@ -266,7 +266,7 @@ class DisplaySettings(FPVSBaseModel):
     fullscreen: bool = True
     background_color: str | tuple[int, int, int] = DEFAULT_BACKGROUND_COLOR
     monitor_name: str | None = None
-    preferred_refresh_hz: float | None = Field(default=None, gt=0)
+    preferred_refresh_hz: float | None = Field(default=None, gt=0, strict=True, allow_inf_nan=False)
     # Kept as a compatibility mirror for 1.0 projects and config interchange.
     # ProjectSettings.presentation is authoritative for new presentation geometry.
     stimulus_width_degrees: float = Field(default=DEFAULT_STIMULUS_WIDTH_DEGREES, gt=0)
@@ -545,8 +545,8 @@ class ConditionPresentationSettings(FPVSBaseModel):
 class ProtocolSettings(FPVSBaseModel):
     """Project-wide editable FPVS presentation cadence."""
 
-    base_hz: float = Field(default=6.0, gt=0, allow_inf_nan=False)
-    oddball_every_n: int = Field(default=5, ge=1)
+    base_hz: float = Field(default=6.0, gt=0, strict=True, allow_inf_nan=False)
+    oddball_every_n: StrictInt = Field(default=5, ge=1)
 
     @property
     def oddball_hz(self) -> float:
@@ -778,9 +778,11 @@ class ConditionDefaults(FPVSBaseModel):
     """Project-level default values applied to new or standardized conditions."""
 
     duty_cycle_mode: DutyCycleMode = DutyCycleMode.CONTINUOUS
-    sequence_count: int = Field(default=1, ge=1)
-    oddball_cycle_repeats_per_sequence: int = Field(default=146, ge=1)
-    stream_duration_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    sequence_count: StrictInt = Field(default=1, ge=1)
+    oddball_cycle_repeats_per_sequence: StrictInt = Field(default=146, ge=1)
+    stream_duration_seconds: float | None = Field(
+        default=None, gt=0, strict=True, allow_inf_nan=False,
+    )
     presentation_count: StrictInt | None = Field(default=None, gt=0)
     target_repeats_per_image: int = Field(default=7, ge=1)
 
@@ -1158,10 +1160,12 @@ class Condition(FPVSBaseModel):
     isi_stimulus_set_id: str | None = None
     attentional_blink: AttentionalBlinkSettings | AttentionalBlinkStreamSettings | None = None
     stimulus_variant: StimulusVariant = StimulusVariant.ORIGINAL
-    sequence_count: int = Field(gt=0)
-    oddball_cycle_repeats_per_sequence: int = Field(default=146, ge=1)
-    base_hz: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    stream_duration_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    sequence_count: StrictInt = Field(gt=0)
+    oddball_cycle_repeats_per_sequence: StrictInt = Field(default=146, ge=1)
+    base_hz: float | None = Field(default=None, gt=0, strict=True, allow_inf_nan=False)
+    stream_duration_seconds: float | None = Field(
+        default=None, gt=0, strict=True, allow_inf_nan=False,
+    )
     presentation_count: StrictInt | None = Field(default=None, gt=0)
     trigger_code: StrictInt = Field(default=1, ge=1, le=255)
     base_trigger_code: StrictInt | None = Field(default=None, ge=1, le=255)
@@ -1542,7 +1546,7 @@ class TemplateSpec(FPVSBaseModel):
 class ConditionTemplateDisplayDefaults(FPVSBaseModel):
     """Display defaults that can be snapshotted into a project from a profile."""
 
-    preferred_refresh_hz: float | None = Field(default=None, gt=0)
+    preferred_refresh_hz: float | None = Field(default=None, gt=0, strict=True, allow_inf_nan=False)
     background_color: str | tuple[int, int, int] | None = None
 
     @field_validator("background_color")

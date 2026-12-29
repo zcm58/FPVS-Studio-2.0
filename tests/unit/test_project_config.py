@@ -58,6 +58,28 @@ from fpvs_studio.preprocessing.models import (
 )
 
 
+@pytest.mark.parametrize("section, field", [
+    ("protocol", "base_hz"), ("protocol", "oddball_every_n"), ("display", "preferred_refresh_hz"),
+    ("conditions", "base_hz"), ("conditions", "stream_duration_seconds"),
+    ("conditions", "sequence_count"), ("conditions", "oddball_cycle_repeats_per_sequence"),
+    ("condition_defaults", "sequence_count"),
+    ("condition_defaults", "oddball_cycle_repeats_per_sequence"),
+    ("condition_defaults", "stream_duration_seconds"),
+])
+@pytest.mark.parametrize("bad", [True, "1", float("inf")])
+def test_authoring_and_handoff_reject_invalid_timing_numbers(sample_project, section, field, bad):
+    config = export_project_config(sample_project, project_root=None)
+    config.condition_defaults = sample_project.settings.condition_defaults
+    for model in (sample_project, config):
+        payload = model.model_dump(mode="json")
+        if section == "conditions":
+            payload[section][0][field] = bad
+        else:
+            payload.get("settings", payload)[section][field] = bad
+        with pytest.raises(ValueError, match=field):
+            type(model).model_validate(payload)
+
+
 def test_setup_config_exports_project_conditions_and_toolbox_event_map(sample_project) -> None:
     sample_project.conditions[0].trigger_code = 7
     sample_project.settings.triggers.oddball_trigger_code = 88

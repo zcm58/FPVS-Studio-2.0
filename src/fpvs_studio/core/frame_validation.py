@@ -17,6 +17,18 @@ class FrameValidationError(ValueError):
     """Raised when a refresh rate cannot support the locked FPVS timing."""
 
 
+def raw_frames_per_stimulus(refresh_hz: float, base_hz: float) -> float:
+    """Validate both rates before preview or playback converts them to frames."""
+
+    if any(isinstance(rate, bool) or not isinstance(rate, (int, float))
+           or not math.isfinite(rate) or rate <= 0 for rate in (refresh_hz, base_hz)):
+        raise FrameValidationError("Display refresh and base rate must be finite positive numbers.")
+    frames = refresh_hz / base_hz
+    if not math.isfinite(frames) or frames <= 0:
+        raise FrameValidationError("The requested frame period is out of range.")
+    return frames
+
+
 def frames_per_stimulus(
     refresh_hz: float,
     base_hz: float,
@@ -25,7 +37,7 @@ def frames_per_stimulus(
 ) -> int:
     """Resolve a positive requested cadence to the nearest whole-frame duration."""
 
-    raw_frames = refresh_hz / base_hz
+    raw_frames = raw_frames_per_stimulus(refresh_hz, base_hz)
     if raw_frames < 1.0 and not math.isclose(raw_frames, 1.0, abs_tol=tolerance):
         raise FrameValidationError(
             f"Base rate {base_hz:g} Hz is faster than the {refresh_hz:g} Hz display; "

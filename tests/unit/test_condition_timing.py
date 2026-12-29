@@ -14,11 +14,13 @@ from fpvs_studio.core.condition_timing import (
     resolve_condition_stream_timing,
 )
 from fpvs_studio.core.enums import DutyCycleMode, ExperimentCategory, StimulusModality
+from fpvs_studio.core.frame_validation import FrameValidationError, frames_per_stimulus
 from fpvs_studio.core.models import AttentionalBlinkSettings, Condition, ProjectFile
 from fpvs_studio.core.serialization import load_project_file, save_project_file
 from fpvs_studio.core.validation import (
     condition_fixation_guidance,
     validate_condition_repeat_cycle_consistency,
+    validate_display_refresh,
     validate_project,
 )
 
@@ -45,7 +47,23 @@ def test_inherited_legacy_rate_and_serialized_shape_are_preserved(sample_project
     assert propose_condition_frequencies(loaded).model_dump(mode="json") == payload
 
 
-@pytest.mark.parametrize("rate", [0, -1, float("nan"), float("inf"), -float("inf")])
+@pytest.mark.parametrize("refresh, rate", [
+    (True, 1), (60, True), (-60, -6), (60, 0), (60, 5e-324), (float("inf"), 6), (60, float("nan")),
+])
+def test_invalid_display_ratios_stop_before_rounding(refresh, rate):
+    with pytest.raises(FrameValidationError):
+        frames_per_stimulus(refresh, rate)
+    with pytest.raises(FrameValidationError):
+        validate_display_refresh(refresh, base_hz=rate)
+
+
+@pytest.mark.parametrize("interval", [0, True, 5.5])
+def test_display_preview_requires_a_positive_integer_interval(interval):
+    with pytest.raises(FrameValidationError, match="Oddball interval"):
+        validate_display_refresh(60, oddball_every_n=interval)
+
+
+@pytest.mark.parametrize("rate", [0, -1, True, float("nan"), float("inf"), -float("inf")])
 def test_condition_override_requires_positive_finite_rate(sample_project, rate):
     with pytest.raises(ValidationError):
         Condition.model_validate({**sample_project.conditions[0].model_dump(), "base_hz": rate})

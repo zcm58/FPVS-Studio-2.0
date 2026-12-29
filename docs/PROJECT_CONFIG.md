@@ -269,6 +269,9 @@ Recorder sampling rate. Historical missing fields remain unknown.
 
 ### Display cadence in the handoff
 
+Use finite positive numbers for refresh, base rate and optional stream duration.
+Sequence counts, cycle repeats and the oddball interval require positive integers.
+Boolean and quoted values are invalid for these timing fields.
 Project saves retain the refresh target in `settings.display.preferred_refresh_hz`.
 Both config kinds carry that setting in `display.preferred_refresh_hz`. A completed
 config also carries the refresh used to compile the run in
