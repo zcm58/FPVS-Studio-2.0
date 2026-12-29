@@ -209,14 +209,23 @@ def test_cross_count_comes_from_events_only_for_pre_count_files(
 @pytest.mark.parametrize("section,field", [
     ("fixation", "realized_target_count"), ("fixation", "response_window_frames"),
     ("fixation_events", "start_frame"), ("fixation_events", "duration_frames"),
+    ("trigger_events", "frame_index"), ("stimulus_sequence", "on_start_frame"),
+    ("stimulus_sequence", "on_frames"), ("stimulus_sequence", "off_frames"),
+    ("display", "frames_per_stimulus"), ("display", "total_frames"),
+    ("display", "refresh_hz"), ("display", "duty_cycle"),
+    ("condition", "base_hz"), ("condition", "oddball_hz"),
+    ("condition", "oddball_every_n"), ("condition", "total_oddball_cycles"),
+    (None, "pre_stream_fixation_frames"),
 ])
-def test_fixation_frame_counts_reject_boolean_flags(
+def test_compiled_timing_rejects_boolean_flags(
     sample_project, sample_project_root, section, field,
 ):
     plan = compile_run_spec(
         sample_project, refresh_hz=60, project_root=sample_project_root,
     ).model_dump()
-    target = plan[section] if section == "fixation" else plan[section][0]
+    target = plan[section] if section else plan
+    if isinstance(target, list):
+        target = target[0]
     target[field] = True
     with pytest.raises(ValueError, match=field):
         RunSpec.model_validate(plan)
