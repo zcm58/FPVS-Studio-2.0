@@ -17,6 +17,7 @@ from fpvs_studio.core.trigger_codes import (
 
 if TYPE_CHECKING:
     from fpvs_studio.core.models import Condition, ProjectFile
+    from fpvs_studio.core.project_config_models import ProjectConfigCondition, ProjectConfigFile
     from fpvs_studio.preprocessing.models import StimulusManifest
 
 
@@ -104,7 +105,9 @@ def masking_frame_counts(
     return slot, soa, target, mask, base
 
 
-def condition_masking(project: ProjectFile, condition: Condition) -> MaskingSettings | None:
+def condition_masking(
+    project: ProjectFile | ProjectConfigFile, condition: Condition | ProjectConfigCondition,
+) -> MaskingSettings | None:
     bound = {binding.task_id for binding in condition.pre_task_bindings}
     for modifier in project.condition_modifiers:
         if modifier.masking is not None and bound.intersection(modifier.pre_task_ids):

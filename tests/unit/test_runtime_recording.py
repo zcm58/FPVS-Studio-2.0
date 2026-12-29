@@ -1985,6 +1985,46 @@ def test_handoff_rejects_wrong_selected_hardware_before_any_marker_output(
     assert output.count == 0
 
 
+@pytest.mark.parametrize("fault", [
+    "start", "oddball", "base", "mode", "lead", "event_map", "oddball_map", "extra_condition",
+])
+def test_handoff_rejects_stale_marker_map_before_connection(
+    sample_project, sample_project_root, monkeypatch, fault,
+):
+    project, root = sample_project, sample_project_root
+    project.settings.recording = ProjectRecordingSettings(recording_backend="unicorn_udp")
+    project.settings.triggers.marker_mode = "every_image"
+    project.conditions[0].base_trigger_code = 82
+    project.settings.presentation.pre_stream_fixation_seconds = 1
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60., random_seed=12)
+    setup = export_project_config(project, root)
+    condition = setup.conditions[0]
+    markers = setup.toolbox.image_markers
+    if fault == "start":
+        condition.trigger_code = setup.toolbox.event_map[condition.name] = 76
+    elif fault == "oddball":
+        setup.triggers.allow_nonstandard_oddball_trigger_code = True
+        setup.triggers.oddball_trigger_code = setup.toolbox.oddball_trigger_code = 96
+    elif fault == "base":
+        markers.base_codes[condition.condition_id] = 84
+    elif fault == "mode":
+        markers.mode = "standard"
+    elif fault == "lead":
+        markers.fixation_lead_in_code = 101
+    elif fault == "event_map":
+        setup.toolbox.event_map[condition.name] = 76
+    elif fault == "oddball_map":
+        setup.toolbox.oddball_trigger_code = 96
+    else:
+        setup.toolbox.event_map["Extra"] = 76
+    connect = Mock(side_effect=AssertionError("Stale trigger settings reached the backend"))
+    monkeypatch.setattr(run_worker, "_build_and_connect_trigger_backend", connect)
+    with pytest.raises(ValueError, match="(?i)trigger codes|fixation lead-in"):
+        _execute(root, plan, RuntimeWorker(StubEngine({})),
+                 toolbox_handoff_config=setup.model_dump(mode="json"))
+    connect.assert_not_called()
+
+
 def test_completed_helper_rejects_wrong_session_association(execution, sample_project, monkeypatch):
     root, plan = execution
     _fake_output(monkeypatch, FakeUnicorn())

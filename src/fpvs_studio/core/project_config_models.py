@@ -594,6 +594,38 @@ class ProjectConfigTaskAsset(FPVSBaseModel):
         return self
 
 
+def toolbox_event_map(project: ProjectFile | ProjectConfigFile) -> dict[str, int]:
+    """Build the same event map for editable projects and frozen handoffs."""
+    from fpvs_studio.core.masking import condition_masking
+
+    names: set[str] = set()
+    event_map: dict[str, int] = {}
+    for condition in project.conditions:
+        name = condition.name.strip()
+        if name in names:
+            # Renaming cannot resolve a mixed-paradigm handoff.
+            require_config_category(project)
+            raise ProjectConfigError(
+                f"Two conditions use the name {name!r}. Give each condition a distinct name "
+                "before exporting its trigger map."
+            )
+        names.add(name)
+        event_map[condition.name] = condition.trigger_code
+    seen_variants: set[str] = set()
+    for condition in project.conditions:
+        masking = condition_masking(project, condition)
+        if masking is None or masking.catch_trial is None or masking.variant in seen_variants:
+            continue
+        label = f"{masking.variant.capitalize()} catch"
+        if label in names:
+            raise ProjectConfigError(
+                f"The catch marker label '{label}' is already a condition name."
+            )
+        event_map[label] = masking.catch_trial.trigger_code
+        seen_variants.add(masking.variant)
+    return event_map
+
+
 class ProjectConfigFile(FPVSBaseModel):
     """Top-level Studio `.fpvsconfig` interchange file."""
 
@@ -686,6 +718,45 @@ class ProjectConfigFile(FPVSBaseModel):
                 f"Recorded fixation lead-in for {condition.name!r} differs from its setup."
             )
 
+    def _check_run_markers(self, spec: RunSpec, condition: ProjectConfigCondition) -> None:
+        """Check the same authored codes before connection and at plan-only export."""
+        from fpvs_studio.core.masking import condition_masking
+
+        start = condition.trigger_code
+        if spec.scene_stream and spec.scene_stream.is_catch_trial and not condition.masking_catch:
+            masking = condition_masking(self, condition)
+            if masking is None or masking.catch_trial is None:
+                raise ProjectConfigError("The original catch trigger code is missing.")
+            start = masking.catch_trial.trigger_code
+        markers = self.toolbox.image_markers
+        every_image = (
+            markers is not None and markers.mode == "every_image"
+            and spec.condition.stimulus_modality == StimulusModality.IMAGE
+            and spec.scene_stream is None and spec.attentional_blink is None
+        )
+        base = markers.base_codes.get(condition.condition_id) if markers and every_image else None
+        oddball = self.triggers.oddball_trigger_code
+        lead = spec.fixation_lead_in_marker
+        if lead is not None:
+            self._check_fixation_lead(
+                condition, spec.display.refresh_hz, lead.frame_index, lead.code,
+            )
+        elif markers and markers.fixation_lead_in_code is not None and spec.has_fixation_lead_in:
+            raise ProjectConfigError(f"Missing fixation lead-in for {condition.name!r}.")
+        if ((spec.marker_mode == "every_image") != every_image
+                or (every_image and base is None)
+                or spec.condition.trigger_code not in (None, start)
+                or any(
+                    (event.label == "condition_start" and event.code != start)
+                    or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball)
+                    or (event.label == "base_onset" and event.code != base)
+                    for event in spec.trigger_events
+                )):
+            raise ProjectConfigError(
+                f"Trigger codes for {condition.name!r} differ from the recorded session. "
+                "Use the study version used to compile the runs."
+            )
+
     def check_run_protocol(self, specs: Iterable[RunSpec]) -> None:
         """Compare effective FPVS settings with the frozen runs, using their display clock."""
         conditions = {condition.condition_id: condition for condition in self.conditions}
@@ -697,10 +768,7 @@ class ProjectConfigFile(FPVSBaseModel):
                 raise ProjectConfigError(
                     f"Project or condition for {run.name!r} differs from the recorded session."
                 )
-            if (lead := spec.fixation_lead_in_marker) is not None:
-                self._check_fixation_lead(
-                    condition, spec.display.refresh_hz, lead.frame_index, lead.code,
-                )
+            self._check_run_markers(spec, condition)
             if spec.scene_stream is not None or spec.attentional_blink is not None:
                 continue
             base = condition.base_hz if condition.base_hz is not None else self.protocol.base_hz
@@ -948,6 +1016,13 @@ class ProjectConfigFile(FPVSBaseModel):
                     + ", ".join(f"{task_id}:{path}" for task_id, path in extra[:5])
                 )
             raise ValueError("Task asset inventory mismatch (" + "; ".join(details) + ").")
+        return self
+
+    @model_validator(mode="after")
+    def validate_toolbox_trigger_map(self) -> ProjectConfigFile:
+        if (self.toolbox.event_map != toolbox_event_map(self)
+                or self.toolbox.oddball_trigger_code != self.triggers.oddball_trigger_code):
+            raise ValueError("Toolbox trigger codes disagree with the handoff setup.")
         return self
 
 
