@@ -31,6 +31,12 @@ def explain_error(
     title: str, message: str, *, error: BaseException | None = None, details: str = ""
 ) -> ErrorExplanation:
     """Use a known cause when available; never claim an unverified root cause."""
+    if title == "Launch Aborted" and error is None:
+        # Authored task and run names can look like code. Keep the stop reason
+        # and recovery instructions, while device failures still get their advice.
+        reason = message.partition("\nReason: ")[2]
+        if reason.startswith(("Task '", "Required task response ", "Session aborted during ")):
+            return ErrorExplanation(message, "")
     causes: list[BaseException] = []
     current = error
     seen: set[int] = set()

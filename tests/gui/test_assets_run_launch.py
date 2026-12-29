@@ -28,13 +28,14 @@ from tests.gui.helpers import (
 )
 
 from fpvs_studio.core.enums import RunMode, StimulusVariant
-from fpvs_studio.core.execution import SessionExecutionSummary
+from fpvs_studio.core.execution import RunExecutionSummary, SessionExecutionSummary
 from fpvs_studio.core.paths import filesystem_path, stimulus_manifest_path
 from fpvs_studio.gui import assets_pages, workers
 from fpvs_studio.gui.assets_pages import AssetsPage
 from fpvs_studio.gui.components import apply_studio_theme
 from fpvs_studio.gui.controller import StudioController
 from fpvs_studio.gui.main_window import ParticipantNumberDialog
+from fpvs_studio.gui.participant_launch import LaunchTaskResult
 from fpvs_studio.runtime import launcher as runtime_launcher
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_COMPACT
 
@@ -737,6 +738,37 @@ def test_launch_after_preview_recompiles_and_preflights_once_per_click(
     assert "runtime launch completed" in window.run_page.summary_text.toPlainText().lower()
 
 
+def test_launch_reports_unfinished_task_after_completed_playback(
+    controller, qtbot, tmp_path, monkeypatch,
+):
+    document, window = _open_created_project(controller, qtbot, tmp_path)
+    _prepare_compile_ready_project(window, tmp_path / "post-abort")
+    plan = document.compile_session(refresh_hz=60)
+    entry = plan.ordered_entries()[0]
+    run = RunExecutionSummary(
+        project_id=plan.project_id, run_id=entry.run_id, engine_name="stub",
+        condition_id=entry.condition_id, condition_name=entry.condition_name,
+        run_mode=RunMode.SESSION, task_flow_completed=False, task_flow_aborted=True,
+        task_abort_stage="post_condition",
+        task_abort_reason="Task 'Ready' was aborted during step 'press_space'.",
+    )
+    summary = SessionExecutionSummary(
+        project_id=plan.project_id, session_id=plan.session_id, engine_name="stub",
+        run_mode=RunMode.SESSION, participant_session_number=1, aborted=True,
+        abort_reason=run.task_abort_reason, total_condition_count=1,
+        completed_condition_count=1, run_results=[run],
+    )
+    messages = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _, title, text: messages.append(text))
+    window._show_home_launch_summary("0001", LaunchTaskResult(session_plan=plan, summary=summary))
+    window.run_page._apply_launch_summary(plan, "0001", summary)
+    assert len(messages) == 2
+    for text in [*messages, window.run_page.summary_text.toPlainText()]:
+        assert "Playback finished for 1/1 run." in text
+        assert "unfinished post-condition task" in text
+        assert "Completed Conditions" not in text
+
+
 def test_launch_action_surfaces_abort_reason_when_runtime_aborts(
     qtbot,
     controller: StudioController,
@@ -815,6 +847,8 @@ def test_launch_action_surfaces_abort_reason_when_runtime_aborts(
     assert len(warning_payloads) == 1
     assert warning_payloads[0][0] == "Launch Aborted"
     assert "escape pressed during condition playback" in warning_payloads[0][1].lower()
+    assert "Playback finished for 0/1 run." in warning_payloads[0][1]
+    assert "unfinished post-condition task" not in warning_payloads[0][1]
     assert "runtime launch completed" not in summary_text
     assert "runtime launch aborted" in summary_text
     assert "abort reason:" in summary_text

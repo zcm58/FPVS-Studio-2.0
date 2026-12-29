@@ -7,12 +7,23 @@ from collections.abc import Callable, Iterable
 from PySide6.QtCore import QSignalBlocker
 from PySide6.QtWidgets import QCheckBox, QWidget
 
+from fpvs_studio.core.execution import SessionExecutionSummary
 from fpvs_studio.gui.window_helpers import _show_error_dialog
 from fpvs_studio.runtime.image_order_exports import (
     IMAGE_ORDER_PENDING,
     IMAGE_ORDER_RETRY,
     IMAGE_ORDER_UNSAVED,
 )
+
+
+def playback_progress(summary: SessionExecutionSummary) -> str:
+    """Playback can finish before a required task is interrupted."""
+    total = summary.total_condition_count
+    unit = "run" if total == 1 else "runs"
+    text = f"Playback finished for {summary.completed_condition_count}/{total} {unit}."
+    if summary.run_results and summary.run_results[-1].task_abort_stage == "post_condition":
+        text += " The last run has an unfinished post-condition task."
+    return text
 
 
 def launch_notice(warnings: list[str]) -> str:
