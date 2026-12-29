@@ -339,6 +339,22 @@ def test_brainvision_fixation_receipt_preserves_toolbox_analysis_anchors(
     type(setup).model_validate(archive)
     first = archive["completed_session"]["ordered_runs"][0]
     events = first["image_marker_evidence"]["trigger_events"]
+    anchor = first["trigger_events"][1]
+    oddball = next(event for event in events if event["label"] == "oddball_onset")
+    for marker in (anchor, oddball):
+        marker["frame_index"] += 1
+    with pytest.raises(ValueError, match="stimulus frame"):
+        type(setup).model_validate(archive)
+    for marker in (anchor, oddball):
+        marker["frame_index"] -= 1
+    if marker_mode == "every_image":
+        base = events[2]
+        assert base["label"] == "base_onset"
+        base["code"] = oddball_code
+        with pytest.raises(ValueError, match="stimulus frame"):
+            type(setup).model_validate(archive)
+        base["code"] = 20
+    type(setup).model_validate(archive)
     events.insert(1, events.pop(0))
     with pytest.raises(ValueError, match="Misplaced fixation lead-in"):
         type(setup).model_validate(archive)
@@ -961,6 +977,17 @@ def test_per_image_markers_keep_full_receipts_and_toolbox_analysis_anchors(
         )
         assert cohort["image_marker_evidence"]["attempted_markers"][4][0] == index * image_count + 4
         assert cohort["attempted_markers"][1][0] == index * image_count + 1
+
+    archive = json.loads(completed_path.read_text(encoding="utf-8"))
+    archive["completed_session"].pop("acquisition_evidence")
+    for entry in archive["completed_session"]["ordered_runs"]:
+        entry["image_marker_evidence"].pop("acquisition_run")
+    type(setup).model_validate(archive)
+    first = archive["completed_session"]["ordered_runs"][0]
+    first["trigger_events"][0]["frame_index"] = 1
+    first["image_marker_evidence"]["trigger_events"][0]["frame_index"] = 1
+    with pytest.raises(ValueError, match="condition start"):
+        type(setup).model_validate(archive)
 
     tampered = json.loads(completed_path.read_text(encoding="utf-8"))
     tampered["completed_session"]["ordered_runs"][0]["trigger_events"][1]["code"] = 32
