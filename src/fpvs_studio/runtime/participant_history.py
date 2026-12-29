@@ -333,13 +333,24 @@ def _iter_session_history_summaries(
     project_root: Path,
     *,
     strict: bool = False,
+    timing_violations: set[tuple[str | None, int | None, str]] | None = None,
 ) -> list[tuple[str, SessionExecutionSummary]]:
     discovered: list[tuple[str, SessionExecutionSummary]] = []
     seen_sessions: set[tuple[str | None, str, str | None, int | None]] = set()
     for output_label, summary in _iter_session_summaries(project_root, strict=strict):
+        if timing_violations is not None and (
+            (summary.runtime_metadata and summary.runtime_metadata.timing_qc_strict_violation)
+            or any(run.runtime_metadata and run.runtime_metadata.timing_qc_strict_violation
+                   for run in summary.run_results)
+        ):
+            timing_violations.add((
+                summary.participant_number, summary.participant_session_number, summary.session_id,
+            ))
         discovered.append((output_label, summary))
         seen_sessions.add(_session_identity(summary))
-    for output_label, summary in _iter_session_condition_history_summaries(project_root):
+    for output_label, summary in _iter_session_condition_history_summaries(
+        project_root, timing_violations=timing_violations,
+    ):
         if summary.output_dir and _session_identity(summary) in seen_sessions:
             continue
         discovered.append((output_label, summary))
@@ -388,6 +399,8 @@ def _iter_session_summaries(
 
 def _iter_session_condition_history_summaries(
     project_root: Path,
+    *,
+    timing_violations: set[tuple[str | None, int | None, str]] | None = None,
 ) -> list[tuple[str, SessionExecutionSummary]]:
     history_path = logs_dir(project_root) / SESSION_CONDITION_HISTORY_FILENAME
     if not history_path.is_file():
@@ -412,6 +425,12 @@ def _iter_session_condition_history_summaries(
             not number_text.isascii() or not number_text.isdigit() or int(number_text) < 1
         ):
             raise ValueError("Participant session history contains an invalid session number.")
+        # Check each row, including detailed sessions with a second CSV record.
+        if timing_violations is not None and _history_bool(
+            row, "timing_qc_strict_violation", row_number=row_number,
+        ):
+            number = int(number_text) if number_text else None
+            timing_violations.add((participant_number, number, session_id))
         grouped_rows.setdefault(participant_session_history_identity(row), []).append(row)
 
     summaries: list[tuple[str, SessionExecutionSummary]] = []

@@ -609,6 +609,47 @@ def test_cohort_retains_actual_versions_hardware_and_missing_evidence(tmp_path):
         build_study_handoff(root)
 
 
+@pytest.mark.parametrize("source", ["summary", "history"])
+def test_study_marks_strict_timing_failures_without_changing_completion(tmp_path, source):
+    config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
+    root = create_project_from_config(tmp_path, config).project_root
+    folder = root / "logs" / "acquisition"
+    folder.mkdir()
+    evidence = config.completed_session.acquisition_evidence
+    write_project_config(folder / f"{evidence.execution_id}-completed.fpvsconfig", config)
+    identity = {
+        "participant_number": evidence.participant_number,
+        "participant_session_number": evidence.participant_session_number,
+        "session_id": evidence.session_id,
+    }
+    run = evidence.runs[-1]
+    if source == "history":
+        path = root / "logs/session_condition_history.csv"
+        with path.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow([*identity, "run_id", "timing_qc_strict_violation"])
+            writer.writerow([*identity.values(), evidence.runs[0].run_id, "False"])
+            writer.writerow([*identity.values(), run.run_id, "True"])
+    else:
+        target = root / "runs" / "session"
+        target.mkdir(parents=True)
+        fields = {
+            **identity, "project_id": evidence.project_id,
+            "engine_name": "stub", "run_mode": "session",
+        }
+        (target / "session_summary.json").write_text(json.dumps({
+            **fields, "run_results": [{
+                **fields, "run_id": run.run_id, "condition_id": run.condition_id,
+                "condition_name": run.condition_name,
+                "runtime_metadata": {"engine_name": "stub", "timing_qc_strict_violation": True},
+            }],
+        }), encoding="utf-8")
+    visit, = build_study_handoff(root)["visits"]
+    assert visit["state"] == "completed"
+    assert "timing_qc_strict_violation" in visit["issues"]
+    assert visit["runs"][-1]["completion_status"] == "completed"
+
+
 def test_older_session_is_readable_and_mismatched_local_evidence_blocks_export(tmp_path):
     config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
     root = create_project_from_config(tmp_path, config).project_root

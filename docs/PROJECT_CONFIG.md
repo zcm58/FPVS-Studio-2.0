@@ -340,6 +340,14 @@ appears in the roster with explicit issues. The file contains recording
 declarations and local marker attempts. EEG, participant answers and stimulus
 assets stay in the lab's source files.
 
+A completed visit with a [strict timing violation](RUNTIME_EXECUTION.md#playback-cadence-reporting)
+retains its completion status and gains `timing_qc_strict_violation` in `issues`.
+Studio checks the saved session summary and `logs/session_condition_history.csv`.
+Look up the affected run, phase and frame there. A missed frame can alter
+[phase and frequency estimates](https://findresearcher.sdu.dk/ws/portalfiles/portal/258782372/Adamian_etal_JCN_Attentional_Modulation_In_AAM.pdf#page=35).
+An ambiguous visit identity blocks attribution. Missing historical flags
+provide no timing assurance. Re-export the whole study to update older rosters.
+
 A visit missing an as-run protocol version may carry an optional
 `manual_version_assignment` with `version_id`, `version_label`, `reason`, and
 `assigned_at` (UTC). Only the latest active assignment is included. The
