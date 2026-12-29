@@ -399,6 +399,9 @@ participant reports colorblindness. This does not mutate editable project settin
 ### `FixationEvent`
 
 Each fixation event contains a concrete change onset and duration in frames.
+Scheduled changes require two distinct colors. A [web color name](https://psychopy.org/general/colours.html),
+hex shorthand and an RGB triplet can represent the same color. Compilation
+converts names, shorthand and triplets to six-digit hex for both crosses and bars.
 Peripheral events also carry a frozen `cue.region` (left, right, top, bottom,
 both or border) and `cue.role` (target or distractor). Cross events omit
 `cue` and always count as targets. `realized_target_count` counts targets.

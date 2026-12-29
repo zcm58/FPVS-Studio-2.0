@@ -18,6 +18,7 @@ from pydantic import (
     model_validator,
 )
 
+from fpvs_studio.core.compiler_support import validate_fixation_change
 from fpvs_studio.core.enums import (
     DutyCycleMode,
     ImageGeometryMode,
@@ -626,6 +627,8 @@ class RunSpec(FPVSBaseModel):
 
     def validate_fixation_cues(self) -> None:
         task = self.fixation.peripheral
+        if self.fixation_events:
+            validate_fixation_change(self.fixation.default_color, self.fixation.target_color)
         if task is None:
             if any(event.cue is not None for event in self.fixation_events):
                 raise ValueError("A cross cannot have peripheral fixation cues.")
@@ -633,10 +636,6 @@ class RunSpec(FPVSBaseModel):
         if self.detection is not None or self.scene_stream is not None:
             raise ValueError("This stream uses its own fixation.")
         PeripheralFixation.model_validate(task.model_dump())
-        if self.fixation_events and (
-            self.fixation.default_color.casefold() == self.fixation.target_color.casefold()
-        ):
-            raise ValueError("Choose different normal and changed fixation colors.")
         for event in self.fixation_events:
             if event.cue is None or event.cue != task.cue_for(event.cue.region):
                 raise ValueError("Fixation cue does not match the selected response rule.")

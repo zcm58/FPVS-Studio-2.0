@@ -277,15 +277,51 @@ def test_edge_geometry_covers_the_outer_pixels_only():
             fixation_rectangles(task, 4, 4)
 
 
-def test_peripheral_rgb_equivalents_cannot_hide_color_change(sample_project, sample_project_root):
+@pytest.mark.parametrize("normal,changed", [
+    ("blue", "Blue"), ("blue", "#00f"), ("#0FF", "#00ffff"), ("aqua", "cyan"),
+    ("gray", "grey"), ("Red", (255, 0, 0)), ("navvy", "red"),
+])
+def test_cross_change_requires_distinct_visible_colors(
+    sample_project, sample_project_root, normal, changed,
+):
+    from fpvs_studio.core.compiler import compile_run_spec
+    from fpvs_studio.core.validation import validate_fixation_settings
+
+    task = sample_project.settings.fixation_task
+    task.changes_per_sequence = 2
+    task.base_color, task.target_color = normal, changed
+    assert any("color" in issue.message.lower() for issue in validate_fixation_settings(task))
+    with pytest.raises(ValueError, match="color"):
+        compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+
+
+def test_static_cross_needs_no_color_change(sample_project, sample_project_root):
+    from fpvs_studio.core.compiler import compile_run_spec
+    from fpvs_studio.core.validation import validate_fixation_settings
+
+    task = sample_project.settings.fixation_task
+    task.changes_per_sequence = 0
+    task.base_color, task.target_color = "#ff0", "yellow"
+    assert not validate_fixation_settings(task)
+    run = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    assert not run.fixation_events
+
+
+@pytest.mark.parametrize("peripheral", [False, True])
+def test_rgb_equivalents_cannot_hide_color_change(sample_project, sample_project_root, peripheral):
     from fpvs_studio.core.compiler import compile_run_spec
     from fpvs_studio.core.models import PeripheralFixation
     from fpvs_studio.core.validation import validate_fixation_settings
 
     task = sample_project.settings.fixation_task
-    task.peripheral = PeripheralFixation(layout="border")
+    task.peripheral = PeripheralFixation(layout="border") if peripheral else None
+    task.changes_per_sequence = 2
     task.base_color, task.target_color = (255, 0, 0), "#f00"
     assert any("different default" in i.message for i in validate_fixation_settings(task))
     task.target_color = "#0F0"
     run = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
     assert (run.fixation.default_color, run.fixation.target_color) == ("#FF0000", "#00FF00")
+    task.base_color, task.target_color = "Blue", "rebeccapurple"
+    run = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    assert (run.fixation.default_color, run.fixation.target_color) == ("#0000FF", "#663399")
+    assert (task.base_color, task.target_color) == ("Blue", "rebeccapurple")
