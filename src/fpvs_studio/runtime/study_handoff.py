@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -272,6 +273,29 @@ def _add_history(
     identities[identity] += 1
 
 
+def _check_continuation(
+    visit: dict[str, Any], parent: dict[str, Any], previous: StudyRunProgress | None,
+) -> None:
+    """Reconcile retained visits even when a copy lacks recovery checkpoints."""
+    offset = len(parent["runs"]) - len(visit["runs"])
+    before, after = parent["participant_session_number"], visit["participant_session_number"]
+    if (
+        parent["state"] == "completed" or parent["visit_id"] == visit["visit_id"]
+        or parent["participant_number"] != visit["participant_number"]
+        or (before is not None and after is not None and before >= after)
+        or (parent["protocol_version_id"] and visit["protocol_version_id"]
+            and parent["protocol_version_id"] != visit["protocol_version_id"])
+        or offset < 0
+        or (previous and previous.restart_offset is not None and previous.restart_offset != offset)
+        or any(r["state"] != "completed" for r in parent["runs"][:offset])
+        or [(r["run_id"], r["condition_id"]) for r in visit["runs"]]
+        != [(r["run_id"], r["condition_id"]) for r in parent["runs"][offset:]]
+    ):
+        raise ValueError(
+            f"Continuation {visit['visit_id']} conflicts with parent visit {parent['visit_id']}."
+        )
+
+
 def _annotate_run_occurrences(
     visits: Mapping[str, dict[str, Any]], progress: Mapping[str, StudyRunProgress],
 ) -> None:
@@ -283,6 +307,9 @@ def _annotate_run_occurrences(
     ):
         record = progress.get(key)
         completed_visit = "incomplete_or_unverified_completion" not in visit["issues"]
+        match = re.fullmatch(r"continuation-([0-9a-f]{32})-[0-9a-f]{32}", visit["session_id"] or "")
+        if match and (source := visits.get(match[1])) is not None:
+            _check_continuation(visit, source, progress.get(match[1]))
         if record and record.continuation:
             link = record.continuation
             parent = visits.get(link.parent_execution_id)
@@ -290,15 +317,11 @@ def _annotate_run_occurrences(
             if (
                 parent and previous and previous.restart_offset is not None
                 and verified_roots.get(link.parent_execution_id) == link.root_execution_id
-                and parent["participant_number"] == visit["participant_number"]
                 and parent["participant_session_number"] == link.parent_visit
                 and link.parent_visit < (visit["participant_session_number"] or 0)
                 and link.original_offset == previous.restart_offset + (
                     previous.continuation.original_offset if previous.continuation else 0
                 )
-                and [(row["run_id"], row["condition_id"]) for row in visit["runs"]]
-                == [(row["run_id"], row["condition_id"])
-                    for row in parent["runs"][previous.restart_offset:]]
             ):
                 verified_roots[key] = link.root_execution_id
                 for run, earlier in zip(
