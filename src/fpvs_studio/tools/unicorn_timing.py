@@ -15,7 +15,12 @@ from pydantic import ValidationError
 
 from fpvs_studio.core.execution import AcquisitionEvidence, TriggerRecord
 from fpvs_studio.core.project_config_storage import read_retained_acquisition
-from fpvs_studio.core.trigger_codes import FIXATION_LEAD_IN
+from fpvs_studio.core.trigger_codes import (
+    EARLY_STOP_CODE,
+    FIXATION_LEAD_IN,
+    LINKED_RESTART_CODE,
+    SESSION_MARKERS,
+)
 from fpvs_studio.tools.unicorn_bdf import UnicornBdf, read_unicorn_bdf
 
 
@@ -94,8 +99,11 @@ def build_timing_report(
         raise ValueError("Provide a Unicorn UDP Studio acquisition log with exactly one run.")
     run = evidence.runs[0]
     sent = [event for event in run.attempted_events if event.status == "sent"]
-    other_attempts = len(run.attempted_events) - len(sent)
-    sent_codes = [event.code for event in sent]
+    boundaries = evidence.session_markers or []
+    restarts = [m.code for m in boundaries if m.code == LINKED_RESTART_CODE and m.status == "sent"]
+    stops = [m.code for m in boundaries if m.code == EARLY_STOP_CODE and m.status == "sent"]
+    sent_codes = [*restarts, *(event.code for event in sent), *stops]
+    other_attempts = len(run.attempted_events) + len(boundaries) - len(sent_codes)
     marker_samples = [sample for sample, _ in bdf.markers]
     saved_codes = [code for _, code in bdf.markers]
     codes_match = sent_codes == saved_codes
@@ -147,6 +155,8 @@ def build_timing_report(
         "- The acquisition log contains marker frame indices and callback times. "
         "Dropped display frames require per-frame timing data.",
     ]
+    if boundaries:
+        lines.append("- Session boundaries are included in code checks and excluded from the fit.")
     if offset:
         lines.append("- Pre-stream fixation is included in code checks and excluded from the fit.")
     if callback_times and len(callback_times) >= 2 and stream[0].frame_index >= 0:
@@ -162,8 +172,8 @@ def build_timing_report(
         "",
         "## Saved markers and continuity",
         "",
-        f"- Planned markers: {run.planned_event_count}",
-        f"- Studio sent: {len(sent)}",
+        f"- Planned {'run ' if boundaries else ''}markers: {run.planned_event_count}",
+        f"- Studio sent: {len(sent_codes)}",
         f"- Other recorded attempts: {other_attempts}",
         f"- BDF markers: {len(saved_codes)}",
         f"- Ordered marker codes match: {'yes' if codes_match else 'no'}",
@@ -191,6 +201,10 @@ def build_timing_report(
     issues = []
     if not codes_match:
         issues.append("saved marker sequence differs from Studio sends")
+    if boundaries and any(entry.code in SESSION_MARKERS for entry in run.code_map):
+        issues.append("session markers conflict with the run code map")
+    if evidence.export_error:
+        issues.append("Studio reported an export error")
     if (evidence.state != "completed" or run.state != "completed"
             or len(sent) != run.planned_event_count or other_attempts):
         issues.append("Studio did not complete all planned sends successfully")
@@ -230,7 +244,9 @@ def build_timing_report(
     if issues:
         lines.append(f"- Drift fit withheld: {'; '.join(issues)}.")
     elif callback_times is not None:
-        lines += _drift_lines(callback_times, marker_samples[offset:], bdf.sample_rate_hz)
+        start = len(restarts) + offset
+        samples = marker_samples[start:start + len(stream)]
+        lines += _drift_lines(callback_times, samples, bdf.sample_rate_hz)
     lines += [
         "",
         "The fit compares Studio callbacks with Recorder's marker placement. "

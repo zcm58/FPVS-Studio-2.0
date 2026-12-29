@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from fpvs_studio.core.execution import (
     AcquisitionEvidence,
     AcquisitionRunEvidence,
     RecordingSnapshot,
+    SessionMarker,
     TriggerRecord,
 )
 from fpvs_studio.tools import unicorn_timing
@@ -138,7 +140,9 @@ def test_report_quantifies_relative_drift(
 
 
 @pytest.mark.parametrize(
-    "issue", ["interrupted", "wrong_backend", "wrong_role", "late", "truncated", "index", "clock"],
+    "issue",
+    ["interrupted", "wrong_backend", "wrong_role", "late", "truncated",
+     "index", "clock", "export"],
 )
 def test_matching_bdf_cannot_hide_inconsistent_studio_evidence(
     recording_paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch,
@@ -150,6 +154,8 @@ def test_matching_bdf_cannot_hide_inconsistent_studio_evidence(
     run = evidence.runs[0]
     if issue == "interrupted":
         evidence.state = "interrupted"
+    elif issue == "export":
+        evidence.export_error = "Incomplete export"
     elif issue == "wrong_backend":
         run.attempted_events[-1].backend_name = "serial"
     elif issue == "wrong_role":
@@ -170,6 +176,51 @@ def test_matching_bdf_cannot_hide_inconsistent_studio_evidence(
     assert "Ordered marker codes match: yes" in report
     assert "Drift fit withheld:" in report
     assert "Apparent sample rate relative to Studio:" not in report
+
+
+@pytest.mark.parametrize("case", ["restart", "missing", "stop", "both", "failed_stop", "conflict"])
+def test_report_checks_visit_boundaries_outside_the_playback_clock(
+    recording_paths: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, case: str,
+) -> None:
+    bdf_path, log = recording_paths
+    _mock_bdf(monkeypatch)
+    recording = unicorn_timing.read_unicorn_bdf(bdf_path)
+    evidence = AcquisitionEvidence.model_validate_json(log.read_bytes())
+    markers = recording.markers
+    boundaries = []
+    if case in {"restart", "missing", "both", "conflict"}:
+        evidence.session_id = f"continuation-{'1' * 32}-{'2' * 32}"
+        boundaries.append(SessionMarker(
+            code=59, label="linked_restart", backend_name="unicorn_udp",
+            attempted_at_utc=evidence.created_at_utc, status="sent",
+        ))
+        if case != "missing":
+            markers = ((10, 59), *markers)
+    if case in {"stop", "both", "failed_stop"}:
+        evidence.state = evidence.runs[0].state = "aborted"
+        boundaries.append(SessionMarker(
+            code=58, label="early_stop", backend_name="unicorn_udp",
+            attempted_at_utc=evidence.updated_at_utc,
+            status="error" if case == "failed_stop" else "sent",
+        ))
+        if case != "failed_stop":
+            markers = (*markers, (26_000, 58))
+    if case == "conflict":
+        evidence.runs[0].code_map.append(AcquisitionCodeMapEntry(code=59, label="condition_start"))
+    evidence.session_markers = boundaries
+    report = unicorn_timing.build_timing_report(
+        evidence, replace(recording, markers=markers), bdf_name=bdf_path.name, log_name=log.name,
+        refresh_hz=60, oddball_hz=1.2, oddball_code=55,
+    )
+    assert ("Ordered marker codes match: yes" in report) == (case != "missing")
+    if case == "restart":
+        assert "| 59 | 1 | 1 |" in report
+        assert "Matched markers: 121" in report
+        assert "Endpoint drift (BDF minus Studio): +100.000 ms" in report
+    else:
+        assert "Drift fit withheld:" in report
+        if case == "failed_stop":
+            assert "Other recorded attempts: 1" in report
 
 
 def test_report_withholds_fit_for_marker_code_mismatch(
