@@ -73,6 +73,40 @@ def test_exact_fit_counts_reserve_only_uncovered_tail(count, response):
         )
 
 
+@pytest.mark.parametrize("peripheral,capacity", [(False, 2), (True, 1)])
+def test_short_run_capacity_preserves_distinct_changes_and_bar_responses(
+    sample_project, sample_project_root, peripheral, capacity,
+):
+    from fpvs_studio.core.compiler import compile_session_plan
+    from fpvs_studio.core.models import PeripheralFixation
+    from fpvs_studio.core.validation import condition_fixation_guidance
+
+    condition = sample_project.conditions[0]
+    condition.sequence_count = 1
+    condition.oddball_cycle_repeats_per_sequence = 2
+    task = FixationTaskSettings(
+        changes_per_sequence=capacity, min_gap_ms=0, target_duration_ms=333,
+        peripheral=PeripheralFixation(layout="border") if peripheral else None,
+    )
+    sample_project.settings.fixation_task = task
+    guidance = condition_fixation_guidance(sample_project, refresh_hz=60)[0]
+    assert guidance.estimated_max_color_changes_per_condition == capacity
+    task.changes_per_sequence += 1
+    with pytest.raises(CompileError, match="do not fit"):
+        compile_run_spec(sample_project, refresh_hz=60, project_root=sample_project_root)
+    task.target_count_mode = "randomized"
+    task.target_count_min, task.target_count_max = capacity, capacity + 1
+    for seed in range(8):
+        plan = compile_session_plan(
+            sample_project, refresh_hz=60, project_root=sample_project_root, random_seed=seed,
+        )
+        events = plan.ordered_entries()[0].run_spec.fixation_events
+        assert len(events) == capacity
+        assert events[-1].start_frame + 60 <= 100
+        for earlier, later in zip(events, events[1:], strict=False):
+            assert later.start_frame > earlier.start_frame + earlier.duration_frames
+
+
 def test_four_frame_sinusoidal_minimum_matches_the_display_envelope():
     validate_sinusoidal_mode_frames(4)
     assert sinusoidal_contrast_envelope(4) == pytest.approx((0, 0.5, 1, 0.5))

@@ -486,6 +486,7 @@ def condition_fixation_guidance(
         total_frames = timing.total_frames
         physical_max = max_supported_color_changes(
             response_window_frames=scored_window,
+            peripheral=fixation.peripheral is not None,
             total_frames=total_frames,
             target_duration_frames=target_duration_frames,
             min_gap_frames=min_gap_frames,

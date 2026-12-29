@@ -477,6 +477,15 @@ def _validate_fixation_timing(run_spec: RunSpec) -> None:
                 "Run preflight failed because a fixation event extends beyond "
                 "the compiled run duration."
             )
+        if expected_index:
+            previous = ordered_events[expected_index - 1]
+            if (
+                event.start_frame == previous.start_frame + previous.duration_frames
+                and event.cue == previous.cue
+            ):
+                raise PreflightError(
+                    "Identical changes require a return to normal fixation between events."
+                )
         if event.start_frame < previous_end_frame:
             raise PreflightError(
                 "Run preflight failed because fixation events overlap or are out of order."
