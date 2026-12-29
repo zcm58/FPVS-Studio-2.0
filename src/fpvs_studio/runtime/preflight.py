@@ -23,6 +23,8 @@ from fpvs_studio.core.paths import ProjectPathResolver
 from fpvs_studio.core.run_spec import (
     AttentionalBlinkRunSpec,
     AttentionalBlinkStreamRunSpec,
+    FixationEvent,
+    FixationStyleSpec,
     RunSpec,
     event_presentation,
 )
@@ -453,6 +455,9 @@ def _validate_stimulus_payloads(run_spec: RunSpec) -> None:
 
 def _validate_fixation_timing(run_spec: RunSpec) -> None:
     try:
+        FixationStyleSpec.model_validate(run_spec.fixation)
+        for event in run_spec.fixation_events:
+            FixationEvent.model_validate(event)
         run_spec.validate_fixation_cues()
     except ValueError as exc:
         raise PreflightError(f"Invalid fixation schedule. {exc}") from exc
@@ -463,10 +468,7 @@ def _validate_fixation_timing(run_spec: RunSpec) -> None:
             raise PreflightError(
                 "Run preflight failed because fixation event indices are not contiguous."
             )
-        if (
-            run_spec.fixation.target_duration_frames > 0
-            and event.duration_frames != run_spec.fixation.target_duration_frames
-        ):
+        if event.duration_frames != run_spec.fixation.target_duration_frames:
             raise PreflightError(
                 "Run preflight failed because fixation event duration does not "
                 "match fixation.target_duration_frames."

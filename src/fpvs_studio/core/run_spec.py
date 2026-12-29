@@ -10,6 +10,7 @@ from math import isclose, isfinite
 from typing import Annotated, Any, Literal
 
 from pydantic import (
+    ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
     StrictInt,
@@ -295,6 +296,8 @@ class StimulusEvent(FPVSBaseModel):
 class FixationStyleSpec(FPVSBaseModel):
     """Fixation rendering and response settings used during a run."""
 
+    model_config = ConfigDict(revalidate_instances="always")
+
     peripheral: PeripheralFixation | None = None
     show_cross: bool = True
     accuracy_task_enabled: bool = False
@@ -303,12 +306,12 @@ class FixationStyleSpec(FPVSBaseModel):
     default_color: str
     target_color: str
     response_key: str = "space"
-    response_window_frames: int = Field(default=1, gt=0)
+    response_window_frames: StrictInt = Field(default=1, gt=0)
     response_keys: list[str]
     cross_size_px: int = Field(gt=0)
     line_width_px: int = Field(gt=0)
-    target_duration_frames: int = Field(ge=0)
-    realized_target_count: int = Field(default=0, ge=0)
+    target_duration_frames: StrictInt = Field(ge=0)
+    realized_target_count: StrictInt = Field(default=0, ge=0)
 
     @model_serializer(mode="wrap")
     def serialize_style(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
@@ -346,9 +349,11 @@ class FixationStyleSpec(FPVSBaseModel):
 class FixationEvent(FPVSBaseModel):
     """One scheduled color change. Cross events are always targets."""
 
-    event_index: int = Field(ge=0)
-    start_frame: int = Field(ge=0)
-    duration_frames: int = Field(gt=0)
+    model_config = ConfigDict(revalidate_instances="always")
+
+    event_index: StrictInt = Field(ge=0)
+    start_frame: StrictInt = Field(ge=0)
+    duration_frames: StrictInt = Field(gt=0)
     cue: FixationCue | None = None
 
     @model_serializer(mode="wrap")
@@ -627,11 +632,26 @@ class RunSpec(FPVSBaseModel):
 
     def validate_fixation_cues(self) -> None:
         task = self.fixation.peripheral
+        if not self.fixation.show_cross and (
+            self.fixation_events
+            or self.fixation.accuracy_task_enabled
+            or self.fixation.participant_tutorial_enabled
+            or self.fixation.response_keys
+            or self.fixation.realized_target_count
+        ):
+            raise ValueError("Hidden fixation crosses cannot schedule fixation tasks or responses.")
         if self.fixation_events:
             validate_fixation_change(self.fixation.default_color, self.fixation.target_color)
         if task is None:
             if any(event.cue is not None for event in self.fixation_events):
                 raise ValueError("A cross cannot have peripheral fixation cues.")
+            if (self.schema_version == "1.0.0"
+                    and "realized_target_count" not in self.fixation.model_fields_set):
+                self.fixation = self.fixation.model_copy(
+                    update={"realized_target_count": len(self.fixation_events)},
+                )
+            if self.fixation.realized_target_count != len(self.fixation_events):
+                raise ValueError("The fixation target count does not match the cross changes.")
             return
         if self.detection is not None or self.scene_stream is not None:
             raise ValueError("This stream uses its own fixation.")
@@ -701,14 +721,6 @@ class RunSpec(FPVSBaseModel):
             if self.condition.stimulus_modality != StimulusModality.SCENE:
                 raise ValueError("Scene stream modality must be scene.")
             self.scene_stream.validate_frame_bounds(self.display.total_frames)
-        if not self.fixation.show_cross and (
-            self.fixation_events
-            or self.fixation.accuracy_task_enabled
-            or self.fixation.participant_tutorial_enabled
-            or self.fixation.response_keys
-            or self.fixation.realized_target_count
-        ):
-            raise ValueError("Hidden fixation crosses cannot schedule fixation tasks or responses.")
         if (isinstance(self.attentional_blink, AttentionalBlinkStreamRunSpec)
                 and self.schema_version != "1.3.0"):
             raise ValueError("Letter-stream execution requires RunSpec schema 1.3.0.")

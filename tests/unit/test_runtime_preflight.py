@@ -168,6 +168,60 @@ def test_preflight_rejects_fixation_events_beyond_run_duration(
         preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
 
 
+@pytest.mark.parametrize("change", ["count", "lost", "hidden", "window", "duration", "index"])
+def test_preflight_rechecks_the_compiled_cross_schedule(
+    sample_project, sample_project_root, change,
+):
+    run = compile_run_spec(sample_project, refresh_hz=60, project_root=sample_project_root)
+    if change == "count":
+        run.fixation.realized_target_count -= 1
+    elif change == "lost":
+        run.fixation_events.pop()
+    elif change == "hidden":
+        run.fixation.show_cross = False
+    elif change == "window":
+        run.fixation.response_window_frames = 0
+    elif change == "duration":
+        run.fixation.target_duration_frames = 0
+    else:
+        run.fixation_events[0].start_frame = -1
+    with pytest.raises(PreflightError, match="(?i)fixation"):
+        preflight_run_spec(sample_project_root, run, engine=_PreflightEngine())
+
+
+def test_cross_count_comes_from_events_only_for_pre_count_files(
+    sample_project, sample_project_root,
+):
+    run = compile_run_spec(sample_project, refresh_hz=60, project_root=sample_project_root)
+    plan = run.model_dump()
+    plan["fixation"].pop("realized_target_count")
+    with pytest.raises(ValueError, match="target count"):
+        RunSpec.model_validate(plan)
+    plan["schema_version"] = "1.0.0"
+    restored = RunSpec.model_validate(plan)
+    assert restored.fixation.realized_target_count == len(run.fixation_events)
+    RunSpec.model_validate(restored.model_dump())
+    plan["fixation"]["realized_target_count"] = 0
+    with pytest.raises(ValueError, match="target count"):
+        RunSpec.model_validate(plan)
+
+
+@pytest.mark.parametrize("section,field", [
+    ("fixation", "realized_target_count"), ("fixation", "response_window_frames"),
+    ("fixation_events", "start_frame"), ("fixation_events", "duration_frames"),
+])
+def test_fixation_frame_counts_reject_boolean_flags(
+    sample_project, sample_project_root, section, field,
+):
+    plan = compile_run_spec(
+        sample_project, refresh_hz=60, project_root=sample_project_root,
+    ).model_dump()
+    target = plan[section] if section == "fixation" else plan[section][0]
+    target[field] = True
+    with pytest.raises(ValueError, match=field):
+        RunSpec.model_validate(plan)
+
+
 def test_preflight_rejects_a_single_continuous_cross_scored_twice(
     sample_project, sample_project_root,
 ) -> None:
