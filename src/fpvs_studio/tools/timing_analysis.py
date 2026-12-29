@@ -17,6 +17,7 @@ from fpvs_studio.tools.timing_logs import (
     RunLog,
     file_digest,
     load_logs,
+    log_integer,
     read_object,
     software_qc,
 )
@@ -90,8 +91,8 @@ def _commands(run: RunLog) -> list[Row]:
         rows.append(
             {
                 "source": "host",
-                "frame_index": int(item["frame_index"]),
-                "code": int(item["code"]),
+                "frame_index": log_integer(item["frame_index"]),
+                "code": log_integer(item["code"]),
                 "callback_s": float(item["time_s"])
                 if item.get("time_s") not in (None, "")
                 else None,
@@ -269,7 +270,22 @@ def _analyze(
         if mode in {"test", "pilot"}:
             result["software_only_launch"] = True
         report["runs"].append(result)
-        events.extend({"run_id": key, **row} for row in _commands(run))
+        commands = _commands(run)
+        if run.info["state"] == "completed" and mode in {"bench", "synthetic"}:
+            backend = "synthetic" if synthetic else manifest.get("backend")
+            status = "synthetic" if synthetic else "sent"
+            triggers_planned = run.info["triggers"]
+            host = commands[len(triggers_planned):]
+            if len(host) != len(triggers_planned) or any(
+                write["write_status"] != status or write["backend"] != backend
+                or any(write[k] != event[k] for k in ("frame_index", "code", "label"))
+                for write, event in zip(host, triggers_planned, strict=True)
+            ):
+                warnings.append(
+                    "Host trigger writes are incomplete or disagree with the bench plan. "
+                    "Review the trigger log."
+                )
+        events.extend({"run_id": key, **row} for row in commands)
         intervals.extend({"run_id": key, "source": "flip", **r} for r in software)
         if key not in selections:
             events.extend({"run_id": key, "source": "planned light", **r} for r in run.edges)

@@ -17,7 +17,9 @@ from fpvs_studio.runtime.timing_bench import write_plan
 from fpvs_studio.tools.timing_analysis import analyze_timing
 
 
-def synthetic(root: Path, *, alternating: bool = False, cycles: int = 3) -> Path:
+def synthetic(
+    root: Path, *, alternating: bool = False, cycles: int = 3, host_backend: str = "synthetic"
+) -> Path:
     """Oddball pulses, or alternation with a two-transition dropout."""
     root.mkdir()
     project = _build_project("synthetic", "Synthetic", condition_count=1)
@@ -58,8 +60,8 @@ def synthetic(root: Path, *, alternating: bool = False, cycles: int = 3) -> Path
                     t.frame_index / 120,
                     t.code,
                     t.label,
-                    "synthetic",
-                    "synthetic",
+                    host_backend,
+                    "synthetic" if host_backend == "synthetic" else "sent",
                 ]
             )
     bdf = root / "synthetic.bdf"

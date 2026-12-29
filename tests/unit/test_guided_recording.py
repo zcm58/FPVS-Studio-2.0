@@ -102,6 +102,9 @@ def test_recorded_result_passes_calibration_and_lab_limits_to_analysis(
     data.update(mode="bench", operator_confirmed=True, backend="serial", recording_backend="serial")
     data["runs"][0]["geometry"] = {"width_px": 80}
     manifest.write_text(json.dumps(data), encoding="utf-8")
+    host = folder / "detail" / "trigger_log.csv"
+    writes = host.read_text(encoding="utf-8").replace(",synthetic,synthetic", ",serial,sent")
+    host.write_text(writes, encoding="utf-8")
     before = [file.read_bytes() for file in (check, timed, manifest)]
     calibration = calibrate(check)
     result = guided.recorded_result(folder, timed, check, calibration, _LIMITS)

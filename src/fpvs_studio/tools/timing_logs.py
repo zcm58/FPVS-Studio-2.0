@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from fpvs_studio.core.trigger_codes import FIXATION_LEAD_IN, validate_event_trigger_code
+
 Row = dict[str, Any]
 
 
@@ -46,16 +48,60 @@ class RunLog:
     source_hashes: dict[str, str] = field(default_factory=dict)
 
 
+def log_integer(value: object) -> int:
+    """CSV contains integer text. JSON must have an actual integer."""
+    if type(value) is int or isinstance(value, str):
+        return int(value)
+    raise ValueError("Expected an integer frame index or code in the timing log.")
+
+
+def _planned_triggers(info: Row) -> dict[int, Row]:
+    commands: dict[int, Row] = {}
+    for event in info["triggers"]:
+        frame = event["frame_index"]
+        if (type(frame) is not int or frame in commands or frame >= info["expected_frames"]
+                or type(event["code"]) is not int):
+            raise ValueError("Invalid trigger coordinate in the bench frame plan.")
+        validate_event_trigger_code(event["code"])
+        if frame < 0 and (event["label"] != FIXATION_LEAD_IN or frame != -info["lead_in_frames"]):
+            raise ValueError("Invalid fixation trigger in the bench frame plan.")
+        commands[frame] = event
+    if list(commands) != sorted(commands):
+        raise ValueError("Triggers are out of order in the bench frame plan.")
+    return commands
+
+
 def _read_plan(root: Path, info: Row) -> list[Row]:
     path = (root / info["plan"]).resolve()
     if path.parent != root.resolve() or file_digest(path) != info["plan_sha256"]:
         raise ValueError("Frame plan location or checksum differs from the bench sidecar.")
     edges: list[Row] = []
+    commands = _planned_triggers(info)
+    every = info["oddball_every_n"]
+    if type(every) is not int or every < 2:
+        raise ValueError("Invalid oddball interval in the bench frame plan.")
+    images = oddballs = 0
     count = 0
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        for row in csv.DictReader(stream):
+        reader = csv.DictReader(stream, strict=True)
+        if not reader.fieldnames or len(set(reader.fieldnames)) != len(reader.fieldnames):
+            raise ValueError("Ambiguous columns in the bench frame plan.")
+        for row in reader:
             if int(row["frame_index"]) != count:
                 raise ValueError("Frame indices must be consecutive, starting at zero.")
+            onset = row["stimulus_onset"] == "1"
+            if onset:
+                images += 1
+                oddballs += int(row["role"] == "oddball")
+                if row["role"] != ("oddball" if images % every == 0 else "base"):
+                    raise ValueError("Oddball interval differs from the bench frame plan.")
+            event = commands.get(count)
+            expected = str(event["code"]) if event else ""
+            label = "condition_start" if count == 0 else f"{row['role']}_onset"
+            if row["expected_codes"] != expected or (
+                event and (not onset or event["label"] != label)
+            ):
+                raise ValueError("Trigger schedule differs from the bench frame plan.")
             count += 1
             if row["edge"]:
                 edges.append(
@@ -71,6 +117,8 @@ def _read_plan(root: Path, info: Row) -> list[Row]:
                 )
     if count != info["expected_frames"]:
         raise ValueError("Incomplete bench frame plan.")
+    if images != info["stimulus_count"] or oddballs != info["oddball_count"]:
+        raise ValueError("Image counts differ from the bench frame plan.")
     return edges
 
 
@@ -90,10 +138,13 @@ def _table(folder: Path, name: str, ids: set[str], session: bool) -> dict[str, l
         return {}
     grouped: dict[str, list[Row]] = defaultdict(list)
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.DictReader(stream)
-        if not reader.fieldnames or ("run_id" in reader.fieldnames) != session:
+        reader = csv.DictReader(stream, strict=True)
+        if (not reader.fieldnames or ("run_id" in reader.fieldnames) != session
+                or len(set(reader.fieldnames)) != len(reader.fieldnames)):
             raise ValueError(f"Ambiguous session/run columns in {name}.")
         for row in reader:
+            if None in row or None in row.values():
+                raise ValueError(f"Wrong number of columns in {name} at line {reader.line_num}.")
             key = row["run_id"] if session else next(iter(ids))
             if key not in ids:
                 raise ValueError(f"Unidentified run in {name}.")
@@ -261,7 +312,7 @@ def software_qc(run: RunLog, threshold: float) -> tuple[Row, list[Row]]:
         not period
         or not math.isfinite(period)
         or period <= 0
-        or not isinstance(expected, int)
+        or type(expected) is not int
         or expected < 1
         or not math.isfinite(threshold)
         or threshold <= 1
@@ -271,7 +322,7 @@ def software_qc(run: RunLog, threshold: float) -> tuple[Row, list[Row]]:
     seen: set[int] = set()
     rows: list[Row] = []
     for item in run.intervals:
-        index = int(item["frame_index"])
+        index = log_integer(item["frame_index"])
         if index in seen or not 0 <= index < expected:
             raise ValueError("Repeated or out-of-plan interval ID. Select one export level.")
         seen.add(index)

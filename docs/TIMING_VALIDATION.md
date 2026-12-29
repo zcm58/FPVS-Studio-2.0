@@ -415,6 +415,10 @@ A command, a flip, a host write, a received code and detected light are
 different observations. A recorded-hardware label identifies the selected
 data source only. The [guided result](#reading-the-guided-results) applies
 to the measured run and selected limits. It cannot certify the hardware.
+The reader checks the trigger schedule and image counts against the saved
+frame plan. Conflicting plans or ambiguous CSV columns stop analysis. If a
+completed bench has missing, failed or mismatched host writes, the report
+keeps the receiver measurements and flags the run for review.
 
 - **Software.** Use the native expected interval T, falling back to inverse
   requested refresh. Count each stimulation flip through the next flip,

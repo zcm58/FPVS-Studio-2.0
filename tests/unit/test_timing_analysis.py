@@ -75,6 +75,58 @@ def test_logged_only_coverage_legacy_input_no_duplicates_or_private_data(tmp_pat
         analyze_timing(source)
 
 
+@pytest.mark.parametrize("field,value", [
+    ("frame_index", 80.5), ("frame_index", 81), ("code", 12), ("label", "base_onset"),
+    ("oddball_count", 4), ("oddball_every_n", 6),
+])
+def test_bench_schedule_must_match_saved_frame_commands(tmp_path, field, value):
+    source = tmp_path / "bench"
+    bdf = synthetic(source)
+    doc = read_object(source / "timing.json")
+    run = doc["runs"][0]
+    target = run if field in run else run["triggers"][1]
+    target[field] = value
+    _write(source / "timing.json", doc)
+    with pytest.raises(ValueError, match="frame plan"):
+        analyze_timing(source, bdf=bdf)
+
+
+def test_checked_plan_keeps_a_fixation_lead_before_every_image_markers(
+    tmp_path, sample_project, sample_project_root,
+):
+    from tests.unit.test_optical_marker import _run
+
+    sample_project.settings.triggers.marker_mode = "every_image"
+    sample_project.settings.triggers.fixation_lead_in_code = 101
+    sample_project.settings.presentation.pre_stream_fixation_seconds = 2
+    sample_project.conditions[0].base_trigger_code = 17
+    spec = _run(sample_project, sample_project_root)
+    info = timing_bench.write_plan(tmp_path / "plan.csv", spec, OpticalSettings(pattern="stimulus"))
+    _write(tmp_path / "timing.json", {"schema": "fpvs-timing/1", "runs": [info]})
+    _, runs = load_logs(tmp_path)
+    assert runs[spec.run_id].info["triggers"][0]["frame_index"] == -120
+    assert [e["code"] for e in runs[spec.run_id].edges if e["edge"] == "rising"] == [
+        1, 17, 17, 17, 55, 17, 17, 17, 17, 55,
+    ]
+
+
+def test_duplicate_interval_columns_cannot_hide_a_long_frame(tmp_path):
+    source = tmp_path / "bench"
+    synthetic(source)
+    path = source / "detail" / "frame_intervals.csv"
+    path.write_text("run_id,frame_index,interval_s,interval_s\nsynthetic-01,0,0.25,0.008\n")
+    with pytest.raises(ValueError, match="columns"):
+        analyze_timing(source)
+
+
+@pytest.mark.parametrize("index", [0.5, False])
+def test_fractional_or_boolean_interval_indices_cannot_fill_a_missing_frame(index):
+    run = RunLog({"expected_frames": 1, "requested_refresh_hz": 60})
+    run.intervals = [{"frame_index": index, "interval_s": 1 / 60}]
+    with pytest.raises(ValueError, match="integer"):
+        software_qc(run, 1.5)
+
+
 def test_no_interval_evidence_or_invalid_threshold():
     run = RunLog({"expected_frames": 10, "requested_refresh_hz": 60})
     qc, rows = software_qc(run, 1.5)

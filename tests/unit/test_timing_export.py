@@ -41,7 +41,7 @@ def test_synthetic_pdf_is_fresh_and_has_no_methods(tmp_path, alternating):
 def test_recorded_standard_fixture_and_interrupted_export(tmp_path):
     folder = tmp_path / "bench"
     # Exercise the hardware evidence branches with a simulated Status recording.
-    bdf = synthetic(folder, cycles=12)
+    bdf = synthetic(folder, cycles=12, host_backend="serial")
     sidecar = folder / "timing.json"
     doc = json.loads(sidecar.read_text())
     doc["runs"][0]["geometry"] = {"width_px": 80}

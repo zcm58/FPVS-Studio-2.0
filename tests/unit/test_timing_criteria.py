@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 from copy import deepcopy
 from dataclasses import asdict
@@ -22,7 +23,7 @@ LIMITS = LabCriteria(max_delay_ms=5, max_jitter_ms=1)
 def recorded(tmp_path: Path) -> Row:
     """Only exercise the recorded branch with an isolated synthetic file."""
     root = tmp_path / "bench"
-    bdf = synthetic(root)
+    bdf = synthetic(root, host_backend="serial")
     manifest = root / "timing.json"
     data = read_object(manifest)
     data["runs"][0]["geometry"] = {"width_px": 80}
@@ -35,6 +36,28 @@ def recorded(tmp_path: Path) -> Row:
     manifest.write_text(json.dumps(data), encoding="utf-8")
     report = analyze_timing(root, bdf=bdf)
     return read_object(report.parent / "summary.json")
+
+
+@pytest.mark.parametrize("problem", ["status", "code", "frame_index", "backend_name", "missing"])
+def test_host_conflict_keeps_receiver_measurements_but_requires_review(tmp_path, recorded, problem):
+    root = tmp_path / "bench"
+    path = root / "detail" / "trigger_log.csv"
+    with path.open(newline="") as stream:
+        rows = list(csv.reader(stream))
+    if problem == "missing":
+        rows.pop()
+    else:
+        rows[2][rows[0].index(problem)] = {
+            "status": "error", "code": "12", "frame_index": "81", "backend_name": "null",
+        }[problem]
+    with path.open("w", newline="") as stream:
+        csv.writer(stream).writerows(rows)
+    report = analyze_timing(root, bdf=root / "synthetic.bdf", criteria=LIMITS)
+    result = read_object(report.parent / "summary.json")
+    run = result["runs"][0]
+    assert run["receiver"]["delay_ms"] == recorded["runs"][0]["receiver"]["delay_ms"]
+    assert any("host" in warning.lower() for warning in run["warnings"])
+    assert run["assessment"]["color"] == "amber"
 
 
 @pytest.mark.parametrize(
