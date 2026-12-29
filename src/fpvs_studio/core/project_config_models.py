@@ -396,6 +396,7 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
         if lead_in is not None and (lead_in.code != fixation_lead_in_code or len(attempts) < 2):
             raise ValueError(f"Invalid recorded fixation lead-in for run {self.run_id}.")
         start_position = 1 if lead_in is not None else 0
+        start_frames = (-1, 0) if allow_lead and lead_in is None else (0,)
         last_time = 0.0
         last_frame = lead_in.frame_index - 1 if lead_in is not None else (-2 if allow_lead else -1)
         for position, event in enumerate(attempts):
@@ -410,7 +411,7 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
                 or (event.label == FIXATION_LEAD_IN) != (start_position == 1 and position == 0)
                 or (event.label == "condition_start") != (position == start_position)
                 or (position == start_position and event.code not in start_codes)
-                or (start_position == 1 and position == 1 and event.frame_index != 0)
+                or (position == start_position and event.frame_index not in start_frames)
                 or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball_code)
                 or (event.label == "base_onset" and event.code != base_code)
                 or event.trigger_index != attempts[0].trigger_index + position

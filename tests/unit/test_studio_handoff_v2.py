@@ -52,7 +52,7 @@ def test_completed_order_fields_must_match_the_recorded_block(field):
     "bad restart", "duplicate id", "empty boundaries", "no UTC", "wrong UTC",
     "repeated map entry", "wrong map", "incomplete map", "empty map",
     "missing log", "backwards time", "duplicate frame", "false start", "false oddball",
-    "false lead", "false role",
+    "false lead", "late start", "false role",
 ])
 def test_completed_receipt_cannot_replace_a_valid_handoff(tmp_path, fault):
     path = tmp_path / "shared.fpvsconfig"
@@ -118,6 +118,8 @@ def test_completed_receipt_cannot_replace_a_valid_handoff(tmp_path, fault):
         attempts[2].frame_index = planned[2].frame_index = planned[1].frame_index
     elif fault == "false lead":
         attempts[0].frame_index = completed.ordered_runs[0].trigger_events[0].frame_index = -1
+    elif fault == "late start":
+        attempts[0].frame_index = completed.ordered_runs[0].trigger_events[0].frame_index = 1
     elif fault == "false role":
         attempts[0].label = run.code_map[0].label = "wrong"
         completed.ordered_runs[0].trigger_events[0].label = "wrong"

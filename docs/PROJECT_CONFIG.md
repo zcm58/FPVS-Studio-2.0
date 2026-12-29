@@ -222,7 +222,8 @@ log, each attempt must have succeeded, follow the preceding trigger index
 and match its role in the code map and its planned frame, code and label
 when available. Both oddball map spellings are accepted. Start and oddball
 codes must also agree with the setup, including a bound masking catch
-when applicable. Marker frames increase strictly within a run. Recorded
+when applicable. Ordinary FPVS condition starts must be on stream frame zero,
+including after a fixation lead-in. Marker frames increase strictly within a run. Recorded
 callback times cannot decrease, even across a missing timestamp. Neither
 clock is compared across runs.
 
