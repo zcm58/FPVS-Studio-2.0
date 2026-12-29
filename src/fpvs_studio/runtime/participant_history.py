@@ -121,6 +121,16 @@ def group_participant_history(
     return grouped_rows
 
 
+def included_history_sessions(
+    history_rows: list[dict[str, str]],
+) -> set[tuple[str, str, str, str]]:
+    """Use the same complete, non-admin sessions for both fixation reports."""
+    return {
+        session for session, rows in group_participant_history(history_rows).items()
+        if not session_history_rows_aborted(rows)
+    }
+
+
 def _is_admin_test_participant_id(participant_number: str) -> bool:
     return participant_number.strip() in ADMIN_TEST_PARTICIPANT_IDS
 
@@ -157,6 +167,8 @@ def validated_history_score(
     _history_bool(row, "session_aborted", row_number=row_number)
     _history_bool(row, "run_aborted", row_number=row_number)
     total_targets = history_count(row, "total_targets", row_number=row_number)
+    if total_targets and not row.get("hit_count", "").strip():
+        raise ValueError(f"Fixation history row {row_number} has targets but no hit_count.")
     hit_count = history_count(row, "hit_count", row_number=row_number)
     history_count(row, "false_alarm_count", row_number=row_number)
     miss_count = history_count(row, "miss_count", row_number=row_number)

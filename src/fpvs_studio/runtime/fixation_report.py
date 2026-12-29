@@ -22,9 +22,8 @@ from fpvs_studio.core.paths import logs_dir
 from fpvs_studio.runtime.fixation import weighted_mean_rt_ms
 from fpvs_studio.runtime.participant_history import (
     SESSION_CONDITION_HISTORY_FILENAME,
-    group_participant_history,
+    included_history_sessions,
     participant_session_history_identity,
-    session_history_rows_aborted,
     validated_history_score,
 )
 from fpvs_studio.runtime.research_io import save_workbook_atomically
@@ -230,10 +229,7 @@ def load_fixation_cross_data(project_root: Path) -> FixationCrossDataSummary | N
     if not history_rows:
         return None
 
-    included_sessions = {
-        session for session, rows in group_participant_history(history_rows).items()
-        if not session_history_rows_aborted(rows)
-    }
+    included_sessions = included_history_sessions(history_rows)
     included_rows: list[_HistoryObservation] = []
     condition_rows: dict[str, list[_HistoryObservation]] = {}
     latest_names: dict[str, str] = {}

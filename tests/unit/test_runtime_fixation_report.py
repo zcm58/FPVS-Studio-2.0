@@ -473,6 +473,19 @@ def test_malformed_fixation_values_raise_recoverable_error(
         load_fixation_cross_data(project_root)
 
 
+def test_missing_hits_with_scored_targets_cannot_lower_pooled_accuracy(tmp_path: Path) -> None:
+    from fpvs_studio.runtime.participant_workbooks import write_participant_summary
+
+    _write_history(tmp_path, [
+        _history_row(total_targets="10", hit_count="9", mean_rt_ms="280"),
+        _history_row(total_targets="10", hit_count=" "),
+    ])
+    with pytest.raises(FixationDataError, match="row 3.*hit_count"):
+        load_fixation_cross_data(tmp_path)
+    with pytest.raises(ValueError, match="row 3.*hit_count"):
+        write_participant_summary(tmp_path)
+
+
 def test_rounded_history_accuracy_and_legacy_optional_fields_are_valid(tmp_path: Path) -> None:
     _write_history(tmp_path, [
         _history_row(total_targets="3", hit_count="1", miss_count="2",
@@ -483,6 +496,23 @@ def test_rounded_history_accuracy_and_legacy_optional_fields_are_valid(tmp_path:
     ])
     result = load_fixation_cross_data(tmp_path)
     assert result is not None and result.accuracy_percent == pytest.approx(6 / 38 * 100)
+
+
+def test_group_summary_pools_hits_before_rounding_session_means(tmp_path: Path) -> None:
+    from fpvs_studio.runtime.participant_workbooks import write_group_summary
+
+    _write_history(tmp_path, [
+        _history_row(session_id="a", total_targets="5", hit_count="1", mean_rt_ms="300.01"),
+        _history_row(session_id="a", total_targets="5", hit_count="2", mean_rt_ms="300.00"),
+        _history_row(session_id="b", total_targets="5", hit_count="2", mean_rt_ms="300.01"),
+        _history_row(session_id="c", total_targets="5", hit_count="5", mean_rt_ms="111.00"),
+        _history_row(session_id="c", run_aborted="Y"),
+    ])
+    report = load_fixation_cross_data(tmp_path)
+    assert report is not None and report.mean_rt_ms == pytest.approx(300.006)
+    workbook = load_workbook(write_group_summary(tmp_path, tmp_path / "group.xlsx"))
+    header, group, *_ = list(workbook.active.values)
+    assert group[header.index("Mean Reaction Time Across All Conditions (ms)")] == 300.01
 
 
 def test_aborted_session_still_validates_earlier_rows(tmp_path: Path) -> None:
