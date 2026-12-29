@@ -148,7 +148,7 @@ class DisplayRunSpec(FPVSBaseModel):
     aperture: ImageAperture | None = None
     gaussian_background: GaussianBackground | None = None
     gray_levels: tuple[Annotated[StrictInt, Field(ge=0, le=255)], ...] = ()
-    refresh_hz: float = Field(gt=0)
+    refresh_hz: float = Field(gt=0, strict=True, allow_inf_nan=False)
     background_color: str
     stimulus_width_degrees: float = Field(gt=0)
     viewing_distance_cm: float = Field(gt=0)
@@ -157,11 +157,11 @@ class DisplayRunSpec(FPVSBaseModel):
     screen_height_px: int = Field(gt=0)
     use_current_screen_resolution: bool = False
     duty_cycle_mode: DutyCycleMode = DutyCycleMode.CONTINUOUS
-    frames_per_stimulus: int = Field(gt=0)
-    on_frames: int = Field(ge=0)
-    off_frames: int = Field(ge=0)
-    duty_cycle: float = Field(gt=0, le=1)
-    total_frames: int = Field(ge=0)
+    frames_per_stimulus: StrictInt = Field(gt=0)
+    on_frames: StrictInt = Field(ge=0)
+    off_frames: StrictInt = Field(ge=0)
+    duty_cycle: float = Field(gt=0, le=1, strict=True)
+    total_frames: StrictInt = Field(ge=0)
 
     @model_validator(mode="after")
     def validate_aperture(self) -> DisplayRunSpec:
@@ -201,12 +201,14 @@ class ConditionRunSpec(FPVSBaseModel):
     show_title_on_screen: bool = False
     template_id: str
     instructions_text: str | None = None
-    base_hz: float = Field(gt=0)
-    oddball_every_n: int = Field(gt=0)
-    oddball_hz: float = Field(gt=0)
-    total_oddball_cycles: int = Field(ge=0)
-    total_stimuli: int = Field(ge=0)
-    requested_duration_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    base_hz: float = Field(gt=0, strict=True, allow_inf_nan=False)
+    oddball_every_n: StrictInt = Field(gt=0)
+    oddball_hz: float = Field(gt=0, strict=True, allow_inf_nan=False)
+    total_oddball_cycles: StrictInt = Field(ge=0)
+    total_stimuli: StrictInt = Field(ge=0)
+    requested_duration_seconds: float | None = Field(
+        default=None, gt=0, strict=True, allow_inf_nan=False,
+    )
     stimulus_modality: StimulusModality
     trigger_code: StrictInt | None = Field(default=None, ge=0, le=255)
 
@@ -223,16 +225,16 @@ class ConditionRunSpec(FPVSBaseModel):
 class StimulusEvent(FPVSBaseModel):
     """One scheduled stimulus presentation in frame units."""
 
-    sequence_index: int = Field(ge=0)
+    sequence_index: StrictInt = Field(ge=0)
     role: StimulusRole
     stimulus_modality: StimulusModality
     stimulus_id: str
     image_path: str | None = None
     text: str | None = None
     text_height_value: float | None = None
-    on_start_frame: int = Field(ge=0)
-    on_frames: int = Field(ge=0)
-    off_frames: int = Field(ge=0)
+    on_start_frame: StrictInt = Field(ge=0)
+    on_frames: StrictInt = Field(ge=0)
+    off_frames: StrictInt = Field(ge=0)
     is_blank: bool = False
     phase: AttentionalBlinkPhase | None = None
     slot_index: int | None = Field(default=None, ge=0)
@@ -371,7 +373,7 @@ class FixationEvent(FPVSBaseModel):
 class TriggerEvent(FPVSBaseModel):
     """One trigger pulse scheduled relative to the frame clock."""
 
-    frame_index: int
+    frame_index: StrictInt
     code: StrictInt = Field(ge=1, le=255)
     label: str
 
@@ -504,7 +506,7 @@ class RunSpec(FPVSBaseModel):
     detection: ExplicitDetection | None = None
     detection_image_seed: StrictInt | None = Field(default=None, ge=0)
     scene_stream: SceneStreamSpec | None = None
-    pre_stream_fixation_frames: int = Field(default=0, ge=0)
+    pre_stream_fixation_frames: StrictInt = Field(default=0, ge=0)
     stimulus_sequence: list[StimulusEvent] = Field(default_factory=list)
     fixation_events: list[FixationEvent] = Field(default_factory=list)
     trigger_events: list[TriggerEvent] = Field(default_factory=list)

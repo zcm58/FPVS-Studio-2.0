@@ -50,6 +50,8 @@ catch detection scoring belongs to runtime. See [Masking](MASKING.md) for the co
 schema, trigger and result contracts.
 
 All execution timing in `RunSpec` is represented in frames.
+Compiled stimulus and marker frame indices and counts must be integers.
+Rates must be finite numbers. Strings and boolean flags are invalid timing values.
 
 For each condition's effective base rate:
 
