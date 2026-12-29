@@ -192,6 +192,49 @@ def validate_production_recording(options: Mapping[str, object] | None = None) -
     return validate_recording_configuration(options)
 
 
+def _validate_fpvs_marker_coverage(run_spec: RunSpec) -> None:
+    """Check ordinary image and word streams before a device can be opened."""
+    condition = run_spec.condition
+    every = condition.oddball_every_n
+    count = condition.total_oddball_cycles
+    stimuli = run_spec.stimulus_sequence
+    step = run_spec.display.frames_per_stimulus
+    if (
+        type(every) is not int or every < 2 or type(count) is not int or count < 1
+        or condition.oddball_hz != condition.base_hz / every
+        or condition.total_stimuli != count * every or len(stimuli) != condition.total_stimuli
+        or len(stimuli) * step != run_spec.display.total_frames
+    ):
+        raise RecordingConfigurationError(
+            "Compiled oddball frequency or cycle count disagrees with the stream."
+        )
+    for index, stimulus in enumerate(stimuli):
+        expected_role = "oddball" if (index + 1) % every == 0 else "base"
+        if stimulus.role != expected_role or stimulus.on_start_frame != index * step:
+            raise RecordingConfigurationError(
+                "Stimulus roles or onsets disagree with the compiled oddball cadence."
+            )
+    if run_spec.marker_mode == "every_image":
+        return  # validate_marker_schedule already checks each individual image and marker.
+
+    markers = run_spec.trigger_events
+    offset = int(run_spec.fixation_lead_in_marker is not None)
+    has_start = offset < len(markers) and markers[offset].label == "condition_start"
+    if condition.trigger_code is not None and not has_start:
+        raise RecordingConfigurationError("The compiled condition start marker is missing.")
+    if has_start:
+        if markers[offset].frame_index != 0:
+            raise RecordingConfigurationError("The condition start must mark stimulus frame zero.")
+        offset += 1
+    if len(markers) != offset + count:
+        raise RecordingConfigurationError("Expected one trigger per compiled oddball.")
+    for cycle in range(count):
+        marker = markers[offset + cycle]
+        stimulus = stimuli[(cycle + 1) * every - 1]
+        if marker.label != "oddball_onset" or marker.frame_index != stimulus.on_start_frame:
+            raise RecordingConfigurationError("An oddball marker misses its compiled onset.")
+
+
 def validate_recording_trigger_schedule(
     run_spec: RunSpec, options: Mapping[str, object] | None = None,
     *, session_codes: dict[int, str] | None = None,
@@ -199,7 +242,7 @@ def validate_recording_trigger_schedule(
     """Reject ambiguous markers and impossible pulse spacing before playback."""
 
     try:
-        if run_spec.marker_mode == "every_image":
+        if run_spec.marker_mode == "every_image" or run_spec.fixation_lead_in_marker is not None:
             run_spec.validate_marker_schedule()
         if run_spec.detection is not None and run_spec.detection.event_markers is not None:
             run_spec.validate_detection_schedule()
@@ -210,6 +253,19 @@ def validate_recording_trigger_schedule(
     # sample a different source condition in each block but share a catch marker.
     owners = {} if session_codes is None else session_codes
     scene = run_spec.scene_stream
+    ordinary = scene is None and run_spec.attentional_blink is None and run_spec.detection is None
+
+    def claim(code: int, role: str) -> None:
+        if ordinary and code not in owners and role in owners.values():
+            previous = next(key for key, value in owners.items() if value == role)
+            raise RecordingConfigurationError(
+                f"Trigger code for {role} changes from {previous} to {code} in this session."
+            )
+        if owners.setdefault(code, role) != role:
+            raise RecordingConfigurationError(
+                f"Trigger code {code} is shared by {role} and {owners[code]}."
+            )
+
     owner = (
         "catch trial" if scene is not None and scene.is_catch_trial
         else f"condition {run_spec.condition.condition_id}"
@@ -217,10 +273,8 @@ def validate_recording_trigger_schedule(
     start = run_spec.condition.trigger_code
     if start is not None and is_reserved_assignment(start):
         raise RecordingConfigurationError(reserved_code_message(start, "the condition start"))
-    if start is not None and owners.setdefault(start, owner) != owner:
-        raise RecordingConfigurationError(
-            f"Trigger code {start} is shared by {owner} and {owners[start]}."
-        )
+    if start is not None:
+        claim(start, owner)
     for event in run_spec.trigger_events:
         oddball = event.label in ("oddball_onset", "t1_onset")
         if is_reserved_assignment(event.code, oddball=oddball):
@@ -237,10 +291,9 @@ def validate_recording_trigger_schedule(
             role = f"{event.label.removeprefix('detection_').replace('_', ' ')} in {owner}"
         else:
             role = "oddball onset" if oddball else event.label
-        if owners.setdefault(event.code, role) != role:
-            raise RecordingConfigurationError(
-                f"Trigger code {event.code} is shared by {role} and {owners[event.code]}."
-            )
+        claim(event.code, role)
+    if ordinary:
+        _validate_fpvs_marker_coverage(run_spec)
     effective = validate_recording_configuration(options)
     if effective not in ("brainproducts_triggerbox", "brainproducts_parallel", *_TTL_OUTPUTS):
         return

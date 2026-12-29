@@ -25,7 +25,6 @@ from fpvs_studio.core.project_config import (
     read_retained_session_config,
     write_project_config,
 )
-from fpvs_studio.core.run_spec import TriggerEvent
 from fpvs_studio.core.serialization import read_json_file
 from fpvs_studio.gui import document_runtime
 from fpvs_studio.gui.document_runtime import DocumentRuntimeMixin
@@ -170,6 +169,16 @@ def _execute(root, plan, worker, *, export_mode="compact", visit=1, metadata=Non
             "export_mode": export_mode, **options,
         },
     )
+
+
+def test_worker_rejects_incomplete_marker_plan_before_connection(execution, monkeypatch):
+    root, plan = execution
+    plan.ordered_entries()[0].run_spec.trigger_events.pop()
+    connect = Mock(side_effect=AssertionError("Invalid plan reached the trigger backend"))
+    monkeypatch.setattr(run_worker, "_build_and_connect_trigger_backend", connect)
+    with pytest.raises(RecordingConfigurationError, match="oddball"):
+        _execute(root, plan, RuntimeWorker(StubEngine({})))
+    connect.assert_not_called()
 
 
 def _evidence(root):
@@ -1351,14 +1360,25 @@ def test_egi_driver_connection_errors_report_selected_endpoint(monkeypatch):
     adapter.close.assert_called_once()
 
 
-def test_egi_checks_high_and_low_spacing_before_presentation(execution):
-    _, plan = execution
-    spec = plan.ordered_entries()[0].run_spec.model_copy(deep=True)
-    spec.display.refresh_hz = 100
-    spec.trigger_events = [
-        TriggerEvent(frame_index=-1, code=1, label="condition_start"),
-        TriggerEvent(frame_index=1, code=55, label="oddball_onset"),
-    ]
+@pytest.fixture
+def pulse_schedule(sample_project, sample_project_root):
+    """Compile a real lead-in and start with the requested pulse separation."""
+    def compile_gap(frames, refresh_hz=100):
+        sample_project.settings.protocol.base_hz = 5
+        sample_project.settings.triggers.fixation_lead_in_code = 101
+        sample_project.conditions[0].presentation.pre_stream_fixation_seconds = frames / refresh_hz
+        plan = compile_session_plan(
+            sample_project, project_root=sample_project_root, refresh_hz=refresh_hz, random_seed=12,
+        )
+        spec = plan.ordered_entries()[0].run_spec
+        assert [event.frame_index for event in spec.trigger_events[:2]] == [-frames, 0]
+        return spec
+
+    return compile_gap
+
+
+def test_egi_checks_high_and_low_spacing_before_presentation(pulse_schedule):
+    spec = pulse_schedule(2)
     options = {"recording_backend": "egi_din", "egi_parallel_address": 0xDC00,
                "egi_pulse_width_ms": 10}
     with pytest.raises(RecordingConfigurationError, match="EGI DIN markers.*more than 20 ms"):
@@ -1366,14 +1386,8 @@ def test_egi_checks_high_and_low_spacing_before_presentation(execution):
     validate_recording_trigger_schedule(spec, {**options, "egi_pulse_width_ms": 9})
 
 
-def test_parallel_schedule_reuses_actichamp_high_and_low_interval_validation(execution):
-    _, plan = execution
-    spec = plan.ordered_entries()[0].run_spec.model_copy(deep=True)
-    spec.display.refresh_hz = 100
-    spec.trigger_events = [
-        TriggerEvent(frame_index=-1, code=1, label="condition_start"),
-        TriggerEvent(frame_index=1, code=55, label="oddball_onset"),
-    ]
+def test_parallel_schedule_reuses_actichamp_high_and_low_interval_validation(pulse_schedule):
+    spec = pulse_schedule(2)
     options = {
         "recording_backend": "brainproducts_parallel", "brainproducts_parallel_address": 0x378,
         "brainproducts_sampling_rate_hz": 1000, "brainproducts_pulse_width_ms": 10,
@@ -1404,7 +1418,7 @@ def test_ant_rejects_invalid_settings_before_construction(monkeypatch, field, va
     adapter.assert_not_called()
 
 
-def test_ant_snapshot_and_schedule_use_the_configured_sampling_rate(execution):
+def test_ant_snapshot_and_schedule_use_the_configured_sampling_rate(pulse_schedule):
     options = LaunchSettings(**_ANT).as_runtime_options()
     assert "egi_parallel_address" not in options
     assert "ant_sampling_rate_hz" not in recording_snapshot({}).model_dump()
@@ -1415,13 +1429,7 @@ def test_ant_snapshot_and_schedule_use_the_configured_sampling_rate(execution):
     )
     assert snap.receiver_validation == "pending" and snap.physical_timing == "uncharacterized"
     assert snap.acquisition_profile is None and snap.electrode_montage is None
-    _, plan = execution
-    spec = plan.ordered_entries()[0].run_spec.model_copy(deep=True)
-    spec.display.refresh_hz = 100
-    spec.trigger_events = [
-        TriggerEvent(frame_index=0, code=1, label="condition_start"),
-        TriggerEvent(frame_index=1, code=55, label="oddball_onset"),
-    ]
+    spec = pulse_schedule(1)
     with pytest.raises(RecordingConfigurationError, match="ANT eego mylab TTL.*more than 12 ms"):
         validate_recording_trigger_schedule(spec, options)
     validate_recording_trigger_schedule(spec, {**options, "ant_sampling_rate_hz": 1000,
@@ -1594,13 +1602,10 @@ def test_brainproducts_preflights_repeated_base_codes_but_rejects_cross_conditio
         validate_recording_trigger_schedule(fast_plan.ordered_entries()[0].run_spec, options)
 
 
-def test_triggerbox_schedule_checks_high_and_low_intervals_including_frame_minus_one(execution):
-    _, plan = execution
-    spec = plan.ordered_entries()[0].run_spec
-    spec = spec.model_copy(update={"trigger_events": [
-        TriggerEvent(frame_index=-1, code=1, label="condition_start"),
-        TriggerEvent(frame_index=0, code=57, label="distractor_onset"),
-    ]})
+def test_triggerbox_schedule_checks_high_and_low_intervals_including_frame_minus_one(
+    pulse_schedule,
+):
+    spec = pulse_schedule(1, refresh_hz=60)
     options = {
         "recording_backend": "brainproducts_triggerbox", "brainproducts_amplifier": "actichamp",
         "brainproducts_sampling_rate_hz": 1000,
@@ -1633,14 +1638,8 @@ def test_brainproducts_checks_gap_from_fixation_marker_to_first_image(
 
 
 @pytest.mark.parametrize("pulse", [10, 11])
-def test_triggerbox_schedule_requires_gap_strictly_greater_than_twice_pulse(execution, pulse):
-    _, plan = execution
-    spec = plan.ordered_entries()[0].run_spec.model_copy(deep=True)
-    spec.display.refresh_hz = 100
-    spec.trigger_events = [
-        TriggerEvent(frame_index=0, code=1, label="condition_start"),
-        TriggerEvent(frame_index=2, code=55, label="oddball_onset"),
-    ]
+def test_triggerbox_schedule_requires_gap_strictly_greater_than_twice_pulse(pulse_schedule, pulse):
+    spec = pulse_schedule(2)
     with pytest.raises(RecordingConfigurationError, match="20 ms apart"):
         validate_recording_trigger_schedule(spec, {
             "recording_backend": "brainproducts_triggerbox", "brainproducts_amplifier": "brainamp",
