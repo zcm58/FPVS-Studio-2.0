@@ -91,6 +91,27 @@ def test_optional_checks_are_unknown_without_the_signals(tmp_path: Path) -> None
     assert read_unicorn_bdf(path) == UnicornBdf(250, 3, ((0, 55), (2, 55)), None, None)
 
 
+@pytest.mark.parametrize("unit", ["", "-"])
+def test_identity_valid_counts_use_one_not_full_scale(tmp_path: Path, unit: str) -> None:
+    path = tmp_path / "run.bdf"
+    data = bytearray(_bdf_bytes(("Status", "VALID"), (((55, 55, 0), (1, 0, 1)),)))
+    for column, value in ((96, unit), (104, -8388608), (112, _DIGITAL_MAX), (120, -8388608)):
+        start = 256 + 2 * column + 8
+        data[start : start + 8] = _field(value, 8)
+    path.write_bytes(data)
+    assert read_unicorn_bdf(path) == UnicornBdf(250, 3, ((0, 55), (1, 55)), None, (1,))
+
+
+def test_unknown_valid_calibration_is_not_a_flag(tmp_path: Path) -> None:
+    path = tmp_path / "run.bdf"
+    data = bytearray(_bdf_bytes(("Status", "VALID"), (((55, 0, 0), (1, 0, 1)),)))
+    start = 256 + 2 * 112 + 8
+    data[start : start + 8] = _field(2, 8)
+    path.write_bytes(data)
+    with pytest.raises(ValueError, match="VALID"):
+        read_unicorn_bdf(path)
+
+
 @pytest.mark.parametrize("code", [-1, 256])
 def test_rejects_out_of_range_marker(tmp_path: Path, code: int) -> None:
     path = tmp_path / "run.bdf"
