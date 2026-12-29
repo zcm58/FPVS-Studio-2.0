@@ -542,6 +542,24 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
                 for index, run in enumerate(self.ordered_runs)
             ):
                 raise ValueError("Completed block order and positions must match the ordered runs.")
+            if self.ordering_policy is not None:
+                order = [entry.condition_id for entry in self.ordered_runs]
+                validate_saved_condition_order(order, Counter(order))
+                if self.ordering_policy in BLOCK_ORDERING_POLICIES:
+                    previous = None
+                    for index, block in enumerate(self.block_orders):
+                        members = set(block)
+                        if len(members) != len(block) or (
+                            previous is not None and not members <= previous
+                        ):
+                            raise ValueError(
+                                "Completed blocks must present each remaining condition once."
+                            )
+                        # A continuation can start partway through its original first block.
+                        if index or not self.session_id.startswith("continuation-"):
+                            previous = members
+                elif len(self.block_orders) != 1:
+                    raise ValueError("A pooled condition order requires a single block.")
         if self.randomization_modes is not None and (
             self.randomization_mode != self.randomization_modes.aggregate
         ):

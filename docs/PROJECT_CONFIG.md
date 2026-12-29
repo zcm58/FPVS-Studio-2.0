@@ -264,7 +264,12 @@ Export preserves the saved codes. Repeated JSON fields in a handoff are ambiguou
 and Studio reports the repeated key.
 
 Where a block order is present, each completed run's global, block and
-within-block indices must identify that same occurrence. For EGI DIN and ANT
+within-block indices must identify that same occurrence. Declared pooled
+orders have one block. Randomized blocks present each remaining condition
+once per round. A restart can leave the first recorded round incomplete.
+In either design, multiple conditions must appear without adjacent repeats.
+
+For EGI DIN and ANT
 TTL, any parallel address and pulse width declared in both the setup and the
 active recording snapshot must agree. The same check applies to the ANT eego
 Recorder sampling rate. Historical missing fields remain unknown.
