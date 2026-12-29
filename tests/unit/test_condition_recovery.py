@@ -1777,14 +1777,24 @@ def test_project_specific_marker_numbers_are_available_for_ordinary_starts(
 
 
 def test_only_oddball_markers_can_use_55_in_a_frozen_schedule(execution):
+    from fpvs_studio.core.compiler import compile_run_spec
+    from fpvs_studio.core.enums import ExperimentCategory
+    from fpvs_studio.core.project_service import build_starter_project
     from fpvs_studio.runtime.recording import validate_recording_trigger_schedule
+
+    blink = build_starter_project("AB", experiment_category=ExperimentCategory.ATTENTIONAL_BLINK)
+    burst = compile_run_spec(blink, condition_id=blink.conditions[0].condition_id, refresh_hz=60)
+    assert any(e.label == "t1_onset" and e.code == 55 for e in burst.trigger_events)
+    validate_recording_trigger_schedule(burst, {"experiment_test_mode": True})
 
     _, plan = execution
     spec = plan.ordered_entries()[0].run_spec
     marker = next(event for event in spec.trigger_events if event.label == "oddball_onset")
     assert marker.code == 55
-    marker.label = "t1_onset"
     validate_recording_trigger_schedule(spec, {"experiment_test_mode": True})
+    marker.label = "t1_onset"
+    with pytest.raises(ValueError, match="oddball"):
+        validate_recording_trigger_schedule(spec, {"experiment_test_mode": True})
     for label in ("mask_onset", "catch_slot_onset", "distractor_onset", "t2_onset"):
         marker.label = label
         with pytest.raises(ValueError, match="reserves"):

@@ -184,6 +184,44 @@ def test_preflight_rejects_trigger_events_outside_run_duration(
         preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
 
 
+@pytest.mark.parametrize("every_image", [False, True])
+@pytest.mark.parametrize("fault", [
+    "count", "rate", "cadence", "role", "missing", "shifted", "code", "late_start",
+])
+def test_preflight_checks_ordinary_fpvs_marker_coverage(
+    sample_project, sample_project_root, every_image, fault,
+):
+    sample_project.settings.fixation_task.enabled = False
+    condition = sample_project.conditions[0]
+    condition.oddball_cycle_repeats_per_sequence = 4
+    if every_image:
+        sample_project.settings.triggers.marker_mode = "every_image"
+        condition.base_trigger_code = 20
+    spec = compile_run_spec(sample_project, refresh_hz=60, project_root=sample_project_root)
+    oddball = next(event for event in spec.trigger_events if event.label == "oddball_onset")
+    if fault == "count":
+        spec.condition.total_oddball_cycles -= 1
+    elif fault == "rate":
+        spec.condition.oddball_hz = 1.25
+    elif fault == "cadence":
+        spec.condition.oddball_every_n = 4
+    elif fault == "role":
+        spec.stimulus_sequence[4].role = "base"
+        spec.stimulus_sequence[5].role = "oddball"
+    elif fault == "missing":
+        spec.trigger_events.pop()
+    elif fault == "shifted":
+        oddball.frame_index += 1
+    elif fault == "code":
+        oddball.code = 201
+    elif fault == "late_start":
+        spec.trigger_events[0].frame_index = 1
+    engine = _PreflightEngine()
+    with pytest.raises(PreflightError):
+        preflight_run_spec(sample_project_root, spec, engine=engine)
+    assert engine.refresh_measurement_count == 0
+
+
 def test_default_preflight_checks_presentation_once_without_decoding_image_assets(
     sample_project,
     sample_project_root,
@@ -846,6 +884,34 @@ def test_frozen_session_rejects_conflicting_starts_but_allows_repeated_runs(
             spec.condition.trigger_code = 1
             next(e for e in spec.trigger_events if e.label == "condition_start").code = 1
     with pytest.raises(PreflightError, match="(?i)trigger code"):
+        preflight_session_plan(root, plan, engine=_PreflightEngine(), runtime_options=options)
+
+
+@pytest.mark.parametrize("label", [
+    "condition_start", "oddball_onset", "base_onset", "fixation_lead_in",
+])
+def test_repeat_cannot_switch_the_marker_code_between_blocks(
+    multi_condition_project, multi_condition_project_root, label,
+):
+    project = multi_condition_project
+    project.settings.triggers.marker_mode = "every_image"
+    project.settings.triggers.fixation_lead_in_code = 101
+    project.settings.presentation.pre_stream_fixation_seconds = 2
+    project.settings.fixation_task.enabled = False
+    for index, condition in enumerate(project.conditions):
+        condition.base_trigger_code = 21 + index
+        condition.oddball_cycle_repeats_per_sequence = 4
+    root = multi_condition_project_root
+    plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=201)
+    options = {"experiment_test_mode": True, "verify_refresh_rate": False}
+    preflight_session_plan(root, plan, engine=_PreflightEngine(), runtime_options=options)
+    spec = plan.ordered_entries()[-1].run_spec
+    for event in spec.trigger_events:
+        if event.label == label:
+            event.code = 202
+    if label == "condition_start":
+        spec.condition.trigger_code = 202
+    with pytest.raises(PreflightError, match="Trigger code"):
         preflight_session_plan(root, plan, engine=_PreflightEngine(), runtime_options=options)
 
 

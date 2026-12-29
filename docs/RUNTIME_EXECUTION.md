@@ -455,7 +455,10 @@ uses saved recording settings. Digit `0` is a manual idle write.
   across runs before opening the trigger backend. Repeats of the same condition
   and automatic catches sampled from different sources are allowed. Conflicting
   starts, a start that disagrees with the compiled code, or a code used for
-  different event roles stop launch. Validation adds no work to frame callbacks.
+  different event roles stop launch. For ordinary FPVS, verify the compiled
+  cycle count, frequency, stimulus roles and onset frames. The same marker
+  role must keep its code across repetitions of a condition. Validation adds
+  no work to frame callbacks.
 - normal GUI launches resolve an explicit project recording selection before the
   injected computer default. With BioSemi selected, serial output remains enabled regardless of legacy
   project `triggers.enabled` or `triggers.backend` values; the project port and baudrate
