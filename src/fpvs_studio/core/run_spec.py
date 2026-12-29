@@ -464,6 +464,21 @@ class RunRandomizationSpec(FPVSBaseModel):
             raise ValueError("Per-category randomization must match the overall policy.")
         return self
 
+    def check_schedule_seeds(self, condition_id: str) -> None:
+        """Bind the saved seeds to this condition and its original occurrence."""
+        from fpvs_studio.core.randomization import derive_schedule_seed
+
+        for actual, root, domain in (
+            (self.stimulus_order_seed, self.seeds.stimulus_seed, "stimulus-order"),
+            (self.fixation_count_seed, self.seeds.fixation_seed, "fixation-count"),
+            (self.fixation_onset_seed, self.seeds.fixation_seed, "fixation-onset"),
+        ):
+            if actual != derive_schedule_seed(
+                root, domain=domain, condition_id=condition_id,
+                presentation_index=self.condition_presentation_index,
+            ):
+                raise ValueError("Compiled schedule seeds do not match their stable namespace.")
+
 
 class RunSpec(FPVSBaseModel):
     """Compiled execution plan for one condition run."""
@@ -660,20 +675,8 @@ class RunSpec(FPVSBaseModel):
                 raise ValueError("Independent randomization requires RunSpec schema 1.7.0.")
             if self.attentional_blink is not None or self.scene_stream is not None:
                 raise ValueError("Independent randomization is unavailable for native AB/masking.")
-            from fpvs_studio.core.randomization import derive_schedule_seed
-
             provenance = self.randomization
-            for field, root, domain in (
-                ("stimulus_order_seed", provenance.seeds.stimulus_seed, "stimulus-order"),
-                ("fixation_count_seed", provenance.seeds.fixation_seed, "fixation-count"),
-                ("fixation_onset_seed", provenance.seeds.fixation_seed, "fixation-onset"),
-            ):
-                expected = derive_schedule_seed(
-                    root, domain=domain, condition_id=self.condition.condition_id,
-                    presentation_index=provenance.condition_presentation_index,
-                )
-                if getattr(provenance, field) != expected:
-                    raise ValueError("Compiled schedule seeds do not match their stable namespace.")
+            provenance.check_schedule_seeds(self.condition.condition_id)
             if self.random_seed != provenance.stimulus_order_seed:
                 raise ValueError("Run seed must match the derived stimulus-order seed.")
         elif self.schema_version == "1.7.0":
