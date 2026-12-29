@@ -57,6 +57,27 @@ def _schedules(plan):
     }
 
 
+@pytest.mark.parametrize("stimulus", ["fixed", "new"])
+def test_fixation_edge_jitter_preserves_the_fixed_policy(
+    fixed_project, multi_condition_project_root, stimulus,
+):
+    def onsets(fixation):
+        modes = RandomizationModes(condition_order="fixed", stimulus=stimulus, fixation=fixation)
+        fixed_project.settings.session = SessionSettings.model_validate({
+            **fixed_project.settings.session.model_dump(), "randomization_modes": modes,
+            "randomization_mode": modes.aggregate,
+        })
+        plan = compile_session_plan(fixed_project, refresh_hz=60,
+                                    project_root=multi_condition_project_root)
+        entry = next(e for e in plan.ordered_entries() if e.condition_id == "condition-4")
+        return [event.start_frame for event in entry.run_spec.fixation_events]
+
+    assert onsets("fixed") == [6, 634, 1188]
+    fresh = onsets("new")
+    assert fresh == onsets("new")
+    assert 6 < fresh[0] < fresh[1] == 634 < fresh[2] < 1188
+
+
 @pytest.mark.parametrize("choices", list(product(("fixed", "new"), repeat=3)))
 @pytest.mark.parametrize("count_mode", ["fixed", "randomized"])
 def test_independent_participant_policies_preserve_only_selected_domains(

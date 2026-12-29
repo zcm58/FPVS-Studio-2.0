@@ -138,6 +138,19 @@ _BASELINE_DIGESTS = {
 }
 
 
+# Only outward draws moved from the old clipped frames 60 and 7225. These
+# occurrences use the same fixation seeds across task types and order seeds.
+_REFLECTED_ONSETS = {
+    ("condition-1", 1): (None, 5677),
+    ("condition-1", 2): (1756, 6974),
+    ("condition-2", 1): (647, None),
+    ("condition-2", 2): (1122, 6856),
+    ("condition-3", 2): (638, 6963),
+    ("condition-4", 1): (None, 6886),
+    ("condition-4", 2): (1542, None),
+}
+
+
 @pytest.mark.parametrize("kind", ["image", "word", "ab", "counting", "memory"])
 @pytest.mark.parametrize("seed", [42, 83])
 @pytest.mark.parametrize("limits", [None, CompilationLimits()])
@@ -153,8 +166,8 @@ def test_complete_seeded_plan_matches_preparation_baseline(
         random_seed=seed, session_id="preparation-parity",
         limits=limits,
     )
-    # Assert the new sampling tag separately. The prior complete digest must
-    # still match byte for byte after removing only that field.
+    # Check the corrected edge frames and sampling tag separately, then
+    # require byte-for-byte parity with the original whole-plan digest.
     data = plan.model_dump(mode="json")
     for block in data["blocks"]:
         for entry in block["entries"]:
@@ -163,6 +176,13 @@ def test_complete_seeded_plan_matches_preparation_baseline(
                 assert display.pop("image_sampling") == "lanczos_v1"
             else:
                 assert "image_sampling" not in display
+            if kind != "ab":
+                key = entry["condition_id"], entry["condition_presentation_index"]
+                for i, frame in enumerate(_REFLECTED_ONSETS.get(key, ())):
+                    if frame is not None:
+                        event = entry["run_spec"]["fixation_events"][i]
+                        assert event["start_frame"] == frame
+                        event["start_frame"] = (60, 7225)[i]
     payload = json.dumps(data, sort_keys=True, separators=(",", ":"))
     digest = hashlib.sha256(payload.encode()).hexdigest()
     assert digest == _BASELINE_DIGESTS[(kind, seed)]
