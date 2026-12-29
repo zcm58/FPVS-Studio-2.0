@@ -383,8 +383,11 @@ completed in the new visit enter its completed handoff. Preserve the original
 aborted or interrupted recording as an exception. Never join raw marker clocks,
 copy completed rows forward or infer completion of an earlier visit.
 When the study still contains the parent, check the participant, visit
-order, recorded protocol and remaining run sequence against it. A missing
-ancestor leaves the retry count unknown.
+order, recorded protocol and remaining run sequence against it. Follow the
+links even if an intermediate visit lacks its saved schedule. Compare retained
+marker counts, code maps and full plans without filling in missing evidence.
+An unstarted occurrence consumes no attempt. A missing ancestor leaves the
+retry count unknown.
 
 Individual run entries can include a one-based `presentation_number` within
 the condition, a one-based `attempt_number` within that planned presentation,
