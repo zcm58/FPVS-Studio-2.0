@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import math
+from fractions import Fraction
+
 import pytest
 
 from fpvs_studio.core.execution import FixationTargetOnsetRecord, ResponseRecord
@@ -142,6 +145,32 @@ def test_timestamp_scoring_uses_actual_onset_and_response_times_after_dropped_fr
     assert fixation_results[0].rt_s == pytest.approx(0.4)
     assert scored_responses[0].rt_s == pytest.approx(0.4)
     assert summary.mean_rt_ms == pytest.approx(400.0)
+
+
+@pytest.mark.parametrize("rate, frames, onset", [
+    (60, 60, 0.128), (60, 60, 0.118), (60.02, 61, 0.015), (59.94, 60, 0.021),
+])
+def test_timestamp_window_excludes_its_exact_decimal_endpoint(rate, frames, onset):
+    end = float(Fraction(str(onset)) + frames / Fraction(str(rate)))
+    event = FixationEvent(event_index=0, start_frame=1, duration_frames=5)
+    flip = FixationTargetOnsetRecord(event_index=0, frame_index=1, time_s=onset)
+    for time, hit in ((math.nextafter(end, -math.inf), True), (end, False),
+                      (math.nextafter(end, math.inf), False)):
+        press = ResponseRecord(response_index=0, key="space", frame_index=1 + frames, time_s=time)
+        events, responses = score_fixation_responses(
+            [event], [press], response_key="space", response_window_frames=frames,
+            fixation_target_onsets=[flip], refresh_hz=rate,
+        )
+        assert events[0].responded is hit
+        assert responses[0].outcome == ("hit" if hit else "false_alarm")
+
+
+@pytest.mark.parametrize("time", [math.inf, math.nan, True])
+def test_invalid_times_cannot_change_hits_into_misses_or_fall_back_to_frames(time):
+    with pytest.raises(ValueError):
+        FixationTargetOnsetRecord(event_index=0, frame_index=1, time_s=time)
+    with pytest.raises(ValueError):
+        ResponseRecord(response_index=0, key="space", frame_index=3, time_s=time)
 
 
 def test_timestamp_scoring_marks_time_outside_window_as_false_alarm() -> None:
