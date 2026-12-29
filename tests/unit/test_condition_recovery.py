@@ -1559,6 +1559,32 @@ def test_stop_resume_twice_with_recordings_and_handoff(
         with pytest.raises(ValueError, match="conflicts with parent"):
             _annotate_run_occurrences(roster, {})
 
+    # A missing prelaunch snapshot must not mask older declarations. Counts
+    # and code maps survive in the acquisition receipt even without a plan.
+    compact = dict(parent, protocol_version_id=None, runs=[dict(run) for run in first_retry])
+    for field in ("random_seed", "randomization", "planned_markers", "display"):
+        compact["runs"][-1].pop(field, None)
+    compact["runs"][-1]["code_map"] = [
+        {**m, "label": "oddball" if m["label"] == "oddball_onset" else m["label"]}
+        for m in reversed(compact["runs"][-1]["code_map"])
+    ]
+    roster = {v["visit_id"]: v for v in (original_visit, compact, child)}
+    _annotate_run_occurrences(roster, {})
+    assert "planned_markers" not in compact["runs"][-1]
+    for field, value in (
+        ("random_seed", final_retry[-1]["random_seed"] + 1),
+        ("planned_markers", final_retry[-1]["planned_markers"][:-1]),
+        ("planned_event_count", final_retry[-1]["planned_event_count"] + 1),
+        ("code_map", final_retry[-1]["code_map"][:-1]),
+    ):
+        changed = {**final_retry[-1], field: value}
+        altered = dict(child, runs=[*final_retry[:-1], changed])
+        with pytest.raises(ValueError, match="conflicts with parent"):
+            _annotate_run_occurrences({**roster, child["visit_id"]: altered}, {})
+    with pytest.raises(ValueError, match="conflicts with parent"):
+        altered = dict(child, protocol_version_id="a" * 32, participant_session_number=None)
+        _annotate_run_occurrences({**roster, child["visit_id"]: altered}, {})
+
     # A missing ancestor in a copied study leaves the retry number unknown.
     checkpoint = root / "logs" / ".condition-recovery" / f"{visits[0]['execution_id']}.json"
     snapshot = checkpoint.read_bytes()

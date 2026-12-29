@@ -10,6 +10,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -276,60 +277,97 @@ def _add_history(
     identities[identity] += 1
 
 
+def _retry_plan(run: dict[str, Any]) -> dict[str, Any]:
+    """Keep immutable observations separate from a retry's playback and send results."""
+    plan = {
+        key: run[key] for key in (
+            "run_id", "condition_id", "condition_name", "presentation_number",
+            "random_seed", "randomization", "display", "pre_stream_fixation_frames",
+        ) if key in run
+    }
+    full = run.get("image_marker_evidence", run)
+    if full is not run and "planned_markers" in run:
+        plan["analysis_markers"] = run["planned_markers"]
+    if "planned_markers" in full:
+        plan["planned_markers"] = full["planned_markers"]
+    # The acquisition receipt survives a missing prelaunch snapshot. An
+    # empty historical summary cannot establish a count or a code map.
+    mapping = full.get("code_map")
+    if "planned_event_count" in full and (full["planned_event_count"] or mapping):
+        plan["planned_event_count"] = full["planned_event_count"]
+    if mapping:
+        plan["code_map"] = {
+            ("oddball_onset" if m["label"] == "oddball" else m["label"]): m["code"]
+            for m in mapping
+        }
+        if len(plan["code_map"]) != len(mapping):
+            raise ValueError("Duplicate role in the retained Studio marker map.")
+    return plan
+
+
 def _check_continuation(
     visit: dict[str, Any], parent: dict[str, Any], previous: StudyRunProgress | None,
+    retained: dict[str, tuple[str | None, list[dict[str, Any]]]],
 ) -> None:
-    """Reconcile retained visits even when a copy lacks recovery checkpoints."""
+    """Check the remaining schedule against the latest known facts for each occurrence."""
     offset = len(parent["runs"]) - len(visit["runs"])
     before, after = parent["participant_session_number"], visit["participant_session_number"]
+    protocol, plans = retained.get(parent["visit_id"], (parent["protocol_version_id"], []))
+    conflict = (
+        f"Continuation {visit['visit_id']} conflicts with parent visit history "
+        f"through {parent['visit_id']}."
+    )
     if (
         parent["state"] == "completed" or parent["visit_id"] == visit["visit_id"]
         or parent["participant_number"] != visit["participant_number"]
         or (before is not None and after is not None and before >= after)
-        or (parent["protocol_version_id"] and visit["protocol_version_id"]
-            and parent["protocol_version_id"] != visit["protocol_version_id"])
+        or (protocol and visit["protocol_version_id"] and protocol != visit["protocol_version_id"])
         or offset < 0
         or (previous and previous.restart_offset is not None and previous.restart_offset != offset)
         or any(r["state"] != "completed" for r in parent["runs"][:offset])
-        or any(
-            not same_marker_data(earlier[field], retry[field])
-            for earlier, retry in zip(parent["runs"][offset:], visit["runs"], strict=True)
-            for field in (
-                "run_id", "condition_id", "condition_name", "presentation_number",
-                "random_seed", "randomization", "planned_markers", "display",
-                "pre_stream_fixation_frames",
-            )
-            if field in earlier and field in retry
-        )
-        or any(
-            not same_marker_data(
-                earlier.get("image_marker_evidence", earlier).get("planned_markers"),
-                retry.get("image_marker_evidence", retry).get("planned_markers"),
-            )
-            for earlier, retry in zip(parent["runs"][offset:], visit["runs"], strict=True)
-            if "planned_markers" in earlier and "planned_markers" in retry
-            and ("image_marker_evidence" in earlier or "image_marker_evidence" in retry)
-        )
     ):
-        raise ValueError(
-            f"Continuation {visit['visit_id']} conflicts with parent visit {parent['visit_id']}."
-        )
+        raise ValueError(conflict)
+    remaining = []
+    for index, run in enumerate(visit["runs"], offset):
+        earlier = plans[index] if plans else _retry_plan(parent["runs"][index])
+        retry = _retry_plan(run)
+        if any(
+            not same_marker_data(earlier[key], retry[key]) for key in earlier.keys() & retry.keys()
+        ):
+            raise ValueError(conflict)
+        remaining.append(earlier | retry)
+    # Comparison only. Never add missing observations to the exported visit.
+    retained[visit["visit_id"]] = protocol or visit["protocol_version_id"], remaining
 
 
 def _annotate_run_occurrences(
     visits: Mapping[str, dict[str, Any]], progress: Mapping[str, StudyRunProgress],
 ) -> None:
     """Project confirmed condition completion and count attempts within each restart chain."""
+    retained: dict[str, tuple[str | None, list[dict[str, Any]]]] = {}
     verified_roots: dict[str, str] = {}
     attempt_counts: Counter[tuple[str, str]] = Counter()
-    for key, visit in sorted(
-        visits.items(), key=lambda item: item[1]["participant_session_number"] or 0,
-    ):
+    # Copied records may lack visit numbers. Follow explicit retained links,
+    # without reordering the roster or inferring a missing parent.
+    parents: dict[str, str] = {}
+    for key, visit in visits.items():
+        match = re.fullmatch(r"continuation-([0-9a-f]{32})-[0-9a-f]{32}", visit["session_id"] or "")
+        if match and match[1] in visits:
+            parents[key] = match[1]
+    order = list(visits)
+    if parents:
+        graph = {key: (parents[key],) if key in parents else () for key in visits}
+        try:
+            order = list(TopologicalSorter(graph).static_order())
+        except CycleError as exc:
+            raise ValueError("Circular continuation conflicts with parent visit history.") from exc
+    for key in order:
+        visit = visits[key]
         record = progress.get(key)
         completed_visit = "incomplete_or_unverified_completion" not in visit["issues"]
-        match = re.fullmatch(r"continuation-([0-9a-f]{32})-[0-9a-f]{32}", visit["session_id"] or "")
-        if match and (source := visits.get(match[1])) is not None:
-            _check_continuation(visit, source, progress.get(match[1]))
+        if key in parents:
+            source_id = parents[key]
+            _check_continuation(visit, visits[source_id], progress.get(source_id), retained)
         if record and record.continuation:
             link = record.continuation
             parent = visits.get(link.parent_execution_id)
