@@ -310,7 +310,7 @@ class FixationTargetOnsetRecord(FPVSBaseModel):
 
     event_index: int = Field(ge=0)
     frame_index: int = Field(ge=0)
-    time_s: float = Field(ge=0)
+    time_s: float = Field(ge=0, allow_inf_nan=False, strict=True)
 
 
 class AttentionalBlinkOnsetRecord(FPVSBaseModel):
@@ -366,10 +366,10 @@ class ResponseRecord(_CuedRecord):
     response_index: int = Field(ge=0)
     key: str
     frame_index: int = Field(ge=0)
-    time_s: float | None = Field(default=None, ge=0)
+    time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     matched_event_index: int | None = Field(default=None, ge=0)
     rt_frames: int | None = Field(default=None, ge=0)
-    rt_s: float | None = Field(default=None, ge=0)
+    rt_s: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     correct: bool | None = None
     outcome: ResponseOutcome | None = None
     gamepad: GamepadObservation | None = None
@@ -392,10 +392,10 @@ class FixationResponseRecord(_CuedRecord):
     responded: bool
     first_response_key: str | None = None
     response_frame: int | None = Field(default=None, ge=0)
-    response_time_s: float | None = Field(default=None, ge=0)
-    target_onset_time_s: float | None = Field(default=None, ge=0)
+    response_time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
+    target_onset_time_s: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     rt_frames: int | None = Field(default=None, ge=0)
-    rt_s: float | None = Field(default=None, ge=0)
+    rt_s: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
     outcome: FixationOutcome
 
     @model_validator(mode="after")

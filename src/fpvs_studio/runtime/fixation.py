@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
+from decimal import Decimal
 
 from fpvs_studio.core.execution import (
     FixationResponseRecord,
@@ -80,10 +81,14 @@ def score_fixation_responses(
                 index,
             ),
         )
-        response_window_s = response_window_frames / refresh_hz
+        # Round the exclusive end once, using the same decimal rate as the compiler.
+        window_s = Decimal(response_window_frames) / Decimal(str(refresh_hz))
+        window_ends = {
+            index: float(Decimal(str(onset.time_s)) + window_s)
+            for index, onset in onset_lookup.items()
+        }
     else:
         response_indices = list(range(len(ordered_responses)))
-        response_window_s = None
     matched_response_indices: dict[int, int] = {}
     matched_event_indices: set[int] = set()
 
@@ -98,9 +103,8 @@ def score_fixation_responses(
         for event in matching_order:
             if onset_lookup is not None:
                 assert response.time_s is not None
-                assert response_window_s is not None
                 onset_time_s = onset_lookup[event.event_index].time_s
-                matches = onset_time_s <= response.time_s < onset_time_s + response_window_s
+                matches = onset_time_s <= response.time_s < window_ends[event.event_index]
             else:
                 window_end_frame = event.start_frame + response_window_frames
                 matches = event.start_frame <= response.frame_index < window_end_frame
