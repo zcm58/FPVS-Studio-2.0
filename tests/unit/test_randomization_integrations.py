@@ -281,6 +281,10 @@ def test_fixed_same_plan_preserves_schedules_and_rows_across_participants_and_vi
             assert run.randomization == entry.run_spec.randomization
             assert run.schema_version == "1.3.0"
             assert RunExecutionSummary.model_validate_json(run.model_dump_json()) == run
+    changed = first.model_dump()
+    changed["run_results"][0]["randomization"]["fixation_count_seed"] += 1
+    with pytest.raises(ValueError, match="schedule seeds"):
+        SessionExecutionSummary.model_validate(changed)
     history = _rows(sample_project_root / "logs/session_condition_history.csv")
     assert len(history) == 9
     assert {(row["participant_number"], row["participant_session_number"]) for row in history} == {

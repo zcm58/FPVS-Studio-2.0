@@ -744,8 +744,10 @@ class RunExecutionSummary(FPVSBaseModel):
 
     @model_validator(mode="after")
     def validate_task_abort_metadata(self) -> RunExecutionSummary:
-        if self.randomization is not None and self.schema_version != "1.3.0":
-            raise ValueError("Run randomization provenance requires result schema 1.3.0.")
+        if self.randomization is not None:
+            if self.schema_version != "1.3.0":
+                raise ValueError("Run randomization provenance requires result schema 1.3.0.")
+            self.randomization.check_schedule_seeds(self.condition_id)
         abort_details = (
             self.task_abort_stage,
             self.task_abort_id,

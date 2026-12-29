@@ -544,12 +544,21 @@ def test_cohort_retains_actual_versions_hardware_and_missing_evidence(tmp_path):
     with pytest.raises(ValueError, match="frame count"):
         export_study_handoff(root, destination)
     assert destination.read_bytes() == first
-    changed = json.loads(original)
-    changed["compiled_runs"][0]["display"]["refresh_hz"] = 75
-    launch_path.write_text(json.dumps(changed), encoding="utf-8")
-    with pytest.raises(ValueError, match="timing or randomization conflicts"):
-        export_study_handoff(root, destination)
-    assert destination.read_bytes() == first
+    for change in ("rate", "seed type", "boolean", "occurrence", "text"):
+        changed = json.loads(original)
+        run = changed["compiled_runs"][0]
+        if change == "rate":
+            run["display"]["refresh_hz"] = 75
+        elif change == "seed type":
+            run["random_seed"] = float(run["random_seed"])
+        elif change == "boolean":
+            run["randomization"]["algorithm_version"] = True
+        else:
+            run["presentation_number"] = 3 if change == "occurrence" else "1"
+        launch_path.write_text(json.dumps(changed), encoding="utf-8")
+        with pytest.raises(ValueError, match="timing or randomization conflicts"):
+            export_study_handoff(root, destination)
+        assert destination.read_bytes() == first
     changed = json.loads(original)
     changed["manual_removed_electrodes"] = ["Cz"]
     launch_path.write_text(json.dumps(changed), encoding="utf-8")
