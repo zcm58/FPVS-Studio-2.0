@@ -2051,7 +2051,9 @@ In session mode:
   verification. The first 30 frames allow compositor settling. The remaining frames
   retain post-settle checks. The configured fixation occupies the final frames,
   so a two-second lead-in at 60 Hz lasts 120 frames including warmup. Explicit
-  timing overrides still work. Native scenes use their own pre-task timing.
+  timing overrides require Boolean QC flags, a nonnegative integer warmup
+  and a finite threshold multiplier greater than one. Invalid timing settings
+  fail before recorder connection. Native scenes use their own pre-task timing.
 - A run with prepared images records `runtime_metadata.image_preparation` with
   method, untimed preparation duration in seconds and distinct pixel dimensions
   (source width, source height, target width, target height). A session aggregate

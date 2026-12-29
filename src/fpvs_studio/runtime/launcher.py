@@ -23,7 +23,7 @@ from fpvs_studio.core.paths import runs_dir, to_project_relative_posix
 from fpvs_studio.core.recording_hardware import inactive_ttl_fields
 from fpvs_studio.core.run_spec import RunSpec
 from fpvs_studio.core.session_plan import SessionPlan
-from fpvs_studio.engines.psychopy_timing import DEFAULT_WARMUP_FRAMES
+from fpvs_studio.engines.psychopy_timing import DEFAULT_WARMUP_FRAMES, validate_timing_options
 from fpvs_studio.engines.registry import EngineFactory, create_engine
 from fpvs_studio.runtime.display_refresh import DisplayRefreshVerification
 from fpvs_studio.runtime.export_modes import EXPORT_MODE_FULL, VALID_EXPORT_MODES
@@ -185,35 +185,19 @@ def _validate_launch_settings(settings: LaunchSettings) -> None:
         raise LaunchSettingsError("fullscreen must be a boolean.")
     if not isinstance(settings.serial_enabled, bool):
         raise LaunchSettingsError("serial_enabled must be a boolean.")
+    options = asdict(settings)
     try:
-        effective_recording_backend = validate_production_recording(asdict(settings))
+        effective_recording_backend = validate_production_recording(options)
     except RecordingConfigurationError as exc:
         raise LaunchSettingsError(str(exc)) from exc
-    if not isinstance(settings.strict_timing, bool):
-        raise LaunchSettingsError("strict_timing must be a boolean.")
-    if not isinstance(settings.strict_timing_warmup, bool):
-        raise LaunchSettingsError("strict_timing_warmup must be a boolean.")
+    try:
+        validate_timing_options(options)
+    except ValueError as exc:
+        raise LaunchSettingsError(str(exc)) from exc
     if not isinstance(settings.verify_refresh_rate, bool):
         raise LaunchSettingsError("verify_refresh_rate must be a boolean.")
     if not isinstance(settings.verify_graphics_memory, bool):
         raise LaunchSettingsError("verify_graphics_memory must be a boolean.")
-    if (
-        not isinstance(settings.timing_miss_threshold_multiplier, (int, float))
-        or settings.timing_miss_threshold_multiplier <= 1.0
-    ):
-        raise LaunchSettingsError(
-            "timing_miss_threshold_multiplier must be a number greater than 1.0."
-        )
-    if not isinstance(settings.timing_warmup_frames, int) or settings.timing_warmup_frames < 0:
-        raise LaunchSettingsError("timing_warmup_frames must be a non-negative integer.")
-    if (
-        isinstance(settings.completion_screen_seconds, bool)
-        or not isinstance(settings.completion_screen_seconds, (int, float))
-        or settings.completion_screen_seconds < 0
-    ):
-        raise LaunchSettingsError(
-            "completion_screen_seconds must be a non-negative number."
-        )
     if (
         not isinstance(settings.windowed_size_px, tuple)
         or len(settings.windowed_size_px) != 2

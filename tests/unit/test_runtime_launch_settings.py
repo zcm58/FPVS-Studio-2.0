@@ -45,6 +45,27 @@ def test_launch_settings_default_to_strict_timing_fail_fast() -> None:
     assert settings.export_mode == EXPORT_MODE_FULL
 
 
+@pytest.mark.parametrize("field, value", [
+    ("timing_miss_threshold_multiplier", float("inf")),
+    ("timing_miss_threshold_multiplier", float("nan")),
+    ("timing_miss_threshold_multiplier", 1.0),
+    ("timing_warmup_frames", True),
+    ("timing_warmup_frames", -1),
+    ("completion_screen_seconds", float("inf")),
+    ("completion_screen_seconds", float("nan")),
+    ("strict_timing", "false"),
+])
+def test_invalid_timing_fails_before_trigger_setup(field, value, monkeypatch):
+    from fpvs_studio.runtime import launcher, run_worker
+
+    settings = LaunchSettings(**{field: value})
+    with pytest.raises(LaunchSettingsError, match=field):
+        launcher._validate_launch_settings(settings)
+    monkeypatch.setattr(run_worker, "build_trigger_backend", lambda _: pytest.fail("device setup"))
+    with pytest.raises(PreflightError, match=field):
+        run_worker._build_and_connect_trigger_backend(settings.as_runtime_options())
+
+
 def test_launch_settings_can_explicitly_disable_connected_refresh_verification() -> None:
     settings = LaunchSettings(verify_refresh_rate=False)
 
