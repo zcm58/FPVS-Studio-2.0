@@ -71,6 +71,7 @@ from fpvs_studio.core.project_config_models import (
     ProjectConfigTriggerEvent,
     ProjectConfigTriggers,
     require_config_category,
+    toolbox_event_map,
 )
 from fpvs_studio.core.project_config_storage import (
     PROJECT_CONFIG_SUFFIX,
@@ -162,8 +163,8 @@ def export_project_config(
     session_plan = (
         read_completed_session_plan(completed_session_dir) if completed_session_dir else None
     )
-    if session_plan is not None:
-        _check_recorded_markers(project, session_plan)
+    if session_plan is not None and session_plan.project_id != project.meta.project_id:
+        raise ProjectConfigError("Project identity differs from the recorded session.")
     recording = (
         project.settings.recording.model_copy(deep=True) if project.settings.recording else None
     )
@@ -577,33 +578,10 @@ def _trigger_config(triggers: TriggerSettings) -> ProjectConfigTriggers:
 def _toolbox_config(
     project: ProjectFile, project_root: Path | None = None,
 ) -> ProjectConfigToolbox:
-    from fpvs_studio.core.masking import condition_masking, validate_masking_catch_trials
+    from fpvs_studio.core.masking import validate_masking_catch_trials
 
     validate_masking_catch_trials(project, project.conditions)
     oddball_trigger_code = _validated_project_oddball_trigger_code(project.settings.triggers)
-    names: set[str] = set()
-    event_map: dict[str, int] = {}
-    for condition in project.conditions:
-        name = condition.name.strip()
-        if name in names:
-            raise ProjectConfigError(
-                f"Two conditions use the name {name!r}. Give each condition a distinct name "
-                "before exporting its trigger map."
-            )
-        names.add(name)
-        event_map[condition.name] = condition.trigger_code
-    seen_variants: set[str] = set()
-    for condition in project.conditions:
-        masking = condition_masking(project, condition)
-        if masking is None or masking.catch_trial is None or masking.variant in seen_variants:
-            continue
-        label = f"{masking.variant.capitalize()} catch"
-        if label in names:
-            raise ProjectConfigError(
-                f"The catch marker label '{label}' is already a condition name."
-            )
-        event_map[label] = masking.catch_trial.trigger_code
-        seen_variants.add(masking.variant)
     recording_backend = (
         project.settings.recording.recording_backend if project.settings.recording else "serial"
     )
@@ -626,7 +604,7 @@ def _toolbox_config(
                 mode=mode, base_codes=base_codes, fixation_lead_in_code=lead_in_code,
             ) if mode != "standard" or base_codes or lead_in_code is not None else None
         ),
-        event_map=event_map,
+        event_map=toolbox_event_map(project),
         oddball_trigger_code=oddball_trigger_code,
         acquisition_profile=acquisition_profile_for_recording(recording_backend),
         experiment_id=origin.item_id if origin else project.meta.project_id,
@@ -654,48 +632,6 @@ def _stimulus_provenance(
         generated_at=manifest.generated_at,
         sets=manifest.sets,
     )
-
-
-def _check_recorded_markers(project: ProjectFile, session_plan: SessionPlan) -> None:
-    """Do not pair an edited map with an older plan that lacks a launch snapshot."""
-    from fpvs_studio.core.masking import condition_masking
-
-    if session_plan.project_id != project.meta.project_id:
-        raise ProjectConfigError("Project identity differs from the recorded session.")
-    conditions = {item.condition_id: item for item in project.conditions}
-    oddball = project.settings.triggers.oddball_trigger_code
-    for entry in session_plan.ordered_entries():
-        spec = entry.run_spec
-        condition = conditions.get(entry.condition_id)
-        if condition is None:
-            raise ProjectConfigError(
-                f"The original condition {entry.condition_name!r} is missing. "
-                "Export from the study version used for recording."
-            )
-        start = condition.trigger_code
-        if spec.scene_stream and spec.scene_stream.is_catch_trial and not condition.masking_catch:
-            masking = condition_masking(project, condition)
-            if masking is None or masking.catch_trial is None:
-                raise ProjectConfigError("The original catch trigger code is missing.")
-            start = masking.catch_trial.trigger_code
-        requested_mode = (project.settings.triggers.marker_mode
-                          if supports_every_image_markers(project, condition) else "standard")
-        lead_in = spec.fixation_lead_in_marker
-        expected_lead_in = (
-            project.settings.triggers.fixation_lead_in_code if spec.has_fixation_lead_in else None
-        )
-        if (spec.marker_mode != requested_mode or spec.condition.trigger_code not in (None, start)
-                or (lead_in.code if lead_in is not None else None) != expected_lead_in
-                or any(
-                    (event.label == "condition_start" and event.code != start)
-                    or (event.label in ("oddball_onset", "t1_onset") and event.code != oddball)
-                    or (event.label == "base_onset" and event.code != condition.base_trigger_code)
-                    for event in spec.trigger_events
-                )):
-            raise ProjectConfigError(
-                f"Trigger codes for {entry.condition_name!r} differ from the recorded session. "
-                "Export from the study version used for recording."
-            )
 
 
 def _completed_session_config(

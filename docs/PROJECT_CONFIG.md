@@ -16,7 +16,9 @@ add no EEG event codes or frequency changes in Toolbox.
 Studio checks the Toolbox event map before generating a handoff. Each
 condition and each automatic catch variant needs a distinct start code,
 separate from the configured oddball. Repeated presentations share the
-same assignment. Resolve conflicts in the study before recording.
+same assignment. Before connecting to the trigger device, Studio checks the
+handoff against the compiled start, oddball, base-image and fixation markers.
+Resolve conflicts in the study before recording.
 
 When Every image is enabled, `toolbox.image_markers` stores the mode and the
 base-image codes by condition ID. Enabling the fixation lead-in adds
