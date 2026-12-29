@@ -17,17 +17,18 @@ from fpvs_studio.runtime.timing_bench import write_plan
 from fpvs_studio.tools.timing_analysis import analyze_timing
 
 
-def synthetic(root: Path, *, alternating: bool = False) -> Path:
-    """Three oddball pulses, or alternation with a two-transition dropout."""
+def synthetic(root: Path, *, alternating: bool = False, cycles: int = 3) -> Path:
+    """Oddball pulses, or alternation with a two-transition dropout."""
     root.mkdir()
     project = _build_project("synthetic", "Synthetic", condition_count=1)
     project.settings.fixation_task.enabled = False
-    project.conditions[0].oddball_cycle_repeats_per_sequence = 3
+    project.conditions[0].oddball_cycle_repeats_per_sequence = cycles
     _populate_project_root(root, project)
     spec = compile_run_spec(project, project_root=root, refresh_hz=120, run_id="synthetic-01")
     marker = OpticalSettings(pattern="alternation" if alternating else "oddball")
     info = write_plan(root / "plan-000.csv", spec, marker)
-    info.update(state="completed", completed_frames=300, measured_refresh_hz=120)
+    frames = info["expected_frames"]
+    info.update(state="completed", completed_frames=frames, measured_refresh_hz=120)
     manifest = {
         "schema": "fpvs-timing/1",
         "state": "completed",
@@ -42,7 +43,7 @@ def synthetic(root: Path, *, alternating: bool = False) -> Path:
     with (detail / "frame_intervals.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(["run_id", "frame_index", "interval_s"])
-        for i in range(300):
+        for i in range(frames):
             writer.writerow([spec.run_id, i, 0.025 if alternating and i == 99 else 1 / 120])
     with (detail / "trigger_log.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
@@ -63,8 +64,8 @@ def synthetic(root: Path, *, alternating: bool = False) -> Path:
             )
     bdf = root / "synthetic.bdf"
     if alternating:
-        words = [DARK] * (RATE * 3)
-        for i in range(0, 300, 2):
+        words = [DARK] * (100 + round(frames * RATE / 120))
+        for i in range(0, frames, 2):
             if i != 100:
                 for j in range(108 + round(i * RATE / 120), 108 + round((i + 1) * RATE / 120)):
                     words[j] = 0
@@ -74,7 +75,7 @@ def synthetic(root: Path, *, alternating: bool = False) -> Path:
                 words[j] |= t.code
         write_fixture(bdf, words)
     else:
-        example(bdf)
+        example(bdf, cycles=cycles)
     return bdf
 
 

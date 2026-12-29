@@ -95,12 +95,13 @@ def _pulse(words: list[int], start: int, width: int, code: int) -> None:
             words[j] &= ~DARK
 
 
-def example(path: Path) -> list[dict[str, Any]]:
-    """Return the matching 120-Hz plan for a reproducible 8, 10 and 12 sample fixture."""
-    words = [DARK] * (RATE * 3)
+def example(path: Path, *, cycles: int = 3) -> list[dict[str, Any]]:
+    """Return the matching 120-Hz plan with recurring 8, 10 and 12 sample lags."""
+    words = [DARK] * round(cycles * 100 * RATE / 120)
     _pulse(words, 100, 16, 1)
     edges: list[dict[str, Any]] = []
-    for index, lag in enumerate((8, 10, 12)):
+    for index in range(cycles):
+        lag = (8, 10, 12)[index % 3]
         frame = 80 + 100 * index
         sample = 100 + round(frame * RATE / 120)
         _pulse(words, sample, 16, 55)
@@ -128,6 +129,7 @@ def test_sample_domain_latency_and_read_only_determinism(tmp_path: Path) -> None
     assert summary["sample_rate_hz"] == RATE
     assert summary["sample_count"] == 3 * RATE
     assert summary["window_ms"] == 100
+    assert summary["requested_window_ms"] is None
     assert summary["delay_ms"]["n"] == 3
     assert summary["delay_ms"]["mean"] == 4.8828125
     assert summary["delay_ms"]["sd"] == 0.9765625
@@ -293,6 +295,7 @@ def test_every_stimulus_retains_untriggered_bases_and_relative_drift(tmp_path: P
     assert report["events"][2]["optical_sample"] == 306
     assert report["events"][2]["delay_ms"] is None
     strict = analyze_bdf(path, edges, 100, pattern="stimulus", condition_code=3, window_ms=6)
+    assert strict["summary"]["requested_window_ms"] == 6
     assert strict["summary"]["delay_ms"]["n"] == 1
     assert "out_of_window" in strict["events"][8]["reason"]
 

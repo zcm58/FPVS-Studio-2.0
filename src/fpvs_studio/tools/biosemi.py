@@ -637,6 +637,7 @@ def _analyze_events(
         "resolution_ms": 1000 / rate,
         "start_sample": data.start_sample,
         "stop_sample": data.stop_sample,
+        "requested_window_ms": float(window_ms) if window_ms is not None else None,
         "window_ms": window,
         "plan_window_ms": plan_window,
         "code_mask": code_mask,

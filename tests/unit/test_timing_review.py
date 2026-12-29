@@ -12,7 +12,7 @@ from fpvs_studio.tools.timing_logs import Row, read_object
 from fpvs_studio.tools.timing_review import compare, guidance, methods, remember
 
 
-def _report(number: int, mean: float = 8.0, *, pattern: str = "oddball") -> Row:
+def _report(number: int, mean: float = 8.0, *, pattern: str = "oddball", cycles: int = 12) -> Row:
     cfg = {
         "workstation": {
             "station": "station-1234567890abcdef",
@@ -23,7 +23,7 @@ def _report(number: int, mean: float = 8.0, *, pattern: str = "oddball") -> Row:
             "refresh": "120",
         },
         "standard_protocol": "fpvs-6hz-v1",
-        "standard_cycles": 12,
+        "standard_cycles": cycles,
         "marker": {"pattern": pattern, "pulse_frames": 2},
         "started_utc": f"20261217T1200{number:02}Z",
         "mode": "bench",
@@ -38,10 +38,13 @@ def _report(number: int, mean: float = 8.0, *, pattern: str = "oddball") -> Row:
         "requested_refresh_hz": 120,
         "comparison_refresh_source": "preflight",
         "software": {"long_count": 0, "expected_count": 1200, "valid_count": 1200},
+        "pulse_count": cycles,
         "warnings": [],
     }
     if pattern == "waveform":
         run["waveform"] = {
+            "trigger_count": cycles + 1,
+            "code_sequence_match": True,
             "sample_rate_hz": 2048,
             "measured_hz": 6.001,
             "thd_pct": 1.2,
@@ -50,13 +53,15 @@ def _report(number: int, mean: float = 8.0, *, pattern: str = "oddball") -> Row:
         }
     else:
         run["receiver"] = {
-            "delay_ms": {"mean": mean, "sd": 0.6, "n": 12}
+            "delay_ms": {"mean": mean, "sd": 0.6, "n": cycles}
             if pattern != "alternation"
             else {"mean": None, "sd": None, "n": 0},
             "optical_gap_count": 0,
-            "matched_edge_count": 24,
-            "expected_edge_count": 24,
+            "matched_edge_count": 2 * cycles,
+            "expected_edge_count": 2 * cycles,
             "code_sequence_match": True,
+            "trigger_count": cycles + 1,
+            "window_ms": 100.0,
             "sample_rate_hz": 2048,
             "active_low": True,
             "detector_mask": 1024,
@@ -98,6 +103,7 @@ def test_repeats_deduplicate_imports_and_history_by_acquisition(tmp_path: Path) 
         "active_low",
         "backend",
         "requested_refresh_hz",
+        "window_ms",
         "flag",
     ],
 )
@@ -116,6 +122,8 @@ def test_keep_different_setups_and_flagged_runs_out_of_repeat_statistics(
         earlier["configuration"]["backend"] = "parallel"
     elif change == "requested_refresh_hz":
         run[change] = 60
+    elif change == "window_ms":
+        run["receiver"]["window_ms"] = 20.0
     else:
         run["receiver"][change] = False if change == "active_low" else 512
     remember(earlier, history)
@@ -123,6 +131,38 @@ def test_keep_different_setups_and_flagged_runs_out_of_repeat_statistics(
     previous = current["comparison"]["runs"][1]
     assert previous["review"] is (change == "flag")
     assert current["comparison"]["statistics"] == []
+
+
+@pytest.mark.parametrize("issue", ["partial", "unverified", "no_triggers"])
+def test_incomplete_trigger_evidence_needs_review(tmp_path: Path, issue: str) -> None:
+    report = _report(1)
+    rx = report["runs"][0]["receiver"]
+    if issue == "partial":
+        rx["delay_ms"]["n"] -= 1
+    elif issue == "unverified":
+        rx["code_sequence_match"] = None
+    else:
+        rx["trigger_count"] = 0
+    history = tmp_path / "history.json"
+    remember(report, history)
+    current = _report(2)
+    compare(current, (), history)
+    assert current["comparison"]["runs"][1]["review"]
+    assert not current["comparison"]["statistics"]
+    assert "flagged" in methods(report)
+
+
+def test_default_matching_window_tracks_refresh_estimate_across_repeats(tmp_path: Path) -> None:
+    earlier, current = _report(1, pattern="alternation"), _report(2, pattern="alternation")
+    for report in (earlier, current):
+        run = report["runs"][0]
+        run["receiver"].update(
+            window_ms=490 / run["comparison_refresh_hz"], requested_window_ms=None
+        )
+    history = tmp_path / "history.json"
+    remember(earlier, history)
+    compare(current, (), history)
+    assert current["comparison"]["statistics"][0]["metric"] == "optical_gaps"
 
 
 @pytest.mark.parametrize("issue", ["cycles", "patch", "synthetic", "aborted", "missing"])
@@ -178,12 +218,10 @@ def test_only_current_complete_local_checks_update_baseline(
     monkeypatch.setattr(timing_workstation, "_directory", lambda: tmp_path)
     remember(_report(1), history)
     assert not (tmp_path / "baseline.json").exists()
-    current = _report(3)
-    current["configuration"]["standard_cycles"] = 120
+    current = _report(3, cycles=120)
     remember(current, history)
     for index in (2, 4, 5):
-        other = _report(index)
-        other["configuration"]["standard_cycles"] = 120
+        other = _report(index, cycles=120)
         other["configuration"]["workstation"]["driver"] = "different"
         if index == 4:
             other["runs"][0]["software"]["long_count"] = 1
@@ -191,6 +229,24 @@ def test_only_current_complete_local_checks_update_baseline(
             other["configuration"]["workstation"]["station"] = "different"
         remember(other, history)
     assert read_object(tmp_path / "baseline.json") == station
+
+
+def test_history_rechecks_oddball_pair_count_including_start(tmp_path: Path) -> None:
+    history = tmp_path / "history.json"
+    earlier, current = _report(1), _report(2)
+    for report in (earlier, current):
+        report["configuration"]["marker"]["include_condition_start"] = True
+        run = report["runs"][0]
+        run["pulse_count"] = 13
+        run["receiver"].update(matched_edge_count=26, expected_edge_count=26)
+        run["receiver"]["delay_ms"]["n"] = 13
+    remember(earlier, history)
+    saved = read_object(history)
+    saved["observations"][0]["pairs"] = 12
+    history.write_text(json.dumps(saved))
+    compare(current, (), history)
+    assert [row["review"] for row in current["comparison"]["runs"]] == [False, True]
+    assert not current["comparison"]["statistics"]
 
 
 def test_methods_distinguish_onsets_alternation_waveform_and_unrecorded_runs() -> None:

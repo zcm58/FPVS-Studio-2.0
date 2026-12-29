@@ -368,8 +368,10 @@ and patch configuration. To compare a different computer, go to **Manual
 tools… > Results** and add its `summary.json` under **Advanced settings >
 Compare other runs…** before analysis, or repeat `--compare` in the command
 line. Reanalyzing one acquisition counts once. Repeat statistics keep
-different workstations and equipment settings separate and omit flagged
-runs. Review those runs individually, including interruptions and missing signals.
+different workstations, equipment settings and matching windows separate.
+Automatic windows follow the measured refresh. Runs with unverified triggers,
+incomplete oddball pairs or other timing flags remain visible for individual
+review and are excluded from repeat statistics.
 
 Studio retains up to 100 summary observations, a random station identifier
 and the last unflagged recorded full-test configuration in the local

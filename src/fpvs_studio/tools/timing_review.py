@@ -45,7 +45,7 @@ def guidance(run: Row) -> list[str]:
         else:
             tips.append("No light measurement. Add a recording made with real markers enabled.")
     else:
-        if rx.get("code_sequence_match") is False:
+        if rx.get("code_sequence_match") is not True or not rx.get("trigger_count"):
             tips.append("Check the recording segment, trigger cable and codes with Trigger Tester.")
         if rx.get("possible_chatter_count") or rx.get("extra_edge_count"):
             tips.append("Extra transitions. Shield the detector from room light and recalibrate.")
@@ -62,7 +62,7 @@ def guidance(run: Row) -> list[str]:
     return list(dict.fromkeys(tips))
 
 
-def _review(run: Row, rx: Row) -> bool:
+def _review(run: Row, rx: Row, pattern: str) -> bool:
     sw = run["software"]
     return bool(
         run.get("warnings")
@@ -71,7 +71,10 @@ def _review(run: Row, rx: Row) -> bool:
         or sw["valid_count"] != sw["expected_count"]
         or not sw["valid_count"]
         or rx.get("matched_edge_count") != rx.get("expected_edge_count")
-        or rx.get("code_sequence_match") is False
+        or rx.get("code_sequence_match") is not True
+        or not rx.get("trigger_count")
+        or (pattern in {"oddball", "stimulus"} and rx["delay_ms"]["n"] < 2)
+        or (pattern == "oddball" and rx["delay_ms"]["n"] != run.get("pulse_count"))
         or rx.get("optical_gap_count")
         or rx.get("possible_chatter_count")
         or rx.get("unmatched_edge_count")
@@ -155,7 +158,7 @@ def methods(report: Row) -> str:
                     f"The 0.5th to 99.5th percentile span was {rx['modulation_depth_pct']:.1f}% "
                     "of the calibrated detector range. "
                 )
-        if _review(run, rx):
+        if _review(run, rx, marker["pattern"]):
             text += "Timing checks flagged this run for review."
         paragraphs.append(text.strip())
     return "\n\n".join(paragraphs)
@@ -205,6 +208,12 @@ class _Observation(BaseModel):
             raise ValueError("Inconsistent delay standard deviation.")
         if self.long_frames != 0 or self.optical_gaps:
             self.review = True
+        # Saved history lacks the original trigger plan. The fixed standard
+        # test has one oddball per cycle and optionally one condition pulse.
+        if self.test[2]["pattern"] == "oddball":
+            expected = self.test[1] + int(self.test[2]["include_condition_start"])
+            if self.pairs != expected:
+                self.review = True
         return self
 
 
@@ -235,6 +244,9 @@ def _setup(report: Row, run: Row, rx: Row) -> str:
         run.get("plan_sha256"),
         run.get("recording_format", "bdf"),
         run["software"].get("threshold_multiplier"),
+        # Automatic windows follow the measured refresh. Earlier summaries only
+        # recorded the effective window, so compare those by its exact value.
+        rx.get("requested_window_ms", rx.get("window_ms")),
         [
             rx.get(k)
             for k in (
@@ -293,7 +305,7 @@ def _observation(report: Row) -> Row | None:
         thd_pct=rx.get("thd_pct"),
         long_frames=run["software"]["long_count"],
         optical_gaps=rx.get("optical_gap_count"),
-        review=_review(run, rx),
+        review=_review(run, rx, cfg["marker"]["pattern"]),
     ).model_dump()
 
 
