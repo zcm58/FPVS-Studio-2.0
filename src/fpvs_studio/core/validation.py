@@ -245,6 +245,17 @@ def validate_display_refresh(
     )
 
 
+def fixation_response_window_issue(settings: FixationTaskSettings) -> ValidationIssue | None:
+    window = settings.response_window_seconds
+    if (isinstance(window, bool) or not isinstance(window, (int, float))
+            or not isfinite(window) or window <= 0):
+        return ValidationIssue(
+            location="settings.fixation_task.response_window_seconds",
+            message="Fixation response window must be finite and greater than 0 seconds.",
+        )
+    return None
+
+
 def validate_fixation_settings(settings: FixationTaskSettings) -> list[ValidationIssue]:
     """Return user-facing fixation-task validation issues."""
 
@@ -285,13 +296,9 @@ def validate_fixation_settings(settings: FixationTaskSettings) -> list[Validatio
                 message="Fixation task must be enabled when the fixation accuracy task is enabled.",
             )
         )
-    if settings.response_window_seconds <= 0:
-        issues.append(
-            ValidationIssue(
-                location="settings.fixation_task.response_window_seconds",
-                message="Fixation response window must be greater than 0 seconds.",
-            )
-        )
+    window_issue = fixation_response_window_issue(settings)
+    if window_issue is not None:
+        issues.append(window_issue)
     if not settings.response_key.strip():
         issues.append(
             ValidationIssue(

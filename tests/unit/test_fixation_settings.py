@@ -7,6 +7,23 @@ import pytest
 from fpvs_studio.core.models import FixationTaskSettings
 
 
+@pytest.mark.parametrize("value", [True, float("inf"), float("nan")])
+def test_invalid_fixation_response_window_stops_before_frame_conversion(
+    sample_project, sample_project_root, value,
+):
+    from fpvs_studio.core.compiler import CompileError, compile_run_spec, compile_session_plan
+    from fpvs_studio.core.validation import validate_fixation_settings
+
+    with pytest.raises(ValueError, match="response_window_seconds"):
+        FixationTaskSettings(response_window_seconds=value)
+    settings = sample_project.settings.fixation_task
+    settings.response_window_seconds = value
+    assert any("response window" in issue.message for issue in validate_fixation_settings(settings))
+    for compile_plan in (compile_run_spec, compile_session_plan):
+        with pytest.raises(CompileError, match="response window"):
+            compile_plan(sample_project, project_root=sample_project_root, refresh_hz=60)
+
+
 def test_fixation_visibility_defaults_preserve_existing_projects() -> None:
     assert FixationTaskSettings.model_validate({}).show_cross
     hidden = FixationTaskSettings(
