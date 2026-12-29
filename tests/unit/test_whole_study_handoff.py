@@ -958,6 +958,10 @@ def test_per_image_markers_keep_full_receipts_and_toolbox_analysis_anchors(
     receipt.planned_event_count -= 1
     for attempt in receipt.attempted_events[1:]:
         attempt.trigger_index -= 1
+    # Keep session-wide numbering intact to isolate the schedule count check.
+    for later in completed.completed_session.acquisition_evidence.runs[1:]:
+        for attempt in later.attempted_events:
+            attempt.trigger_index -= 1
     with pytest.raises(ProjectConfigError, match="Base marker count"):
         write_project_config(invalid, completed)
 

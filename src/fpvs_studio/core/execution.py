@@ -577,10 +577,18 @@ class AcquisitionEvidence(FPVSBaseModel):
                         EARLY_STOP_CODE in codes or self.session_markers[0].status != "sent"
                     ))):
                 raise ValueError("Session marker evidence conflicts with the recording.")
+        next_index: int | None = None
         for run in self.runs:
             if any(event.backend_name != expected for event in run.attempted_events
                    if event.status in ("sent", "error")):
                 raise ValueError(f"Trigger log output conflicts with the recorder in {run.run_id}.")
+            # Sender indices are session-wide. A historical summary without
+            # attempts cannot establish the next index.
+            attempts = run.attempted_events
+            if (self.state == "completed" and attempts and next_index is not None
+                    and attempts[0].trigger_index != next_index):
+                raise ValueError(f"Nonconsecutive trigger indices before run {run.run_id}.")
+            next_index = attempts[-1].trigger_index + 1 if attempts else None
 
 
 class AttentionalBlinkBurstRecord(FPVSBaseModel):
