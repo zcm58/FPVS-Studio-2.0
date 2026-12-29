@@ -91,6 +91,28 @@ def test_completed_continuation_has_consecutive_occurrences(second):
             ProjectConfigCompletedSession.model_validate(completed)
 
 
+@pytest.mark.parametrize("shift", [-1, 0, 1])
+def test_session_trigger_numbers_continue_across_complete_logs(shift):
+    config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
+    evidence = config.completed_session.acquisition_evidence
+    first, = evidence.runs
+    for event in first.attempted_events:
+        event.trigger_index += 11
+    second = first.model_copy(deep=True, update={"run_id": "next"})
+    for event in second.attempted_events:
+        event.trigger_index += len(first.attempted_events) + shift
+    evidence.runs.append(second)
+    if shift:
+        with pytest.raises(ValueError, match="next"):
+            evidence.check_trigger_transport()
+    else:
+        evidence.check_trigger_transport()
+    # An older summary without attempts cannot establish the next sender index.
+    evidence.runs.insert(1, first.model_copy(update={"run_id": "historical", "attempted_events": [],
+                                                     "code_map": [], "planned_event_count": 0}))
+    evidence.check_trigger_transport()
+
+
 @pytest.mark.parametrize("fault", [
     "zero", "out of range", "changed frame", "wrong code",
     "changed label", "failed send", "missing attempt", "missing index",
