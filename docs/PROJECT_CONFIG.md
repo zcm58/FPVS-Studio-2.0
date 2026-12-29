@@ -290,6 +290,20 @@ analysis target. At the same frame count, a nominal 120-second run is about
 40 ms shorter at 60.02 Hz. Studio's software timing tests ended 36–38 ms earlier
 than 120 s. The handoff leaves the recorded markers and sample clock intact.
 
+### From oddball onsets to analyzed cycles
+
+Check the FFT window before collecting a study. In Toolbox's experimental
+marker-based workflow, 12 oddball onsets span at most 11 complete intervals.
+At 1.2 Hz with 600 Hz EEG and a 256 Hz analysis rate, every three cycles
+fit both sample grids exactly. Auto therefore keeps 9 cycles (7.5 s).
+With 24 onsets it can keep 21 cycles (17.5 s).
+
+Toolbox needs more than 10 analyzed cycles for its standard neighboring-bin
+noise estimate. A shorter recording can still yield FFT amplitudes while
+baseline-corrected amplitudes, signal-to-noise ratios and local z scores
+remain unavailable. Check the matched recording's Spectral Eligibility
+table for the actual window and any filter or noise-bin conflicts.
+
 <a id="planned-whole-study-handoff"></a>
 
 ## Whole-study handoff
