@@ -116,7 +116,7 @@ def _validate_display_refresh_timing(run_spec: RunSpec) -> None:
         try:
             RunSpec.model_validate(run_spec)
         except ValueError as exc:
-            raise PreflightError(f"Compiled randomization provenance is invalid: {exc}") from exc
+            raise PreflightError(f"Invalid run or randomization provenance. {exc}") from exc
     requested_seconds = run_spec.condition.requested_duration_seconds
     if requested_seconds is not None and (
         run_spec.schema_version not in {"1.6.0", "1.7.0"}
@@ -153,7 +153,8 @@ def _validate_display_refresh_timing(run_spec: RunSpec) -> None:
 
 
 def validate_stimulus_exposure(run_spec: RunSpec) -> None:
-    """Check the actual draw intervals before opening any trigger connection."""
+    """Check the compiled clock, draws and cues even on direct worker launches."""
+    _validate_display_refresh_timing(run_spec)
     _validate_stimulus_timing(run_spec)
     display = run_spec.display
     mode = display.duty_cycle_mode
@@ -182,6 +183,9 @@ def validate_stimulus_exposure(run_spec: RunSpec) -> None:
             "Run preflight failed because stimulus event timing does not "
             "match the compiled display timing."
         )
+    _validate_stimulus_payloads(run_spec)
+    _validate_fixation_timing(run_spec)
+    _validate_trigger_timing(run_spec)
 
 
 def _validate_stimulus_timing(run_spec: RunSpec) -> None:
@@ -803,11 +807,7 @@ def _preflight_run_spec(
         except (ControllerError, OSError) as exc:
             raise PreflightError(str(exc)) from exc
     _validate_image_assets(project_paths, run_spec, decode=decode_image_assets)
-    _validate_display_refresh_timing(run_spec)
     validate_stimulus_exposure(run_spec)
-    _validate_stimulus_payloads(run_spec)
-    _validate_fixation_timing(run_spec)
-    _validate_trigger_timing(run_spec)
     try:
         validate_recording_trigger_schedule(run_spec, runtime_options, session_codes=session_codes)
     except RecordingConfigurationError as exc:

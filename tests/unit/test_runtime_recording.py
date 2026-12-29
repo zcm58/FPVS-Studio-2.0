@@ -182,15 +182,35 @@ def test_worker_rejects_incomplete_marker_plan_before_connection(execution, monk
 
 
 @pytest.mark.parametrize("single", [False, True])
-def test_worker_rejects_invisible_stimulus_before_connection(execution, monkeypatch, single):
+@pytest.mark.parametrize("fault, message", [
+    ("invisible", "stimulus event timing"),
+    ("refresh", "frames_per_stimulus"),
+    ("duration", "stream duration"),
+    ("cue", "fixation event extends"),
+    ("image", "inconsistent payload"),
+])
+def test_worker_checks_stimulus_plan_before_connection(
+    execution, monkeypatch, single, fault, message,
+):
     root, plan = execution
     spec = plan.ordered_entries()[-1].run_spec
     stimulus = spec.stimulus_sequence[-1]
-    stimulus.on_frames, stimulus.off_frames = 0, spec.display.frames_per_stimulus
+    if fault == "refresh":
+        plan.refresh_hz = 120
+        for entry in plan.ordered_entries():
+            entry.run_spec.display.refresh_hz = 120
+    elif fault == "duration":
+        spec.condition.requested_duration_seconds = 20
+    elif fault == "cue":
+        spec.fixation_events[-1].start_frame = spec.display.total_frames - 1
+    elif fault == "image":
+        stimulus.image_path = None
+    else:
+        stimulus.on_frames, stimulus.off_frames = 0, spec.display.frames_per_stimulus
     connect = Mock(side_effect=AssertionError("Invalid plan reached the trigger backend"))
     monkeypatch.setattr(run_worker, "_build_and_connect_trigger_backend", connect)
     worker = RuntimeWorker(StubEngine({}))
-    with pytest.raises(PreflightError, match="stimulus event timing"):
+    with pytest.raises(PreflightError, match=message):
         if single:
             worker.execute(root, spec, root / "runs" / spec.run_id, participant_number="007")
         else:
