@@ -450,6 +450,10 @@ def test_load_fixation_cross_data_is_repeatable_and_isolated_to_active_project(
     [
         ("total_targets", "not-a-number", "invalid total_targets"),
         ("hit_count", "11", "more hits than targets"),
+        ("miss_count", "0", "miss_count"),
+        ("accuracy_percent", "20.00", "accuracy_percent"),
+        ("accuracy_percent", "NaN", "accuracy_percent"),
+        ("hit_count", "0", "no hits"),
         ("session_aborted", "perhaps", "invalid session_aborted"),
         ("mean_rt_ms", "NaN", "invalid mean_rt_ms"),
     ],
@@ -467,6 +471,18 @@ def test_malformed_fixation_values_raise_recoverable_error(
 
     with pytest.raises(FixationDataError, match=message):
         load_fixation_cross_data(project_root)
+
+
+def test_rounded_history_accuracy_and_legacy_optional_fields_are_valid(tmp_path: Path) -> None:
+    _write_history(tmp_path, [
+        _history_row(total_targets="3", hit_count="1", miss_count="2",
+                     accuracy_percent="33.33", mean_rt_ms="200"),
+        _history_row(total_targets="3", hit_count="2", mean_rt_ms="250"),
+        _history_row(total_targets="32", hit_count="3", miss_count="29",
+                     accuracy_percent="9.38", mean_rt_ms="250"),
+    ])
+    result = load_fixation_cross_data(tmp_path)
+    assert result is not None and result.accuracy_percent == pytest.approx(6 / 38 * 100)
 
 
 def test_aborted_session_still_validates_earlier_rows(tmp_path: Path) -> None:

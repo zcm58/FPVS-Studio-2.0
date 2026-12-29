@@ -17,6 +17,7 @@ from fpvs_studio.core.enums import RunMode
 from fpvs_studio.core.execution import ParticipantMetadata, SessionExecutionSummary
 from fpvs_studio.core.paths import logs_dir, runs_dir
 from fpvs_studio.core.serialization import read_json_file
+from fpvs_studio.runtime.reporting_csv import format_float
 from fpvs_studio.runtime.research_io import read_research_csv
 
 ADMIN_TEST_PARTICIPANT_IDS = frozenset({"0", "00"})
@@ -158,11 +159,23 @@ def validated_history_score(
     total_targets = history_count(row, "total_targets", row_number=row_number)
     hit_count = history_count(row, "hit_count", row_number=row_number)
     history_count(row, "false_alarm_count", row_number=row_number)
-    history_count(row, "miss_count", row_number=row_number)
+    miss_count = history_count(row, "miss_count", row_number=row_number)
     if hit_count > total_targets:
         raise ValueError(
             f"Fixation history row {row_number} has more hits than targets."
         )
+    if row.get("miss_count", "").strip() and hit_count + miss_count != total_targets:
+        raise ValueError(f"Fixation history row {row_number} has an inconsistent miss_count.")
+    accuracy = _history_float(row, "accuracy_percent", row_number=row_number)
+    if accuracy is not None:
+        expected = hit_count / total_targets * 100 if total_targets else 0.0
+        if accuracy > 100 or (
+            accuracy != float(format_float(expected))
+            and not math.isclose(accuracy, expected, abs_tol=1e-6)
+        ):
+            raise ValueError(
+                f"Fixation history row {row_number} has an inconsistent accuracy_percent."
+            )
     if require_condition_id and total_targets > 0 and not row["condition_id"].strip():
         raise ValueError(
             f"Fixation history row {row_number} has targets but no condition id."
@@ -172,6 +185,8 @@ def validated_history_score(
         raise ValueError(
             f"Fixation history row {row_number} has hits but no mean reaction time."
         )
+    if not hit_count and mean_rt_ms is not None:
+        raise ValueError(f"Fixation history row {row_number} has a mean reaction time but no hits.")
     return total_targets, hit_count, mean_rt_ms
 
 

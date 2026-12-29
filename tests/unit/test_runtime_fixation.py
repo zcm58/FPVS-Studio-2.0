@@ -7,7 +7,11 @@ from fractions import Fraction
 
 import pytest
 
-from fpvs_studio.core.execution import FixationTargetOnsetRecord, ResponseRecord
+from fpvs_studio.core.execution import (
+    FixationTargetOnsetRecord,
+    FixationTaskSummary,
+    ResponseRecord,
+)
 from fpvs_studio.core.run_spec import FixationEvent
 from fpvs_studio.runtime.fixation import build_fixation_task_summary, score_fixation_responses
 
@@ -84,6 +88,25 @@ def test_score_fixation_responses_uses_only_first_response_per_target_window() -
     assert scored_responses[0].outcome == "hit"
     assert scored_responses[1].outcome == "false_alarm"
     assert scored_responses[1].correct is False
+
+
+@pytest.mark.parametrize("update", [
+    {"hit_count": True},
+    {"false_alarm_count": 1.0},
+    {"miss_count": 0},
+    {"total_targets": 1, "hit_count": 2, "miss_count": 0, "accuracy_percent": 200},
+    {"accuracy_percent": 80.0},
+    {"mean_rt_ms": None},
+    {"mean_rt_ms": float("inf")},
+    {"hit_count": 0, "miss_count": 3, "accuracy_percent": 0.0},
+])
+def test_saved_fixation_summary_rejects_inconsistent_results(update) -> None:
+    metrics = dict(total_targets=3, hit_count=1, miss_count=2, false_alarm_count=0,
+                   accuracy_percent=100 / 3, mean_rt_ms=250.0)
+    summary = FixationTaskSummary.model_validate(metrics)
+    assert FixationTaskSummary.model_validate_json(summary.model_dump_json()) == summary
+    with pytest.raises(ValueError):
+        FixationTaskSummary.model_validate({**metrics, **update})
 
 
 def test_fixation_task_summary_computes_mean_rt_from_hits_only() -> None:

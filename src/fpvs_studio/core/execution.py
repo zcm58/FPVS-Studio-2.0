@@ -441,12 +441,23 @@ class FixationResponseRecord(_CuedRecord):
 class FixationTaskSummary(FPVSBaseModel):
     """Condition-level fixation accuracy metrics for participant feedback and export."""
 
-    total_targets: int = Field(ge=0)
-    hit_count: int = Field(ge=0)
-    miss_count: int = Field(ge=0)
-    false_alarm_count: int = Field(ge=0)
-    accuracy_percent: float = Field(ge=0)
-    mean_rt_ms: float | None = Field(default=None, ge=0)
+    total_targets: StrictInt = Field(ge=0)
+    hit_count: StrictInt = Field(ge=0)
+    miss_count: StrictInt = Field(ge=0)
+    false_alarm_count: StrictInt = Field(ge=0)
+    accuracy_percent: float = Field(ge=0, le=100, strict=True, allow_inf_nan=False)
+    mean_rt_ms: float | None = Field(default=None, ge=0, strict=True, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_fixation_score(self) -> FixationTaskSummary:
+        if self.hit_count + self.miss_count != self.total_targets:
+            raise ValueError("Hits and misses must equal the number of scored targets.")
+        expected = self.hit_count / self.total_targets * 100 if self.total_targets else 0.0
+        if abs(self.accuracy_percent - expected) > 1e-6:
+            raise ValueError("Fixation accuracy must match the hit and target counts.")
+        if (self.mean_rt_ms is None) != (self.hit_count == 0):
+            raise ValueError("Fixation mean RT requires at least one hit and must accompany hits.")
+        return self
 
 
 class TriggerRecord(FPVSBaseModel):
