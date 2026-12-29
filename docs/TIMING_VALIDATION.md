@@ -309,7 +309,11 @@ The built-in reader needs no additional BDF package. It reads one raw
 [BioSemi Status channel](https://www.biosemi.com/faq/file_format.htm) from
 continuous 24BIT or BDF+C files and derives its saved Hz from the record layout.
 It rejects discontinuous BDF+D, incomplete records and conflicting selections.
-Continuity within a structurally valid file remains an assumption. For
+For BDF+C it checks the first annotation clock in each record against the
+declared record duration and stops on a gap, overlap or `BAD_ACQ_SKIP`.
+A fractional start within the first second preserves the original sample indices.
+Classic 24BIT has no record clock. Neither format provides an independent
+check of every sample within a record. For
 analog input, add the BDF channel label under **Advanced settings** or
 use `--channel Erg1`. Studio applies the saved physical scaling of that
 channel and requires the same sample grid as Status. Calibrate first or

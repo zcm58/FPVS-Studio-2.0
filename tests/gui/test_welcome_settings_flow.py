@@ -231,6 +231,7 @@ def test_welcome_window_actions_fit_minimum_and_default_sizes(
     welcome = controller.welcome_window
     assert welcome is not None
     action_buttons = (
+        welcome.diagnostics_button,
         welcome.create_button,
         welcome.import_project_button,
         welcome.manage_projects_button,

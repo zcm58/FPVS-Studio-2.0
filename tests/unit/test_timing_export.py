@@ -108,7 +108,7 @@ def test_analog_pulse_report_identifies_bdf_channel_and_units(tmp_path):
     path = tmp_path / "erg.bdf"
     write_analog_fixture(path, samples, signal, rate)
     html = analyze_timing(folder, bdf=path, channel="Erg1", active_low=False, detector_threshold=10)
-    text = html.read_text()
+    text = html.read_text(encoding="utf-8")
     assert "Analog BDF · Erg1" in text and "10 mV" in text and "Sample CSV" not in text
-    summary = json.loads((html.parent / "summary.json").read_text())
+    summary = json.loads((html.parent / "summary.json").read_text(encoding="utf-8"))
     assert summary["runs"][0]["receiver"]["delay_ms"]["n"] == 3

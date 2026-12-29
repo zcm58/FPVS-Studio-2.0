@@ -16,7 +16,9 @@ DARK = 0x0400
 RATE = 2048
 
 
-def write_fixture(path: Path, words: Sequence[int], hz: int = RATE) -> None:
+def write_fixture(
+    path: Path, words: Sequence[int], hz: int = RATE, *, timing: Sequence[bytes] | None = None,
+) -> None:
     """Write complete one-second records including a leading slower dummy EEG signal."""
     records = (len(words) + hz - 1) // hz
     padded = list(words) + [words[-1]] * (records * hz - len(words))
@@ -34,7 +36,7 @@ def write_fixture(path: Path, words: Sequence[int], hz: int = RATE) -> None:
             ("01.01.26", 8),
             ("01.01.01", 8),
             (768, 8),
-            ("24BIT", 44),
+            ("24BIT" if timing is None else "BDF+C", 44),
             (records, 8),
             (1, 8),
             (2, 4),
@@ -43,7 +45,7 @@ def write_fixture(path: Path, words: Sequence[int], hz: int = RATE) -> None:
     descriptors = b"".join(
         field(value, width)
         for width, eeg, status in (
-            (16, "EEG", "Status"),
+            (16, "EEG" if timing is None else "BDF Annotations", "Status"),
             (80, "", ""),
             (8, "uV", ""),
             (8, -262144, -8388608),
@@ -51,7 +53,7 @@ def write_fixture(path: Path, words: Sequence[int], hz: int = RATE) -> None:
             (8, -8388608, -8388608),
             (8, 8388607, 8388607),
             (80, "", ""),
-            (8, 2, hz),
+            (8, 2 if timing is None else 32, hz),
             (32, "", ""),
         )
         for value in (eeg, status)
@@ -59,8 +61,30 @@ def write_fixture(path: Path, words: Sequence[int], hz: int = RATE) -> None:
     with path.open("wb") as stream:
         stream.write(header + descriptors)
         for start in range(0, len(padded), hz):
-            stream.write(b"\xff" * 6)
+            stream.write(b"\xff" * 6 if timing is None else timing[start // hz].ljust(96, b"\0"))
             stream.write(b"".join(w.to_bytes(3, "little") for w in padded[start : start + hz]))
+
+
+@pytest.mark.parametrize("second", [
+    b"+1.25048828125\x14\x14\0",  # one missing sample
+    b"+1.24951171875\x14\x14\0",  # one repeated sample
+    b"+1.25\x14\x14\0+1.5\x150.1\x14bad_acq_skip lost data\x14\0",
+    b"+1.25\x14text\x14\0", b"", b"+ABC\x14\x14\0",
+])
+def test_status_rejects_inconsistent_bdf_plus_clocks(tmp_path: Path, second: bytes) -> None:
+    path = tmp_path / "bad-clock.bdf"
+    write_fixture(path, [DARK] * (2 * RATE), timing=[b"+0.25\x14\x14\0", second])
+    with pytest.raises(ValueError, match="BDF\\+"):
+        read_status(path)
+
+
+def test_fractional_bdf_plus_clock_preserves_native_sample_numbers(tmp_path: Path) -> None:
+    path = tmp_path / "clock.bdf"
+    words = [DARK] * RATE + [55, DARK]
+    write_fixture(path, words, timing=[b"+0.25\x14\x14\0", b"+1.25\x14\x14\0"])
+    data = read_status(path)
+    assert data.triggers == [(RATE, 55)]
+    assert data.optical == [(RATE, "rising"), (RATE + 1, "falling")]
 
 
 def _pulse(words: list[int], start: int, width: int, code: int) -> None:

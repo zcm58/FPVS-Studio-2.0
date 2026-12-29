@@ -118,6 +118,7 @@ __all__ = [
     "apply_non_home_shell_theme",
     "apply_section_card_theme",
     "apply_setup_wizard_theme",
+    "apply_timing_assessment_style",
     "apply_studio_theme",
     "apply_welcome_window_theme",
     "create_double_spin_box",
@@ -2926,6 +2927,13 @@ def apply_setup_wizard_theme(widget: QWidget) -> None:
         widget.setStyleSheet(stylesheet)
 
 
+def apply_timing_assessment_style(label: QLabel, color: str) -> None:
+    """Use the timing report's assessment color in the photodiode guide."""
+    label.setStyleSheet(
+        f"background-color:{color};color:white; padding:8px 12px; border-radius:5px;"
+    )
+
+
 def welcome_window_stylesheet(theme: StudioTheme | QPalette | None = None) -> str:
     theme = _resolved_theme(theme)
     return (
@@ -2963,6 +2971,9 @@ def welcome_window_stylesheet(theme: StudioTheme | QPalette | None = None) -> st
     }}
     QWidget#welcome_action_container[compactActions="true"] QPushButton {{
         padding: 6px 10px;
+    }}
+    QPushButton#welcome_diagnostics_button {{
+        padding: 4px 18px 4px 10px;
     }}
     QPushButton[welcomeRole="primary"]:hover {{
         background-color: {theme.primary_hover};

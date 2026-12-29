@@ -7,8 +7,10 @@ low 16 inputs matter. Only an explicitly selected detector uses physical scaling
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass, field
+from fractions import Fraction
 from math import isfinite
 from os import SEEK_END
 from pathlib import Path
@@ -166,11 +168,40 @@ def _analog_signals(fields: bytes, counts: list[int], status: int) -> dict[str, 
     return analog
 
 
-def _layout(stream: BinaryIO, *, with_analog: bool = False) -> _Layout:
+def _check_record_clock(
+    stream: BinaryIO, layout: _Layout, timing: list[tuple[int, int]], duration: Fraction,
+) -> None:
+    """Check only annotation channels, before treating BDF+C as one sample grid."""
+    expected = None
+    for record in range(layout.sample_count // layout.status_samples):
+        for index, (offset, count) in enumerate(timing):
+            data = layout.block(stream, record, offset, 0, count)
+            if not data.endswith(b"\0"):
+                raise ValueError("Unterminated BDF+ annotations.")
+            if index == 0:
+                # The first empty annotation timestamps the record (EDF+ section 2.2.4).
+                clock = re.match(rb"([+-]\d+(?:\.\d+)?)\x14\x14", data)
+                if clock is None:
+                    raise ValueError("Missing or invalid BDF+ record timestamp.")
+                onset = Fraction(clock[1].decode("ascii"))
+                if expected is None:
+                    if not 0 <= onset < 1:
+                        raise ValueError("First BDF+ record must start within the first second.")
+                elif onset != expected:
+                    raise ValueError(f"BDF+ record {record + 1} is not contiguous.")
+                expected = onset + duration
+            if re.search(rb"\x14\s*bad_acq_skip", data, re.IGNORECASE):
+                raise ValueError("BDF+ BAD_ACQ_SKIP indicates missing samples.")
+
+
+def _layout(
+    stream: BinaryIO, *, with_analog: bool = False, header_only: bool = False,
+) -> _Layout:
     header = stream.read(256)
     if len(header) != 256 or header[:8] != b"\xffBIOSEMI":
         raise ValueError("Expected a complete 24-bit BioSemi BDF header.")
-    if header[192:236].strip() not in {b"24BIT", b"BDF+C"}:
+    variant = header[192:236].strip()
+    if variant not in {b"24BIT", b"BDF+C"}:
         raise ValueError("Use a continuous BioSemi BDF. Discontinuous BDF+D is unsupported.")
     try:
         size, records = int(header[184:192]), int(header[236:244])
@@ -199,7 +230,7 @@ def _layout(stream: BinaryIO, *, with_analog: bool = False) -> _Layout:
     whole, tail = divmod(stream.seek(0, SEEK_END) - size, record_size)
     if tail or not whole or records not in {-1, whole}:
         raise ValueError("Truncated or inconsistent BDF records. Use a finalized continuous file.")
-    return _Layout(
+    layout = _Layout(
         size,
         record_size,
         3 * sum(counts[:status]),
@@ -208,12 +239,24 @@ def _layout(stream: BinaryIO, *, with_analog: bool = False) -> _Layout:
         whole * counts[status],
         _analog_signals(fields, counts, status) if with_analog else {},
     )
+    timing = [
+        (3 * sum(counts[:i]), counts[i])
+        for i, label in enumerate(labels) if label in {b"bdf annotations", b"edf annotations"}
+    ]
+    if bool(timing) != (variant == b"BDF+C"):
+        raise ValueError("BDF+ format and annotation channels disagree.")
+    if timing and not header_only:
+        if record_size > 15 * 1024 * 1024:
+            raise ValueError("BDF+ record exceeds the 15 MiB format limit.")
+        duration = Fraction(header[244:252].decode("ascii").strip())
+        _check_record_clock(stream, layout, timing, duration)
+    return layout
 
 
 def analog_channels(path: Path) -> list[str]:
     """Read eligible channel labels from the header only. Selection stays explicit."""
     with path.open("rb") as stream:
-        return list(_layout(stream, with_analog=True).analog)
+        return list(_layout(stream, with_analog=True, header_only=True).analog)
 
 
 def read_status(

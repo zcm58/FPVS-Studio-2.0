@@ -68,7 +68,6 @@ class WelcomeWindow(WelcomeBenchHost):
         self.diagnostics_button = QPushButton("Diagnostics", self.content_frame)
         self.diagnostics_button.setObjectName("welcome_diagnostics_button")
         mark_welcome_action(self.diagnostics_button, "secondary")
-        self.diagnostics_button.setStyleSheet("padding: 4px 18px 4px 10px;")
         self.diagnostics_menu = QMenu("Diagnostics", self.diagnostics_button)
         self.diagnostics_button.setMenu(self.diagnostics_menu)
         self.photodiode_test_action = self.diagnostics_menu.addAction("Photodiode Test")

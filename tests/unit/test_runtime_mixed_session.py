@@ -7,6 +7,9 @@ from openpyxl import load_workbook
 from tests.unit.runtime_launcher_helpers import StubEngine
 from tests.unit.test_compiler_mixed_session import _compile, mixed_project
 from tests.unit.test_masking_runtime import _MaskingEngine, _rows
+from tests.unit.test_runtime_launcher_flow import (
+    _stable_native_display_mode as _stable_native_display_mode,
+)
 
 from fpvs_studio.core.backward_counting import (
     COUNTING_INTERVAL_STEP_ID,

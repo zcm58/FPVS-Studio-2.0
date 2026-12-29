@@ -28,7 +28,11 @@ from PySide6.QtWidgets import (
 
 from fpvs_studio.core.recording_hardware import recording_hardware_definitions
 from fpvs_studio.gui import folder_actions
-from fpvs_studio.gui.components import mark_primary_action, mark_text_role
+from fpvs_studio.gui.components import (
+    apply_timing_assessment_style,
+    mark_primary_action,
+    mark_text_role,
+)
 from fpvs_studio.gui.guided_recording import (
     GuidedResult,
     practice_check,
@@ -656,10 +660,7 @@ class PhotodiodeGuide(QWidget):
         summary = self.result.summary
         outcome = summary["assessment"]
         self.verdict.setText(outcome["title"])
-        self.verdict.setStyleSheet(
-            f"background-color:{ASSESSMENT_COLORS[outcome['color']]};"
-            "color:white; padding:8px 12px; border-radius:5px;"
-        )
+        apply_timing_assessment_style(self.verdict, ASSESSMENT_COLORS[outcome["color"]])
         run = summary["runs"][0]
         rx = run["receiver"]
         delay = rx["delay_ms"]
