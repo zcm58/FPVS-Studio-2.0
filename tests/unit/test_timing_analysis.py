@@ -78,6 +78,10 @@ def test_logged_only_coverage_legacy_input_no_duplicates_or_private_data(tmp_pat
 @pytest.mark.parametrize("field,value", [
     ("frame_index", 80.5), ("frame_index", 81), ("code", 12), ("label", "base_onset"),
     ("oddball_count", 4), ("oddball_every_n", 6),
+    ("requested_base_hz", 7.5), ("requested_oddball_hz", 1.5),
+    ("realized_base_hz", 7.5), ("realized_oddball_hz", 1.5),
+    ("requested_refresh_hz", 100), ("frames_per_stimulus", 21), ("pulse_count", 2),
+    ("lead_in_frames", -5), ("stimulus_count", 15.0),
 ])
 def test_bench_schedule_must_match_saved_frame_commands(tmp_path, field, value):
     source = tmp_path / "bench"
@@ -86,6 +90,16 @@ def test_bench_schedule_must_match_saved_frame_commands(tmp_path, field, value):
     run = doc["runs"][0]
     target = run if field in run else run["triggers"][1]
     target[field] = value
+    _write(source / "timing.json", doc)
+    with pytest.raises(ValueError, match="frame plan"):
+        analyze_timing(source, bdf=bdf)
+
+
+def test_consistent_new_rates_cannot_relabel_original_frame_times(tmp_path):
+    source = tmp_path / "bench"
+    bdf = synthetic(source)
+    doc = read_object(source / "timing.json")
+    doc["runs"][0].update(requested_base_hz=6.01, requested_oddball_hz=6.01 / 5)
     _write(source / "timing.json", doc)
     with pytest.raises(ValueError, match="frame plan"):
         analyze_timing(source, bdf=bdf)

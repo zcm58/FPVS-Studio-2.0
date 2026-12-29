@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from fpvs_studio.core.frame_validation import frames_per_stimulus
 from fpvs_studio.core.trigger_codes import FIXATION_LEAD_IN, validate_event_trigger_code
 
 Row = dict[str, Any]
@@ -71,16 +72,45 @@ def _planned_triggers(info: Row) -> dict[int, Row]:
     return commands
 
 
+def _check_plan_timing(info: Row) -> None:
+    for key in (
+        "expected_frames", "lead_in_frames", "frames_per_stimulus", "oddball_every_n",
+        "stimulus_count", "oddball_count", "pulse_count",
+    ):
+        if type(info.get(key)) is not int or info[key] < 0:
+            raise ValueError(f"Invalid {key} in the bench frame plan.")
+    for key in (
+        "requested_refresh_hz", "requested_base_hz", "requested_oddball_hz",
+        "realized_base_hz", "realized_oddball_hz",
+    ):
+        value = info.get(key)
+        if (
+            isinstance(value, bool) or not isinstance(value, (int, float))
+            or not math.isfinite(value) or value <= 0
+        ):
+            raise ValueError(f"Invalid {key} in the bench frame plan.")
+    refresh, base = info["requested_refresh_hz"], info["requested_base_hz"]
+    period, every = info["frames_per_stimulus"], info["oddball_every_n"]
+    if (
+        every < 2 or period != frames_per_stimulus(refresh, base)
+        or not info["expected_frames"]
+        or info["expected_frames"] != period * info["stimulus_count"]
+        or info["requested_oddball_hz"] != base / every
+        or info["realized_base_hz"] != refresh / period
+        or info["realized_oddball_hz"] != refresh / period / every
+    ):
+        raise ValueError("Inconsistent rates or counts in the bench frame plan.")
+
+
 def _read_plan(root: Path, info: Row) -> list[Row]:
     path = (root / info["plan"]).resolve()
     if path.parent != root.resolve() or file_digest(path) != info["plan_sha256"]:
         raise ValueError("Frame plan location or checksum differs from the bench sidecar.")
     edges: list[Row] = []
+    _check_plan_timing(info)
     commands = _planned_triggers(info)
     every = info["oddball_every_n"]
-    if type(every) is not int or every < 2:
-        raise ValueError("Invalid oddball interval in the bench frame plan.")
-    images = oddballs = 0
+    images = oddballs = pulses = 0
     count = 0
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream, strict=True)
@@ -89,7 +119,16 @@ def _read_plan(root: Path, info: Row) -> list[Row]:
         for row in reader:
             if int(row["frame_index"]) != count:
                 raise ValueError("Frame indices must be consecutive, starting at zero.")
-            onset = row["stimulus_onset"] == "1"
+            index, within = divmod(count, info["frames_per_stimulus"])
+            onset = within == 0
+            requested = index / info["requested_base_hz"] + within / info["requested_refresh_hz"]
+            if (
+                row["stimulus_onset"] != str(int(onset))
+                or int(row["sequence_index"]) != index
+                or float(row["requested_s"]) != requested
+            ):
+                raise ValueError("Image timing differs from the bench frame plan.")
+            pulses += bool(row["mapping"])
             if onset:
                 images += 1
                 oddballs += int(row["role"] == "oddball")
@@ -117,8 +156,10 @@ def _read_plan(root: Path, info: Row) -> list[Row]:
                 )
     if count != info["expected_frames"]:
         raise ValueError("Incomplete bench frame plan.")
-    if images != info["stimulus_count"] or oddballs != info["oddball_count"]:
-        raise ValueError("Image counts differ from the bench frame plan.")
+    if (images, oddballs, pulses) != (
+        info["stimulus_count"], info["oddball_count"], info["pulse_count"]
+    ):
+        raise ValueError("Image or pulse counts differ from the bench frame plan.")
     return edges
 
 
