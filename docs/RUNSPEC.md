@@ -475,6 +475,10 @@ marker mode. The compiler places `fixation_lead_in` at
 two-second lead-in gives frame `-120`. A zero-duration or hidden fixation
 skips the marker. The code is off by default and must differ from all
 condition, oddball, base and specialized event codes.
+Completed handoffs check the lead-in against the condition override or project
+duration, rounded up to a whole frame at the compiled refresh rate. New compact
+study runs retain `pre_stream_fixation_frames` when the marker is used. A retry
+must preserve the full marker plan even when the analysis anchors are unchanged.
 
 For Masking, the condition marker is stream frame zero, before its first base image.
 Opt-in modifier event settings additionally emit `oddball_onset`, `mask_onset` and

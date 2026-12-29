@@ -35,6 +35,7 @@ from fpvs_studio.core.study_visit_versions import (
     read_visit_version_decisions,
     record_visit_version_decisions,
 )
+from fpvs_studio.core.trigger_codes import FIXATION_LEAD_IN
 from fpvs_studio.runtime.condition_recovery import StudyRunProgress, study_run_progress
 from fpvs_studio.runtime.participant_history import _iter_session_history_summaries
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
@@ -144,6 +145,8 @@ def capture_study_run(
                 **({"presentation_number": presentation_numbers[spec.run_id]}
                    if spec.run_id in presentation_numbers else {}),
                 "display": spec.display.model_dump(mode="json"),
+                **({"pre_stream_fixation_frames": spec.pre_stream_fixation_frames}
+                   if spec.fixation_lead_in_marker is not None else {}),
                 "random_seed": spec.random_seed,
                 "randomization": spec.randomization.model_dump(mode="json")
                 if spec.randomization
@@ -294,8 +297,18 @@ def _check_continuation(
             for field in (
                 "run_id", "condition_id", "condition_name", "presentation_number",
                 "random_seed", "randomization", "planned_markers", "display",
+                "pre_stream_fixation_frames",
             )
             if field in earlier and field in retry
+        )
+        or any(
+            not same_marker_data(
+                earlier.get("image_marker_evidence", earlier).get("planned_markers"),
+                retry.get("image_marker_evidence", retry).get("planned_markers"),
+            )
+            for earlier, retry in zip(parent["runs"][offset:], visit["runs"], strict=True)
+            if "planned_markers" in earlier and "planned_markers" in retry
+            and ("image_marker_evidence" in earlier or "image_marker_evidence" in retry)
         )
     ):
         raise ValueError(
@@ -511,6 +524,13 @@ def _build_study_evidence(
                         raise ValueError(
                             f"The marker schedules disagree for run {run['run_id']}."
                         )
+                    if "pre_stream_fixation_frames" in entry:
+                        frames = entry["pre_stream_fixation_frames"]
+                        plan = entry["planned_markers"]
+                        if (type(frames) is not int or frames <= 0 or not plan
+                                or plan[0][0] != -frames or plan[0][2] != FIXATION_LEAD_IN):
+                            raise ValueError(f"Recorded fixation lead-in conflicts for {key}.")
+                        run["pre_stream_fixation_frames"] = frames
                     presentation = entry.get("presentation_number")
                     if completed and (
                         type(entry["random_seed"]) is not int

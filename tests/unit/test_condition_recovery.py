@@ -1546,6 +1546,9 @@ def test_stop_resume_twice_with_recordings_and_handoff(
             ("random_seed", retry["random_seed"] + 1),
             ("randomization", {**retry["randomization"], "fixation_count_seed": False}),
             ("planned_markers", retry["planned_markers"][:-1]),
+            ("image_marker_evidence", {
+                "planned_markers": [[-90, 101, "fixation_lead_in"], *retry["planned_markers"]],
+            }),
             ("display", {**retry["display"], "total_frames": 1}),
         )),
         *({"session_id": child["session_id"].replace(parent["visit_id"], other["visit_id"])}

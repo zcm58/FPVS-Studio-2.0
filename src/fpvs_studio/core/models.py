@@ -433,7 +433,7 @@ class StimulusPresentationOverride(FPVSBaseModel):
 class ProjectPresentationSettings(FPVSBaseModel):
     """Project presentation defaults plus the fixation-only condition lead-in."""
 
-    pre_stream_fixation_seconds: float = Field(default=2.0, ge=0)
+    pre_stream_fixation_seconds: float = Field(default=2.0, ge=0, strict=True)
     defaults: StimulusPresentationDefaults = Field(default_factory=StimulusPresentationDefaults)
 
     @field_validator("pre_stream_fixation_seconds")
@@ -512,7 +512,7 @@ class ConditionPresentationSettings(FPVSBaseModel):
     common: StimulusPresentationOverride = Field(default_factory=StimulusPresentationOverride)
     base: StimulusPresentationOverride = Field(default_factory=StimulusPresentationOverride)
     oddball: StimulusPresentationOverride = Field(default_factory=StimulusPresentationOverride)
-    pre_stream_fixation_seconds: float | None = Field(default=None, ge=0)
+    pre_stream_fixation_seconds: float | None = Field(default=None, ge=0, strict=True)
     aperture: ImageAperture | None = None
     gaussian_background: GaussianBackground | None = None
 
