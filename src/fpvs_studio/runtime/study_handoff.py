@@ -288,8 +288,15 @@ def _check_continuation(
         or offset < 0
         or (previous and previous.restart_offset is not None and previous.restart_offset != offset)
         or any(r["state"] != "completed" for r in parent["runs"][:offset])
-        or [(r["run_id"], r["condition_id"]) for r in visit["runs"]]
-        != [(r["run_id"], r["condition_id"]) for r in parent["runs"][offset:]]
+        or any(
+            not same_marker_data(earlier[field], retry[field])
+            for earlier, retry in zip(parent["runs"][offset:], visit["runs"], strict=True)
+            for field in (
+                "run_id", "condition_id", "condition_name", "presentation_number",
+                "random_seed", "randomization", "planned_markers", "display",
+            )
+            if field in earlier and field in retry
+        )
     ):
         raise ValueError(
             f"Continuation {visit['visit_id']} conflicts with parent visit {parent['visit_id']}."
