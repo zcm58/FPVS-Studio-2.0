@@ -511,10 +511,17 @@ def _build_study_evidence(
                         raise ValueError(
                             f"The marker schedules disagree for run {run['run_id']}."
                         )
+                    presentation = entry.get("presentation_number")
                     if completed and (
-                        run["random_seed"] != entry["random_seed"]
+                        type(entry["random_seed"]) is not int
+                        or run["random_seed"] != entry["random_seed"]
                         or (run["randomization"] is not None
-                            and run["randomization"] != entry["randomization"])
+                            and not same_marker_data(run["randomization"], entry["randomization"]))
+                        or (presentation is not None and (
+                            type(presentation) is not int or presentation < 1
+                            or (run["randomization"] is not None and presentation
+                                != run["randomization"]["condition_presentation_index"])
+                        ))
                         or completed.refresh_hz != entry["display"]["refresh_hz"]
                     ):
                         raise ValueError(f"Prelaunch timing or randomization conflicts for {key}.")
@@ -530,7 +537,6 @@ def _build_study_evidence(
                         }
                     )
                     if include_occurrence_progress:
-                        presentation = entry.get("presentation_number")
                         if type(presentation) is int and presentation > 0:
                             run["presentation_number"] = presentation
                 refresh = {r["display"]["refresh_hz"] for r in compiled}
