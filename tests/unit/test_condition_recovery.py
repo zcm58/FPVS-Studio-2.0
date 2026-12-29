@@ -1545,6 +1545,23 @@ def test_stop_resume_twice_with_recordings_and_handoff(
     ]
     assert all(run["completion_status"] == "completed" for run in final_retry)
 
+    from fpvs_studio.runtime.study_handoff import _annotate_run_occurrences
+
+    original_visit, parent, child = visits
+    for changes in (
+        {"participant_number": "0099"},
+        {"participant_session_number": parent["participant_session_number"]},
+        {"protocol_version_id": "a" * 32},
+        {"runs": child["runs"][1:]},
+        {"runs": [dict(child["runs"][0], run_id="other"), *child["runs"][1:]]},
+        *({"session_id": child["session_id"].replace(parent["visit_id"], other["visit_id"])}
+          for other in (original_visit, child)),
+    ):
+        roster = {v["visit_id"]: v for v in visits}
+        roster[child["visit_id"]] = dict(child, **changes)
+        with pytest.raises(ValueError, match="conflicts with parent"):
+            _annotate_run_occurrences(roster, {})
+
     # A missing ancestor in a copied study leaves the retry number unknown.
     checkpoint = root / "logs" / ".condition-recovery" / f"{visits[0]['execution_id']}.json"
     snapshot = checkpoint.read_bytes()
