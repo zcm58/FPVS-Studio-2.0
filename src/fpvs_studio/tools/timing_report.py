@@ -207,12 +207,14 @@ def _wave_section(wave: Row) -> str:
         f"window. Frequency resolution is {_text(wave['frequency_resolution_hz'])} Hz. "
         "Extra peaks can also arise from the frame steps in the planned waveform.</p>",
         "<details><summary>Harmonics and measurement details</summary>",
-        table("Order|Planned Hz|Measured Hz|Planned amplitude (%)|Measured amplitude (%)", [
-            [h["order"], h["planned_hz"], h["measured_hz"], h["planned_pct"], h["measured_pct"]]
+        table("Order|Sampled plan Hz|Measured Hz|Planned amplitude (%)|Measured amplitude (%)", [
+            [h["order"], h["sampled_plan_hz"], h["measured_hz"],
+             h["planned_pct"], h["measured_pct"]]
             for h in harmonics
         ]),
-        "<p>Each spectrum uses a Hann window. Harmonics are estimated at multiples of each "
-        "signal’s own frequency and are relative to its fundamental. Distortion combines "
+        "<p>The plan frequency above comes from the frame rate. Here both signals use the "
+        "detector grid and a Hann window. Harmonics use each signal’s fitted peak and "
+        "are relative to its fundamental. Distortion combines "
         f"orders 2–{len(harmonics)} by root sum of squares. The alignment step is "
         f"{_text(wave['phase_step_ms'])} ms. The detector range spans the 0.5th to 99.5th "
         f"percentiles, {_text(wave['signal_span'])} in recorded units. The patch command "

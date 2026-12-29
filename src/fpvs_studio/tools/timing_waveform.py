@@ -108,9 +108,10 @@ def _spectra(reference: _Vector, signal: _Vector, rate: float, target: float) ->
     if round(rate / observed) < 8 or observed * length / rate < 4:
         raise ValueError("Check for a slow drift or undersampled signal. Use a faster recorder.")
     planned = spectrum(reference)
-    # Evaluate each component at its own frequency. Rounding the observed cycle to
-    # whole detector samples can introduce spurious harmonics at low sample rates.
-    count = min(10, int((rate / 2 - step) / max(target, observed)))
+    # Compare like estimates. Even an exact optical copy can have a fitted peak
+    # slightly off the command frequency in a short, non-integral detector grid.
+    sampled_peak = _peak(planned, step)
+    count = min(10, int((rate / 2 - step) / max(sampled_peak, observed)))
 
     def harmonics(data: _Vector, hz: float) -> _Vector:
         positions = np.arange(1, count + 1) * (hz / step)
@@ -123,7 +124,7 @@ def _spectra(reference: _Vector, signal: _Vector, rate: float, target: float) ->
         height = center + offsets * (right - left + offsets * (left - 2 * center + right)) / 2
         return np.asarray(100 * np.exp(height - height[0]), dtype=float)
 
-    expected = harmonics(planned, target)
+    expected = harmonics(planned, sampled_peak)
     measured = harmonics(recorded, observed)
     # Keep common bins and the strongest line of each series in every plot bucket.
     size = min(len(planned), int(10.5 * max(target, observed) / step) + 1)
@@ -136,6 +137,7 @@ def _spectra(reference: _Vector, signal: _Vector, rate: float, target: float) ->
     indices = np.unique(np.concatenate(retained))
     return {
         "measured_hz": observed,
+        "sampled_plan_hz": sampled_peak,
         "planned_thd_pct": float(np.linalg.norm(expected[1:])),
         "thd_pct": float(np.linalg.norm(measured[1:])),
         "harmonics": [
@@ -144,6 +146,7 @@ def _spectra(reference: _Vector, signal: _Vector, rate: float, target: float) ->
                 "planned_pct": float(a),
                 "measured_pct": float(b),
                 "planned_hz": target * i,
+                "sampled_plan_hz": sampled_peak * i,
                 "measured_hz": observed * i,
             }
             for i, (a, b) in enumerate(zip(expected, measured, strict=True), 1)
@@ -176,8 +179,12 @@ def _measure(
     recorded = raw[trim:-trim]
     samples = np.arange(trim, len(raw) - trim)
     frames = np.floor(samples * refresh / rate + 1e-10).astype(np.int64)
-    reference = ((cycle - cycle.min()) / np.ptp(cycle))[frames % len(cycle)]
+    reference = cycle[frames % len(cycle)]
     del samples, frames
+    plan_low, plan_high = np.percentile(reference, [0.5, 99.5])
+    if plan_high <= plan_low:
+        raise ValueError("The detector grid cannot resolve the planned optical ramp.")
+    reference = (reference - plan_low) / (plan_high - plan_low)
     low, high = np.percentile(recorded, [0.5, 99.5])
     span = float(high - low)
     if not math.isfinite(span) or span <= 0 or len(np.unique(recorded[:100000])) < 3:
@@ -194,29 +201,37 @@ def _measure(
 
     result = _spectra(reference, light, rate, planned_hz)
     observed_hz = result["measured_hz"]
-    observed_period = rate / observed_hz
-    bins = min(512, int(period_samples))
+    bins = int(period_samples)
     ideal = _mean_cycle(reference, period_samples, bins)
-    actual = _mean_cycle(light, observed_period, min(512, int(observed_period)))
-    ideal_fft = np.fft.rfft(ideal)
-    actual_fft = np.fft.rfft(actual)
-    if abs(actual_fft[1]) / len(actual) < 0.025:
-        raise ValueError("No stable optical cycle detected. Check placement, gain and recording.")
-    rise, fall = _transitions(actual, observed_hz)
-    ideal_rise, ideal_fall = _transitions(ideal, planned_hz)
     phase = lag = ramp_error = None
     if abs(observed_hz - planned_hz) * len(light) / rate > 0.25:
         warnings.append(
             "The dominant frequency departs by more than a quarter cycle across the "
             "analysis window. A single phase delay and aligned ramp error are unavailable."
         )
+        observed_period = rate / observed_hz
+        actual = _mean_cycle(light, observed_period, int(observed_period))
+        cycle_hz = observed_hz
     else:
         # Use the same frequency and sample origin for both timing estimates.
-        aligned = _mean_cycle(light, period_samples, bins)
-        phase = float(np.angle(ideal_fft[1] * np.fft.rfft(aligned)[1].conjugate(), deg=True))
+        actual = _mean_cycle(light, period_samples, bins)
+        ideal_fft = np.fft.rfft(ideal)
+        phase = float(np.angle(ideal_fft[1] * np.fft.rfft(actual)[1].conjugate(), deg=True))
         lag = 1000.0 * phase / (360.0 * planned_hz)
-        corrected = np.roll(aligned, -round(phase * bins / 360.0))
-        ramp_error = float(np.sqrt(np.mean((ideal - corrected) ** 2)) * 100)
+        # Shift detector samples before folding. Rolling a binned cycle can
+        # misalign identical ramps when the period spans a fractional sample.
+        shift = round(phase * period_samples / 360.0)
+        if shift:
+            overlap = len(light) - abs(shift)
+            left, right = max(0, -shift), max(0, shift)
+            ideal = _mean_cycle(reference[left : left + overlap], period_samples, bins)
+            actual = _mean_cycle(light[right : right + overlap], period_samples, bins)
+        cycle_hz = planned_hz
+        ramp_error = float(np.sqrt(np.mean((ideal - actual) ** 2)) * 100)
+    if abs(np.fft.rfft(actual)[1]) / len(actual) < 0.025:
+        raise ValueError("No stable optical cycle detected. Check placement, gain and recording.")
+    rise, fall = _transitions(actual, cycle_hz)
+    ideal_rise, ideal_fall = _transitions(ideal, planned_hz)
     length = min(len(light), math.ceil(2 * period_samples))
     points = np.arange(0, length, math.ceil(length / 640))
     return {
@@ -224,7 +239,7 @@ def _measure(
         "planned_hz": planned_hz,
         "phase_deg": phase,
         "lag_ms": lag,
-        "phase_step_ms": 1000 / (bins * planned_hz),
+        "phase_step_ms": 1000 / rate,
         "signal_span": span,
         "modulation_depth_pct": depth,
         "planned_depth_pct": float(np.ptp(cycle) * 100 / 255),
@@ -260,7 +275,7 @@ def analyze_waveform(
     observed 0.5th–99.5th percentile span as a percent of the independently measured
     dark–white calibration span. It is unavailable without both calibration levels.
     The trace error compares normalized trigger-referenced samples. Ramp error compares
-    averaged cycles after correcting for the wrapped phase lag to the nearest bin.
+    averaged cycles after correcting the wrapped phase lag to the nearest detector sample.
     """
     if not math.isfinite(refresh_hz) or refresh_hz <= 0:
         raise ValueError("Verify the measured refresh rate for waveform analysis.")

@@ -7,6 +7,7 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 from tests.unit.test_optical_marker import _play, _run
 
@@ -15,7 +16,7 @@ from fpvs_studio.core.enums import DutyCycleMode
 from fpvs_studio.core.optical_marker import OpticalSettings, compile_marker
 from fpvs_studio.runtime.timing_bench import write_plan
 from fpvs_studio.tools.timing_analysis import analyze_timing
-from fpvs_studio.tools.timing_waveform import analyze_waveform
+from fpvs_studio.tools.timing_waveform import _measure, analyze_waveform
 
 
 def test_patch_follows_image_contrast(monkeypatch, sample_project, sample_project_root):
@@ -115,6 +116,44 @@ def test_recover_lag_and_calibrated_depth(tmp_path, plan, active_low, rate):
     assert 35 < summary["fall_ms"] < 65
 
 
+@pytest.mark.parametrize(
+    "period,rate,refresh,images",
+    [(10, 125, 60, 8), (11, 200, 240, 8), (9, 60, 60, 30), (15, 125, 144, 8)],
+)
+def test_exact_optical_copy_has_no_excess_distortion_or_timing_error(period, rate, refresh, images):
+    cycle = np.array([round(255 * v) for v in sinusoidal_contrast_envelope(period)], dtype=float)
+    samples = np.arange(round(period * images * rate / refresh))
+    level = cycle[(samples * refresh // rate) % period]
+    measured = _measure(cycle, 5 - 3 * level / 255, refresh, rate, True, 5, 2, [])
+    assert measured["planned_hz"] == refresh / period
+    assert measured["sampled_plan_hz"] == pytest.approx(measured["measured_hz"])
+    for harmonic in measured["harmonics"]:
+        assert harmonic["planned_hz"] == measured["planned_hz"] * harmonic["order"]
+        assert harmonic["sampled_plan_hz"] == pytest.approx(harmonic["measured_hz"])
+    assert measured["thd_pct"] == pytest.approx(measured["planned_thd_pct"], abs=1e-9)
+    assert measured["rise_ms"] == pytest.approx(measured["planned_rise_ms"])
+    assert measured["fall_ms"] == pytest.approx(measured["planned_fall_ms"])
+    for field in ("waveform_rmse_pct", "ramp_rmse_pct", "lag_ms"):
+        assert measured[field] == pytest.approx(0.0, abs=1e-10)
+
+
+@pytest.mark.parametrize(
+    "period,rate,refresh,images,lag",
+    [(9, 60, 60.02, 30, -3), (23, 60, 60, 8, 5), (32, 1200, 60, 8, 147)],
+)
+def test_delayed_copy_preserves_ramp_and_transitions(period, rate, refresh, images, lag):
+    cycle = np.array([round(255 * v) for v in sinusoidal_contrast_envelope(period)], dtype=float)
+    samples = np.arange(round(period * images * rate / refresh))
+    frames = np.floor((samples - lag) * refresh / rate + 1e-10).astype(int)
+    measured = _measure(cycle, cycle[frames % period], refresh, rate, False, 0, 255, [])
+    assert measured["lag_ms"] == pytest.approx(1000 * lag / rate, abs=500 / rate)
+    assert measured["waveform_rmse_pct"] > 0
+    assert measured["ramp_rmse_pct"] == pytest.approx(0, abs=1e-10)
+    assert measured["rise_ms"] == pytest.approx(measured["planned_rise_ms"])
+    assert measured["fall_ms"] == pytest.approx(measured["planned_fall_ms"])
+    assert measured["phase_step_ms"] == pytest.approx(1000 / rate)
+
+
 def test_wrong_frequency_distortion_missing_codes(tmp_path, plan):
     path = tmp_path / "samples.csv"
     _record(path, hz=7, harmonic=0.10, missing=True)
@@ -157,6 +196,7 @@ def test_waveform_report(tmp_path, plan):
     assert recorded["lag_ms"] == pytest.approx(5000 / 1200)
     report = html.read_text(encoding="utf-8")
     assert "Optical waveform" in report
+    assert "Sampled plan Hz" in report
     assert "Contrast trace" in report and "Frequency spectrum" in report
     from fpvs_studio.tools.timing_export import export_validation
 

@@ -352,12 +352,20 @@ from the independent level check and confirm polarity.
   and harmonic amplitudes. The plan uses the compiled frames per image
   and the measured refresh. A delay is positive when the light lags.
   Phase wraps at half a cycle and cannot determine whole-cycle delays.
+- For harmonic distortion, the sampled plan and recording each use their own
+  fitted peak on the same detector grid. The sampled peak can differ slightly
+  from the commanded frequency. A delay alone can change the distortion
+  estimate in a short window. Repeat with more images before attributing
+  a small difference to the display.
 - Depth compares the robust detector span to the dark-to-white calibration
   span. It is unavailable without both reference levels. The 10–90% rise and
   fall times describe the contrast cycle. They do not measure pixel step
   response or absolute luminance.
-- Trace error includes the delay. Ramp error compares the average cycles
-  after phase alignment. Both use normalized signals. Distortion includes
+- Trace error includes the delay. Ramp error and rise and fall comparisons
+  use the overlapping samples after alignment to the nearest detector sample.
+  When the frequencies drift apart by more than a quarter cycle, rise and
+  fall use independent periods and alignment is unavailable. Both traces
+  use their own 0.5th to 99.5th percentile range. Distortion includes
   the display, sensor and acquisition chain. The patch measures a small
   region of the display. Check the actual stimulus separately.
 
