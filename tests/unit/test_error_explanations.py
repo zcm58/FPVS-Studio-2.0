@@ -624,6 +624,19 @@ def test_parallel_driver_failure_prompts_for_external_driver_setup(wrapped):
     assert "folder" not in explanation.description
 
 
+@pytest.mark.parametrize("reason", [
+    "Task 'Ready' was aborted during step 'press_space'.",
+    "Required task response was not completed for task 'face_check', step 'choose'.",
+    "Session aborted during the condition feedback screen after run 'rare_face'.",
+])
+def test_stopped_launch_keeps_authored_names_and_recovery(reason):
+    message = (
+        f"The experiment aborted.\n\nReason: {reason}\nPlayback finished for 3/12 runs.\n"
+        "Review remaining conditions in View > Interrupted Sessions."
+    )
+    assert explain_error("Launch Aborted", message).description == message
+
+
 def test_serialized_parallel_driver_failure_keeps_setup_prompt():
     explanation = explain_error(
         "Launch Error", "Trigger preflight failed before launch",

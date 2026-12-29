@@ -68,7 +68,7 @@ from fpvs_studio.gui.participant_launch import (
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
-from fpvs_studio.gui.run_exports import launch_notice
+from fpvs_studio.gui.run_exports import launch_notice, playback_progress
 from fpvs_studio.gui.runtime_settings_page import DisplaySettingsEditor
 from fpvs_studio.gui.update_lifecycle import update_lifecycle
 from fpvs_studio.gui.window_helpers import (
@@ -1239,16 +1239,14 @@ class RunPage(QWidget):
             identity_line += f"\nParticipant Session: {summary.participant_session_number}"
         if summary.aborted:
             abort_reason = summary.abort_reason or "No abort reason was provided."
+            progress = playback_progress(summary)
             extra_lines = [
                 "Status: runtime launch aborted.",
                 identity_line,
                 *participant_metadata_lines,
                 output_line,
                 f"Abort Reason: {abort_reason}",
-                (
-                    "Completed Conditions: "
-                    f"{summary.completed_condition_count}/{summary.total_condition_count}"
-                ),
+                progress,
             ]
             self._set_summary(session_plan, extra_lines=extra_lines)
             QMessageBox.warning(
@@ -1256,8 +1254,7 @@ class RunPage(QWidget):
                 "Launch Aborted",
                 "The experiment aborted.\n\n"
                 f"Reason: {abort_reason}\n"
-                "Completed Conditions: "
-                f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
+                f"{progress}\n"
                 f"{output_line}\n\n"
                 + ("Review remaining conditions in View > Interrupted Sessions.\n"
                    if not self._document.local_testing_enabled else "")

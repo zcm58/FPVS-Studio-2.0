@@ -91,7 +91,7 @@ from fpvs_studio.gui.processing_page import (
 )
 from fpvs_studio.gui.recording_dialog import configure_brainproducts_for_launch
 from fpvs_studio.gui.refresh_recommendation_dialog import check_windows_refresh
-from fpvs_studio.gui.run_exports import launch_notice
+from fpvs_studio.gui.run_exports import launch_notice, playback_progress
 from fpvs_studio.gui.run_page import (
     TEST_MODE_PARTICIPANT_NUMBER,
     BioSemiRecordingConfirmationDialog,
@@ -1991,8 +1991,7 @@ class StudioMainWindow(QMainWindow):
                 "Launch Aborted",
                 session_line + "The experiment aborted.\n\n"
                 f"Reason: {abort_reason}\n"
-                "Completed Conditions: "
-                f"{summary.completed_condition_count}/{summary.total_condition_count}\n"
+                f"{playback_progress(summary)}\n"
                 f"{output_line}\n\n"
                 + "Review saved results with View > Open Participant Results Workbook."
                 + pending,
