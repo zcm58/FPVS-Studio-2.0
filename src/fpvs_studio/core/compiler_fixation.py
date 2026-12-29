@@ -209,20 +209,20 @@ def resolve_realized_target_count(
         # Backward-compatible key name; interpreted as color changes per condition.
         return fixation_settings.changes_per_sequence
 
-    candidate_counts = list(
-        range(fixation_settings.target_count_min, fixation_settings.target_count_max + 1)
-    )
+    low = fixation_settings.target_count_min
+    high = fixation_settings.target_count_max
     if max_supported_count is not None:
-        candidate_counts = [count for count in candidate_counts if count <= max_supported_count]
-    if (
-        fixation_settings.no_immediate_repeat_count
-        and previous_count is not None
-        and previous_count in candidate_counts
-    ):
-        candidate_counts = [count for count in candidate_counts if count != previous_count]
-    if not candidate_counts:
+        high = min(high, max_supported_count)
+    exclude = previous_count if fixation_settings.no_immediate_repeat_count else None
+    if exclude is not None and low <= exclude <= high:
+        high -= 1
+    else:
+        exclude = None
+    if high < low:
         raise CompileError(
             "Randomized fixation target count range cannot satisfy feasibility/no-immediate-repeat "
             "constraints for this condition duration."
         )
-    return rng.choice(candidate_counts)
+    # Draw the same index as choice() into the filtered list, without allocating it.
+    count = rng.randint(low, high)
+    return count + 1 if exclude is not None and count >= exclude else count
