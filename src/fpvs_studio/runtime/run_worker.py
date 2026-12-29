@@ -47,7 +47,7 @@ from fpvs_studio.runtime.image_order_exports import record_session_orders, recor
 from fpvs_studio.runtime.masking_report import write_masking_plan_checkpoint
 from fpvs_studio.runtime.participant_results import capture_participant_results
 from fpvs_studio.runtime.post_condition_responses import PostConditionResponseRecorder
-from fpvs_studio.runtime.preflight import PreflightError
+from fpvs_studio.runtime.preflight import PreflightError, validate_session_structure
 from fpvs_studio.runtime.recording import (
     recording_backend_label,
     recording_snapshot,
@@ -341,6 +341,7 @@ class RuntimeWorker:
     ) -> SessionExecutionSummary:
         """Run every entry in a session plan and write session-level artifacts."""
 
+        validate_session_structure(session_plan)
         participant_metadata = (participant_metadata or ParticipantMetadata()).model_copy(deep=True)
         recording = resolve_recording_backend(runtime_options) != "null"
         verify_continuation(

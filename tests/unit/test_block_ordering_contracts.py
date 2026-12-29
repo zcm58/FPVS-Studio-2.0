@@ -36,6 +36,7 @@ from fpvs_studio.runtime.condition_recovery import (
 )
 from fpvs_studio.runtime.launcher import LaunchSettings, launch_session
 from fpvs_studio.runtime.preflight import PreflightError, preflight_session_plan
+from fpvs_studio.runtime.run_worker import RuntimeWorker
 
 ORDER = ["faces", "second", "third", "faces", "second"]
 
@@ -252,3 +253,59 @@ def test_block_preflight_rejects_removed_session_seed_snapshot(sample_project, s
     tampered = plan.model_copy(deep=True, update={"randomization_seeds": None})
     with pytest.raises(PreflightError, match="resolved seed triplet"):
         preflight_session_plan(sample_project_root, tampered, engine=StubEngine({}))
+
+
+@pytest.mark.parametrize("fault", [
+    "duplicate run", "project", "refresh", "block", "position", "order", "empty",
+    "missing presentation", "round boundary", "total",
+])
+def test_session_identity_is_checked_before_launch_and_recording(
+    sample_project, sample_project_root, monkeypatch, fault,
+):
+    plan = compile_session_plan(
+        _project(sample_project, saved=True), project_root=sample_project_root, refresh_hz=60,
+    )
+    first, last = plan.blocks
+    entry = last.entries[-1]
+    if fault == "duplicate run":
+        entry.run_id = entry.run_spec.run_id = first.entries[0].run_id
+    elif fault == "project":
+        entry.run_spec.project_id = "different"
+    elif fault == "refresh":
+        plan.refresh_hz = 120
+    elif fault == "block":
+        entry.block_index = 0
+    elif fault == "position":
+        entry.index_within_block = 0
+    elif fault == "order":
+        last.condition_order.reverse()
+    elif fault == "empty":
+        for block in plan.blocks:
+            block.entries.clear()
+            block.condition_order.clear()
+        plan.total_runs = 0
+    elif fault == "missing presentation":
+        last.entries.pop()
+        last.condition_order.pop()
+        plan.total_runs -= 1
+    elif fault == "round boundary":
+        last.entries.insert(0, first.entries.pop())
+        last.condition_order.insert(0, first.condition_order.pop())
+        for index, moved in enumerate(last.entries):
+            moved.block_index, moved.index_within_block = 1, index
+    elif fault == "total":
+        for item in plan.ordered_entries():
+            item.condition_presentation_count = 3
+
+    engine = StubEngine({})
+    with pytest.raises(PreflightError, match="Session"):
+        preflight_session_plan(sample_project_root, plan, engine=engine)
+    monkeypatch.setattr(
+        "fpvs_studio.runtime.run_worker._build_and_connect_trigger_backend",
+        lambda *_: pytest.fail("Invalid session reached the trigger backend"),
+    )
+    with pytest.raises(PreflightError, match="Session"):
+        RuntimeWorker(engine).execute_session(
+            sample_project_root, plan, sample_project_root / "runs", participant_number="001",
+            runtime_options={"experiment_test_mode": True},
+        )

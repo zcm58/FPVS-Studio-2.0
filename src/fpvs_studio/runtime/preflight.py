@@ -26,6 +26,7 @@ from fpvs_studio.core.run_spec import (
     RunSpec,
     event_presentation,
 )
+from fpvs_studio.core.session_ordering import condition_order_blocks, validate_saved_condition_order
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import (
     TaskItemModality,
@@ -832,21 +833,7 @@ def preflight_session_plan(
 ) -> DisplayRefreshVerification | None:
     """Validate all entries and return the single display check for this visit."""
 
-    ordered_entries = session_plan.ordered_entries()
-    expected_indices = list(range(len(ordered_entries)))
-    actual_indices = [entry.global_order_index for entry in ordered_entries]
-    if actual_indices != expected_indices:
-        raise PreflightError("Session preflight failed because session entry ordering is invalid.")
-    if session_plan.schema_version in {"1.7.0", "1.8.0", "1.9.0", "1.10.0"} or (
-        session_plan.randomization_seeds is not None
-    ):
-        try:
-            SessionPlan.model_validate(session_plan)
-            for entry in ordered_entries:
-                SessionEntry.model_validate(entry)
-        except ValueError as exc:
-            raise PreflightError(f"Session randomization provenance is invalid: {exc}") from exc
-    _validate_session_presentation_identity(session_plan)
+    ordered_entries = validate_session_structure(session_plan)
     project_paths = ProjectPathResolver(project_root)
     session_codes: dict[int, str] = {}
     for entry in ordered_entries:
@@ -881,14 +868,52 @@ def preflight_session_plan(
     )
 
 
-def _validate_session_presentation_identity(session_plan: SessionPlan) -> None:
+def validate_session_structure(session_plan: SessionPlan) -> list[SessionEntry]:
+    """Check the frozen visit before reservation or direct worker execution."""
+    blocks = sorted(session_plan.blocks, key=lambda block: block.block_index)
+    if not blocks or any(
+        block.block_index != index or not block.entries
+        or len(block.entries) != len(block.condition_order)
+        for index, block in enumerate(blocks)
+    ):
+        raise PreflightError("Session blocks must be nonempty and numbered consecutively.")
+    try:
+        SessionPlan.model_validate(session_plan)
+        for block in blocks:
+            for entry in block.entries:
+                SessionEntry.model_validate(entry)
+    except ValueError as exc:
+        raise PreflightError(
+            f"Session randomization provenance or identity is invalid: {exc}"
+        ) from exc
+    entries = _validate_session_presentation_identity(session_plan)
+    run_ids: set[str] = set()
+    for index, entry in enumerate(entries):
+        if not entry.run_id.strip() or entry.run_id in run_ids:
+            raise PreflightError("Session run IDs must be nonempty and unique.")
+        run_ids.add(entry.run_id)
+        if (entry.run_spec.project_id != session_plan.project_id
+                or entry.run_spec.display.refresh_hz != session_plan.refresh_hz):
+            raise PreflightError("Session project and refresh rate must match every run.")
+        if entry.global_order_index != index:
+            raise PreflightError("Session entry ordering is invalid.")
+    positions = [
+        (block.block_index, index, condition_id)
+        for block in blocks for index, condition_id in enumerate(block.condition_order)
+    ]
+    if positions != [(e.block_index, e.index_within_block, e.condition_id) for e in entries]:
+        raise PreflightError("Session block order and positions must match the ordered runs.")
+    return entries
+
+
+def _validate_session_presentation_identity(session_plan: SessionPlan) -> list[SessionEntry]:
     """Check new pooled occurrence metadata while preserving historical plans/reruns."""
     entries = session_plan.ordered_entries()
     if session_plan.ordering_policy is None:
         if any(entry.condition_presentation_index is not None
                or entry.condition_presentation_count is not None for entry in entries):
             raise PreflightError("Presentation identity requires a pooled session ordering policy.")
-        return
+        return entries
     if (session_plan.ordering_policy not in {"pooled_no_adjacent", "saved_no_adjacent",
                                                    "randomized_blocks", "saved_randomized_blocks"}
             or session_plan.schema_version not in {"1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.10.0"}):
@@ -910,3 +935,23 @@ def _validate_session_presentation_identity(session_plan: SessionPlan) -> None:
         if prior is not None and (count != prior[1] or index <= prior[0]):
             raise PreflightError("Session presentation indices or counts are inconsistent.")
         seen[entry.condition_id] = (index, count)
+    # A rerun or continuation retains the original occurrence numbers and totals.
+    if session_plan.continuation is not None or (
+        len(entries) == 1 and session_plan.session_id.startswith("recovery-")
+    ):
+        return entries
+    order = [entry.condition_id for entry in entries]
+    counts = {key: count for key, (_, count) in seen.items()}
+    try:
+        if session_plan.ordering_policy in BLOCK_ORDERING_POLICIES:
+            expected = condition_order_blocks(order, counts)
+        else:
+            expected = [validate_saved_condition_order(order, counts)]
+    except ValueError as exc:
+        raise PreflightError(f"Session presentation order is invalid: {exc}") from exc
+    if len(session_plan.blocks) != len(expected) or any(
+        not 0 <= block.block_index < len(expected)
+        or block.condition_order != expected[block.block_index] for block in session_plan.blocks
+    ):
+        raise PreflightError("Session block boundaries do not match the presentation counts.")
+    return entries
