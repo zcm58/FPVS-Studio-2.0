@@ -233,6 +233,9 @@ See [recovery](RUNTIME_EXECUTION.md#interrupted-condition-recovery).
 
 Runtime consumes `SessionPlan` and:
 
+- checks run IDs, project, refresh rate and block positions before launch and worker
+  execution. Ordinary full visits must match the declared presentation totals and order.
+  Standalone reruns and verified continuations retain the original occurrence numbers.
 - preflights all referenced image paths for project-relative existence before launch
 - validates display timing across every embedded `RunSpec`
 - opens one engine session/window for the whole plan

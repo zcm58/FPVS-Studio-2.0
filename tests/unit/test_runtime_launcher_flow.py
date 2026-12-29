@@ -1158,7 +1158,10 @@ def test_session_launch_preflight_rejects_invalid_timing_before_engine_run(
             project_root=sample_project_root,
             random_seed=22,
         )
-        session_plan.blocks[0].entries[0].run_spec.display.refresh_hz = 120.0
+        # Keep the visit and run refresh rates aligned to exercise the compiled frame grid.
+        session_plan.refresh_hz = 120.0
+        for entry in session_plan.ordered_entries():
+            entry.run_spec.display.refresh_hz = 120.0
 
         with pytest.raises(PreflightError, match="compiled frames_per_stimulus"):
             launch_session(
