@@ -526,7 +526,7 @@ class AcquisitionEvidence(FPVSBaseModel):
     execution_id: str
     project_id: str
     participant_number: str
-    participant_session_number: int | None = Field(default=None, ge=1)
+    participant_session_number: StrictInt | None = Field(default=None, ge=1)
     session_id: str | None = None
     recording: RecordingSnapshot
     acquisition_profile: AcquisitionProfile | None = None

@@ -355,13 +355,13 @@ class ProjectConfigTriggerEvent(FPVSBaseModel):
 class ProjectConfigCompletedRun(FPVSBaseModel):
     """One realized run entry from a completed session plan."""
 
-    global_order_index: int = Field(ge=0)
-    block_index: int = Field(ge=0)
-    index_within_block: int = Field(ge=0)
+    global_order_index: StrictInt = Field(ge=0)
+    block_index: StrictInt = Field(ge=0)
+    index_within_block: StrictInt = Field(ge=0)
     run_id: str
     condition_id: str
     condition_name: str
-    random_seed: int = Field(ge=0)
+    random_seed: StrictInt = Field(ge=0)
     randomization: RunRandomizationSpec | None = None
     trigger_events: list[ProjectConfigTriggerEvent] = Field(default_factory=list)
 
@@ -446,7 +446,7 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
     """Optional reproducibility summary for a completed session."""
 
     session_id: str
-    session_seed: int = Field(ge=0)
+    session_seed: StrictInt = Field(ge=0)
     randomization_mode: Literal["fixed", "new"] | None = None
     randomization_modes: RandomizationModes | None = None
     randomization_seeds: RandomizationSeeds | None = None
@@ -486,6 +486,8 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
         ):
             raise ValueError("Saved ordering policy requires fixed randomization.")
         if self.block_orders or self.ordering_policy is not None:
+            if not self.block_orders or not all(self.block_orders):
+                raise ValueError("Completed block order must contain nonempty blocks.")
             expected = [
                 (block_index, within_block, condition_id)
                 for block_index, block in enumerate(self.block_orders)
@@ -517,6 +519,15 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
                    or run.randomization.stimulus_order_seed != run.random_seed
                    for run in self.ordered_runs):
                 raise ValueError("Completed runs must match the resolved randomization provenance.")
+            # A continuation may start at any original presentation number.
+            last: dict[str, int] = {}
+            for run in self.ordered_runs:
+                assert run.randomization is not None
+                index = run.randomization.condition_presentation_index
+                prior = last.get(run.condition_id)
+                if prior is not None and index != prior + 1:
+                    raise ValueError("Each condition needs consecutive presentation numbers.")
+                last[run.condition_id] = index
         elif any(run.randomization is not None for run in self.ordered_runs):
             raise ValueError("Completed run randomization requires session provenance.")
         return self
