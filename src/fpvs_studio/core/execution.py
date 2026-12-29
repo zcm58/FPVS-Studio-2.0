@@ -429,7 +429,7 @@ class FixationResponseRecord(_CuedRecord):
                 or self.rt_s is not None
             ):
                 raise ValueError("Missed fixation events may not include response metadata.")
-            if self.cue is not None and self.outcome == "unscored":
+            if self.outcome == "unscored":
                 return self
             if distractor and self.outcome != "correct_rejection":
                 raise ValueError("An unanswered distractor must be a correct rejection.")

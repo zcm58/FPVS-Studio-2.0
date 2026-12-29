@@ -1293,10 +1293,10 @@ Scoring semantics for the fixation accuracy task:
   `not_applicable` for a condition; session-level metadata may be `mixed`
 - a target gets a `hit` or `miss`. A distractor gets a `false_alarm` for a
   response or a `correct_rejection` when the participant withholds. Neither
-  distractor outcome contributes to the hit-rate denominator. A peripheral
-  event is `unscored` if accuracy tracking is disabled or the participant
-  leaves before the end of an unanswered response window. A press already
-  observed retains its outcome.
+  distractor outcome contributes to the hit-rate denominator. An unanswered
+  cross or peripheral event is `unscored` if playback ends before the
+  response window closes. A press already observed retains its outcome.
+  Peripheral events are also `unscored` when accuracy tracking is disabled.
 - the first task-key press within the window links to the event, including
   `correct=false` on a distractor. Extra presses and presses outside a window
   are false alarms. Count false alarms once from the response log.

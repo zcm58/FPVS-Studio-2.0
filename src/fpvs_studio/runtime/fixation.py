@@ -125,7 +125,7 @@ def score_fixation_responses(
         )
         if matched_index is None:
             incomplete = (
-                event.cue is not None and completed_frames is not None
+                completed_frames is not None
                 and event.start_frame + response_window_frames > completed_frames
             )
             fixation_results.append(

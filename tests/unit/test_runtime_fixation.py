@@ -335,6 +335,25 @@ def test_distractor_response_is_a_linked_false_alarm_not_a_hit(rule, timestamps)
     assert partial[0].rt_s == pytest.approx(0.06)
 
 
+@pytest.mark.parametrize("end, outcome", [(361, "unscored"), (419, "unscored"), (420, "miss")])
+@pytest.mark.parametrize("timestamps", [False, True])
+def test_interrupted_cross_needs_a_complete_window_to_count_as_a_miss(end, outcome, timestamps):
+    events = [FixationEvent(event_index=i, start_frame=t, duration_frames=15)
+              for i, t in enumerate((60, 360))]
+    onsets = [FixationTargetOnsetRecord(event_index=i, frame_index=t, time_s=t / 60)
+              for i, t in enumerate((60, 360))]
+    press = ResponseRecord(response_index=0, key="space", frame_index=78, time_s=1.3)
+    results, log = score_fixation_responses(
+        events, [press], response_key="space", response_window_frames=60, refresh_hz=60,
+        fixation_target_onsets=onsets if timestamps else (), completed_frames=end,
+    )
+    assert [result.outcome for result in results] == ["hit", outcome]
+    summary = build_fixation_task_summary(results, log, refresh_hz=60)
+    assert summary.total_targets == (1 if end < 420 else 2)
+    assert summary.accuracy_percent == (100 if end < 420 else 50)
+    assert summary.mean_rt_ms == pytest.approx(300)
+
+
 def test_unobserved_distractor_window_cannot_earn_correct_rejection():
     from fpvs_studio.core.models import PeripheralFixation
 
