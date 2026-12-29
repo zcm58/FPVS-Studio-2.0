@@ -639,7 +639,10 @@ def _build_study_evidence(
                     excluded_executions.add(record["execution_id"])
             else:
                 _add_history(visits, identities, record, path.name)
-        for label, summary in _iter_session_history_summaries(root, strict=True):
+        timing_violations: set[tuple[str | None, int | None, str]] = set()
+        for label, summary in _iter_session_history_summaries(
+            root, strict=True, timing_violations=timing_violations,
+        ):
             if summary.project_id and summary.project_id != project_id:
                 raise ValueError("Participant session history belongs to a different project.")
             metadata = summary.runtime_metadata
@@ -680,6 +683,11 @@ def _build_study_evidence(
         # research execution can legitimately reuse the tuple from a rehearsal.
         if visit["recording"] is None and _identity(visit) in tests_and_pilots:
             continue
+        identity = _identity(visit)
+        if visit["state"] == "completed" and identity in timing_violations:
+            if identities[identity] != 1 or identity in tests_and_pilots:
+                raise ValueError(f"Strict timing history is ambiguous for visit {key}.")
+            visit["issues"].append("timing_qc_strict_violation")
         visit["manual_removed_electrodes"] = toolbox_electrode_snapshot(
             visit["manual_removed_electrodes"]
         )
