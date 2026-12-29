@@ -405,6 +405,27 @@ def test_preflight_rejects_refresh_rate_inconsistent_with_compiled_frames(
         preflight_run_spec(sample_project_root, run_spec, engine=_PreflightEngine())
 
 
+@pytest.mark.parametrize("mode", [DutyCycleMode.CONTINUOUS, DutyCycleMode.BLANK_50])
+@pytest.mark.parametrize("fault", ["no_images", "wrong_split", "reported_duty"])
+def test_preflight_checks_exposure_against_mode(
+    sample_project, sample_project_root, mode, fault,
+):
+    sample_project.conditions[0].duty_cycle_mode = mode
+    spec = compile_run_spec(sample_project, project_root=sample_project_root, refresh_hz=60)
+    engine = _PreflightEngine()
+    preflight_run_spec(sample_project_root, spec, engine=engine, verify_connected_refresh=False)
+    if fault == "reported_duty":
+        spec.display.duty_cycle = 0.9
+    else:
+        on = 0 if fault == "no_images" else 9
+        for item in [spec.display, *spec.stimulus_sequence]:
+            item.on_frames, item.off_frames = on, 10 - on
+        if on:
+            spec.display.duty_cycle = on / 10
+    with pytest.raises(PreflightError, match="duty cycle"):
+        preflight_run_spec(sample_project_root, spec, engine=engine, verify_connected_refresh=False)
+
+
 def test_preflight_rejects_blank_50_when_frames_per_stimulus_is_odd(
     sample_project,
     sample_project_root,
