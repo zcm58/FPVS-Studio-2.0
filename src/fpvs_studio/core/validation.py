@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from math import ceil, copysign, floor, isclose, isfinite
 
-from fpvs_studio.core.compiler_support import display_background_color
+from fpvs_studio.core.compiler_support import validate_fixation_change
 from fpvs_studio.core.condition_timing import (
     effective_condition_base_hz,
     resolve_condition_stream_timing,
@@ -249,14 +249,15 @@ def validate_fixation_settings(settings: FixationTaskSettings) -> list[Validatio
     """Return user-facing fixation-task validation issues."""
 
     issues: list[ValidationIssue] = []
-    if settings.peripheral and settings.enabled and (
-        display_background_color(settings.base_color).casefold()
-        == display_background_color(settings.target_color).casefold()
-    ):
-        issues.append(ValidationIssue(
-            location="settings.fixation_task.target_color",
-            message="Choose different default and change colors in Response.",
-        ))
+    max_changes = (settings.target_count_max if settings.target_count_mode == "randomized"
+                   else settings.changes_per_sequence)
+    if settings.enabled and (settings.peripheral or max_changes):
+        try:
+            validate_fixation_change(settings.base_color, settings.target_color)
+        except ValueError as exc:
+            issues.append(ValidationIssue(
+                location="settings.fixation_task.target_color", message=str(exc),
+            ))
     if not settings.show_cross and (
         settings.enabled or settings.accuracy_task_enabled or settings.participant_tutorial_enabled
     ):

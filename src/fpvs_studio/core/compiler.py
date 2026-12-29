@@ -394,7 +394,6 @@ def _compile_prepared_run(
     )
 
     task = fixation_settings.peripheral
-    format_color = display_background_color if task else color_to_string
     if task is not None and fixation_settings.show_cross:
         display = project.settings.display
         if not display.use_current_screen_resolution:
@@ -516,8 +515,8 @@ def _compile_prepared_run(
                 if fixation_settings.tutorial and fixation_settings.accuracy_task_enabled
                 and fixation_settings.participant_tutorial_enabled else None
             ),
-            default_color=format_color(fixation_settings.base_color),
-            target_color=format_color(fixation_settings.target_color),
+            default_color=color_to_string(fixation_settings.base_color),
+            target_color=color_to_string(fixation_settings.target_color),
             response_key=fixation_settings.response_key,
             response_window_frames=response_window_frames,
             response_keys=[fixation_settings.response_key]

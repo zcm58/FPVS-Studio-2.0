@@ -104,11 +104,25 @@ def display_background_color(value: str | tuple[int, int, int]) -> str:
 
 
 def color_to_string(value: str | tuple[int, int, int]) -> str:
-    """Normalize persisted color values into a runtime-friendly string form."""
+    """Resolve fixation colors once without depending on the engine's name table."""
+    color = display_background_color(value)
+    if color.startswith("#"):
+        return color
+    if color.casefold() in {"none", "transparent"}:
+        return "transparent"
+    from PIL import ImageColor
 
-    if isinstance(value, str):
-        return value
-    return f"rgb({value[0]},{value[1]},{value[2]})"
+    try:
+        return "#{:02X}{:02X}{:02X}".format(*ImageColor.getrgb(color))
+    except ValueError as exc:
+        raise ValueError(f"Unknown fixation color {value!r}. Use a web name or hex.") from exc
+
+
+def validate_fixation_change(
+    normal: str | tuple[int, int, int], changed: str | tuple[int, int, int],
+) -> None:
+    if color_to_string(normal).casefold() == color_to_string(changed).casefold():
+        raise ValueError("Choose different default and change colors in Response.")
 
 
 def namespaced_random_seed(random_seed: int, namespace: str) -> int:
