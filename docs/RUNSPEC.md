@@ -406,6 +406,8 @@ Peripheral events also carry a frozen `cue.region` (left, right, top, bottom,
 both or border) and `cue.role` (target or distractor). Cross events omit
 `cue` and always count as targets. `realized_target_count` counts targets.
 The original fixed or randomized change count includes distractors.
+Early 1.0.0 cross plans without a count use the number of scheduled events.
+An explicit count must match the schedule, including when it is zero.
 
 The compiler allocates roles after scheduling all onsets. The separate
 `peripheral-fixation-v1` stream uses the fixation onset seed or the legacy
