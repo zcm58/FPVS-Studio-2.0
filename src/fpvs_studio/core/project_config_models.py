@@ -7,7 +7,7 @@ import binascii
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from datetime import datetime
 from math import isclose
 from pathlib import PurePosixPath
@@ -43,11 +43,12 @@ from fpvs_studio.core.execution import (
     AcquisitionEvidence,
     AcquisitionRunEvidence,
     RecordingSnapshot,
+    TriggerRecord,
 )
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
 from fpvs_studio.core.fixation_planning import seconds_to_frames
 from fpvs_studio.core.frame_validation import FRAME_TOLERANCE, frames_per_stimulus, on_off_frames
-from fpvs_studio.core.marker_handoff import restore_completed_marker_evidence
+from fpvs_studio.core.marker_handoff import SUPPLEMENTAL_ONSETS, restore_completed_marker_evidence
 from fpvs_studio.core.models import (
     AttentionalBlinkSettings,
     AttentionalBlinkStreamSettings,
@@ -380,8 +381,7 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
             raise ValueError(f"Invalid completed frame count for run {self.run_id}.")
         attempts = run.attempted_events
         if not attempts and not run.planned_event_count and not run.code_map:
-            if any(event.label in ("base_onset", FIXATION_LEAD_IN)
-                   for event in self.trigger_events):
+            if any(event.label in SUPPLEMENTAL_ONSETS for event in self.trigger_events):
                 raise ValueError(f"Incomplete image marker attempts for run {self.run_id}.")
             return  # Historical summary without a marker log.
         if not attempts or len(attempts) != run.planned_event_count or (
@@ -436,31 +436,43 @@ class ProjectConfigCompletedRun(FPVSBaseModel):
                     )
 
     def check_periodic_frames(
-        self, run: AcquisitionRunEvidence, condition: ProjectConfigCondition,
-        protocol: ProjectConfigProtocol, refresh_hz: float, *, every_image: bool,
+        self, run: AcquisitionRunEvidence | None, condition: ProjectConfigCondition,
+        protocol: ProjectConfigProtocol, refresh_hz: float, *, base_code: int | None,
+        oddball_code: int,
     ) -> None:
-        """The plan and sender can agree on a frame that is not a stimulus onset."""
+        """Check the authored grid independently of agreement between marker lists."""
+        events: Sequence[TriggerRecord | ProjectConfigTriggerEvent] = (
+            run.attempted_events if run is not None else self.trigger_events
+        )
+        every_image = base_code is not None
         step = frames_per_stimulus(refresh_hz, condition.base_hz or protocol.base_hz)
         on_off_frames(step, condition.duty_cycle_mode)
         every = protocol.oddball_every_n
         seconds = condition.stream_duration_seconds
         cycles = (condition.sequence_count * condition.oddball_cycle_repeats_per_sequence
                   if seconds is None else exact_cycle_count(seconds, refresh_hz, every * step))
-        counts = Counter(event.label for event in run.attempted_events)
+        counts = Counter(event.label for event in events)
         if cycles is None or counts["oddball_onset"] != cycles:
             raise ValueError(f"Oddball count conflicts with setup for run {self.run_id}.")
-        if run.completed_frames is not None and run.completed_frames != cycles * every * step:
+        if (run is not None and run.completed_frames is not None
+                and run.completed_frames != cycles * every * step):
             raise ValueError(f"Completed frame count conflicts with setup for run {self.run_id}.")
         # The first base image carries the condition start.
         if every_image and counts["base_onset"] != cycles * (every - 1) - 1:
             raise ValueError(f"Base marker count conflicts with setup for run {self.run_id}.")
         start = counts[FIXATION_LEAD_IN]
-        for position, event in enumerate(run.attempted_events, start=-start):
-            if position <= 0:
-                continue  # The lead-in and frame-zero start have been checked separately.
+        for position, event in enumerate(events, start=-start):
+            if position < 0:
+                continue  # The lead-in has been checked separately.
+            if position == 0:
+                if (event.label != "condition_start" or event.frame_index != 0
+                        or event.code != condition.trigger_code):
+                    raise ValueError(f"Invalid condition start marker in run {self.run_id}.")
+                continue
             image = position if every_image else position * every - 1
             label = "oddball_onset" if (image + 1) % every == 0 else "base_onset"
-            if event.label != label or event.frame_index != image * step:
+            code = oddball_code if label == "oddball_onset" else base_code
+            if event.label != label or event.frame_index != image * step or event.code != code:
                 raise ValueError(f"Marker misses its stimulus frame in run {self.run_id}.")
 
     @model_serializer(mode="wrap")
@@ -865,12 +877,22 @@ class ProjectConfigFile(FPVSBaseModel):
         if completed is None:
             return self
         conditions = {item.condition_id: item for item in self.conditions}
+        markers = self.toolbox.image_markers
+        bases = markers.base_codes if markers and markers.mode == "every_image" else {}
         for run in completed.ordered_runs:
             events = run.trigger_events
-            if completed.acquisition_evidence is None and any(
-                event.label == FIXATION_LEAD_IN for event in events[1:]
-            ):
-                raise ValueError(f"Misplaced fixation lead-in for run {run.run_id}.")
+            if completed.acquisition_evidence is None and events:
+                if any(event.label == FIXATION_LEAD_IN for event in events[1:]):
+                    raise ValueError(f"Misplaced fixation lead-in for run {run.run_id}.")
+                if run.condition_id in bases or any(e.label in SUPPLEMENTAL_ONSETS for e in events):
+                    captured = conditions.get(run.condition_id)
+                    if captured is None or captured.name != run.condition_name:
+                        raise ValueError(f"Unknown image marker condition for run {run.run_id}.")
+                    run.check_periodic_frames(
+                        None, captured, self.protocol, completed.refresh_hz,
+                        base_code=bases.get(run.condition_id),
+                        oddball_code=self.triggers.oddball_trigger_code,
+                    )
             if not events or events[0].label != FIXATION_LEAD_IN:
                 continue
             if (run.condition_id not in conditions or len(events) < 2
@@ -924,9 +946,7 @@ class ProjectConfigFile(FPVSBaseModel):
             if not condition.masking_catch:
                 starts.update(catch.trigger_code for catch in bound if catch is not None)
             stream = condition.attentional_blink
-            markers = self.toolbox.image_markers
-            base_code = (markers.base_codes.get(run.condition_id)
-                         if markers is not None and markers.mode == "every_image" else None)
+            base_code = bases.get(run.condition_id)
             run.check_marker_evidence(
                 actual, start_codes=starts, oddball_code=self.triggers.oddball_trigger_code,
                 allow_lead=(isinstance(stream, AttentionalBlinkStreamSettings)
@@ -938,7 +958,7 @@ class ProjectConfigFile(FPVSBaseModel):
                     and not bound and not condition.masking_catch):
                 run.check_periodic_frames(
                     actual, condition, self.protocol, completed.refresh_hz,
-                    every_image=base_code is not None,
+                    base_code=base_code, oddball_code=self.triggers.oddball_trigger_code,
                 )
         return self
 
