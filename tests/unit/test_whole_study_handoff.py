@@ -301,6 +301,10 @@ def test_brainvision_fixation_receipt_preserves_toolbox_analysis_anchors(
     assert imported_project.settings.triggers.fixation_lead_in_code == 101
 
     plan = compile_session_plan(project, project_root=root, refresh_hz=60, random_seed=77)
+    changed = setup.model_copy(deep=True)
+    changed.conditions[0].presentation.pre_stream_fixation_seconds = 1
+    with pytest.raises(ProjectConfigError, match="fixation lead-in"):
+        changed.check_run_protocol(entry.run_spec for entry in plan.ordered_entries())
     transport = Mock(backend_name=backend, emits_external_markers=True)
     adapter = "BrainProductsTriggerBoxBackend" if backend == "brainproducts_triggerbox" else (
         "ParallelPortBackend"
@@ -321,7 +325,23 @@ def test_brainvision_fixation_receipt_preserves_toolbox_analysis_anchors(
     completed_path = tmp_path / "completed.fpvsconfig"
     write_project_config(completed_path, completed)
     assert read_project_config(completed_path) == completed
-    saved = json.loads(completed_path.read_text(encoding="utf-8"))["completed_session"]
+    source = json.loads(completed_path.read_text(encoding="utf-8"))
+    saved = source["completed_session"]
+    source["presentation"]["pre_stream_fixation_seconds"] = 0
+    with pytest.raises(ValueError, match="fixation lead-in"):
+        type(setup).model_validate(source)
+    source["conditions"][0]["presentation"]["pre_stream_fixation_seconds"] = 2
+    assert type(setup).model_validate(source).completed_session == completed.completed_session
+    archive = json.loads(completed_path.read_text(encoding="utf-8"))
+    archive["completed_session"].pop("acquisition_evidence")
+    for entry in archive["completed_session"]["ordered_runs"]:
+        entry["image_marker_evidence"].pop("acquisition_run")
+    type(setup).model_validate(archive)
+    first = archive["completed_session"]["ordered_runs"][0]
+    events = first["image_marker_evidence"]["trigger_events"]
+    events.insert(1, events.pop(0))
+    with pytest.raises(ValueError, match="Misplaced fixation lead-in"):
+        type(setup).model_validate(archive)
     set_collection_complete(root, True)
     study_path = export_study_handoff(root, tmp_path / "study.fpvsconfig")
     visit, = json.loads(study_path.read_text(encoding="utf-8"))["visits"]
@@ -334,6 +354,7 @@ def test_brainvision_fixation_receipt_preserves_toolbox_analysis_anchors(
     ):
         full = [[event.frame_index, event.code, event.label] for event in spec.trigger_events]
         assert full[0] == [-120, 101, "fixation_lead_in"]
+        assert run["pre_stream_fixation_frames"] == 120
         assert full[1] == [0, 3, "condition_start"]
         anchors = [item for item in full if item[2] in ("condition_start", "oddball_onset")]
         assert [item[1] for item in anchors] == [3] + [oddball_code] * 42

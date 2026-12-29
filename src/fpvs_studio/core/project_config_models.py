@@ -44,6 +44,7 @@ from fpvs_studio.core.execution import (
     RecordingSnapshot,
 )
 from fpvs_studio.core.experiment_categories import require_valid_experiment_category
+from fpvs_studio.core.fixation_planning import seconds_to_frames
 from fpvs_studio.core.frame_validation import FRAME_TOLERANCE
 from fpvs_studio.core.marker_handoff import restore_completed_marker_evidence
 from fpvs_studio.core.models import (
@@ -67,6 +68,7 @@ from fpvs_studio.core.models import (
     with_legacy_isi_source,
 )
 from fpvs_studio.core.post_questions import validate_post_question_bindings
+from fpvs_studio.core.presentation import resolve_pre_stream_fixation_seconds
 from fpvs_studio.core.project_config_legacy import (
     normalize_legacy_config_payload,
     validate_legacy_config_revision,
@@ -452,7 +454,7 @@ class ProjectConfigCompletedSession(FPVSBaseModel):
     randomization_seeds: RandomizationSeeds | None = None
     randomization_algorithm_version: RandomizationAlgorithmVersion | None = None
     ordering_policy: SessionOrderingPolicy | None = None
-    refresh_hz: float = Field(gt=0, allow_inf_nan=False)
+    refresh_hz: float = Field(gt=0, allow_inf_nan=False, strict=True)
     block_orders: list[list[str]] = Field(default_factory=list)
     source_run_dir: str
     ordered_runs: list[ProjectConfigCompletedRun] = Field(default_factory=list)
@@ -673,6 +675,17 @@ class ProjectConfigFile(FPVSBaseModel):
                 raise ValueError("The handoff fixation lead-in marker code is shared or reserved.")
         return self
 
+    def _check_fixation_lead(
+        self, condition: ProjectConfigCondition, refresh_hz: float, frame: int, code: int,
+    ) -> None:
+        seconds = resolve_pre_stream_fixation_seconds(self.presentation, condition.presentation)
+        markers = self.toolbox.image_markers
+        if (markers is None or code != markers.fixation_lead_in_code
+                or frame != -seconds_to_frames(seconds, refresh_hz)):
+            raise ProjectConfigError(
+                f"Recorded fixation lead-in for {condition.name!r} differs from its setup."
+            )
+
     def check_run_protocol(self, specs: Iterable[RunSpec]) -> None:
         """Compare effective FPVS settings with the frozen runs, using their display clock."""
         conditions = {condition.condition_id: condition for condition in self.conditions}
@@ -683,6 +696,10 @@ class ProjectConfigFile(FPVSBaseModel):
                     or condition.name != run.name):
                 raise ProjectConfigError(
                     f"Project or condition for {run.name!r} differs from the recorded session."
+                )
+            if (lead := spec.fixation_lead_in_marker) is not None:
+                self._check_fixation_lead(
+                    condition, spec.display.refresh_hz, lead.frame_index, lead.code,
                 )
             if spec.scene_stream is not None or spec.attentional_blink is not None:
                 continue
@@ -748,7 +765,26 @@ class ProjectConfigFile(FPVSBaseModel):
     @model_validator(mode="after")
     def validate_completed_recording(self) -> ProjectConfigFile:
         completed = self.completed_session
-        if completed is None or completed.acquisition_evidence is None:
+        if completed is None:
+            return self
+        conditions = {item.condition_id: item for item in self.conditions}
+        for run in completed.ordered_runs:
+            events = run.trigger_events
+            if completed.acquisition_evidence is None and any(
+                event.label == FIXATION_LEAD_IN for event in events[1:]
+            ):
+                raise ValueError(f"Misplaced fixation lead-in for run {run.run_id}.")
+            if not events or events[0].label != FIXATION_LEAD_IN:
+                continue
+            if (run.condition_id not in conditions or len(events) < 2
+                    or events[1].label != "condition_start" or events[1].frame_index != 0
+                    or events[1].code != conditions[run.condition_id].trigger_code):
+                raise ValueError(f"Invalid fixation lead-in for run {run.run_id}.")
+            self._check_fixation_lead(
+                conditions[run.condition_id], completed.refresh_hz, events[0].frame_index,
+                events[0].code,
+            )
+        if completed.acquisition_evidence is None:
             return self
         evidence = completed.acquisition_evidence
         evidence.check_trigger_transport()
@@ -765,7 +801,6 @@ class ProjectConfigFile(FPVSBaseModel):
                 or evidence.recording.effective_backend == "null"
                 or any(run.state != "completed" for run in evidence.runs)):
             raise ValueError("The recording handoff was not successfully completed.")
-        conditions = {item.condition_id: item for item in self.conditions}
         planned = completed.ordered_runs
         if (not planned or len(planned) != len(evidence.runs)
                 or len({run.run_id for run in planned}) != len(planned)
