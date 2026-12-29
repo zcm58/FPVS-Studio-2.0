@@ -57,6 +57,7 @@ from fpvs_studio.core.models import (
     ProjectFile,
     ProjectPresentationSettings,
     ProjectRecordingSettings,
+    ProtocolSettings,
     RandomizationAlgorithmVersion,
     RandomizationModes,
     RandomizationSeeds,
@@ -143,10 +144,12 @@ class ProjectConfigCondition(FPVSBaseModel):
     isi_stimulus_set_id: str | None = None
     attentional_blink: AttentionalBlinkSettings | AttentionalBlinkStreamSettings | None = None
     stimulus_variant: StimulusVariant = StimulusVariant.ORIGINAL
-    sequence_count: int = Field(gt=0)
-    oddball_cycle_repeats_per_sequence: int = Field(ge=1)
-    base_hz: float | None = Field(default=None, gt=0, allow_inf_nan=False)
-    stream_duration_seconds: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    sequence_count: StrictInt = Field(gt=0)
+    oddball_cycle_repeats_per_sequence: StrictInt = Field(ge=1)
+    base_hz: float | None = Field(default=None, gt=0, strict=True, allow_inf_nan=False)
+    stream_duration_seconds: float | None = Field(
+        default=None, gt=0, strict=True, allow_inf_nan=False,
+    )
     presentation_count: StrictInt | None = Field(default=None, gt=0)
     duty_cycle_mode: DutyCycleMode = DutyCycleMode.CONTINUOUS
     order_index: int = Field(ge=0)
@@ -217,7 +220,7 @@ class ProjectConfigDisplay(FPVSBaseModel):
     fullscreen: bool = True
     background_color: str | tuple[int, int, int]
     monitor_name: str | None = None
-    preferred_refresh_hz: float | None = Field(default=None, gt=0)
+    preferred_refresh_hz: float | None = Field(default=None, gt=0, strict=True, allow_inf_nan=False)
     stimulus_width_degrees: float = Field(gt=0)
     viewing_distance_cm: float = Field(gt=0)
     screen_width_cm: float = Field(gt=0)
@@ -228,11 +231,8 @@ class ProjectConfigDisplay(FPVSBaseModel):
     stimulus_width_px: int = Field(gt=0)
 
 
-class ProjectConfigProtocol(FPVSBaseModel):
+class ProjectConfigProtocol(ProtocolSettings):
     """Project-wide FPVS base and oddball cadence."""
-
-    base_hz: float = Field(default=6.0, gt=0)
-    oddball_every_n: int = Field(default=5, ge=1)
 
 
 class ProjectConfigSession(FPVSBaseModel):
