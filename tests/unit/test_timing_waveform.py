@@ -139,7 +139,13 @@ def test_exact_optical_copy_has_no_excess_distortion_or_timing_error(period, rat
 
 @pytest.mark.parametrize(
     "period,rate,refresh,images,lag",
-    [(9, 60, 60.02, 30, -3), (23, 60, 60, 8, 5), (32, 1200, 60, 8, 147)],
+    [
+        (9, 60, 60.02, 30, -3),
+        (23, 60, 60, 8, 5),
+        (32, 1200, 60, 8, 147),
+        (12, 50, 59.94, 20, 3),
+        (15, 125, 144, 8, -4),
+    ],
 )
 def test_delayed_copy_preserves_ramp_and_transitions(period, rate, refresh, images, lag):
     cycle = np.array([round(255 * v) for v in sinusoidal_contrast_envelope(period)], dtype=float)

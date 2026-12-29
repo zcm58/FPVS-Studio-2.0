@@ -364,8 +364,9 @@ from the independent level check and confirm polarity.
   span. It is unavailable without both reference levels. The 10–90% rise and
   fall times describe the contrast cycle. They do not measure pixel step
   response or absolute luminance.
-- Trace error includes the delay. Ramp error and rise and fall comparisons
-  use the overlapping samples after alignment to the nearest detector sample.
+- Trace error includes the delay. For ramp error and rise and fall comparisons,
+  align to the nearest detector sample and rescale each signal using only
+  the overlapping samples.
   When the frequencies drift apart by more than a quarter cycle, rise and
   fall use independent periods and alignment is unavailable. Both traces
   use their own 0.5th to 99.5th percentile range. Distortion includes

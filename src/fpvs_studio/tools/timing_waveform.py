@@ -224,8 +224,18 @@ def _measure(
         if shift:
             overlap = len(light) - abs(shift)
             left, right = max(0, -shift), max(0, shift)
-            ideal = _mean_cycle(reference[left : left + overlap], period_samples, bins)
-            actual = _mean_cycle(light[right : right + overlap], period_samples, bins)
+
+            def aligned_cycle(values: _Vector, start: int) -> _Vector:
+                # Unpaired endpoints can change the percentile range even
+                # when the two ramps match exactly on the shared interval.
+                shared = values[start : start + overlap]
+                low, high = np.percentile(shared, [0.5, 99.5])
+                if high <= low:
+                    raise ValueError("No measurable ramp over the aligned detector samples.")
+                return _mean_cycle((shared - low) / (high - low), period_samples, bins)
+
+            ideal = aligned_cycle(reference, left)
+            actual = aligned_cycle(light, right)
         cycle_hz = planned_hz
         ramp_error = float(np.sqrt(np.mean((ideal - actual) ** 2)) * 100)
     if abs(np.fft.rfft(actual)[1]) / len(actual) < 0.025:
