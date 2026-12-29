@@ -33,6 +33,26 @@ def test_balanced_fixation_events_span_full_condition() -> None:
     assert starts[-1] > 7200 * 0.75
 
 
+def test_fresh_onsets_avoid_piling_up_at_the_first_and_last_permitted_frames():
+    first, last = [], []
+    for seed in range(256):
+        rng = random.Random(seed)
+        starts = [
+            event.start_frame for event in build_fixation_events(
+                total_frames=7200, total_event_count=10, target_duration_frames=15,
+                min_gap_frames=60, rng=rng, randomized_onsets=True,
+            )
+        ]
+        prior = _starts(10, seed=seed)
+        assert starts[1:-1] == prior[1:-1]
+        assert all(b - a >= 75 for a, b in zip(starts, starts[1:], strict=False))
+        first.append(starts[0])
+        last.append(starts[-1])
+    assert min(first) >= 60 and max(last) <= 7125
+    assert first.count(60) < 10 and last.count(7125) < 10
+    assert len(set(first)) > 100 and len(set(last)) > 100
+
+
 def test_balanced_fixation_events_respect_minimum_gap_and_duration_at_higher_counts() -> None:
     events = build_fixation_events(
         total_frames=7200,

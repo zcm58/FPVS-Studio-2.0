@@ -430,7 +430,13 @@ compiler samples an inclusive seeded frame window and rejects a window that cann
 fit the run, target duration and minimum-gap edge buffers. The pre-stream fixation
 phase is outside this interval. Only the resulting concrete `FixationEvent` enters
 `RunSpec`; runtime and engines need no authored window or project special case.
-Absent this option, balanced seeded-jitter scheduling is unchanged.
+Without an onset window, the compiler balances target times across the run.
+For newly compiled multi-target runs with **Randomized** fixation timing, an
+outward draw at the first or last time limit reflects into the allowed range.
+This avoids concentrating half the draws at one frame. The number of draws,
+target spacing constraints and response window stay the same. **Pseudorandom**
+timing retains the original fixed schedule. Previously compiled runs and
+continuations keep their recorded frames.
 
 ### `TriggerEvent`
 

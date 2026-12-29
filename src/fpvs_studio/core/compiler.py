@@ -91,6 +91,7 @@ from fpvs_studio.core.randomization import (
     RANDOMIZATION_ALGORITHM_VERSION,
     detection_order_seeds,
     effective_randomization_mode,
+    effective_randomization_modes,
     resolve_randomization_seeds,
     run_randomization_spec,
     supports_independent_randomization,
@@ -375,6 +376,10 @@ def _compile_prepared_run(
             target_duration_frames=target_duration_frames,
             min_gap_frames=min_gap_frames,
             rng=run_rng,
+            randomized_onsets=(
+                randomization is not None
+                and effective_randomization_modes(project).fixation == "new"
+            ),
             onset_window_frames=(
                 onset_frame_bounds(
                     total_frames, refresh_hz,

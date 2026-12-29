@@ -19,6 +19,7 @@ def build_fixation_events(
     rng: random.Random,
     response_window_frames: int = 0,
     onset_window_frames: tuple[int, int] | None = None,
+    randomized_onsets: bool = False,
 ) -> list[FixationEvent]:
     """Generate seeded fixation events, optionally within a single-target window."""
 
@@ -118,6 +119,7 @@ def build_fixation_events(
             lower_bound=lower_bound,
             upper_bound=upper_bound,
             rng=rng,
+            reflect_edges=randomized_onsets,
         )
         fixation_events.append(
             FixationEvent(
@@ -143,6 +145,7 @@ def _clamped_jittered_start(
     lower_bound: int,
     upper_bound: int,
     rng: random.Random,
+    reflect_edges: bool = False,
 ) -> int:
     if lower_bound > upper_bound:
         raise CompileError(
@@ -151,6 +154,13 @@ def _clamped_jittered_start(
     if jitter_radius <= 0:
         return min(max(round(anchor), lower_bound), upper_bound)
     jittered_start = round(anchor + rng.uniform(-jitter_radius, jitter_radius))
+    # Edge anchors sit at the time limits. Clamping would put half of all
+    # fresh draws on one frame. Reflect only outward draws, without rerolling.
+    if reflect_edges:
+        if jittered_start < lower_bound:
+            return 2 * lower_bound - jittered_start
+        if jittered_start > upper_bound:
+            return 2 * upper_bound - jittered_start
     return min(max(jittered_start, lower_bound), upper_bound)
 
 
