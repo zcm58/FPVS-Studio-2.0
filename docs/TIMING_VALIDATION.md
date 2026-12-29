@@ -309,6 +309,9 @@ The built-in reader needs no additional BDF package. It reads one raw
 [BioSemi Status channel](https://www.biosemi.com/faq/file_format.htm) from
 continuous 24BIT or BDF+C files and derives its saved Hz from the record layout.
 It rejects discontinuous BDF+D, incomplete records and conflicting selections.
+Within the selection, a rising [START EPOCH flag](https://www.biosemi.nl/forum/viewtopic.php?t=1415)
+indicates a resume after a pause. Select one continuous interval. A flag already
+high at the first selected sample leaves all 16 trigger inputs available.
 For BDF+C it checks the first annotation clock in each record against the
 declared record duration and stops on a gap, overlap or `BAD_ACQ_SKIP`.
 A fractional start within the first second preserves the original sample indices.

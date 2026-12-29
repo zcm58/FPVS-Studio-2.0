@@ -149,12 +149,27 @@ def test_sample_domain_latency_and_read_only_determinism(tmp_path: Path) -> None
 def test_mask_first_and_count_code_entry_only(tmp_path: Path, active_low: bool) -> None:
     path = tmp_path / "test.bdf"
     words = [DARK | 1] * (RATE - 4) + [DARK, DARK | 55, 55, 55, 55, DARK | 2, DARK]
-    words = [(x ^ (0 if active_low else DARK)) | (j % 256 << 16) for j, x in enumerate(words)]
+    # Vary device bits 17–23 while START EPOCH drops during a held marker.
+    words = [(x ^ (0 if active_low else DARK)) | (j % 128 << 17) | ((j < RATE) << 16)
+             for j, x in enumerate(words)]
     write_fixture(path, words)
     raw = read_status(path, active_low=active_low)
     assert raw.triggers == [(RATE - 3, 55), (RATE + 1, 2)]
     assert raw.optical == [(RATE - 2, "rising"), (RATE + 1, "falling")]
     assert "clipped" in raw.warnings[0]
+
+
+@pytest.mark.parametrize("resume", [1, RATE - 1, RATE, RATE + 1])
+def test_status_rejects_a_resume_within_the_selection(tmp_path: Path, resume: int) -> None:
+    path = tmp_path / "pause.bdf"
+    words = [DARK] * (RATE * 2)
+    words[resume] |= 1 << 16
+    words[resume + 1] |= 55
+    write_fixture(path, words)
+    with pytest.raises(ValueError, match="epoch"):
+        read_status(path)
+    # Starting at the resume never bridges it.
+    assert read_status(path, start_sample=resume).triggers == [(resume + 1, 55)]
 
 
 @pytest.mark.parametrize("delay", [-8, 0, 8])

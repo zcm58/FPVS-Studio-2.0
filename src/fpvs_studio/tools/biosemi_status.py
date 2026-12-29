@@ -298,12 +298,21 @@ def read_status(
         if not 0 <= start_sample < stop <= info.sample_count or stop - start_sample < 2:
             raise ValueError(f"Select at least two Status samples within [0, {info.sample_count}).")
         pos = start_sample
+        # A selection may begin in the initial START EPOCH pulse. A later
+        # rising edge denotes a pause of unknown duration, even across records.
+        previous_epoch = True
         while pos < stop:
             record, local = divmod(pos, info.status_samples)
             count = min(stop - pos, info.status_samples - local, 65536)
             block = info.block(stream, record, info.status_offset, local, count)
             sensor = info.block(stream, record, signal.offset, local, count) if signal else b""
             for i in range(0, len(block), 3):
+                epoch = bool(block[i + 2] & 1)
+                if epoch and not previous_epoch:
+                    raise ValueError(
+                        f"New BioSemi epoch at sample {pos}. Select a continuous interval."
+                    )
+                previous_epoch = epoch
                 word = block[i] | block[i + 1] << 8
                 code = word & code_mask
                 if capture is not None:

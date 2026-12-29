@@ -36,9 +36,10 @@ def _csv(path: Path, values: list[float], header: str = "code,detector") -> None
 @pytest.mark.parametrize("inverted", [True, False])
 def test_detect_bdf_mask_and_polarity(tmp_path: Path, mask: int, inverted: bool) -> None:
     bdf = tmp_path / "digital.bdf"
-    # A simultaneous low-byte sequence and system bits must not look like the detector.
+    # Vary the low byte and system bits while keeping one continuous epoch.
     words = [
-        (mask if bool(light) != inverted else 0) | (55 if light else 0) | (i % 256 << 16)
+        (mask if bool(light) != inverted else 0) | (55 if light else 0)
+        | (i % 128 << 17) | ((i < HZ) << 16)
         for i, light in enumerate(_train())
     ]
     write_fixture(bdf, words, HZ)
