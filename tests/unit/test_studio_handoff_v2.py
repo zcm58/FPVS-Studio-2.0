@@ -46,6 +46,51 @@ def test_completed_order_fields_must_match_the_recorded_block(field):
         ProjectConfigFile.model_validate(payload)
 
 
+@pytest.mark.parametrize("field", [
+    "global_order_index", "block_index", "index_within_block", "participant_session_number",
+    "random_seed", "session_seed", "empty_block",
+])
+def test_completed_identity_cannot_be_repaired_by_coercion(field):
+    payload = json.loads((FIXTURES / "v2-completed-biosemi.fpvsconfig").read_bytes())
+    completed = payload["completed_session"]
+    run = completed["ordered_runs"][0]
+    if field == "participant_session_number":
+        completed[field] = 1
+        completed["acquisition_evidence"][field] = True
+    elif field == "empty_block":
+        completed["block_orders"].append([])
+    elif field == "session_seed":
+        completed[field] = str(completed[field])
+    elif field == "random_seed":
+        run[field] = str(run[field])
+    else:
+        run[field] = False
+    with pytest.raises(ValidationError):
+        ProjectConfigFile.model_validate(payload)
+
+
+@pytest.mark.parametrize("second", [1, 2, 3, 4])
+def test_completed_continuation_has_consecutive_occurrences(second):
+    from fpvs_studio.core.project_config_models import ProjectConfigCompletedSession
+
+    payload = json.loads((FIXTURES / "v2-completed-biosemi.fpvsconfig").read_bytes())
+    completed = payload["completed_session"]
+    completed.update(session_id="continuation-example", acquisition_evidence=None,
+                     ordering_policy="randomized_blocks")
+    run = completed["ordered_runs"][0]
+    run["randomization"]["condition_presentation_index"] = 2
+    completed["block_orders"].append([run["condition_id"]])
+    completed["ordered_runs"].append({
+        **run, "run_id": "next", "block_index": 1, "global_order_index": 1,
+        "randomization": {**run["randomization"], "condition_presentation_index": second},
+    })
+    if second == 3:
+        ProjectConfigCompletedSession.model_validate(completed)
+    else:
+        with pytest.raises(ValidationError, match="presentation"):
+            ProjectConfigCompletedSession.model_validate(completed)
+
+
 @pytest.mark.parametrize("fault", [
     "zero", "out of range", "changed frame", "wrong code",
     "changed label", "failed send", "missing attempt", "missing index",
