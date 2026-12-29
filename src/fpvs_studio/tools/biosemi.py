@@ -171,13 +171,15 @@ def _match(
     rows: list[_Row],
     data: StatusEvents,
     scale: float,
-    radius: float,
+    window_ms: float,
     plan_radius: float,
     alternating: bool,
     codes: set[int] | None,
     condition_code: int | None,
     condition_frame: int,
 ) -> tuple[list[_Row], float | None]:
+    rate = data.sample_rate_hz
+    radius = window_ms * rate / 1000
     origin, start = _anchor(
         data, rows, scale, condition_code, condition_frame, alternating, plan_radius
     )
@@ -244,8 +246,12 @@ def _match(
             if marker is not None:
                 row["trigger_sample"] = marker
                 used_codes.add(marker)
-                local_radius = local_limits.get(marker, radius)
-                row["delay_window_ms"] = local_radius * 1000 / data.sample_rate_hz
+                limit = 1000 * local_limits[marker] / rate if marker in local_limits else window_ms
+                row["delay_window_ms"] = limit
+                # Compare the reported delay before adding a potentially large sample index.
+                local_radius = round(limit * rate / 1000)
+                if 1000 * local_radius / rate > limit:
+                    local_radius -= 1
                 target = marker
             else:
                 other, _ = _unique(marker_samples, target, plan_radius)
@@ -576,7 +582,7 @@ def _analyze_events(
         rows,
         data,
         scale,
-        window * rate / 1000,
+        window,
         plan_window * rate / 1000,
         alternating,
         selected,

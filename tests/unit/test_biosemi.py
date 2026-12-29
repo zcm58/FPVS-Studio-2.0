@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from math import nextafter
 from pathlib import Path
 from typing import Any
 
@@ -170,6 +171,23 @@ def test_negative_and_simultaneous_delays(tmp_path: Path, delay: int) -> None:
     assert result["summary"]["drift_ms"] is None
     assert result["summary"]["optical_gap_count"] is None
     assert result["summary"]["resolution_ms"] == 1
+
+
+@pytest.mark.parametrize("offset", [-7, -1, 1, 7])
+def test_delay_window_includes_only_samples_within_reported_limit(
+    tmp_path: Path, offset: int
+) -> None:
+    path = tmp_path / "limit.bdf"
+    words = [DARK] * 1200
+    _pulse(words, 500, 16, 30)
+    _pulse(words, 500 + offset, 34, 0)
+    write_fixture(path, words, 1200)
+    edges = [{"frame_index": 10, "edge": "rising", "code": 30}]
+    limit = 1000 * abs(offset) / 1200
+    exact = analyze_bdf(path, edges, 60, window_ms=limit)
+    assert exact["events"][0]["delay_ms"] == 1000 * offset / 1200
+    outside = analyze_bdf(path, edges, 60, window_ms=nextafter(limit, 0.0))
+    assert outside["events"][0]["delay_ms"] is None
 
 
 def test_single_omission_recovery_and_chatter(tmp_path: Path) -> None:
