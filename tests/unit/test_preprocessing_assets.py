@@ -5,12 +5,39 @@ from __future__ import annotations
 from hashlib import sha256
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
 from fpvs_studio.core.enums import StimulusVariant
 from fpvs_studio.preprocessing.importer import materialize_project_assets
 from fpvs_studio.preprocessing.manifest import find_manifest_set, write_stimulus_manifest
+
+
+@pytest.mark.parametrize("size", [(32, 24), (31, 23), (1, 1)])
+def test_phase_scramble_preserves_png_bytes(tmp_path: Path, size: tuple[int, int]) -> None:
+    from fpvs_studio.preprocessing.controls import generate_phase_scrambled_png
+
+    width, height = size
+    pixels = np.random.default_rng(51).integers(0, 256, (height, width, 3), dtype=np.uint8)
+    source, expected, actual = (tmp_path / name for name in ("source.png", "old.png", "new.png"))
+    Image.fromarray(pixels).save(source)
+
+    # Reproduce the original float64 RGB transform and its random draw order.
+    channels = []
+    rng = np.random.default_rng(815)
+    for plane in pixels.astype(np.float64).transpose(2, 0, 1):
+        amplitude = np.abs(np.fft.fft2(plane))
+        phase = np.angle(np.fft.fft2(rng.standard_normal(plane.shape)))
+        spatial = np.fft.ifft2(amplitude * np.exp(1j * phase)).real
+        spatial -= spatial.min()
+        if spatial.max() > 0:
+            spatial = spatial / spatial.max()
+        channels.append(np.rint(spatial * 255.0).astype(np.uint8))
+    Image.fromarray(np.stack(channels, axis=2)).save(expected)
+
+    assert generate_phase_scrambled_png(source, actual, seed=815) is None
+    assert actual.read_bytes() == expected.read_bytes()
 
 
 @pytest.mark.parametrize("variant", [StimulusVariant.GRAYSCALE, StimulusVariant.PHASE_SCRAMBLED])
