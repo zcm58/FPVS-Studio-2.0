@@ -40,6 +40,27 @@ def test_saved_report_preserves_reference_contrast_for_multiblock_image(tmp_path
     assert report["images"][0]["before"]["standard_deviation"] == reference
 
 
+def test_equalized_png_preserves_float32_rounding_and_multiblock_statistics(tmp_path):
+    pair = _pair(tmp_path)
+    rng = np.random.default_rng(9187)
+    for name, low, high in (("full", 0, 256), ("narrow", 43, 148)):
+        pixels = rng.integers(low, high, (127, 175), dtype=np.uint8)
+        _image(pair.input_dir / f"{name}.png", pixels)
+
+    result = eq.equalize_image_folders([pair], max_workers=1)
+    for item in result.images:
+        codes, _ = eq._read_grayscale(item.source)
+        assert codes.dtype == np.uint8
+        reference = codes.astype(np.float32)
+        assert eq._statistics(reference) == item.before
+        reference -= item.before.mean
+        reference *= result.target_standard_deviation / item.before.standard_deviation
+        reference += eq.TARGET_MEAN
+        expected = tmp_path / item.destination.name
+        Image.fromarray(np.rint(reference).astype(np.uint8)).save(expected)
+        assert item.destination.read_bytes() == expected.read_bytes()
+
+
 def test_all_folders_share_targets_and_preserve_originals(tmp_path):
     base, oddball = _pair(tmp_path), _pair(tmp_path, "oddball")
     # Different means, contrast and geometry, including an RGB source.
