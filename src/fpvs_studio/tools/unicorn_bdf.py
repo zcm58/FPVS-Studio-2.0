@@ -5,12 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fractions import Fraction
 from math import isfinite
-from os import SEEK_END
+from os import fstat
+from os.path import samestat
 from pathlib import Path
+from struct import Struct
 
 _HEADER_SIZE = 256
 _SIGNAL_HEADER_SIZE = 256
-_SAMPLE_SIZE = 3
+_SAMPLE = Struct("<Hb")  # Unsigned low word and signed high byte of a 24-bit sample.
+_SAMPLE_SIZE = _SAMPLE.size
 _SIGNAL_NAMES = {"status", "cnt", "valid"}
 
 
@@ -45,12 +48,15 @@ class _Signal:
 
     def read(self, record: bytes, sample: int) -> int:
         start = self.offset + _SAMPLE_SIZE * sample
-        return int.from_bytes(record[start : start + _SAMPLE_SIZE], "little", signed=True)
+        low, high = _SAMPLE.unpack_from(record, start)
+        value: int = low | (high << 16)
+        return value
 
 
 def read_unicorn_bdf(path: Path) -> UnicornBdf:
     """Return zero-based Recorder marker and integrity positions, leaving the file intact."""
     with path.open("rb") as bdf:
+        opened = fstat(bdf.fileno())
         header = bdf.read(_HEADER_SIZE)
         if len(header) != _HEADER_SIZE:
             raise ValueError("Truncated BDF file header.")
@@ -79,7 +85,7 @@ def read_unicorn_bdf(path: Path) -> UnicornBdf:
         duration = Fraction(header[244:252].decode("ascii").strip())
         sample_rate_hz = float(status.samples / duration)
 
-        payload_size = bdf.seek(0, SEEK_END) - header_size
+        payload_size = opened.st_size - header_size
         complete_records, remainder = divmod(payload_size, record_size)
         if remainder or (record_count >= 0 and complete_records < record_count):
             raise ValueError("Truncated BDF data records.")
@@ -87,8 +93,6 @@ def read_unicorn_bdf(path: Path) -> UnicornBdf:
             raise ValueError("BDF data exceeds the declared record count.")
         if complete_records == 0:
             raise ValueError("BDF contains no data records.")
-        bdf.seek(header_size)
-
         markers: list[tuple[int, int]] = []
         discontinuities: list[int] = []
         invalid: list[int] = []
@@ -128,6 +132,14 @@ def read_unicorn_bdf(path: Path) -> UnicornBdf:
                         )
                     if flag != valid_code:
                         invalid.append(index)
+
+    after = path.stat()
+    if (
+        not samestat(opened, after)
+        or opened.st_size != after.st_size
+        or opened.st_mtime_ns != after.st_mtime_ns
+    ):
+        raise ValueError("Unicorn BDF changed during the timing check. Use a finalized recording.")
 
     return UnicornBdf(
         sample_rate_hz=sample_rate_hz,

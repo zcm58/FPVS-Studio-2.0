@@ -1,6 +1,10 @@
 """Verify classic BDF layout and Recorder-specific sample semantics."""
 
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 
 import pytest
 
@@ -168,6 +172,35 @@ def test_rejects_incomplete_or_inconsistent_payload(
     path.write_bytes(data[: len(data) - drop_bytes])
 
     with pytest.raises(ValueError, match=message):
+        read_unicorn_bdf(path)
+
+
+@pytest.mark.parametrize("change", ["append", "replace"])
+def test_rejects_recording_changed_during_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str,
+) -> None:
+    path = tmp_path / "run.bdf"
+    data = _bdf_bytes(("Status",), (((0, 55, 0),),), declared_records=-1)
+    path.write_bytes(data)
+    replacement = tmp_path / "other.bdf"
+    replacement.write_bytes(data)
+    before = path.stat()
+    os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+    original_open = Path.open
+
+    @contextmanager
+    def changing_open(current: Path, mode: str) -> Iterator[BinaryIO]:
+        assert mode == "rb"
+        with original_open(current, "rb") as stream:
+            yield stream
+        if change == "append":
+            with original_open(current, "ab") as writer:
+                writer.write(data[-9:])
+        else:
+            replacement.replace(current)
+
+    monkeypatch.setattr(Path, "open", changing_open)
+    with pytest.raises(ValueError, match="changed"):
         read_unicorn_bdf(path)
 
 

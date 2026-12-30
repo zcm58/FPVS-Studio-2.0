@@ -1065,7 +1065,8 @@ python -m fpvs_studio.tools.unicorn_timing recording.bdf run.acquisition-v1.json
 
 The refresh rate, oddball rate and code default to `60`, `1.2` and `55`. The report
 prints Markdown to standard output by default. `--output` creates a new file and
-refuses an existing path. Both input files are read-only.
+refuses an existing path. Both input files are read-only. The report stops if the BDF
+file identity, size or modification time changes during the read.
 
 The report checks the full marker count and code order, available BDF sample counter
 and validation channels, and the oddball callback frame and time gaps. At 60 Hz, a 1.2 Hz
