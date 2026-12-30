@@ -9,6 +9,8 @@ import json
 import logging
 import os
 import time
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TypeVar
 from uuid import uuid4
@@ -46,6 +48,15 @@ def write_json_file(path: Path, model: BaseModel, *, indent: int = 2) -> None:
 def atomic_text_write(path: Path, text: str, *, newline: str | None = None) -> None:
     """Replace one UTF-8 file only after a complete, flushed sibling write."""
 
+    with staged_text_write(path, (text,), newline=newline) as paths:
+        replace_file_atomically(*paths)
+
+
+@contextmanager
+def staged_text_write(
+    path: Path, chunks: Iterable[str], *, newline: str | None = None,
+) -> Iterator[tuple[Path, Path]]:
+    """Yield the flushed temporary file and its target for atomic publication."""
     path = filesystem_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
@@ -53,10 +64,11 @@ def atomic_text_write(path: Path, text: str, *, newline: str | None = None) -> N
     try:
         with temporary.open("x", encoding="utf-8", newline=newline) as handle:
             created = True
-            handle.write(text)
+            for chunk in chunks:
+                handle.write(chunk)
             handle.flush()
             os.fsync(handle.fileno())
-        replace_file_atomically(temporary, path)
+        yield temporary, path
     finally:
         if created:
             try:

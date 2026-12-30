@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
@@ -68,6 +69,33 @@ def complete_handoff_root(tmp_path: Path) -> Path:
     return root
 
 
+def test_streamed_handoff_matches_json_and_preserves_destination_on_late_error(
+    complete_handoff_root, tmp_path, monkeypatch,
+):
+    root = complete_handoff_root
+    path = tmp_path / "study.fpvsconfig"
+    snapshot = study_handoff._build_study_evidence(root)
+    snapshot["visits"][0]["attempts"] = [[i, 55, "oddball_onset", i / 60] for i in range(2400)]
+    snapshot["project_title"] = "Mémoire – 视觉"
+    monkeypatch.setattr(study_handoff, "_build_study_evidence", lambda *_a, **_k: snapshot)
+    export_study_handoff(root, path)
+    original = path.read_bytes()
+    canonical = json.dumps(
+        snapshot["visits"], ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    assert snapshot["roster_revision"] == hashlib.sha256(canonical.encode()).hexdigest()
+    expected = tmp_path / "reference.json"
+    expected.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf-8")
+    assert original == expected.read_bytes()
+    assert len(list(study_handoff._handoff_chunks(snapshot))) > 1
+
+    snapshot["invalid"] = float("nan")
+    with pytest.raises(ValueError, match="Out of range float"):
+        export_study_handoff(root, path)
+    assert path.read_bytes() == original
+    assert not list(tmp_path.glob(".study.fpvsconfig.*.tmp"))
+
+
 @pytest.mark.parametrize("replaced", [False, True])
 @pytest.mark.parametrize("roster_changed_on_retry", [False, True])
 def test_export_reservation_survives_interrupted_publication(
@@ -77,21 +105,21 @@ def test_export_reservation_survives_interrupted_publication(
     path = export_study_handoff(root, tmp_path / "cohort.fpvsconfig")
     original = path.read_bytes()
     _retain_handoff_visit(root, 2)
-    replace_file = study_handoff.atomic_text_write
+    replace_file = study_handoff.replace_file_atomically
 
-    def interrupt(destination, payload):
-        offered = json.loads(payload)
+    def interrupt(temporary, destination):
+        offered = json.loads(temporary.read_bytes())
         with closing(sqlite3.connect(database_path(root))) as db:
             assert db.execute(
                 "SELECT revision FROM roster_exports WHERE sequence=?",
                 (offered["roster_sequence"],),
             ).fetchone() == (offered["roster_revision"],)
         if replaced:
-            replace_file(destination, payload)
+            replace_file(temporary, destination)
         raise OSError("Interrupted publication")
 
     with monkeypatch.context() as patch:
-        patch.setattr(study_handoff, "atomic_text_write", interrupt)
+        patch.setattr(study_handoff, "replace_file_atomically", interrupt)
         with pytest.raises(OSError, match="Interrupted publication"):
             export_study_handoff(root, path)
 
@@ -124,7 +152,7 @@ def test_overlapping_study_exports_publish_rosters_in_snapshot_order(
     competing_write_checked = Event()
     publications = []
     collect = study_handoff._build_study_evidence
-    replace_file = study_handoff.atomic_text_write
+    replace_file = study_handoff.replace_file_atomically
 
     def pause_first_export(project_root, **kwargs):
         handoff = collect(project_root, **kwargs)
@@ -133,9 +161,9 @@ def test_overlapping_study_exports_publish_rosters_in_snapshot_order(
             assert first_can_publish.wait(timeout=10)
         return handoff
 
-    def observe_publication(destination, payload):
-        replace_file(destination, payload)
-        handoff = json.loads(payload)
+    def observe_publication(temporary, destination):
+        replace_file(temporary, destination)
+        handoff = json.loads(destination.read_bytes())
         publications.append((handoff["roster_sequence"], len(handoff["visits"])))
 
     def complete_next_visit_and_export():
@@ -150,7 +178,7 @@ def test_overlapping_study_exports_publish_rosters_in_snapshot_order(
         return export_study_handoff(root, second_file)
 
     monkeypatch.setattr(study_handoff, "_build_study_evidence", pause_first_export)
-    monkeypatch.setattr(study_handoff, "atomic_text_write", observe_publication)
+    monkeypatch.setattr(study_handoff, "replace_file_atomically", observe_publication)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(export_study_handoff, root, first_file)
         try:
@@ -191,6 +219,7 @@ def test_reopening_collection_after_reservation_prevents_publication(
             export_study_handoff(root, path)
 
     assert not path.exists()
+    assert not list(tmp_path.glob(".cohort.fpvsconfig.*.tmp"))
     set_collection_complete(root, True)
     export_study_handoff(root, path)
     assert json.loads(path.read_bytes())["roster_sequence"] == 1
@@ -645,6 +674,30 @@ def test_study_marks_strict_timing_failures_without_changing_completion(tmp_path
     assert visit["state"] == "completed"
     assert "timing_qc_strict_violation" in visit["issues"]
     assert visit["runs"][-1]["completion_status"] == "completed"
+
+
+def test_compact_study_reads_acquisition_once_per_export(tmp_path, monkeypatch):
+    config = read_project_config(FIXTURES / "v2-completed-biosemi.fpvsconfig")
+    root = create_project_from_config(tmp_path, config).project_root
+    evidence = config.completed_session.acquisition_evidence
+    path = root / "logs" / "acquisition" / f"{evidence.execution_id}.acquisition-v1.json"
+    write_json_file(path, evidence)
+    retain_session_snapshot(root, config)
+    reads = []
+    read = Path.read_text
+
+    def count_reads(file, *args, **kwargs):
+        if file.name == path.name:
+            reads.append(file)
+        return read(file, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", count_reads)
+    assert len(build_study_handoff(root)["visits"]) == 1
+    assert len(reads) == 1
+    path.write_bytes(b'{"state":"aborted",' + path.read_bytes()[1:])
+    with pytest.raises(ProjectConfigError, match="Duplicate JSON field"):
+        build_study_handoff(root)
+    assert len(reads) == 2
 
 
 def test_older_session_is_readable_and_mismatched_local_evidence_blocks_export(tmp_path):
