@@ -7,10 +7,11 @@ import json
 import re
 import sqlite3
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
 from graphlib import CycleError, TopologicalSorter
+from itertools import islice
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -27,7 +28,12 @@ from fpvs_studio.core.project_config_storage import (
     toolbox_electrode_snapshot,
 )
 from fpvs_studio.core.run_spec import RunSpec
-from fpvs_studio.core.serialization import atomic_text_write, load_project_file
+from fpvs_studio.core.serialization import (
+    atomic_text_write,
+    load_project_file,
+    replace_file_atomically,
+    staged_text_write,
+)
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.study_lifecycle import get_study, study_transaction
 from fpvs_studio.core.study_visit_versions import (
@@ -42,11 +48,23 @@ from fpvs_studio.runtime.participant_history import _iter_session_history_summar
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
 
 
-def _digest(value: object) -> str:
-    data = json.dumps(
+def _canonical_bytes(value: object) -> bytes:
+    return json.dumps(
         value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
-    )
-    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+    ).encode("utf-8")
+
+
+def _digest(value: object) -> str:
+    if not isinstance(value, list):
+        return hashlib.sha256(_canonical_bytes(value)).hexdigest()
+    # Feed the same compact JSON array to SHA-256 one visit at a time.
+    digest = hashlib.sha256(b"[")
+    for index, item in enumerate(value):
+        if index:
+            digest.update(b",")
+        digest.update(_canonical_bytes(item))
+    digest.update(b"]")
+    return digest.hexdigest()
 
 
 def _setup(config: ProjectConfigFile) -> dict[str, Any]:
@@ -497,9 +515,11 @@ def _build_study_evidence(
             )
             completed = config.completed_session if config else None
             archived = completed.acquisition_evidence if completed else None
+            # Compact receipts already read and validated this acquisition file.
+            # Only a standalone completed config has a second copy to reconcile.
             evidence = (
                 read_retained_acquisition(acquisitions[key], archived)
-                if key in acquisitions
+                if key in acquisitions and (config is None or configs[key].suffix == ".fpvsconfig")
                 else archived
             )
             if (
@@ -829,6 +849,13 @@ def _check_export_collection(db: sqlite3.Connection, study_id: str) -> None:
         )
 
 
+def _handoff_chunks(handoff: dict[str, Any]) -> Iterator[str]:
+    """Batch JSON tokens so neither a full token list nor a second roster is needed."""
+    tokens = json.JSONEncoder(ensure_ascii=False, indent=2, allow_nan=False).iterencode(handoff)
+    while chunk := "".join(islice(tokens, 8192)):
+        yield chunk
+
+
 def export_study_handoff(project_root: Path, destination: Path) -> Path:
     """Write an atomic, portable cohort document when the operator requests it."""
     destination = Path(destination)
@@ -862,8 +889,8 @@ def export_study_handoff(project_root: Path, destination: Path) -> Path:
 
         # Commit the reservation before any destination can expose the sequence.
         # A retry of the same evidence can reuse it after an interrupted write.
-        payload = json.dumps(handoff, ensure_ascii=False, indent=2, allow_nan=False)
-        with study_transaction(project_root) as db:
-            _check_export_collection(db, handoff["study_id"])
-            atomic_text_write(destination, payload)
+        with staged_text_write(destination, _handoff_chunks(handoff)) as paths:
+            with study_transaction(project_root) as db:
+                _check_export_collection(db, handoff["study_id"])
+                replace_file_atomically(*paths)
     return destination
