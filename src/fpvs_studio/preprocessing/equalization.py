@@ -21,6 +21,7 @@ from PIL.TiffImagePlugin import TiffImageFile
 
 from fpvs_studio import __version__ as studio_version
 from fpvs_studio.core.paths import filesystem_path
+from fpvs_studio.core.serialization import read_file_prefix
 from fpvs_studio.preprocessing.inspection import (
     MAX_BUNDLE_IMAGE_BYTES,
     MAX_IMAGE_DIMENSION,
@@ -111,8 +112,7 @@ def _read_grayscale(path: Path) -> tuple[np.ndarray, str]:
     try:
         if ImageFile.LOAD_TRUNCATED_IMAGES:
             raise ImageEqualizationError("Image Equalizer requires strict image decoding.")
-        with path.open("rb") as stream:
-            data = stream.read(MAX_BUNDLE_IMAGE_BYTES + 1)
+        data = read_file_prefix(path, MAX_BUNDLE_IMAGE_BYTES + 1)
         if len(data) > MAX_BUNDLE_IMAGE_BYTES:
             raise ImageEqualizationError("Image exceeds the 64 MiB file limit.")
         with Image.open(io.BytesIO(data), formats=("JPEG", "PNG", "BMP", "TIFF")) as image:
@@ -139,7 +139,8 @@ def _read_grayscale(path: Path) -> tuple[np.ndarray, str]:
                     raise ImageEqualizationError(
                         "Flatten transparency onto your experiment background first."
                     )
-            pixels = np.asarray(ImageOps.exif_transpose(image).convert("L"), dtype=np.float32)
+            ImageOps.exif_transpose(image, in_place=True)
+            pixels = np.asarray(image if image.mode == "L" else image.convert("L"))
         return pixels, sha256(data).hexdigest()
     except (OSError, ValueError, Image.DecompressionBombError) as error:
         raise ImageEqualizationError(f"{path.name}: {error}") from error
@@ -152,15 +153,18 @@ def _equalized_png(
     pixels, current_digest = _read_grayscale(source)
     if current_digest != source_digest:
         raise ImageEqualizationError(f"Source changed during processing: {source}")
-    pixels -= before.mean
-    pixels *= target_std / before.standard_deviation
-    pixels += TARGET_MEAN
-    # The analytical bound prevents clipping. Round into the private float32 array.
-    np.rint(pixels, out=pixels)
-    if pixels.min() < 0 or pixels.max() > 255:
+    # Each grayscale code always gives the same result. Preserve the original
+    # float32 rounding after each operation and check only the source range.
+    table = np.arange(256, dtype=np.float32)
+    levels = table[int(before.minimum):int(before.maximum) + 1]
+    levels -= before.mean
+    levels *= target_std / before.standard_deviation
+    levels += TARGET_MEAN
+    np.rint(levels, out=levels)
+    if levels.min() < 0 or levels.max() > 255:
         raise ImageEqualizationError(f"Calculated intensity is out of range: {source}")
     with io.BytesIO() as buffer:
-        Image.fromarray(pixels.astype(np.uint8)).save(buffer, format="PNG")
+        Image.fromarray(pixels).point(table.astype(np.uint8).tolist()).save(buffer, format="PNG")
         return buffer.getvalue()
 
 

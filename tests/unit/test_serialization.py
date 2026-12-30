@@ -106,6 +106,28 @@ def test_bounded_json_uses_limited_reads_without_trusting_stat(tmp_path, monkeyp
     assert reads == [11]
 
 
+def test_bounded_read_limits_allocations_and_detects_excess_after_multiple_blocks(
+    tmp_path, monkeypatch,
+):
+    from io import BytesIO
+
+    data = bytes(range(256)) * 2049
+    requests = []
+
+    class RecordingFile(BytesIO):
+        def read(self, size=-1):
+            requests.append(size)
+            return super().read(size)
+
+    path = tmp_path / "manifest.json"
+    monkeypatch.setattr(Path, "open", lambda *args, **kwargs: RecordingFile(data))
+    assert serialization.read_json_bytes(path, maximum_bytes=32 * 1024 * 1024) == data
+    assert all(0 < size <= 128 * 1024 for size in requests)
+    assert serialization.read_json_bytes(path, maximum_bytes=len(data)) == data
+    with pytest.raises(ValueError, match="JSON exceeds"):
+        serialization.read_json_bytes(path, maximum_bytes=len(data) - 1)
+
+
 @pytest.mark.parametrize("winerror", [5, 32, 33])
 def test_project_save_retries_brief_windows_locks_without_overwriting_old_data(
     tmp_path, sample_project, monkeypatch, winerror,

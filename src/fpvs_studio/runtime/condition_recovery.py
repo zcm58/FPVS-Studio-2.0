@@ -25,7 +25,12 @@ from fpvs_studio.core.paths import (
     resolve_project_relative_path,
     to_project_relative_posix,
 )
-from fpvs_studio.core.serialization import atomic_text_write, model_to_json, write_json_file
+from fpvs_studio.core.serialization import (
+    atomic_text_write,
+    model_to_json,
+    read_file_prefix,
+    write_json_file,
+)
 from fpvs_studio.core.session_plan import SessionBlock, SessionEntry, SessionPlan, VisitContinuation
 from fpvs_studio.core.study_lifecycle import read_study
 from fpvs_studio.core.study_versions import _asset_stamp, current_version
@@ -359,8 +364,7 @@ def _bounded_read(
     limit: int = 32 * 1024 * 1024,
     expected_sha256: str | None = None,
 ) -> _Model:
-    with path.open("rb") as stream:
-        payload = stream.read(limit + 1)
+    payload = read_file_prefix(path, limit + 1)
     if len(payload) > limit:
         raise ValueError("Recovery record exceeds its size limit.")
     if expected_sha256 and hashlib.sha256(payload).hexdigest() != expected_sha256:

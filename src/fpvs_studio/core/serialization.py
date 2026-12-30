@@ -5,6 +5,7 @@ runtime export policy."""
 
 from __future__ import annotations
 
+import io
 import json
 import logging
 import os
@@ -109,12 +110,30 @@ def _read_json_text(path: Path, maximum_bytes: int | None) -> str:
     return read_json_bytes(path, maximum_bytes=maximum_bytes).decode("utf-8")
 
 
+def read_file_prefix(path: Path, byte_count: int) -> bytes:
+    """Read up to byte_count without allocating the entire limit for small files."""
+    if byte_count < 1:
+        raise ValueError("Byte count must be positive.")
+    with path.open("rb") as stream:
+        block = 128 * 1024
+        first = stream.read(min(byte_count, block))
+        if len(first) < block or len(first) == byte_count:
+            return first
+        with io.BytesIO() as buffer:
+            buffer.write(first)
+            while buffer.tell() < byte_count:
+                chunk = stream.read(min(block, byte_count - buffer.tell()))
+                if not chunk:
+                    break
+                buffer.write(chunk)
+            return buffer.getvalue()
+
+
 def read_json_bytes(path: Path, *, maximum_bytes: int) -> bytes:
     """Read at most the explicit JSON budget, including when a file changes during access."""
     if maximum_bytes < 1:
         raise ValueError("JSON byte limit must be positive.")
-    with filesystem_path(path).open("rb") as handle:
-        payload = handle.read(maximum_bytes + 1)
+    payload = read_file_prefix(filesystem_path(path), maximum_bytes + 1)
     if len(payload) > maximum_bytes:
         raise ValueError(f"JSON exceeds its {maximum_bytes:,}-byte safety limit: {path.name}")
     return payload
