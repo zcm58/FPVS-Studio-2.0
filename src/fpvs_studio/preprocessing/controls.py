@@ -37,14 +37,12 @@ def generate_phase_scrambled_png(
     with Image.open(source_path, formats=("JPEG", "PNG")) as image:
         scale = image.mode.startswith("I;16") and not legacy_gray16
         pixels = grayscale16_to_8(image) if scale else image
-        rgb_image = pixels.convert("RGB")
-        image_array = np.asarray(rgb_image, dtype=np.float64)
+        image_array = np.asarray(pixels.convert("RGB"))
 
-    scrambled_channels = [
-        _phase_scramble_channel(image_array[:, :, channel_index], rng)
-        for channel_index in range(image_array.shape[2])
-    ]
-    scrambled_array = np.stack(scrambled_channels, axis=2)
+    # Keep the source and finished planes as bytes. Draw in the original RGB order.
+    scrambled_array = np.empty_like(image_array)
+    for index in range(image_array.shape[2]):
+        scrambled_array[:, :, index] = _phase_scramble_channel(image_array[:, :, index], rng)
     Image.fromarray(scrambled_array).save(destination_path, format="PNG")
     return GRAY16_CONVERSION if scale else None
 
@@ -52,12 +50,18 @@ def generate_phase_scrambled_png(
 def _phase_scramble_channel(channel: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     """Preserve the amplitude spectrum while replacing phase deterministically."""
 
-    amplitude = np.abs(np.fft.fft2(channel))
-    noise = rng.standard_normal(channel.shape)
-    noise_phase = np.angle(np.fft.fft2(noise))
-    scrambled = np.fft.ifft2(amplitude * np.exp(1j * noise_phase)).real
-    scrambled -= scrambled.min()
+    amplitude = np.abs(np.fft.fft2(channel.astype(np.float64)))
+    phase = np.fft.fft2(rng.standard_normal(channel.shape))
+    np.multiply(1j, np.angle(phase), out=phase)
+    np.exp(phase, out=phase)
+    np.multiply(amplitude, phase, out=phase)
+    spatial = np.fft.ifft2(phase).real
+    # The spectrum no longer needs its magnitudes. Reuse the dense real
+    # buffer for normalization, keeping each original rounding step.
+    scrambled: np.ndarray = np.subtract(spatial, spatial.min(), out=amplitude)
     max_value = scrambled.max()
     if max_value > 0:
-        scrambled = scrambled / max_value
-    return np.rint(scrambled * 255.0).astype(np.uint8)
+        scrambled /= max_value
+    scrambled *= 255.0
+    np.rint(scrambled, out=scrambled)
+    return scrambled.astype(np.uint8)
