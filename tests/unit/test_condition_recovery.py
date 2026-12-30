@@ -1535,6 +1535,10 @@ def test_stop_resume_twice_with_recordings_and_handoff(
 
     original_visit, parent, child = visits
     retry = child["runs"][0]
+    sibling = dict(child, visit_id="e" * 32, execution_id="e" * 32, participant_session_number=4)
+    for history in ((parent, child, sibling), (sibling, child)):
+        with pytest.raises(ValueError, match="multiple continuations"):
+            _annotate_run_occurrences({v["visit_id"]: v for v in history}, {})
     for changes in (
         {"participant_number": "0099"},
         {"participant_session_number": parent["participant_session_number"]},
@@ -1571,6 +1575,29 @@ def test_stop_resume_twice_with_recordings_and_handoff(
     roster = {v["visit_id"]: v for v in (original_visit, compact, child)}
     _annotate_run_occurrences(roster, {})
     assert "planned_markers" not in compact["runs"][-1]
+    # Only the parent kept a receipt and only the child kept a full schedule.
+    receipt = compact["runs"][-1]
+    schedule = dict(final_retry[-1])
+    del schedule["planned_event_count"], schedule["code_map"]
+    older = dict(child, runs=[*final_retry[:-1], schedule])
+    for fault in (None, "count", "code", "boolean"):
+        previous = dict(receipt)
+        if fault == "count":
+            previous["planned_event_count"] += 1
+        elif fault == "code":
+            first, *rest = receipt["code_map"]
+            previous["code_map"] = [{**first, "code": first["code"] + 1}, *rest]
+        elif fault == "boolean":
+            first, *rest = schedule["planned_markers"]
+            schedule["planned_markers"] = [[False, *first[1:]], *rest]
+        prior = dict(compact, runs=[*first_retry[:-1], previous])
+        pair = {v["visit_id"]: v for v in (prior, older)}
+        if fault is None:
+            _annotate_run_occurrences(pair, {})
+            assert "code_map" not in schedule and "planned_event_count" not in schedule
+        else:
+            with pytest.raises(ValueError, match="conflicts with parent"):
+                _annotate_run_occurrences(pair, {})
     for field, value in (
         ("random_seed", final_retry[-1]["random_seed"] + 1),
         ("planned_markers", final_retry[-1]["planned_markers"][:-1]),
@@ -1602,6 +1629,22 @@ def test_stop_resume_twice_with_recordings_and_handoff(
                (root / "logs/.participant-results").glob("*.json")]
     assert len(records) == 3
     assert sum("continuation" in record for record in records) == 2
+
+    # The participant result can retain the restart link after the acquisition
+    # and prelaunch snapshot were lost. Compare the surviving plans across it.
+    folder = root / "logs/acquisition"
+    for suffix in ("acquisition-v1", "study-run-v1"):
+        (folder / f"{parent['execution_id']}.{suffix}.json").unlink()
+    sparse = build_study_handoff(root)
+    by_id = {v["execution_id"]: v for v in sparse["visits"]}
+    assert not by_id[parent["execution_id"]]["runs"]
+    assert all("attempt_number" not in r for r in by_id[child["execution_id"]]["runs"])
+    before = folder / f"{original_visit['execution_id']}.study-run-v1.json"
+    snapshot = json.loads(before.read_text(encoding="utf-8"))
+    snapshot["compiled_runs"][-1]["random_seed"] += 1
+    before.write_text(json.dumps(snapshot), encoding="utf-8")
+    with pytest.raises(ValueError, match="conflicts with parent"):
+        build_study_handoff(root)
 
 
 def test_study_handoff_marks_interrupted_post_task_as_an_unfinished_attempt(
