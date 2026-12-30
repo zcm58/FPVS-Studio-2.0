@@ -563,18 +563,15 @@ def test_cohort_retains_actual_versions_hardware_and_missing_evidence(tmp_path):
         with pytest.raises(ValueError, match=message):
             export_study_handoff(root, destination)
         assert destination.read_bytes() == first
-    changed = json.loads(original)
-    changed["compiled_runs"][0]["planned_markers"][0][0] = False
-    launch_path.write_text(json.dumps(changed), encoding="utf-8")
-    with pytest.raises(ValueError, match="marker schedules disagree"):
-        export_study_handoff(root, destination)
-    assert destination.read_bytes() == first
-    changed = json.loads(original)
-    changed["compiled_runs"][0]["planned_markers"][0][1] = 199
-    launch_path.write_text(json.dumps(changed), encoding="utf-8")
-    with pytest.raises(ValueError, match="marker schedules disagree"):
-        export_study_handoff(root, destination)
-    assert destination.read_bytes() == first
+    start_code = launch["compiled_runs"][0]["planned_markers"][0][1]
+    for field, value in ((0, False), (1, 199), (1, float(start_code))):
+        changed = json.loads(original)
+        marker = changed["compiled_runs"][0]["planned_markers"][0]
+        marker[field] = value
+        launch_path.write_text(json.dumps(changed), encoding="utf-8")
+        with pytest.raises(ValueError, match="marker schedules disagree"):
+            export_study_handoff(root, destination)
+        assert destination.read_bytes() == first
     changed = json.loads(original)
     changed["compiled_runs"][0]["display"]["total_frames"] += 1
     launch_path.write_text(json.dumps(changed), encoding="utf-8")

@@ -277,7 +277,7 @@ def _add_history(
     identities[identity] += 1
 
 
-def _retry_plan(run: dict[str, Any]) -> dict[str, Any]:
+def _retry_plan(run: dict[str, Any], conflict: str) -> dict[str, Any]:
     """Keep immutable observations separate from a retry's playback and send results."""
     plan = {
         key: run[key] for key in (
@@ -288,8 +288,6 @@ def _retry_plan(run: dict[str, Any]) -> dict[str, Any]:
     full = run.get("image_marker_evidence", run)
     if full is not run and "planned_markers" in run:
         plan["analysis_markers"] = run["planned_markers"]
-    if "planned_markers" in full:
-        plan["planned_markers"] = full["planned_markers"]
     # The acquisition receipt survives a missing prelaunch snapshot. An
     # empty historical summary cannot establish a count or a code map.
     mapping = full.get("code_map")
@@ -302,17 +300,35 @@ def _retry_plan(run: dict[str, Any]) -> dict[str, Any]:
         }
         if len(plan["code_map"]) != len(mapping):
             raise ValueError("Duplicate role in the retained Studio marker map.")
+    # A schedule and a receipt can survive in different visits. Compare their
+    # shared facts here only, without backfilling either exported record.
+    if "planned_markers" in full:
+        markers = full["planned_markers"]
+        if not isinstance(markers, list) or (
+            plan.get("planned_event_count", len(markers)) != len(markers)
+        ):
+            raise ValueError(conflict)
+        codes: dict[str, int] = {}
+        for marker in markers:
+            if (not isinstance(marker, list) or len(marker) != 3 or type(marker[0]) is not int
+                    or type(marker[1]) is not int or not isinstance(marker[2], str)):
+                raise ValueError(conflict)
+            _, code, label = marker
+            if codes.setdefault(label, code) != code:
+                raise ValueError(conflict)
+        if plan.get("code_map", codes) != codes:
+            raise ValueError(conflict)
+        plan.update(planned_markers=markers, planned_event_count=len(markers), code_map=codes)
     return plan
 
 
 def _check_continuation(
     visit: dict[str, Any], parent: dict[str, Any], previous: StudyRunProgress | None,
     retained: dict[str, tuple[str | None, list[dict[str, Any]]]],
-) -> None:
+) -> tuple[str | None, list[dict[str, Any]]]:
     """Check the remaining schedule against the latest known facts for each occurrence."""
-    offset = len(parent["runs"]) - len(visit["runs"])
     before, after = parent["participant_session_number"], visit["participant_session_number"]
-    protocol, plans = retained.get(parent["visit_id"], (parent["protocol_version_id"], []))
+    protocol, plans = retained.pop(parent["visit_id"], (parent["protocol_version_id"], []))
     conflict = (
         f"Continuation {visit['visit_id']} conflicts with parent visit history "
         f"through {parent['visit_id']}."
@@ -322,22 +338,36 @@ def _check_continuation(
         or parent["participant_number"] != visit["participant_number"]
         or (before is not None and after is not None and before >= after)
         or (protocol and visit["protocol_version_id"] and protocol != visit["protocol_version_id"])
-        or offset < 0
+    ):
+        raise ValueError(conflict)
+    protocol = protocol or visit["protocol_version_id"]
+    if visit["recording"] is None or (parent["recording"] is None and not plans):
+        # Participant history preserves the link but cannot tell us how far
+        # playback got. Carry only the last known unconfirmed suffix.
+        start = previous.restart_offset if previous else None
+        known = plans or [_retry_plan(run, conflict) for run in parent["runs"]]
+        return protocol, known[start:]
+    offset = len(plans or parent["runs"]) - len(visit["runs"])
+    if (
+        offset < 0
         or (previous and previous.restart_offset is not None and previous.restart_offset != offset)
         or any(r["state"] != "completed" for r in parent["runs"][:offset])
     ):
         raise ValueError(conflict)
     remaining = []
     for index, run in enumerate(visit["runs"], offset):
-        earlier = plans[index] if plans else _retry_plan(parent["runs"][index])
-        retry = _retry_plan(run)
+        earlier = plans[index] if plans else _retry_plan(parent["runs"][index], conflict)
+        retry = _retry_plan(run, conflict)
         if any(
-            not same_marker_data(earlier[key], retry[key]) for key in earlier.keys() & retry.keys()
+            # _retry_plan has checked every marker's scalar types.
+            earlier[key] != retry[key] if key == "planned_markers"
+            else not same_marker_data(earlier[key], retry[key])
+            for key in earlier.keys() & retry.keys()
         ):
             raise ValueError(conflict)
         remaining.append(earlier | retry)
     # Comparison only. Never add missing observations to the exported visit.
-    retained[visit["visit_id"]] = protocol or visit["protocol_version_id"], remaining
+    return protocol, remaining
 
 
 def _annotate_run_occurrences(
@@ -350,9 +380,18 @@ def _annotate_run_occurrences(
     # Copied records may lack visit numbers. Follow explicit retained links,
     # without reordering the roster or inferring a missing parent.
     parents: dict[str, str] = {}
+    claimed: set[str] = set()
     for key, visit in visits.items():
         match = re.fullmatch(r"continuation-([0-9a-f]{32})-[0-9a-f]{32}", visit["session_id"] or "")
-        if match and match[1] in visits:
+        if not match:
+            continue
+        if match[1] in claimed:
+            raise ValueError(
+                f"Continuation {key} conflicts with parent visit history. "
+                f"Visit {match[1]} has multiple continuations."
+            )
+        claimed.add(match[1])
+        if match[1] in visits:
             parents[key] = match[1]
     order = list(visits)
     if parents:
@@ -367,7 +406,9 @@ def _annotate_run_occurrences(
         completed_visit = "incomplete_or_unverified_completion" not in visit["issues"]
         if key in parents:
             source_id = parents[key]
-            _check_continuation(visit, visits[source_id], progress.get(source_id), retained)
+            plans = _check_continuation(visit, visits[source_id], progress.get(source_id), retained)
+            if key in claimed:
+                retained[key] = plans
         if record and record.continuation:
             link = record.continuation
             parent = visits.get(link.parent_execution_id)
@@ -556,12 +597,16 @@ def _build_study_evidence(
                             raise ValueError(
                                 f"Compiled frame count conflicts with completion for {key}."
                             )
-                    if completed and not same_marker_data(
-                        run["planned_markers"], entry["planned_markers"],
-                    ):
-                        raise ValueError(
-                            f"The marker schedules disagree for run {run['run_id']}."
-                        )
+                        # Equality with the validated triples checks shape and labels.
+                        # JSON booleans and floats can still compare equal to integers.
+                        plan = entry["planned_markers"]
+                        if plan != run["planned_markers"] or any(
+                            type(frame) is not int or type(code) is not int
+                            for frame, code, _ in plan
+                        ):
+                            raise ValueError(
+                                f"The marker schedules disagree for run {run['run_id']}."
+                            )
                     if "pre_stream_fixation_frames" in entry:
                         frames = entry["pre_stream_fixation_frames"]
                         plan = entry["planned_markers"]
@@ -625,8 +670,6 @@ def _build_study_evidence(
                 run_progress = study_run_progress(root, evidence)
                 if run_progress is not None:
                     progress[key] = run_progress
-        if include_occurrence_progress:
-            _annotate_run_occurrences(visits, progress)
         identities = Counter(_identity(visit) for visit in visits.values())
         for path in _local_files(root, "logs/.participant-results", "*.json"):
             record = read_study_record(path)
@@ -692,6 +735,10 @@ def _build_study_evidence(
             visit["manual_removed_electrodes"]
         )
         roster.append(visit)
+    if include_occurrence_progress:
+        _annotate_run_occurrences(
+            {v["execution_id"]: v for v in roster if v["execution_id"]}, progress,
+        )
     used_setups = {visit["setup_id"] for visit in roster}
     setups = {key: value for key, value in setups.items() if key in used_setups}
     captured_scopes = [setups.get(visit["setup_id"], {}).get("toolbox") for visit in roster]
