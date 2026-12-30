@@ -271,7 +271,11 @@ def test_brainvision_checks_signal_growth_and_identity(tmp_path, monkeypatch, co
                 header.write_text(content.replace("$b-signal.eeg", invalid_name), encoding="utf-8")
                 expect("Cannot read")
             header.write_text(content, encoding="utf-8")
-        signal.write_bytes(bytes(800))
+        # Publish the initial frames together. Seeing an empty file first would
+        # count the initial write as one of the two required growth observations.
+        initial = tmp_path / "initial.bin"
+        initial.write_bytes(bytes(800))
+        initial.rename(signal)
         expect("No new EEG")
         with signal.open("ab", buffering=0) as writer:
             marker = header.with_suffix(".vmrk" if extension == ".vhdr" else ".bvrm")
