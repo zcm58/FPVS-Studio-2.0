@@ -15,8 +15,8 @@ def background_image(
     width, height = size
     if min(size) < 1 or max(size) > 16384 or width * height > 33_554_432:
         raise ValueError("Gaussian backgrounds support up to 33,554,432 display pixels.")
-    pixels = np.empty((height, width), dtype=np.uint8)
     if isinstance(background, GaussianNoise):
+        pixels = np.empty((height, width), dtype=np.uint8)
         grain = background.grain_px
         columns = (width + grain - 1) // grain
         rng = np.random.Generator(np.random.PCG64(background.seed))
@@ -27,17 +27,40 @@ def background_image(
                 background.mean, background.standard_deviation,
                 size=((len(strip) + grain - 1) // grain, columns),
             )
-            values = np.clip(np.rint(samples), 0, 255).astype(np.uint8)
-            if grain > 1:
-                values = values.repeat(grain, axis=1).repeat(grain, axis=0)
-            strip[:] = values[:len(strip), :width]
+            np.rint(samples, out=samples)
+            np.clip(samples, 0, 255, out=samples)
+            if grain == 1:
+                strip[:] = samples
+            else:
+                # Broadcast complete grains directly into the output. Only
+                # the last grain can end partway through its vertical repeat.
+                values = samples.astype(np.uint8).repeat(grain, axis=1)[:, :width]
+                count = len(strip) // grain
+                strip[:count * grain].reshape(count, grain, width)[:] = values[:count, None, :]
+                if len(strip) % grain:
+                    strip[count * grain:] = values[-1]
     else:
         sigma = min(size) * background.sigma_percent / 100
-        x = (np.arange(width) - (width - 1) / 2) / sigma
-        y = (np.arange(height) - (height - 1) / 2) / sigma
+        # Opposite pixel centers share the same gain on each axis.
+        columns, lines = (width + 1) // 2, (height + 1) // 2
+        x = (np.arange(columns) - (width - 1) / 2) / sigma
+        y = (np.arange(lines) - (height - 1) / 2) / sigma
         horizontal = 255 * np.exp(-0.5 * x**2)
         vertical = np.exp(-0.5 * y**2)
-        for top in range(0, height, 128):
-            pixels[top:top + 128] = np.rint(vertical[top:top + 128, None] * horizontal)
+        # Paste strips into the final RGB buffer without a full grayscale copy.
+        result = Image.new("RGB", size, None)
+        rows = max(1, 65536 // columns)
+        for top in range(0, lines, rows):
+            block = vertical[top:top + rows, None] * horizontal
+            np.rint(block, out=block)
+            strip = np.empty((len(block), width), dtype=np.uint8)
+            strip[:, :columns] = block
+            strip[:, columns:] = strip[:, :width // 2][:, ::-1]
+            band = Image.fromarray(strip)
+            result.paste(band, (0, top))
+            result.paste(
+                band.transpose(Image.Transpose.FLIP_TOP_BOTTOM), (0, height - top - len(block)),
+            )
+        return result
     # RGB avoids the float luminance path and retains 8-bit black and white.
     return Image.fromarray(pixels).convert("RGB")

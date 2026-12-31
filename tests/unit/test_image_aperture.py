@@ -40,7 +40,7 @@ from fpvs_studio.preprocessing.image_aperture import aperture_mask, apply_apertu
 from fpvs_studio.support.error_explanations import describe_error
 
 
-@pytest.mark.parametrize("size", [(101, 201), (451, 452), (518, 312), (1, 1)])
+@pytest.mark.parametrize("size", [(101, 201), (451, 452), (518, 312), (1, 1), (1, 256), (769, 515)])
 @pytest.mark.parametrize("value", [GaussianAperture(), SoftEdgeAperture()])
 def test_aperture_circular_about_pixel_centers(value, size) -> None:
     w, h = size

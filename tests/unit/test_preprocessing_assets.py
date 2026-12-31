@@ -40,6 +40,24 @@ def test_phase_scramble_preserves_png_bytes(tmp_path: Path, size: tuple[int, int
     assert actual.read_bytes() == expected.read_bytes()
 
 
+@pytest.mark.parametrize("key", [None, 32000])
+def test_all_gray16_levels_across_strips_and_transparency(key):
+    from fpvs_studio.preprocessing.image_depth import grayscale16_to_8
+
+    samples = np.arange(257 * 513, dtype=np.uint16).reshape(513, 257)
+    image = Image.fromarray(samples)
+    if key is not None:
+        image.info["transparency"] = key
+    expected = Image.fromarray(((samples.astype(np.uint32) + 128) // 257).astype(np.uint8))
+    if key is not None:
+        expected = expected.convert("RGBA")
+        expected.putalpha(Image.fromarray(samples != key))
+    actual = grayscale16_to_8(image)
+    assert actual.mode == expected.mode
+    assert actual.tobytes() == expected.tobytes()
+    assert image.tobytes() == samples.tobytes()
+
+
 @pytest.mark.parametrize("variant", [StimulusVariant.GRAYSCALE, StimulusVariant.PHASE_SCRAMBLED])
 def test_unsigned_gray_variants_retain_contrast_and_restore_historical_hashes(
     sample_project, sample_project_root, variant,

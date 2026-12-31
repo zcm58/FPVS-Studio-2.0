@@ -42,6 +42,26 @@ def test_noise_field_has_fixed_grains_and_independent_samples() -> None:
     assert not np.array_equal(pixels, background_image(changed_seed, (653, 515)))
 
 
+@pytest.mark.parametrize("grain", [1, 3])
+def test_noise_matches_unblocked_random_sequence(grain) -> None:
+    noise = GaussianNoise(mean=123, standard_deviation=90, grain_px=grain, seed=9)
+    samples = np.random.Generator(np.random.PCG64(9)).normal(
+        123, 90, size=((265 + grain - 1) // grain, (384 + grain - 1) // grain),
+    )
+    expected = np.clip(np.rint(samples), 0, 255).astype(np.uint8)
+    actual = np.asarray(background_image(noise, (384, 265)))
+    np.testing.assert_array_equal(actual[::grain, ::grain, 0], expected)
+
+
+def test_gradient_matches_full_grid_with_partial_last_strip() -> None:
+    value = GaussianGradient()
+    sigma = 515 * value.sigma_percent / 100
+    x, y = (np.arange(768) - 383.5) / sigma, (np.arange(515) - 257) / sigma
+    expected = np.rint(np.exp(-0.5 * y[:, None]**2) * (255 * np.exp(-0.5 * x**2)))
+    actual = np.asarray(background_image(value, (768, 515)))
+    np.testing.assert_array_equal(actual[:, :, 0], expected)
+
+
 def test_gradient_has_radial_falloff_relative_to_short_side() -> None:
     field = np.asarray(background_image(GaussianGradient(), (601, 301)))[:, :, 0]
     assert field[150, 300] == 255
