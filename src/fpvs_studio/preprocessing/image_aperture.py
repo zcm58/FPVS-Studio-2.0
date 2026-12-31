@@ -19,12 +19,15 @@ def aperture_mask(value: ImageAperture, size: tuple[int, int]) -> Image.Image:
     if min(size) < 1 or (Image.MAX_IMAGE_PIXELS and width * height > Image.MAX_IMAGE_PIXELS):
         raise ValueError("Invalid aperture dimensions. Check image geometry.")
     inner, sigma = aperture_radii(value, size)
-    x = np.arange(width, dtype=np.float64) - (width - 1) / 2.0
+    # Opposite pixel centers have equal radii. Include the center row and
+    # column once on odd grids, then reflect the rounded opacity bytes.
+    columns, lines = (width + 1) // 2, (height + 1) // 2
+    x = np.arange(columns, dtype=np.float64) - (width - 1) / 2.0
     alpha = np.empty((height, width), dtype=np.uint8)
     # Bound the floating-point workspace even on large displays.
-    rows = max(1, 65536 // width)
-    for start in range(0, height, rows):
-        stop = min(height, start + rows)
+    rows = max(1, 65536 // columns)
+    for start in range(0, lines, rows):
+        stop = min(lines, start + rows)
         y = np.arange(start, stop, dtype=np.float64) - (height - 1) / 2.0
         radius = np.hypot(x, y[:, None])
         radius -= inner
@@ -34,7 +37,11 @@ def aperture_mask(value: ImageAperture, size: tuple[int, int]) -> Image.Image:
         radius *= -0.5
         np.exp(radius, out=radius)
         radius *= 255
-        alpha[start:stop] = np.rint(radius)
+        np.rint(radius, out=radius)
+        alpha[start:stop, :columns] = radius
+        del radius
+    alpha[:lines, columns:] = alpha[:lines, :width // 2][:, ::-1]
+    alpha[lines:] = alpha[:height // 2][::-1]
     return Image.fromarray(alpha)
 
 
