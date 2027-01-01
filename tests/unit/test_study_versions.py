@@ -562,6 +562,50 @@ def test_version_save_on_volume_without_hard_links(
     assert len(list_versions(root)) == 1
 
 
+@pytest.mark.parametrize("replaced", [False, True])
+def test_interrupted_archive_copy_without_links_can_retry_without_removing_replacements(
+    sample_project_root, sample_project, monkeypatch, replaced,
+):
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    prepare_change(root, sample_project)
+    image = next((root / "stimuli").rglob("*.png"))
+    image.write_bytes(b"new stimulus")
+    digest = hashlib.sha256(image.read_bytes()).hexdigest()
+    blob = database_path(root).parent / "objects" / digest
+    replacement = root / "synced-file"
+    replacement.write_bytes(b"outside edit")
+    failure = OSError("copy interrupted")
+
+    def unsupported_link(*_args):
+        raise OSError("Volume does not support hard links")
+
+    def interrupted_copy(_source, target):
+        target.write(b"partial")
+        if replaced:
+            target.close()
+            replacement.replace(blob)
+        raise failure
+
+    # Limit the simulated POSIX volume to this module, including on Windows.
+    monkeypatch.setattr(study_versions, "os", SimpleNamespace(
+        name="posix", link=unsupported_link, fstat=os.fstat, path=os.path, walk=os.walk,
+        cpu_count=os.cpu_count,
+    ))
+    with monkeypatch.context() as patch:
+        patch.setattr(study_versions.shutil, "copyfileobj", interrupted_copy)
+        with pytest.raises(OSError) as caught:
+            prepare_change(root, sample_project)
+    assert caught.value is failure
+    assert not list(blob.parent.glob("*.tmp"))
+    if replaced:
+        assert blob.read_bytes() == b"outside edit"
+        return
+    assert not blob.exists()
+    prepare_change(root, sample_project)
+    assert blob.read_bytes() == image.read_bytes()
+
+
 def test_stimulus_swap_checks_lexical_entry_before_any_move(
     sample_project_root, sample_project, monkeypatch,
 ):
@@ -997,15 +1041,316 @@ def test_study_state_survives_long_project_path(tmp_path, sample_project):
     assert read_study(root) == state
 
 
+def test_recovering_a_working_manifest_preserves_a_concurrent_file(
+    sample_project_root, sample_project, monkeypatch,
+):
+    from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
+
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    prepare_change(root, sample_project)
+    sample_project.conditions[0].name = "New working condition"
+    write_stimulus_manifest(root, create_empty_manifest(sample_project.meta.project_id))
+    draft = prepare_setup_change(root, sample_project, stimuli_changed=True)
+    commit_setup_change(
+        root, sample_project, draft, "", research_visits_by_version, save_version=False,
+    )
+    manifest = root / "stimuli/manifest.json"
+    manifest.unlink()
+    draft = prepare_setup_change(root, sample_project, stimuli_changed=True)
+    exists = Path.exists
+    arrivals = []
+
+    def sync_after_check(path):
+        present = exists(path)
+        if not present and path.parent.name == "objects" and len(path.name) == 64 and not arrivals:
+            arrivals.append(path)
+            path.write_bytes(b"outside edit")
+        return present
+
+    monkeypatch.setattr(Path, "exists", sync_after_check)
+    with pytest.raises(FileExistsError):
+        keep_saved_stimuli(root, draft)
+    assert arrivals[0].read_bytes() == b"outside edit"
+    assert not manifest.exists() and not list(arrivals[0].parent.glob("*.tmp"))
+
+
 def test_manifest_refresh_is_not_a_protocol_edit(sample_project_root, sample_project):
     from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
 
     root = sample_project_root
     save_project_file(sample_project, root / "project.json")
     write_stimulus_manifest(root, create_empty_manifest(sample_project.meta.project_id))
-    prepare_change(root, sample_project)
+    first = prepare_change(root, sample_project)
     write_stimulus_manifest(root, create_empty_manifest(sample_project.meta.project_id))
     assert not prepare_change(root, sample_project).changes
+    # Timestamp normalization must never hide a damaged copy in the archive.
+    blob = database_path(root).parent / "objects" / first.assets["manifest.json"]
+    blob.write_bytes(blob.read_bytes() + b" ")
+    write_stimulus_manifest(root, create_empty_manifest(sample_project.meta.project_id))
+    with pytest.raises(ValueError, match="manifest.json"):
+        prepare_change(root, sample_project)
+
+
+def _edit_after_checksum(monkeypatch, blob, replacement):
+    read = hashlib.file_digest
+
+    def edit(handle, algorithm):
+        digest = read(handle, algorithm)
+        if Path(handle.name).name == blob.name:
+            info = blob.stat()
+            blob.write_bytes(replacement)
+            os.utime(blob, ns=(info.st_atime_ns, info.st_mtime_ns))
+        return digest
+
+    monkeypatch.setattr(hashlib, "file_digest", edit)
+
+
+@pytest.mark.parametrize(
+    "damage", ["empty", "same_size", "directory", "uncached", "during_read", "no_stamp"],
+)
+def test_new_version_rejects_damaged_saved_stimulus(
+    sample_project_root, sample_project, damage, monkeypatch,
+):
+    root = sample_project_root
+    path = root / "project.json"
+    save_project_file(sample_project, path)
+    image = next((root / "stimuli").rglob("*.png"))
+    # A second image with the same digest would recheck the damaged object.
+    image.write_bytes(b"unique working image")
+    prepare_change(root, sample_project)
+    prior = path.read_bytes()
+    versions = list_versions(root)
+    if damage == "uncached":
+        image = root / "stimuli" / "new.png"
+        image.write_bytes(b"new stimulus")
+    original = image.read_bytes()
+    blob = database_path(root).parent / "objects" / hashlib.sha256(original).hexdigest()
+    if damage == "directory":
+        blob.unlink()
+        blob.mkdir()
+    elif damage in {"during_read", "no_stamp"}:
+        if damage == "no_stamp":
+            monkeypatch.setattr(study_versions, "_asset_stamp", lambda *_: None)
+        info = blob.stat()
+        os.utime(blob, ns=(info.st_atime_ns, info.st_mtime_ns - 60_000_000_000))
+        _edit_after_checksum(monkeypatch, blob, b"x" * len(original))
+    elif damage == "same_size":
+        info = blob.stat()
+        blob.write_bytes(b"x" * len(original))
+        os.utime(blob, ns=(info.st_atime_ns, info.st_mtime_ns))
+    else:
+        blob.write_bytes(b"")
+    sample_project.conditions[0].name = "Revised setup"
+    draft = prepare_setup_change(root, sample_project)
+    with pytest.raises(ValueError, match=image.name):
+        commit_setup_change(root, sample_project, draft, "", research_visits_by_version,
+                            save_version=True)
+    assert path.read_bytes() == prior
+    assert image.read_bytes() == original
+    assert list_versions(root) == versions
+    assert not list(blob.parent.glob("*.tmp"))
+
+
+@pytest.mark.parametrize(
+    "when", ["publish", "after_publish", "overwrite", "rollback", "in_place", "during_cleanup"],
+)
+def test_failed_checkpoint_preserves_a_replacement_at_the_same_path(
+    sample_project_root, sample_project, monkeypatch, when,
+):
+    root = sample_project_root
+    path = root / "project.json"
+    save_project_file(sample_project, path)
+    prepare_change(root, sample_project)
+    versions = list_versions(root)
+    before = path.read_bytes()
+    image = next((root / "stimuli").rglob("*.png"))
+    image.write_bytes(b"working edit")
+    blob = database_path(root).parent / "objects" / hashlib.sha256(image.read_bytes()).hexdigest()
+    other = root / "from-sync.png"
+    other.write_bytes(b"outside edit")
+    sample_project.conditions[0].name = "Revised setup"
+    draft = prepare_setup_change(root, sample_project)
+    publish = study_versions._recover_into_empty_path
+
+    def sync_during_publish(temp, target):
+        if when == "publish":
+            other.replace(blob)
+        owner = publish(temp, target)
+        if when == "after_publish":
+            other.replace(blob)
+        elif when == "overwrite":
+            blob.write_bytes(other.read_bytes())
+            os.utime(blob, ns=(owner.st_atime_ns, owner.st_mtime_ns))
+        return owner
+
+    def sync_then_fail(*args, **kwargs):
+        if when == "in_place":
+            blob.write_bytes(other.read_bytes())
+        elif when == "during_cleanup":
+            _edit_after_checksum(monkeypatch, blob, other.read_bytes())
+        else:
+            other.replace(blob)
+        raise OSError("simulated failed save")
+
+    monkeypatch.setattr(study_versions, "_recover_into_empty_path", sync_during_publish)
+    monkeypatch.setattr(study_versions, "_save_project_and_revision", sync_then_fail)
+    error = {
+        "publish": FileExistsError, "after_publish": ValueError, "overwrite": ValueError,
+    }.get(when, OSError)
+    with pytest.raises(error):
+        commit_setup_change(root, sample_project, draft, "", research_visits_by_version,
+                            save_version=True)
+    assert blob.read_bytes() == b"outside edit"
+    assert image.read_bytes() == b"working edit"
+    assert path.read_bytes() == before
+    assert list_versions(root) == versions
+    assert not list(blob.parent.glob("*.tmp"))
+
+
+def test_duplicate_stimuli_share_one_publication_and_rollback_on_failed_check(
+    sample_project_root, sample_project, monkeypatch,
+):
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    prepare_change(root, sample_project)
+    versions = list_versions(root)
+    payload = b"shared new stimulus"
+    digest = hashlib.sha256(payload).hexdigest()
+    for index in range(12):
+        (root / "stimuli" / f"shared-{index}.png").write_bytes(payload)
+    draft = prepare_setup_change(root, sample_project, stimuli_changed=True)
+    publish = study_versions._recover_into_empty_path
+    verify = study_versions._saved_stamp
+    copies = []
+
+    def record(source, target):
+        if target.name == digest:
+            copies.append(target)
+        return publish(source, target)
+
+    def fail_one(blob, relative, key, trusted=""):
+        if relative == "shared-3.png":
+            raise OSError("interrupted verification")
+        return verify(blob, relative, key, trusted)
+
+    monkeypatch.setattr(study_versions, "_recover_into_empty_path", record)
+    with monkeypatch.context() as fault:
+        fault.setattr(study_versions, "_saved_stamp", fail_one)
+        with pytest.raises(OSError, match="interrupted verification"):
+            commit_setup_change(
+                root, sample_project, draft, "", research_visits_by_version, save_version=True,
+            )
+    assert len(copies) == 1 and not copies[0].exists()
+    assert not list(copies[0].parent.glob("*.tmp"))
+    assert list_versions(root) == versions
+    commit_setup_change(
+        root, sample_project, draft, "", research_visits_by_version, save_version=True,
+    )
+    assert len(copies) == 2 and copies[1].read_bytes() == payload
+    assert list(prepare_change(root, sample_project).assets.values()).count(digest) == 12
+
+
+def test_missing_shared_blob_is_not_read_during_partial_copy(
+    sample_project_root, sample_project, monkeypatch,
+):
+    from threading import Event
+
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    monkeypatch.setattr(study_versions, "_asset_stamp", lambda path, info: str(info.st_ino))
+    for name in ("left.png", "right.png"):
+        (root / "stimuli" / name).write_bytes(b"shared image")
+    expected = prepare_change(root, sample_project).assets
+    digest = expected["left.png"]
+    blob = database_path(root).parent / "objects" / digest
+    blob.unlink()
+    started, checked = Event(), Event()
+    original_submit = study_versions.ThreadPoolExecutor.submit
+    original_check = study_versions._saved_stamp
+
+    def partial_copy(source, target):
+        # A volume without hard links exposes the destination during the copy.
+        assert target.name == digest and source.read_bytes() == b"shared image"
+        with target.open("xb") as output:
+            output.write(b"shared")
+            output.flush()
+            started.set()
+            checked.wait(0.5)
+            output.write(b" image")
+        return target.stat()
+
+    def submit(pool, *args, **kwargs):
+        future = original_submit(pool, *args, **kwargs)
+        assert started.wait(5)
+        return future
+
+    def check(path, relative, key, trusted=""):
+        try:
+            return original_check(path, relative, key, trusted)
+        finally:
+            if key == digest and started.is_set():
+                checked.set()
+
+    monkeypatch.setattr(study_versions, "_recover_into_empty_path", partial_copy)
+    monkeypatch.setattr(study_versions.ThreadPoolExecutor, "submit", submit)
+    monkeypatch.setattr(study_versions, "_saved_stamp", check)
+    assert prepare_change(root, sample_project).assets == expected
+    assert blob.read_bytes() == b"shared image"
+
+
+def test_saved_stimulus_cannot_link_back_to_the_working_file(sample_project_root, sample_project):
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    image = next((root / "stimuli").rglob("*.png"))
+    image.write_bytes(b"unique image in this version")
+    relative = image.relative_to(root / "stimuli").as_posix()
+    digest = prepare_change(root, sample_project).assets[relative]
+    blob = database_path(root).parent / "objects" / digest
+    blob.unlink()
+    try:
+        blob.symlink_to(image)
+    except OSError as exc:
+        pytest.skip(f"File links are unavailable: {exc}")
+    with pytest.raises(ValueError, match="Linked stimulus paths"):
+        prepare_change(root, sample_project)
+    staged = root / "copy.png"
+    with pytest.raises(ValueError, match="Linked stimulus paths"):
+        study_versions.stage_saved_stimulus(root, relative, digest, staged)
+    assert not staged.exists() and blob.is_symlink()
+    assert image.read_bytes() == b"unique image in this version"
+
+
+def test_legacy_stimulus_cache_verifies_existing_object_once(
+    sample_project_root, sample_project, monkeypatch,
+):
+    root = sample_project_root
+    save_project_file(sample_project, root / "project.json")
+    image = next((root / "stimuli").rglob("*.png"))
+    relative = image.relative_to(root / "stimuli").as_posix()
+    monkeypatch.setattr(study_versions, "_asset_stamp", lambda path, info: str(info.st_ino))
+    first = prepare_change(root, sample_project)
+    with closing(sqlite3.connect(database_path(root))) as db:
+        db.execute(
+            "UPDATE asset_cache SET stamp=? WHERE path=?", (str(image.stat().st_ino), relative),
+        )
+        db.commit()
+    checks = []
+    original = hashlib.file_digest
+
+    def track(handle, algorithm):
+        checks.append(Path(handle.name).name)
+        return original(handle, algorithm)
+
+    monkeypatch.setattr(hashlib, "file_digest", track)
+    assert prepare_change(root, sample_project).assets == first.assets
+    assert prepare_change(root, sample_project).assets == first.assets
+    assert checks == [first.assets[relative]]
+    # A missing object can still be captured from an unchanged source.
+    blob = database_path(root).parent / "objects" / first.assets[relative]
+    blob.unlink()
+    assert prepare_change(root, sample_project).assets == first.assets
+    assert blob.read_bytes() == image.read_bytes()
 
 
 def test_same_size_image_replacement_with_original_timestamp_is_detected(

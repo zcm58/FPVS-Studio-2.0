@@ -71,18 +71,21 @@ statistics also does not match spatial-frequency content, histograms or local co
   and separate from one another. Duplicate PNG output stems are rejected, including
   case-only collisions. Existing destination content is never overwritten.
 - Analyze the complete batch before writing. Hash each source again during conversion
-  and reject mid-batch changes. Use exclusive creation for output files. On failure or
-  cancellation, wait for workers and remove only files created by this batch. Empty
-  directories can remain. Cleanup failures identify incomplete files explicitly.
+  and reject mid-batch changes. Create outputs exclusively and check file identity
+  and SHA-256 before reporting success. On failure or cancellation, wait for workers
+  and remove only matching files or partial writes. Leave edits and files of uncertain
+  ownership intact. Report any unverified file by path. Empty directories can remain.
 - A successful report records algorithm/version metadata, source/output hashes, folder
   mappings, target selection, achieved statistics and skipped entries. Reports are
   written after every output passes verification. No source files are modified.
 
 ## Execution and acceptance
 
-`preprocessing/equalization.py` owns the pure service. It uses up to four threads,
-bounded by available CPUs and image count, for both analysis and conversion. Analysis
-retains scalar measurements rather than all decoded images. `gui/image_equalizer_dialog.py`
+`preprocessing/equalization.py` owns the pure service. It processes a single job
+inline and uses up to four workers for larger batches. Each phase keeps at most
+two outstanding jobs per worker. Progress follows completion, while reports keep
+the original file order. Variance uses 8,192-pixel sums added in source order.
+Only scalar measurements and source hashes survive analysis. `gui/image_equalizer_dialog.py`
 uses the app-owned ProgressTask lifecycle, cancellation signals and a window-modal
 dialog. File enumeration, reads, transforms and writes stay off the GUI thread.
 

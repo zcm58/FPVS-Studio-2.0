@@ -100,6 +100,8 @@ as PsychoPy. Runtime owns flow and calls engines through
 - For [image apertures](RUNSPEC.md#image-apertures), cache an 8-bit mask per
   rendered size during preload. Multiply source opacity by the mask after
   cropping and Lanczos sampling, then upload the resulting RGBA image once.
+  Preload may reuse its detached RGB or RGBA pixels. Keep the shared mask
+  and any caller-owned preview pixels unchanged.
   On the actual output grid, reject an entirely zero mask. Also reject a
   mask that takes an image with nonzero alpha to zero alpha everywhere.
   Report the affected file and release prior uploads before any stimulus

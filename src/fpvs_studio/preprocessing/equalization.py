@@ -7,10 +7,11 @@ import json
 import math
 import os
 from collections.abc import Callable, Iterable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from pathlib import Path
+from queue import SimpleQueue
 from threading import Event, Lock
 from typing import TypeVar
 
@@ -20,6 +21,7 @@ from PIL import __version__ as pillow_version
 from PIL.TiffImagePlugin import TiffImageFile
 
 from fpvs_studio import __version__ as studio_version
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.paths import filesystem_path
 from fpvs_studio.core.serialization import read_file_prefix
 from fpvs_studio.preprocessing.inspection import (
@@ -29,6 +31,12 @@ from fpvs_studio.preprocessing.inspection import (
     has_multiple_frames,
 )
 from fpvs_studio.preprocessing.normalization import NORMALIZATION_INPUT_SUFFIXES
+from fpvs_studio.preprocessing.source_files import (
+    is_created_output,
+    output_identity,
+    remove_created_output,
+    source_file_test,
+)
 
 TARGET_MEAN = 128.0
 REPORT_NAME = "image-equalizer-report.json"
@@ -90,15 +98,24 @@ class ImageEqualizationResult:
 
 def _statistics(pixels: np.ndarray) -> ImageStatistics:
     samples = pixels.ravel()
-    mean = float(np.mean(samples, dtype=np.float64))
+    mean = float(samples.mean(dtype=np.float64))
     sum_squares = 0.0
-    # Keep the reference addition order across NumPy versions. Each worker needs
-    # at most one 64 KiB scratch block even for a full-resolution image.
-    for start in range(0, samples.size, _VARIANCE_BLOCK_PIXELS):
-        block = samples[start:start + _VARIANCE_BLOCK_PIXELS]
-        deviations = np.subtract(block, mean, dtype=np.float64)
+    # Batch eight independent rows to cut Python dispatch between workers.
+    # Keep the same 8192-pixel sums and add them in the original order.
+    width = _VARIANCE_BLOCK_PIXELS
+    scratch = np.empty(min(samples.size, 8 * width), dtype=np.float64)
+    for start in range(0, samples.size, 8 * width):
+        block = samples[start:start + scratch.size]
+        deviations = scratch[:block.size]
+        np.subtract(block, mean, dtype=np.float64, out=deviations)
         np.square(deviations, out=deviations)
-        sum_squares += float(np.sum(deviations))
+        full = block.size // width * width
+        if full:
+            rows = deviations[:full].reshape(-1, width)
+            for subtotal in rows.sum(axis=1):
+                sum_squares += float(subtotal)
+        if full < block.size:
+            sum_squares += float(deviations[full:].sum())
     return ImageStatistics(
         mean,
         math.sqrt(sum_squares / samples.size),
@@ -200,8 +217,10 @@ def _preflight(
         ):
             raise ImageEqualizationError(f"Choose a new or empty output folder: {pair.output_dir}")
         sources = []
-        for path in sorted(pair.input_dir.iterdir(), key=lambda p: (p.name.casefold(), p.name)):
-            if path.is_file() and path.suffix.lower() in NORMALIZATION_INPUT_SUFFIXES:
+        paths = sorted(pair.input_dir.iterdir(), key=lambda p: (p.name.casefold(), p.name))
+        is_file = source_file_test(pair.input_dir, len(paths))
+        for path in paths:
+            if is_file(path) and path.suffix.lower() in NORMALIZATION_INPUT_SUFFIXES:
                 sources.append(path)
             else:
                 skipped.append(path)
@@ -234,12 +253,13 @@ def equalize_image_folders(
     Empty output directories may remain. Reports are written only after all PNGs
     have been decoded again and checked within 0.501 code levels of the targets.
     """
+    if max_workers is not None and (type(max_workers) is not int or max_workers < 1):
+        raise ImageEqualizationError("Worker count must be a positive integer.")
     selected, jobs, skipped = _preflight(pairs)
-    if max_workers is not None and max_workers < 1:
-        raise ImageEqualizationError("Worker count must be positive.")
     workers = min(4, max_workers or os.cpu_count() or 1, len(jobs))
     stop = Event()
-    created: list[Path] = []
+    created: list[tuple[Path, tuple[int, int], str]] = []
+    unverified: list[tuple[Path, OSError]] = []
     created_lock = Lock()
 
     def check_cancel() -> None:
@@ -249,19 +269,41 @@ def equalize_image_folders(
     def announce(message: str) -> None:
         if progress is not None:
             progress(message)
+            check_cancel()
 
     def run_phase(operation: Callable[[int], _PhaseResult], label: str) -> list[_PhaseResult]:
-        completed = []
+        check_cancel()
+        if workers == 1:
+            serial = []
+            for index in range(len(jobs)):
+                serial.append(operation(index))
+                check_cancel()
+                announce(f"{label} {index + 1} of {len(jobs)} images…")
+            return serial
+        # Executor.map submits the entire folder up front and waits for the
+        # first image even when another has failed. Keep one extra job per
+        # worker ready and restore source order only after the phase succeeds.
+        ready: SimpleQueue[Future[_PhaseResult]] = SimpleQueue()
+        pending: dict[Future[_PhaseResult], int] = {}
+        completed: dict[int, _PhaseResult] = {}
+        submitted = 0
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="image-equalizer") as pool:
             try:
-                for index, item in enumerate(pool.map(operation, range(len(jobs))), 1):
-                    completed.append(item)
+                while len(completed) < len(jobs):
                     check_cancel()
-                    announce(f"{label} {index} of {len(jobs)} images…")
+                    while submitted < len(jobs) and len(pending) < 2 * workers:
+                        future = pool.submit(operation, submitted)
+                        pending[future] = submitted
+                        future.add_done_callback(ready.put)
+                        submitted += 1
+                    future = ready.get()
+                    completed[pending.pop(future)] = future.result()
+                    check_cancel()
+                    announce(f"{label} {len(completed)} of {len(jobs)} images…")
             except Exception:
                 stop.set()
                 raise
-        return completed
+        return [completed[i] for i in range(len(jobs))]
 
     def analyze(index: int) -> tuple[ImageStatistics, str]:
         check_cancel()
@@ -274,12 +316,44 @@ def equalize_image_folders(
             )
         return stats, digest
 
-    def write_new(path: Path, data: bytes) -> None:
+    def write_new(path: Path, data: bytes) -> str:
         check_cancel()
-        with path.open("xb") as stream:
-            with created_lock:
-                created.append(path)
-            stream.write(data)
+        expected = sha256(data).hexdigest()
+        stream = path.open("xb")
+        identity = None
+        try:
+            with stream as output:
+                identity = output_identity(output)
+                output.write(data)
+        except OSError as error:
+            if identity is None:
+                # Other workers can fail before the coordinator sees this error.
+                with created_lock:
+                    unverified.append((path, error))
+            else:
+                # Clean up a short write only if it still matches our prefix.
+                try:
+                    size = path.lstat().st_size
+                except FileNotFoundError:
+                    pass
+                except OSError as failure:
+                    with created_lock:
+                        unverified.append((path, failure))
+                else:
+                    prefix = sha256(memoryview(data)[:size]).hexdigest()
+                    with created_lock:
+                        created.append((path, identity, prefix))
+            raise
+        with created_lock:
+            created.append((path, identity, expected))
+        return expected
+
+    def unchanged(path: Path, identity: tuple[int, int], digest: str) -> bool:
+        # A later in-place edit can preserve both the file ID and modification time.
+        try:
+            return is_created_output(path, identity) and file_sha256(path) == digest
+        except FileNotFoundError:
+            return False
 
     announce(f"Analyzing {len(jobs)} images…")
     measurements = run_phase(analyze, "Analyzed")
@@ -295,8 +369,10 @@ def equalize_image_folders(
         check_cancel()
         source, destination = jobs[index]
         before, digest = measurements[index]
-        write_new(destination, _equalized_png(source, before, digest, target_std))
+        expected = write_new(destination, _equalized_png(source, before, digest, target_std))
         saved_pixels, output_digest = _read_grayscale(destination)
+        if output_digest != expected:
+            raise ImageEqualizationError(f"Equalized output changed while reading: {destination}")
         after = _statistics(saved_pixels)
         if (abs(after.mean - TARGET_MEAN) > QUANTIZATION_TOLERANCE
                 or abs(after.standard_deviation - target_std) > QUANTIZATION_TOLERANCE
@@ -337,19 +413,29 @@ def equalize_image_folders(
             "folder_pairs": [asdict(pair) for pair in selected],
             "skipped_entries": skipped,
             "workers": workers,
-            "images": [dict(asdict(item), output_rms_contrast=item.after.rms_contrast)
-                       for item in completed],
+            # Results are frozen. Serialize their fields without deep-copying
+            # every source path, destination and pair of statistics.
+            "images": [
+                dict(vars(item), before=vars(item.before), after=vars(item.after),
+                     output_rms_contrast=item.after.rms_contrast)
+                for item in completed
+            ],
         }
         data = (json.dumps(report, indent=2, default=str) + "\n").encode("utf-8")
         for path in reports:
             write_new(path, data)
         check_cancel()
+        for path, identity, expected in created:
+            if not unchanged(path, identity, expected):
+                raise ImageEqualizationError(f"Equalized output was removed or changed: {path}")
+            check_cancel()
         return result
     except Exception as error:
-        cleanup_errors = []
-        for path in reversed(created):
+        cleanup_errors = [str(path) for path, failure in unverified if failure is not error]
+        for path, identity, expected in reversed(created):
             try:
-                path.unlink(missing_ok=True)
+                if unchanged(path, identity, expected):
+                    remove_created_output(path, identity)
             except OSError:
                 cleanup_errors.append(str(path))
         if cleanup_errors:

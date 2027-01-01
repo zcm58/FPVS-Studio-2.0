@@ -140,9 +140,12 @@ external recordings and reuses them when the same study sends a revised
 roster. See `../FPVS-Toolbox/docs/agent/architecture/project-io.md` from this
 checkout for the supported protocol subset and review rules.
 
-Studio config import creates a new project shell under the configured Studio
-root. FPVS stimulus image libraries remain separate; hashed modular-task media
-retain their existing portable import behavior. See the
+Studio validates the complete config and its task image digests before import.
+It writes one task image at a time and publishes the project folder only after
+the entire import succeeds. Two names can share a file only if its bytes match
+both digests. Conflicts and occupied project names stop the import. Windows also
+rejects device names and trailing dots or spaces in task paths. FPVS stimulus
+image libraries remain separate. See the
 [GUI workflow](GUI_WORKFLOW.md) for the config and bundle actions.
 
 ### Locked project bundles

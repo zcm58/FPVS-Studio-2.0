@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import csv
 import json
+import os
+from contextlib import contextmanager
 
 import pytest
 from openpyxl import load_workbook
@@ -329,6 +331,82 @@ def test_questionnaire_crash_checkpoints_first_answer_before_second_question(tmp
     assert len(raw_answers) == 1 and raw_answers[0]["question_id"] == "t1-recall"
 
 
+@pytest.mark.parametrize("store", ["burst", "task"])
+@pytest.mark.parametrize("failure", ["before", "torn", "write", "flush", "fsync", "close"])
+def test_failed_recall_checkpoint_keeps_complete_answer(tmp_path, monkeypatch, store, failure):
+    journal = tmp_path / "logs" / ATTENTIONAL_BLINK_JOURNAL_FILENAME
+    original_open = type(journal).open
+    error = OSError("Recall checkpoint interrupted")
+    attempted = False
+
+    @contextmanager
+    def interrupt(stream):
+        with stream, monkeypatch.context() as fault:
+            write = stream.write
+            flush = stream.flush
+
+            def fail(*_):
+                raise error
+
+            def write_answer(line):
+                nonlocal attempted
+                row = json.loads(line)
+                answer = row.get("question_id") == "t1-recall" or row.get("t1_valid")
+                if attempted or not answer:
+                    return write(line)
+                attempted = True
+                if failure == "before":
+                    raise error
+                if failure == "torn":
+                    write(line[:20])
+                    raise error
+                result = write(line)
+                if failure == "write":
+                    raise error
+                if failure == "flush":
+                    def fail_after_flush():
+                        stream.flush = flush
+                        flush()
+                        raise error
+
+                    stream.flush = fail_after_flush
+                if failure == "fsync":
+                    fault.setattr(os, "fsync", fail)
+                return result
+
+            stream.write = write_answer
+            yield stream
+        if failure == "close" and attempted:
+            raise error
+
+    def open_journal(path, mode="r", *args, **kwargs):
+        stream = original_open(path, mode, *args, **kwargs)
+        selected = (path.parent.name == ".task-response-checkpoints" and mode == "ab"
+                    if store == "task" else path == journal and mode == "a")
+        if selected and not attempted:
+            return interrupt(stream)
+        return stream
+
+    monkeypatch.setattr(type(journal), "open", open_journal)
+    with pytest.raises(OSError) as raised:
+        _execute(tmp_path, _plan(), RecallEngine())
+    assert raised.value is error
+    report = load_attentional_blink_data(tmp_path)
+    row = report.bursts[0]
+    assert row.stimulus_completed and row.t2_response is None
+    assert bool(report.warnings) == (failure == "torn" and store == "burst")
+    if failure in {"before", "torn"}:
+        assert row.t1_response is None
+        assert report.conditions[0].t1_answer_count == 0
+    else:
+        assert row.t1_correct is True and row.t1_response == f" {row.t1_target} "
+        assert report.conditions[0].t1_answer_count == 1
+        assert row.session_finalized and row.session_aborted
+        raw = next((tmp_path / "logs" / ".task-response-checkpoints").glob("*.jsonl"))
+        answer, = raw.read_bytes().splitlines()
+        assert json.loads(answer)["text_value"] == row.t1_response
+
+
 def test_aborted_stream_is_visible_but_excluded_from_accuracy(tmp_path):
     _execute(tmp_path, _plan(), RecallEngine(abort_stream=True))
     report = load_attentional_blink_data(tmp_path)
@@ -503,11 +581,31 @@ def test_missing_journal_does_not_create_files_and_invalid_records_fail_explicit
         load_attentional_blink_data(tmp_path)
 
 
-def test_interrupted_final_write_retains_complete_checkpoint_with_visible_warning(tmp_path):
+@pytest.mark.parametrize("sep", [b"\n", b"\r\n", b"\r"])
+def test_journal_only_splits_at_physical_record_boundaries(tmp_path, sep):
     _execute(tmp_path, _plan(), RecallEngine(abort_t2=True))
     journal = tmp_path / "logs" / ATTENTIONAL_BLINK_JOURNAL_FILENAME
-    with journal.open("a", encoding="utf-8") as stream:
-        stream.write('{"schema_version":')
+    label = "Faces\u2028and\u2029objects\u0085"
+    last = json.loads(journal.read_bytes().splitlines()[-1])
+    last["condition_name"] = label
+    original = sep.join([json.dumps(last, ensure_ascii=False).encode()] * 2)
+    journal.write_bytes(original)
+    report = load_attentional_blink_data(tmp_path)
+    assert len(report.bursts) == 1 and report.bursts[0].condition_name == label
+    assert not report.warnings
+    assert journal.read_bytes() == original
+    for damaged in (b'{"name":"\xff', b'{"name":"\xc3' + sep):
+        journal.write_bytes(original + sep + damaged)
+        with pytest.raises(AttentionalBlinkDataError, match="could not be read"):
+            load_attentional_blink_data(tmp_path)
+
+
+@pytest.mark.parametrize("tail", [b'{"schema_version":', b'{"condition_name":"\xc3'])
+def test_interrupted_final_write_retains_complete_checkpoint_with_visible_warning(tmp_path, tail):
+    _execute(tmp_path, _plan(), RecallEngine(abort_t2=True))
+    journal = tmp_path / "logs" / ATTENTIONAL_BLINK_JOURNAL_FILENAME
+    with journal.open("ab") as stream:
+        stream.write(tail)
     report = load_attentional_blink_data(tmp_path)
     assert report.bursts[0].t1_correct is True
     assert len(report.warnings) == 1 and "interrupted" in report.warnings[0]

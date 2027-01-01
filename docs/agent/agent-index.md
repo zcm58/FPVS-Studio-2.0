@@ -16,7 +16,7 @@ owners and targeted tests.
 | `core` | Models, validation and neutral domain logic | `src/fpvs_studio/core/AGENTS.md` | Relevant model contract from `ARCHITECTURE.md` |
 | `compiler` | Compiled runs, sessions, participant reuse policies, scheduling and fixation | `src/fpvs_studio/core/AGENTS.md` | `docs/RUNSPEC.md` for runs or `docs/SESSION_PLAN.md` for sessions |
 | `project-io` | Persistence, Studio → Toolbox handoff, runnable bundles, templates and paths | `src/fpvs_studio/core/AGENTS.md` | [Current exports](../PROJECT_CONFIG.md#user-workflow-and-limits), [whole-study handoff](../PROJECT_CONFIG.md#whole-study-handoff), [project open/save](../GUI_WORKFLOW.md#project-opening-and-saving) |
-| `preprocessing` | Image intake, inspection, variants, manifests and standalone equalization | `src/fpvs_studio/preprocessing/AGENTS.md` | Relevant asset/manifest test or [Image Equalizer](../product-specs/image-equalizer.md) |
+| `preprocessing` | Image intake, derivatives, apertures, Gaussian backgrounds, manifests and equalization workers | `src/fpvs_studio/preprocessing/AGENTS.md` | [Image Equalizer](../product-specs/image-equalizer.md) |
 | `runtime` | Launch, preflight, session flow, scoring and participant results/exports | [Runtime package guide](../../src/fpvs_studio/runtime/AGENTS.md) | [Runtime task routes](../RUNTIME_EXECUTION.md#runtime-task-routes), [exports](../RUNTIME_EXECUTION.md#exports) |
 | `engine` | Rendering, [Windows handoff](../ENGINE_INTERFACE.md#windows-studio-participant-pages), task-screen fitting, response pointers, graphics lifetime and frame playback | `src/fpvs_studio/engines/AGENTS.md` | Relevant `docs/ENGINE_INTERFACE.md` section |
 | `triggers` | Hardware adapters, local UDP markers, port discovery, recovery, Windows write completion and offline Unicorn timing | `src/fpvs_studio/triggers/AGENTS.md` or `src/fpvs_studio/tools/AGENTS.md` for offline timing | [Recording](../RUNTIME_EXECUTION.md#trigger-behavior), [Trigger Tester](../GUI_WORKFLOW.md#trigger-tester) or [Unicorn timing report](../RUNTIME_EXECUTION.md#unicorn-recorder-timing-report) |
@@ -44,7 +44,9 @@ workflow to its separate owner.
 ./scripts/verify.ps1 -Scope repo -Tier precommit
 ```
 
-- `focused`: scope checks plus changed-file Ruff/compilation.
+- `focused` runs the selected scope and checks changed Python files. Use `-List`
+  to see which tests actually run. For example, session transfer on macOS lives
+  under `runtime/` but its process-boundary tests run in `-Scope macos`.
 - `precommit`: repo audits, mypy, changed-file checks and the safe non-Qt suite.
   Use it after shared behavior or cross-layer changes. All-source mypy targets
   primary Windows; a separate Darwin pass checks secondary Mac adapter owners.

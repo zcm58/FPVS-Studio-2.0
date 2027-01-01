@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import csv
 import json
+import mmap
+import os
+import weakref
+from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
@@ -442,6 +446,175 @@ def test_journal_reader_accepts_valid_json_without_newline_and_retains_prefix_af
     assert "unfinished private answer" not in caplog.text
 
 
+@pytest.mark.parametrize("tail", [b'{"text_value":"partial', b'{"text_value":"\xc3'])
+def test_checkpoint_refuses_append_through_unfinished_record(tmp_path, tail):
+    path = tmp_path / "answers.jsonl"
+    checkpoint = TaskResponseCheckpoint(path)
+    checkpoint.append(_record())
+    original = path.read_bytes() + tail
+    path.write_bytes(original)
+    with pytest.raises(ValueError, match="unfinished final write"):
+        checkpoint.append(_record(1))
+    assert path.read_bytes() == original
+    assert read_task_response_journal(path) == [_record()]
+
+
+@pytest.mark.parametrize("edit", ["in_place", "replace", "rotate", "mapped"])
+def test_checkpoint_rechecks_same_length_journal_after_external_edit(tmp_path, edit):
+    path = tmp_path / "answers.jsonl"
+    checkpoint = TaskResponseCheckpoint(path)
+    checkpoint.append(_record())
+    if edit != "replace":
+        checkpoint.append(_record(1))  # The run now has an open tail reader.
+    info = path.stat()
+    damaged = path.read_bytes()[:-1] + b"X"
+    if edit == "mapped":
+        with path.open("r+b") as stream, mmap.mmap(stream.fileno(), 0) as data:
+            data[-1] = ord("X")
+            data.flush()
+    else:
+        target = path if edit == "in_place" else tmp_path / "replacement"
+        target.write_bytes(damaged)
+        if edit == "rotate":
+            # Windows supports moving an open, delete-shared reader aside,
+            # but can deny a direct overwrite until the reader closes.
+            path.rename(tmp_path / "rotated")
+        if target != path:
+            target.replace(path)
+        os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+    with pytest.raises(ValueError, match="unfinished final write"):
+        checkpoint.append(_record(2))
+    checkpoint.close()
+    assert path.read_bytes() == damaged
+    if edit == "rotate":
+        original = tmp_path / "rotated"
+        original.replace(path)
+        assert read_task_response_journal(path) == [_record(), _record(1)]
+
+
+def test_checkpoint_releases_readers_across_journal_rotation(tmp_path, monkeypatch):
+    from fpvs_studio.runtime import task_response_export
+
+    readers = []
+    open_reader = task_response_export._journal_reader
+
+    def track_reader(path):
+        stream = open_reader(path)
+        readers.append(weakref.ref(stream))
+        return stream
+
+    monkeypatch.setattr(task_response_export, "_journal_reader", track_reader)
+    path = tmp_path / "answers.jsonl"
+    checkpoint = TaskResponseCheckpoint(path)
+    checkpoint.append(_record())
+    checkpoint.append(_record(1))
+    rotated = tmp_path / "previous.jsonl"
+    path.rename(rotated)
+    path.write_bytes(rotated.read_bytes())
+    checkpoint.append(_record(2))
+    checkpoint.close()
+    assert len(readers) == 2
+    assert all(reader() is None for reader in readers)
+    assert read_task_response_journal(path) == [_record(), _record(1), _record(2)]
+
+
+@pytest.mark.parametrize("failure", ["write", "flush", "sync", "close", "notification"])
+def test_deferred_flush_retry_does_not_duplicate_written_answers(tmp_path, monkeypatch, failure):
+    path = tmp_path / "answers.jsonl"
+    notifications = []
+
+    def notify(record):
+        notifications.append(record)
+        if failure == "notification" and len(notifications) == 1:
+            raise OSError("notification failed")
+
+    def fail(*args):
+        raise OSError(f"{failure} failed")
+
+    original_open = type(path).open
+
+    @contextmanager
+    def faulty_open(target, mode, *args, **kwargs):
+        with original_open(target, mode, *args, **kwargs) as stream:
+            if mode == "ab":
+                if failure == "write":
+                    stream.write = fail
+                elif failure == "flush":
+                    flush = stream.flush
+
+                    def fail_after_flush():
+                        flush()
+                        stream.flush = flush
+                        fail()
+
+                    stream.flush = fail_after_flush
+            yield stream
+        if mode == "ab" and failure == "close":
+            fail()
+
+    checkpoint = TaskResponseCheckpoint(path, on_response=notify)
+    records = [_record(), _record(1)]
+    for row in records:
+        checkpoint.defer(row)
+    with monkeypatch.context() as patch:
+        if failure == "sync":
+            patch.setattr(os, "fsync", fail)
+        elif failure != "notification":
+            patch.setattr(type(path), "open", faulty_open)
+        with pytest.raises(OSError, match=failure + " failed"):
+            checkpoint.flush()
+    assert read_task_response_journal(path) == ([] if failure == "write" else records[:1])
+    checkpoint.flush()
+    checkpoint.close()
+    assert notifications == records
+    assert read_task_response_journal(path) == records
+
+
+@pytest.mark.parametrize("change", ["short", "different", "replacement"])
+def test_deferred_retry_refuses_changed_journal(tmp_path, monkeypatch, change):
+    path = tmp_path / "answers.jsonl"
+    checkpoint = TaskResponseCheckpoint(path)
+    checkpoint.defer(_record())
+
+    def fail_sync(fd):
+        raise OSError("sync failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_sync)
+        with pytest.raises(OSError, match="sync failed"):
+            checkpoint.flush()
+    line = path.read_bytes()
+    if change == "replacement":
+        path.rename(tmp_path / "original")
+    elif change == "different":
+        line = b"X" + line[1:]
+    else:
+        line = line[:-1]
+    path.write_bytes(line)
+    with pytest.raises(ValueError, match="changed after a failed write"):
+        checkpoint.flush()
+    checkpoint.close()
+    assert path.read_bytes() == line
+
+
+@pytest.mark.parametrize("separator", [b"\n", b"\r\n", b"\r"])
+def test_response_journal_preserves_record_boundaries(tmp_path, separator):
+    path = tmp_path / "answers.jsonl"
+    first = _record().model_copy(update={"text_value": "A\u2028B\u2029C\u0085D"})
+    records = [first, _record(1)]
+    path.write_bytes(separator.join(row.model_dump_json().encode() for row in records))
+    assert read_task_response_journal(path) == records
+    with path.open("ab") as stream:
+        stream.write(separator)
+    checkpoint = TaskResponseCheckpoint(path)
+    checkpoint.append(_record(2))
+    checkpoint.close()
+    assert read_task_response_journal(path) == [*records, _record(2)]
+    path.write_bytes(first.model_dump_json().encode() + separator + b"bad" + separator + b"{}")
+    with pytest.raises(ValueError, match="record 2 is invalid"):
+        read_task_response_journal(path)
+
+
 def test_middle_corrupt_journal_is_explicit_and_never_rewritten(tmp_path):
     path = tmp_path / "original.jsonl"
     original = (
@@ -458,6 +631,98 @@ def test_complete_but_invalid_last_record_without_newline_is_not_treated_as_torn
     path.write_text(_record().model_dump_json() + '\n{"text_value":"private"}', encoding="utf-8")
     with pytest.raises(ValueError, match="record 2 is invalid"):
         read_task_response_journal(path)
+
+
+@pytest.mark.parametrize("change", ["none", "replace", "format", "extra", "conflict", "callback"])
+def test_interrupted_response_requires_exact_original_line(tmp_path, monkeypatch, change):
+    path = tmp_path / "original.jsonl"
+    record = _record()
+    notifications = []
+
+    def notify(response):
+        notifications.append(response)
+        if change == "callback":
+            raise RuntimeError("Notification failed")
+
+    def fail_sync(fd):
+        raise OSError("Sync failed")
+
+    checkpoint = TaskResponseCheckpoint(path, on_response=notify)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_sync)
+        with pytest.raises(OSError, match="Sync failed"):
+            checkpoint.append(record)
+    checkpoint.close()
+    assert not notifications
+    original = path.read_bytes()
+    if change == "replace":
+        path.rename(tmp_path / "replaced.jsonl")
+        path.write_bytes(original)
+    elif change == "format":
+        path.write_bytes(original.replace(b": ", b" :", 1))  # Same JSON and file length.
+    elif change == "extra":
+        path.write_bytes(original * 2)
+    responses = [record.model_copy(update={"text_value": "other"})] if change == "conflict" else []
+    before = path.read_bytes()
+    if change == "none":
+        for _ in range(2):
+            assert checkpoint.reconcile_run_responses("run", responses) == [record]
+    else:
+        with pytest.raises(ValueError):
+            checkpoint.reconcile_run_responses("run", responses)
+    assert notifications == ([record] if change in {"none", "callback"} else [])
+    assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("outcome", ["empty", "torn", "complete"])
+def test_interrupted_counting_revision_preserves_only_durable_observations(
+    tmp_path, monkeypatch, outcome,
+):
+    from fpvs_studio.core.task_models import BackwardCountingResult, BackwardCountingRole
+
+    path = tmp_path / "counting.jsonl"
+    notifications = []
+    checkpoint = TaskResponseCheckpoint(path, on_response=notifications.append)
+    start = BackwardCountingResult(
+        role=BackwardCountingRole.LOAD_START, link_id="count", start_number=100,
+        subtraction_step=3, interval_seconds=10.0,
+    )
+    original = _record().model_copy(update={"backward_counting": start})
+    revised = original.model_copy(update={"backward_counting": start.model_copy(update={
+        "interval_completed": True, "observed_interval_seconds": 10.01,
+    })})
+    checkpoint.append(original)
+    original_open = type(path).open
+
+    @contextmanager
+    def interrupted(target, mode, *args, **kwargs):
+        with original_open(target, mode, *args, **kwargs) as handle:
+            if mode == "ab":
+                write = handle.write
+
+                def fail(line):
+                    write({"empty": b"", "torn": line[:5], "complete": line}[outcome])
+                    raise OSError("interrupted revision")
+
+                handle.write = fail
+            yield handle
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(path), "open", interrupted)
+        with pytest.raises(OSError, match="interrupted revision"):
+            checkpoint.append(revised)
+    checkpoint.close()
+    before = path.read_bytes()
+    if outcome == "torn":
+        with pytest.raises(ValueError):
+            checkpoint.reconcile_run_responses("run", [original])
+    else:
+        for _ in range(2):
+            assert checkpoint.reconcile_run_responses("run", [original]) == [
+                revised if outcome == "complete" else original
+            ]
+    assert notifications == ([original, revised] if outcome == "complete" else [original])
+    assert path.read_bytes() == before
 
 
 def test_checkpoint_reconciliation_keeps_all_attempts_and_rejects_conflicting_identity(tmp_path):

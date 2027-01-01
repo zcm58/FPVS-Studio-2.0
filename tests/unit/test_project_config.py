@@ -49,6 +49,8 @@ from fpvs_studio.core.recording_hardware import (
     recording_hardware_definitions,
 )
 from fpvs_studio.core.serialization import load_project_file, save_project_file, write_json_file
+from fpvs_studio.core.task_assets import copy_task_asset
+from fpvs_studio.core.task_models import TaskBinding, TaskModule
 from fpvs_studio.preprocessing.models import (
     DerivedImageRecord,
     SourceImageRecord,
@@ -754,6 +756,60 @@ def test_config_round_trips_word_stimulus_sets(tmp_path, sample_project) -> None
     assert not (scaffold.project_root / "stimuli" / "original-images" / "base-set").exists()
 
 
+@pytest.fixture
+def task_image_config(sample_project, sample_project_root):
+    source = sample_project_root / "stimuli/original-images/base-set/base-set-01.png"
+    paths = [
+        copy_task_asset(sample_project_root, "memory", source, filename=name)
+        for name in ("Apple.png", "apple.png")
+    ]
+    sample_project.task_modules = [TaskModule.model_validate({
+        "task_id": "memory", "name": "Memory",
+        "steps": [{"step_id": "study", "kind": "study", "continue_key": "space", "items": [
+            {"item_id": f"image-{index}", "modality": "image", "image_path": path}
+            for index, path in enumerate(paths)
+        ]}],
+    })]
+    sample_project.conditions[0].pre_task_bindings = [TaskBinding(task_id="memory")]
+    config = export_project_config(sample_project, sample_project_root)
+    assert [asset.relative_path for asset in config.task_assets] == paths
+    return config
+
+
+def test_config_round_trips_identical_task_image_case_aliases(tmp_path, task_image_config):
+    imported = create_project_from_config(tmp_path / "imports", task_image_config)
+    project = load_project_file(imported.project_root / "project.json")
+    assert project.task_modules == task_image_config.task_modules
+    for asset in task_image_config.task_assets:
+        assert (imported.project_root / asset.relative_path).read_bytes() == asset.decoded_payload()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows case-insensitive paths")
+def test_config_rejects_different_task_images_at_case_aliases(tmp_path, task_image_config):
+    import base64
+    import hashlib
+
+    second = task_image_config.task_assets[1]
+    second.data_base64 = base64.b64encode(b"different").decode("ascii")
+    second.sha256 = hashlib.sha256(b"different").hexdigest()
+    destination = tmp_path / "imports"
+    with pytest.raises(ProjectConfigError, match="Conflicting task asset"):
+        create_project_from_config(destination, task_image_config)
+    assert not list(destination.iterdir())
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path normalization")
+@pytest.mark.parametrize("name", ["folder./photo.png", "folder /photo.png", "nul.png", "aux/a.png"])
+def test_config_rejects_ambiguous_windows_task_paths(tmp_path, task_image_config, name):
+    config = type(task_image_config).model_validate_json(
+        task_image_config.model_dump_json().replace("apple.png", name)
+    )
+    destination = tmp_path / "imports"
+    with pytest.raises(ProjectConfigError, match="Invalid Windows task asset path"):
+        create_project_from_config(destination, config)
+    assert not list(destination.iterdir())
+
+
 def test_config_import_never_overwrites_existing_project_folder(
     tmp_path,
     sample_project,
@@ -766,6 +822,96 @@ def test_config_import_never_overwrites_existing_project_folder(
 
     assert first.project_root.name == f"{sample_project.meta.project_id}-from-config"
     assert second.project_root.name == f"{sample_project.meta.project_id}-from-config-2"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows reserves device names")
+@pytest.mark.parametrize(("slug", "extended"), [("nul", False), ("com1", True)])
+def test_config_import_avoids_windows_device_names(tmp_path, sample_project, slug, extended):
+    from fpvs_studio.core.paths import filesystem_path
+
+    config = export_project_config(sample_project, tmp_path)
+    config.project.project_id = slug
+    parent = filesystem_path(tmp_path) if extended else tmp_path
+    for suffix in ("-from-config", "-from-config-2"):
+        result = create_project_from_config(parent, config)
+        assert result.project_root == parent / (slug + suffix)
+        imported = load_project_file(result.project_root / "project.json")
+        assert imported.meta.project_id == slug + suffix
+
+
+def test_config_copy_suffix_fits_long_project_id(tmp_path, sample_project):
+    from fpvs_studio.core.paths import filesystem_path
+
+    # Both truncation points fall on a hyphen and must still produce a valid slug.
+    slug = ("a" * 240 + "-b-" + "c" * 12)
+    config = export_project_config(sample_project, tmp_path)
+    config.project.project_id = slug
+    filesystem_path(tmp_path / slug).mkdir()
+    first = create_project_from_config(tmp_path, config)
+    second = create_project_from_config(tmp_path, config)
+    for result, suffix in [(first, "-from-config"), (second, "-from-config-2")]:
+        ident = result.project.meta.project_id
+        assert ident.endswith(suffix) and len(ident) <= 255
+        assert result.project_root == tmp_path / ident
+        project_path = filesystem_path(result.project_root / "project.json")
+        assert load_project_file(project_path).meta.project_id == ident
+
+
+def test_config_import_keeps_a_project_created_after_name_selection(
+    tmp_path, sample_project, monkeypatch,
+):
+    from fpvs_studio.core import project_config
+
+    config = export_project_config(sample_project, tmp_path)
+    target = tmp_path / config.project.project_id
+    pick = project_config._unique_import_project_dir
+
+    def concurrent_import(*args):
+        selection = pick(*args)
+        target.mkdir()
+        (target / "project.json").write_bytes(b"another project")
+        return selection
+
+    monkeypatch.setattr(project_config, "_unique_import_project_dir", concurrent_import)
+    with pytest.raises(ProjectConfigError, match="already exists"):
+        create_project_from_config(tmp_path, config)
+    assert list(tmp_path.iterdir()) == [target]
+    assert list(target.iterdir()) == [target / "project.json"]
+    assert (target / "project.json").read_bytes() == b"another project"
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_config_publication_refuses_a_concurrent_empty_folder(tmp_path, monkeypatch, platform):
+    import ctypes
+    import errno
+    from types import SimpleNamespace
+
+    from fpvs_studio.core import project_config
+
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    (stage / "project.json").write_bytes(b"ready")
+    target = tmp_path / "new project"
+
+    def concurrent_create(*args):
+        paths = os.fsencode(stage), os.fsencode(target)
+        expected = (*paths, 4) if platform == "darwin" else (-100, paths[0], -100, paths[1], 1)
+        assert args == expected
+        target.mkdir()
+        return -1
+
+    def library(name, *, use_errno):
+        assert name is None and use_errno
+        symbol = "renamex_np" if platform == "darwin" else "renameat2"
+        return SimpleNamespace(**{symbol: concurrent_create})
+
+    monkeypatch.setattr(project_config, "sys", SimpleNamespace(platform=platform))
+    monkeypatch.setattr(ctypes, "CDLL", library)
+    monkeypatch.setattr(ctypes, "get_errno", lambda: errno.EEXIST)
+    with pytest.raises(FileExistsError):
+        project_config._publish_config_project(stage, target)
+    assert target.is_dir() and not list(target.iterdir())
+    assert (stage / "project.json").read_bytes() == b"ready"
 
 
 def test_read_project_config_rejects_unsupported_schema_version(tmp_path, sample_project) -> None:

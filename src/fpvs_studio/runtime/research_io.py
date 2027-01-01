@@ -1,15 +1,30 @@
-"""Read recorded CSV rows and replace completed research workbooks on disk."""
+"""Read recorded journals and CSV rows and replace completed research workbooks."""
 
 from __future__ import annotations
 
 import csv
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
 
 from fpvs_studio.core.serialization import replace_file_atomically
+
+
+def iter_journal_lines(path: Path) -> Iterator[bytes]:
+    """Stream JSONL without treating Unicode characters in answers as delimiters."""
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError:
+        return
+    with stream:
+        for line in stream:
+            # Binary iteration handles LF. Keep legacy CR and CRLF boundaries too.
+            if b"\r" in line:
+                yield from line.splitlines(keepends=True)
+            else:
+                yield line
 
 
 def read_research_csv(path: Path) -> tuple[list[str], list[dict[str, str]]]:

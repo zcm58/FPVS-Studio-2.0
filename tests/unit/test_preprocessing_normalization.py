@@ -532,6 +532,81 @@ def test_folder_optimizer_reports_existing_outputs_without_overwriting(
     assert second.skipped_files[0].reason == "Output file already exists"
 
 
+@pytest.mark.parametrize("size,target", [
+    ((256, 256), 256), ((512, 512), 256), ((512, 256), 256), ((31, 47), (31, 47)),
+])
+def test_resizer_keeps_png_bytes_without_identity_resize_or_crop(
+    tmp_path, monkeypatch, size, target,
+):
+    source = tmp_path / "input"
+    source.mkdir()
+    pixels = Image.linear_gradient("L").convert("RGB").resize(size)
+    pixels.save(source / "a.png")
+    width, height = size
+    if isinstance(target, tuple):
+        scaled = target
+    else:
+        scale = max(target / width, target / height)
+        scaled = round(width * scale), round(height * scale)
+    box = target if isinstance(target, tuple) else (target, target)
+    left, top = (scaled[0] - box[0]) // 2, (scaled[1] - box[1]) // 2
+    expected = pixels.resize(scaled, Image.Resampling.LANCZOS)
+    expected.crop((left, top, left + box[0], top + box[1])).save(tmp_path / "reference.png")
+
+    def redundant(*args, **kwargs):
+        raise AssertionError("Resizing and cropping must not make full-sized identity copies.")
+
+    if size == scaled:
+        monkeypatch.setattr(Image.Image, "resize", redundant)
+    if scaled == box:
+        monkeypatch.setattr(Image.Image, "crop", redundant)
+    result = optimize_image_folder_for_fpvs(
+        input_dir=source, output_dir=tmp_path / "output", target_size=target,
+    )
+    assert not result.failed_files
+    assert result.output_files[0].read_bytes() == (tmp_path / "reference.png").read_bytes()
+
+
+@pytest.mark.parametrize("size", [256, (31, 47)])
+def test_resizer_preserves_concurrent_output(tmp_path, monkeypatch, size):
+    source, output = tmp_path / "input", tmp_path / "output"
+    _write_image(source / "a.png", (64, 96))
+    resize = normalization._resize_center_crop_png
+
+    def race(path, destination, **kwargs):
+        destination.write_bytes(b"other writer")
+        return resize(path, destination, **kwargs)
+
+    monkeypatch.setattr(normalization, "_resize_center_crop_png", race)
+    result = optimize_image_folder_for_fpvs(
+        input_dir=source, output_dir=output, target_size=size,
+    )
+    assert result.processed_count == 0 and not result.failed_files
+    assert result.skipped_files[0].reason == "Output file already exists"
+    assert list(_file_contents(output).values()) == [b"other writer"]
+
+
+@pytest.mark.parametrize("replaced", [False, True])
+def test_resizer_removes_only_its_partial_png_after_save_failure(tmp_path, monkeypatch, replaced):
+    source, output = tmp_path / "input", tmp_path / "output"
+    _write_image(source / "a.png", (64, 96))
+
+    def fail_save(_image, stream, **_kwargs):
+        stream.write(b"partial")
+        if replaced:
+            stream.close()
+            replacement = tmp_path / "replacement"
+            replacement.write_bytes(b"new owner")
+            replacement.replace(stream.name)
+        raise OSError("incomplete PNG")
+
+    monkeypatch.setattr(Image.Image, "save", fail_save)
+    result = optimize_image_folder_for_fpvs(input_dir=source, output_dir=output)
+    assert result.processed_count == 0 and not result.skipped_files
+    assert result.failed_files[0].reason == "incomplete PNG"
+    assert list(_file_contents(output).values()) == ([b"new owner"] if replaced else [])
+
+
 def test_same_image_with_two_valid_extensions_retains_both_pool_entries(tmp_path: Path) -> None:
     source = tmp_path / "raw-images"
     _write_image(source / "photo.jpg", (64, 96))

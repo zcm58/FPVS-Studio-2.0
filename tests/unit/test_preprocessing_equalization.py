@@ -40,6 +40,17 @@ def test_saved_report_preserves_reference_contrast_for_multiblock_image(tmp_path
     assert report["images"][0]["before"]["standard_deviation"] == reference
 
 
+@pytest.mark.parametrize("size", [8191, 8192, 8193, 65535, 65536, 65537, 196735])
+def test_batched_variance_matches_reference_block_order(size):
+    pixels = np.random.default_rng(817).integers(0, 256, size, dtype=np.uint8)
+    mean = float(np.mean(pixels, dtype=np.float64))
+    total = 0.0
+    for start in range(0, size, 8192):
+        block = np.subtract(pixels[start:start + 8192], mean, dtype=np.float64)
+        total += float(np.sum(np.square(block)))
+    assert eq._statistics(pixels).standard_deviation == float(np.sqrt(total / size))
+
+
 def test_equalized_png_preserves_float32_rounding_and_multiblock_statistics(tmp_path):
     pair = _pair(tmp_path)
     rng = np.random.default_rng(9187)
@@ -103,6 +114,21 @@ def test_outlier_reduces_common_contrast_without_clipping(tmp_path):
     assert report["limiting_sources"] == [str(result.images[0].source)]
 
 
+@pytest.mark.parametrize("invalid", [0, -1, False, True, 1.5, float("nan"), float("inf"), "2"])
+def test_worker_count_must_be_a_positive_integer(tmp_path, invalid):
+    pair = _pair(tmp_path)
+    with pytest.raises(eq.ImageEqualizationError, match="positive integer"):
+        eq.equalize_image_folders([pair], max_workers=invalid)
+    assert not pair.output_dir.exists()
+
+
+def test_large_worker_request_stays_within_the_four_thread_limit(tmp_path):
+    pair = _pair(tmp_path)
+    for i in range(4):
+        _image(pair.input_dir / f"other-{i}.png")
+    assert eq.equalize_image_folders([pair], max_workers=10**100).workers == 4
+
+
 def test_parallel_execution_matches_serial_pngs(tmp_path, monkeypatch):
     pair = _pair(tmp_path)
     for index in range(3):
@@ -129,6 +155,51 @@ def test_parallel_execution_matches_serial_pngs(tmp_path, monkeypatch):
     assert [item.output_sha256 for item in serial.images] == [
         item.output_sha256 for item in parallel.images
     ]
+
+
+def test_slow_first_image_does_not_hold_up_progress_or_reorder_results(tmp_path, monkeypatch):
+    pair = _pair(tmp_path)
+    _image(pair.input_dir / "first.png", np.arange(128, dtype=np.uint8).reshape(8, 16))
+    other_done = Event()
+    original = eq._read_grayscale
+
+    def read(path):
+        if path.name == "first.png":
+            assert other_done.wait(5)
+        return original(path)
+
+    def progress(message):
+        if message.startswith("Analyzed 1 "):
+            other_done.set()
+
+    monkeypatch.setattr(eq, "_read_grayscale", read)
+    result = eq.equalize_image_folders([pair], max_workers=2, progress=progress)
+    assert [item.source.name for item in result.images] == ["first.png", "stimulus.png"]
+
+
+def test_cancel_does_not_enqueue_entire_folder(tmp_path, monkeypatch):
+    pair = _pair(tmp_path)
+    for index in range(20):
+        _image(pair.input_dir / f"{index}.png")
+    cancel = Event()
+    submitted = []
+
+    class TrackingExecutor(eq.ThreadPoolExecutor):
+        def submit(self, fn, *args, **kwargs):
+            submitted.append(args)
+            return super().submit(fn, *args, **kwargs)
+
+    def progress(message):
+        if message.startswith("Analyzed 1 "):
+            cancel.set()
+
+    monkeypatch.setattr(eq, "ThreadPoolExecutor", TrackingExecutor)
+    with pytest.raises(eq.ImageEqualizationCancelled):
+        eq.equalize_image_folders(
+            [pair], max_workers=2, cancel_flag=cancel.is_set, progress=progress,
+        )
+    assert 1 <= len(submitted) <= 4
+    assert not pair.output_dir.exists()
 
 
 def test_source_working_pixels_are_released_before_output_verification(tmp_path, monkeypatch):
@@ -186,7 +257,8 @@ def test_opaque_alpha_exif_orientation_and_nonrecursive_intake(tmp_path):
     _image(pair.input_dir / "nested" / "ignored.png")
     result = eq.equalize_image_folders([pair])
     assert len(result.images) == 1
-    assert len(result.skipped_files) == 2
+    assert [path.name for path in result.skipped_files] == ["nested", "notes.txt"]
+    assert all(path.parent.samefile(pair.input_dir) for path in result.skipped_files)
     with Image.open(result.images[0].destination) as image:
         assert image.size == (24, 192)
         assert image.mode == "L"
@@ -230,7 +302,8 @@ def test_existing_files_and_duplicate_png_names_are_preserved(tmp_path):
         eq.equalize_image_folders([eq.FolderPair(pair.input_dir, tmp_path / "new")])
 
 
-def test_cancel_after_writes_rolls_back_owned_files_only(tmp_path):
+@pytest.mark.parametrize("workers", [1, 4])
+def test_cancel_after_writes_rolls_back_owned_files_only(tmp_path, workers):
     pair = _pair(tmp_path)
     for index in range(8):
         _image(pair.input_dir / f"image-{index}.png")
@@ -242,8 +315,158 @@ def test_cancel_after_writes_rolls_back_owned_files_only(tmp_path):
             cancel.set()
 
     with pytest.raises(eq.ImageEqualizationCancelled):
-        eq.equalize_image_folders([pair], cancel_flag=cancel.is_set, progress=progress)
+        eq.equalize_image_folders(
+            [pair], max_workers=workers, cancel_flag=cancel.is_set, progress=progress,
+        )
     assert [path.name for path in pair.output_dir.iterdir()] == ["external.txt"]
+
+
+@pytest.mark.parametrize("phase", ["Analyzed", "Equalized"])
+@pytest.mark.parametrize("workers", [1, 2])
+def test_cancel_at_phase_boundary_skips_remaining_work(tmp_path, monkeypatch, phase, workers):
+    pair = _pair(tmp_path)
+    _image(pair.input_dir / "other.png")
+    cancel = Event()
+    owner, name = (eq.np, "median") if phase == "Analyzed" else (eq.json, "dumps")
+    monkeypatch.setattr(owner, name, lambda *a, **kw: pytest.fail("Work after cancellation"))
+
+    def progress(message):
+        if message.startswith(f"{phase} 2 of 2"):
+            cancel.set()
+
+    with pytest.raises(eq.ImageEqualizationCancelled):
+        eq.equalize_image_folders(
+            [pair], cancel_flag=cancel.is_set, progress=progress, max_workers=workers,
+        )
+    assert not list(pair.output_dir.glob("*"))
+
+
+@pytest.mark.parametrize("mode", ["cancel", "error", "report", "replace"])
+def test_cleanup_preserves_replacements_after_successful_write(tmp_path, mode):
+    pair = _pair(tmp_path)
+    replacement = tmp_path / "replacement"
+    replacement.write_bytes(b"external file")
+    target = pair.output_dir / (eq.REPORT_NAME if mode == "report" else "stimulus.png")
+
+    def cancel():
+        if mode == "report" and target.exists():
+            replacement.replace(target)
+            return True
+        return mode != "replace" and not replacement.exists()
+
+    def progress(message):
+        if mode != "report" and message.startswith("Equalized"):
+            replacement.replace(target)
+            if mode == "error":
+                raise RuntimeError("interrupted")
+
+    errors = {"error": RuntimeError, "replace": eq.ImageEqualizationError}
+    error = errors.get(mode, eq.ImageEqualizationCancelled)
+    with pytest.raises(error):
+        eq.equalize_image_folders([pair], cancel_flag=cancel, progress=progress)
+    assert target.read_bytes() == b"external file"
+    assert list(pair.output_dir.iterdir()) == [target]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_in_place_edit_after_verification_survives_cleanup(tmp_path, cancel):
+    import os
+
+    pair = _pair(tmp_path)
+    output = pair.output_dir / "stimulus.png"
+    changed = []
+
+    def edit(message):
+        if message.startswith("Equalized"):
+            info = output.stat()
+            changed.append(b"x" * info.st_size)
+            output.write_bytes(changed[0])
+            os.utime(output, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+    error = eq.ImageEqualizationCancelled if cancel else eq.ImageEqualizationError
+    with pytest.raises(error):
+        eq.equalize_image_folders(
+            [pair], progress=edit, cancel_flag=lambda: cancel and bool(changed),
+        )
+    assert list(pair.output_dir.iterdir()) == [output]
+    assert output.read_bytes() == changed[0]
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_failed_write_removes_only_its_own_partial_output(tmp_path, monkeypatch, edited):
+    from contextlib import contextmanager
+
+    pair = _pair(tmp_path)
+    original_open = Path.open
+
+    @contextmanager
+    def interrupted(path, mode="r", *args, **kwargs):
+        with original_open(path, mode, *args, **kwargs) as stream:
+            if mode == "xb" and path.name == "stimulus.png":
+                write = stream.write
+
+                def partial(data):
+                    write(data[:7])
+                    stream.flush()
+                    if edited:
+                        with original_open(path, "wb") as other:
+                            other.write(b"outside")
+                    raise OSError("interrupted PNG")
+
+                stream.write = partial
+            yield stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", interrupted)
+        with pytest.raises(OSError, match="interrupted PNG"):
+            eq.equalize_image_folders([pair])
+    output = pair.output_dir / "stimulus.png"
+    if edited:
+        assert output.read_bytes() == b"outside"
+    else:
+        assert not output.exists()
+
+
+def test_cancel_after_last_output_check_rolls_back_batch(tmp_path, monkeypatch):
+    pair = _pair(tmp_path)
+    cancel = Event()
+    verify = eq.is_created_output
+
+    def cancel_at_report(path, identity):
+        if path.name == eq.REPORT_NAME:
+            cancel.set()
+        return verify(path, identity)
+
+    monkeypatch.setattr(eq, "is_created_output", cancel_at_report)
+    with pytest.raises(eq.ImageEqualizationCancelled):
+        eq.equalize_image_folders([pair], cancel_flag=cancel.is_set)
+    assert not list(pair.output_dir.iterdir())
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_identity_failure_names_unverified_output(tmp_path, monkeypatch, workers):
+    from types import SimpleNamespace
+
+    from fpvs_studio.preprocessing import source_files
+
+    pair = _pair(tmp_path)
+    if workers == 2:
+        _image(pair.input_dir / "other.png")
+    opened = Barrier(workers)
+
+    def fail_stat(fd):
+        opened.wait(timeout=5)
+        raise OSError("device failure")
+
+    monkeypatch.setattr(source_files, "os", SimpleNamespace(fstat=fail_stat))
+    error = OSError if workers == 1 else eq.ImageEqualizationError
+    with pytest.raises(error, match="device failure") as failure:
+        eq.equalize_image_folders([pair], max_workers=workers)
+    outputs = list(pair.output_dir.iterdir())
+    assert len(outputs) == workers
+    for path in outputs:
+        assert str(path) in str(failure.value)
+        assert path.read_bytes() == b""
 
 
 def test_cancellation_before_analysis_writes_nothing(tmp_path):

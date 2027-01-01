@@ -45,8 +45,10 @@ def aperture_mask(value: ImageAperture, size: tuple[int, int]) -> Image.Image:
     return Image.fromarray(alpha)
 
 
-def apply_aperture(pixels: Image.Image, mask: Image.Image) -> Image.Image:
-    """Preserve image samples and multiply existing alpha by the aperture."""
+def apply_aperture(
+    pixels: Image.Image, mask: Image.Image, *, inplace: bool = False,
+) -> Image.Image:
+    """Multiply alpha by the aperture. Only opt into reuse for detached pixels."""
     if pixels.size != mask.size or mask.mode != "L":
         raise ValueError("An aperture must match the prepared image dimensions.")
     # The radial mask reaches its maximum at a pixel adjacent to the center.
@@ -57,12 +59,16 @@ def apply_aperture(pixels: Image.Image, mask: Image.Image) -> Image.Image:
         )
     if "A" in pixels.getbands():
         original = pixels.getchannel("A")
-        mask = Image.composite(original, Image.new("L", mask.size), mask)
+        combined = Image.new("L", mask.size)
+        combined.paste(original, None, mask)
+        mask = combined
         if mask.getbbox() is None and original.getbbox() is not None:
             raise InvisibleApertureError(
                 "The aperture hides all visible content in this transparent image. "
                 "Widen the aperture or check the image alignment."
             )
-    result = pixels.convert("RGBA")
+    # Keep Pillow's conversion for keyed transparency and other color modes.
+    reuse = inplace and pixels.mode in ("RGB", "RGBA") and "transparency" not in pixels.info
+    result = pixels if reuse else pixels.convert("RGBA")
     result.putalpha(mask)
     return result
