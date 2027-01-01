@@ -403,6 +403,22 @@ def test_private_transport_is_bounded_and_exclusive(monkeypatch, tmp_path):
         process._private_file(path, write=b"1234")
 
 
+@pytest.mark.parametrize("replacement", [b"12", b"12345"])
+def test_private_transport_rejects_size_change_after_inspection(monkeypatch, tmp_path, replacement):
+    path = tmp_path / "payload.json"
+    process._private_file(path, write=b"1234")
+    private_owner = process._private_owner
+
+    def replace_after_stat(info):
+        assert private_owner(info)
+        path.write_bytes(replacement)
+        return True
+
+    monkeypatch.setattr(process, "_private_owner", replace_after_stat)
+    with pytest.raises(process.MacOSSessionProcessError, match="changed"):
+        process._private_file(path)
+
+
 @pytest.mark.parametrize("error", [
     DisplayRefreshVerificationError(
         "Choose a fixed refresh rate in macOS System Settings > Displays.",

@@ -389,15 +389,15 @@ def test_unreadable_optional_journal_does_not_replace_the_workbook(tmp_path, res
         workbook.close()
     before = workbook_path.read_bytes()
     append_task_response_checkpoint(journal, response)
-    original_read = Path.read_bytes
+    original_open = Path.open
     denied = PermissionError("Task-response journal is unreadable")
 
-    def read_with_unreadable_journal(path):
+    def open_with_unreadable_journal(path, *args, **kwargs):
         if filesystem_path(path) == filesystem_path(journal):
             raise denied
-        return original_read(path)
+        return original_open(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_bytes", read_with_unreadable_journal)
+    monkeypatch.setattr(Path, "open", open_with_unreadable_journal)
     with pytest.raises(PermissionError) as error:
         write_participant_summary(tmp_path)
     assert error.value is denied

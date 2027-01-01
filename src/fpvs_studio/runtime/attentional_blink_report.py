@@ -30,7 +30,8 @@ from fpvs_studio.core.run_spec import AttentionalBlinkStreamRunSpec
 from fpvs_studio.core.session_plan import SessionEntry, SessionPlan
 from fpvs_studio.core.task_models import TaskResponseRecord
 from fpvs_studio.runtime.reporting_lock import project_reporting_lock
-from fpvs_studio.runtime.research_io import save_workbook_atomically
+from fpvs_studio.runtime.research_io import iter_journal_lines, save_workbook_atomically
+from fpvs_studio.runtime.task_response_export import journal_append_written
 
 ATTENTIONAL_BLINK_BURSTS_FILENAME = "attentional_blink_bursts_v1.csv"
 ATTENTIONAL_BLINK_JOURNAL_FILENAME = "attentional_blink_bursts_v1.jsonl"
@@ -110,40 +111,39 @@ def _ordered_records(
 def _read_journal(
     path: Path,
 ) -> tuple[tuple[AttentionalBlinkBurstRecord, ...], tuple[str, ...]]:
-    if not path.exists():
-        return (), ()
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-    except (OSError, UnicodeError) as exc:
-        raise AttentionalBlinkDataError("The attentional blink journal could not be read.") from exc
     latest: dict[tuple[str | int | None, ...], AttentionalBlinkBurstRecord] = {}
     warnings: list[str] = []
-    for index, line in enumerate(lines):
-        try:
-            payload = json.loads(line)
-        except json.JSONDecodeError as exc:
-            if index == len(lines) - 1 and not line.endswith("\n"):
+    try:
+        for number, line in enumerate(iter_journal_lines(path), 1):
+            try:
+                payload = json.loads(line.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                if isinstance(exc, UnicodeDecodeError) and exc.reason != "unexpected end of data":
+                    raise
+                if line.endswith((b"\n", b"\r")):
+                    raise AttentionalBlinkDataError(
+                        f"The attentional blink journal has invalid JSON on line {number}."
+                    ) from exc
                 warnings.append(
                     "The final journal write was interrupted. Showing the last complete "
                     "checkpoint for each burst; the unfinished write is not included."
                 )
                 break
-            raise AttentionalBlinkDataError(
-                f"The attentional blink journal has invalid JSON on line {index + 1}."
-            ) from exc
-        try:
-            record = AttentionalBlinkBurstRecord.model_validate(payload)
-        except ValidationError as exc:
-            raise AttentionalBlinkDataError(
-                f"The attentional blink journal has an invalid record on line {index + 1}."
-            ) from exc
-        # Completed test streams follow the same reporting rules as research streams,
-        # including journals created before test sessions were included in accuracy.
-        latest[_record_key(record)] = record.model_copy(
-            update={
-                "included_in_accuracy": record.stimulus_completed,
-            }
-        )
+            try:
+                record = AttentionalBlinkBurstRecord.model_validate(payload)
+            except ValidationError as exc:
+                raise AttentionalBlinkDataError(
+                    f"The attentional blink journal has an invalid record on line {number}."
+                ) from exc
+            # Older test sessions follow the same accuracy rules as research streams.
+            if (record.included_in_accuracy != record.stimulus_completed
+                    or "included_in_accuracy" not in record.model_fields_set):
+                record = record.model_copy(
+                    update={"included_in_accuracy": record.stimulus_completed},
+                )
+            latest[_record_key(record)] = record
+    except (OSError, UnicodeError) as exc:
+        raise AttentionalBlinkDataError("The attentional blink journal could not be read.") from exc
     return _ordered_records(latest.values()), tuple(warnings)
 
 
@@ -226,6 +226,7 @@ class AttentionalBlinkSessionRecorder:
         self._participant_session_number = participant_session_number
         self._session_started_at = datetime.now(timezone.utc)
         self._records: dict[str, AttentionalBlinkBurstRecord] = {}
+        self._pending: tuple[os.stat_result, str, AttentionalBlinkBurstRecord] | None = None
         self._soa_repetitions: dict[float, int] = defaultdict(int)
         self._entries = {entry.run_id: entry for entry in session_plan.ordered_entries()}
 
@@ -359,7 +360,8 @@ class AttentionalBlinkSessionRecorder:
         path = logs_dir(self._project_root) / ATTENTIONAL_BLINK_JOURNAL_FILENAME
         with project_reporting_lock(self._project_root):
             path.parent.mkdir(parents=True, exist_ok=True)
-            if path.exists() and path.stat().st_size:
+            before = path.stat() if path.exists() else None
+            if before is not None and before.st_size:
                 with path.open("rb") as previous:
                     previous.seek(-1, os.SEEK_END)
                     if previous.read(1) != b"\n":
@@ -368,17 +370,34 @@ class AttentionalBlinkSessionRecorder:
                             "Export the recoverable results and repair that final line before "
                             "recording another session."
                         )
+            line = record.model_dump_json(
+                exclude={"participant_metadata": {"demographics_answers"}},
+            ) + "\n"
+            if before is not None:
+                self._pending = before, line, record
             with path.open("a", encoding="utf-8", newline="\n") as handle:
-                handle.write(record.model_dump_json(
-                    exclude={"participant_metadata": {"demographics_answers"}},
-                ) + "\n")
+                handle.write(line)
                 handle.flush()
                 os.fsync(handle.fileno())
-        self._records[record.run_id] = record
+            self._records[record.run_id] = record
+            self._pending = None
 
     def finish(self, summary: SessionExecutionSummary, *, output_dir: Path | None) -> None:
         if not self._records:
             return
+        journal = logs_dir(self._project_root) / ATTENTIONAL_BLINK_JOURNAL_FILENAME
+        if self._pending is not None:
+            # A failed flush, sync or close can still leave a complete checkpoint.
+            # Never supersede it with the older in-memory answer during cleanup.
+            before, line, pending = self._pending
+            with project_reporting_lock(self._project_root):
+                try:
+                    if journal_append_written(journal, before, line.encode("utf-8")):
+                        self._records[pending.run_id] = pending
+                except ValueError as exc:
+                    raise AttentionalBlinkDataError(
+                        "The failed attentional blink write needs review."
+                    ) from exc
         for record in tuple(self._records.values()):
             self._save(
                 record.model_copy(
@@ -390,7 +409,6 @@ class AttentionalBlinkSessionRecorder:
             )
         records = _ordered_records(self._records.values())
         with project_reporting_lock(self._project_root):
-            journal = logs_dir(self._project_root) / ATTENTIONAL_BLINK_JOURNAL_FILENAME
             all_records, _warnings = _read_journal(journal)
             _write_burst_csv(
                 logs_dir(self._project_root) / ATTENTIONAL_BLINK_BURSTS_FILENAME,

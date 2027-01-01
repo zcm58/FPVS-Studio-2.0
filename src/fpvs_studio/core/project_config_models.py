@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import binascii
 import hashlib
 import re
@@ -644,13 +643,16 @@ class ProjectConfigTaskAsset(FPVSBaseModel):
             )
         if path.suffix.lower() not in _TASK_ASSET_SUFFIXES:
             raise ValueError(f"Unsupported task asset extension: {path.suffix}")
-        try:
-            decoded = base64.b64decode(self.data_base64, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("Task asset data_base64 is not valid base64 data.") from exc
-        if hashlib.sha256(decoded).hexdigest() != self.sha256:
+        if hashlib.sha256(self.decoded_payload()).hexdigest() != self.sha256:
             raise ValueError("Task asset data does not match its sha256 digest.")
         return self
+
+    def decoded_payload(self) -> bytes:
+        """Decode ASCII directly, without copying the full encoded string first."""
+        try:
+            return binascii.a2b_base64(self.data_base64, strict_mode=True)
+        except (binascii.Error, ValueError) as exc:
+            raise ValueError("Task asset data_base64 is not valid base64 data.") from exc
 
 
 def toolbox_event_map(project: ProjectFile | ProjectConfigFile) -> dict[str, int]:

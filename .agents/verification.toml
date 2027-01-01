@@ -247,6 +247,8 @@ manual_smoke = [
 [scopes.preprocessing]
 checks = []
 tests = [
+  "tests/unit/test_gaussian_background.py",
+  "tests/unit/test_image_aperture.py",
   "tests/unit/test_preprocessing_equalization.py",
   "tests/unit/test_preprocessing_import.py",
   "tests/unit/test_preprocessing_assets.py",
@@ -255,7 +257,10 @@ tests = [
   "tests/unit/test_preprocessing_windows_paths.py",
 ]
 full_tests = []
-include = ["src/fpvs_studio/preprocessing/**", "tests/unit/test_preprocessing_*.py"]
+include = [
+  "src/fpvs_studio/preprocessing/**", "tests/unit/test_preprocessing_*.py",
+  "tests/unit/test_gaussian_background.py", "tests/unit/test_image_aperture.py",
+]
 manual_smoke = []
 
 [scopes."data-sharing"]

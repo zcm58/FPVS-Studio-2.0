@@ -313,6 +313,61 @@ def test_config_import_validates_mutated_inventory_before_creating_folders(
     assert not destination.exists()
 
 
+@pytest.mark.parametrize(("failure", "error", "message"), [
+    ("digest", ProjectConfigError, "digest"),
+    ("base64", ProjectConfigError, "base64"),
+    ("collision", ProjectConfigError, "Conflicting"),
+    ("disk", OSError, "disk full"),
+])
+def test_failed_config_import_leaves_no_partial_task_images(
+    failure, error, message, tmp_path, sample_project, sample_project_root, monkeypatch,
+):
+    project = _project(sample_project, sample_project_root, tmp_path / "source")
+    config = export_project_config(project, sample_project_root)
+    destination = tmp_path / "import"
+    destination.mkdir()
+    if failure == "digest":
+        config.task_assets[-1].data_base64 = "AAAA"
+    elif failure == "base64":
+        config.task_assets[-1].data_base64 = "not base64!"
+    else:
+        original = Path.open
+        writes = []
+
+        def interrupt(path, mode="r", *args, **kwargs):
+            if mode == "xb":
+                writes.append(path)
+                if len(writes) == 2:
+                    if failure == "disk":
+                        raise OSError("disk full")
+                    # Two different asset names can identify one file on this volume.
+                    path = writes[0]
+            return original(path, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", interrupt)
+    with pytest.raises(error, match=message):
+        create_project_from_config(destination, config)
+    assert not list(destination.iterdir())
+
+
+@pytest.mark.parametrize("directory_first", [True, False])
+def test_config_rejects_task_path_used_as_both_file_and_directory(
+    directory_first, tmp_path, sample_project, sample_project_root,
+):
+    project = _project(sample_project, sample_project_root, tmp_path / "source")
+    config = export_project_config(project, sample_project_root)
+    first, second = config.task_assets[:2]
+    config = ProjectConfigFile.model_validate_json(config.model_dump_json().replace(
+        second.relative_path, first.relative_path + "/nested.png",
+    ))
+    if directory_first:
+        config.task_assets.reverse()
+    destination = tmp_path / "import"
+    with pytest.raises(ProjectConfigError, match="Conflicting task asset"):
+        create_project_from_config(destination, config)
+    assert not list(destination.iterdir())
+
+
 def test_scene_asset_wrong_ownership_and_missing_source_do_not_apply(
     tmp_path, sample_project, sample_project_root,
 ):

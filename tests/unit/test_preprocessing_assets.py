@@ -14,7 +14,7 @@ from fpvs_studio.preprocessing.importer import materialize_project_assets
 from fpvs_studio.preprocessing.manifest import find_manifest_set, write_stimulus_manifest
 
 
-@pytest.mark.parametrize("size", [(32, 24), (31, 23), (1, 1)])
+@pytest.mark.parametrize("size", [(32, 24), (31, 23), (1, 1), (1, 37), (43, 1), (128, 127)])
 def test_phase_scramble_preserves_png_bytes(tmp_path: Path, size: tuple[int, int]) -> None:
     from fpvs_studio.preprocessing.controls import generate_phase_scrambled_png
 

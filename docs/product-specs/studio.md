@@ -103,6 +103,13 @@ when the protocol or stimuli have changed. Both choices save the working project
 Only the first adds a numbered rollback point. Cancel keeps Setup open. Routine
 saves, imports, opening Setup or history, collecting a visit and saving an
 unchanged setup do not create rollback copies or scan media for the archive.
+Saving a version verifies newly archived bytes and rechecks copies whose file
+identity, size or timestamps changed. Up to three workers copy and verify
+stimuli. Identical images share one saved copy. Studio recaptures missing
+copies from working files and stops the save on damaged or linked archive
+entries. An external edit
+that leaves all those attributes unchanged can escape the save check. Restore
+always checks the copied bytes against their saved checksums.
 Research visits retain the identity of the settings used, including settings
 saved without a rollback point. The collection safeguards above still apply.
 Installing a Library update retains its installation backup separately. A

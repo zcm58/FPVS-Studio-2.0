@@ -578,7 +578,7 @@ def _prepared_image_source_and_size(
                 if masks is not None:
                     masks[target] = mask
             try:
-                image = apply_aperture(image, mask)
+                image = apply_aperture(image, mask, inplace=True)
             except InvisibleApertureError as exc:
                 raise InvisibleApertureError(f"{absolute_path.name}: {exc}") from exc
         return image, target, original

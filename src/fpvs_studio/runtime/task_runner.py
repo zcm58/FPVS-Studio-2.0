@@ -40,7 +40,8 @@ from fpvs_studio.runtime.backward_counting import (
     BackwardCountingSession,
     is_counting_interval_revision,
 )
-from fpvs_studio.runtime.task_response_export import append_task_response_checkpoint
+from fpvs_studio.runtime.research_io import iter_journal_lines
+from fpvs_studio.runtime.task_response_export import TaskResponseJournal
 
 _QUESTION_CONTROL_KINDS: dict[TaskQuestionKind, ResolvedTaskResponseKind] = {
     kind: kind.value for kind in TaskQuestionKind
@@ -51,16 +52,12 @@ LOGGER = logging.getLogger(__name__)
 
 def read_task_response_journal(path: Path) -> list[TaskResponseRecord]:
     """Read the original answer journal, retaining a valid prefix after a torn tail."""
-    try:
-        lines = path.read_bytes().splitlines(keepends=True)
-    except FileNotFoundError:
-        return []
     responses: list[TaskResponseRecord] = []
-    for index, line in enumerate(lines):
+    for index, line in enumerate(iter_journal_lines(path)):
         try:
             payload = json.loads(line)
         except (json.JSONDecodeError, UnicodeDecodeError):
-            if index == len(lines) - 1 and not line.endswith(b"\n"):
+            if not line.endswith((b"\n", b"\r")):
                 LOGGER.warning(
                     "Task-response journal has an incomplete final record; "
                     "earlier submitted answers are retained."
@@ -98,8 +95,10 @@ class TaskResponseCheckpoint:
         on_response: Callable[[TaskResponseRecord], None] | None = None,
     ) -> None:
         self._path = path
+        self._journal = TaskResponseJournal(path) if path is not None else None
         self._on_response = on_response
         self._deferred: list[TaskResponseRecord] = []
+        self._interrupted: TaskResponseRecord | None = None
 
     @property
     def path(self) -> Path | None:
@@ -107,7 +106,15 @@ class TaskResponseCheckpoint:
 
     def append(self, record: TaskResponseRecord) -> None:
         self.flush()
-        self._append_record(record)
+        if self._journal is not None:
+            try:
+                self._journal.append(record)
+            except OSError:
+                self._interrupted = record
+                raise
+            self._interrupted = None
+        if self._on_response is not None:
+            self._on_response(record)
 
     def defer(self, record: TaskResponseRecord) -> None:
         """Buffer non-input timing records until the display leaves its timed transition."""
@@ -116,21 +123,22 @@ class TaskResponseCheckpoint:
     def flush(self) -> None:
         """Persist buffered timing records in their original response order."""
         while self._deferred:
-            self._append_record(self._deferred[0])
-            self._deferred.pop(0)
+            if self._journal is not None:
+                self._journal.append(self._deferred[0])
+            record = self._deferred.pop(0)
+            if self._on_response is not None:
+                self._on_response(record)
 
-    def _append_record(self, record: TaskResponseRecord) -> None:
-        if self._path is not None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            append_task_response_checkpoint(self._path, record)
-        if self._on_response is not None:
-            self._on_response(record)
+    def close(self) -> None:
+        if self._journal is not None:
+            self._journal.close()
 
     def discard(self) -> None:
         """Remove a finalized temporary journal and its empty private directory."""
 
         if self._path is None:
             return
+        self.close()
         self._path.unlink(missing_ok=True)
         try:
             self._path.parent.rmdir()
@@ -159,6 +167,25 @@ class TaskResponseCheckpoint:
                 raise ValueError(
                     "The retained task journal contains conflicting response identities."
                 )
+        # A late I/O error may have left a complete answer but skipped its
+        # callback. Notify once, only after resolving all response identities.
+        pending = self._interrupted
+        if (pending is not None and pending.run_id == run_id
+                and pending.response_index in by_index):
+            retained = by_index[pending.response_index]
+            written = self._journal is not None and self._journal.pending_written()
+            # A counting interval revises the start record in place by index.
+            # If no bytes were appended, keep only the journaled start.
+            verified = (retained == pending if written else
+                        retained in journaled and is_counting_interval_revision(retained, pending))
+            if not verified:
+                raise ValueError("The interrupted task response could not be verified.")
+            self._interrupted = None
+            if written and self._on_response is not None:
+                try:
+                    self._on_response(pending)
+                except Exception as exc:
+                    raise ValueError("The recovered task response could not be recorded.") from exc
         return [by_index[index] for index in sorted(by_index)]
 
 

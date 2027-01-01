@@ -51,11 +51,17 @@ def _phase_scramble_channel(channel: np.ndarray, rng: np.random.Generator) -> np
     """Preserve the amplitude spectrum while replacing phase deterministically."""
 
     amplitude = np.abs(np.fft.fft2(channel.astype(np.float64)))
-    phase = np.fft.fft2(rng.standard_normal(channel.shape))
+    # Match fft2's last-axis-first order. Promote the original real draw once
+    # and release each full image plane before starting the next transform.
+    phase = rng.standard_normal(channel.shape).astype(np.complex128)
+    phase = np.fft.fft(phase, axis=-1)
+    phase = np.fft.fft(phase, axis=-2)
     np.multiply(1j, np.angle(phase), out=phase)
     np.exp(phase, out=phase)
     np.multiply(amplitude, phase, out=phase)
-    spatial = np.fft.ifft2(phase).real
+    phase = np.fft.ifft(phase, axis=-1)
+    phase = np.fft.ifft(phase, axis=-2)
+    spatial = phase.real
     # The spectrum no longer needs its magnitudes. Reuse the dense real
     # buffer for normalization, keeping each original rounding step.
     scrambled: np.ndarray = np.subtract(spatial, spatial.min(), out=amplitude)

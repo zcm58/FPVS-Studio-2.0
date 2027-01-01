@@ -180,9 +180,11 @@ def _private_file(path: Path, *, write: bytes | None = None) -> bytes:
             raise MacOSSessionProcessError("Invalid macOS session result file.")
         if not _private_owner(info):
             raise MacOSSessionProcessError("The macOS session file is not private.")
-        value = stream.read(MAX_PAYLOAD_BYTES + 1)
-        if len(value) > MAX_PAYLOAD_BYTES:
-            raise MacOSSessionProcessError("The macOS session payload exceeds its transfer limit.")
+        # The producer closes the payload before handing it off. Probe one
+        # byte past its inspected end without reserving the entire limit.
+        value = stream.read(info.st_size + 1)
+        if len(value) != info.st_size:
+            raise MacOSSessionProcessError("The macOS session payload changed during transfer.")
         return value
 
 

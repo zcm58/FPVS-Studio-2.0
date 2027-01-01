@@ -620,6 +620,8 @@ class RuntimeWorker:
                         entry.run_spec, asset_root, runtime_options=runtime_options,
                     )
                 blink_recorder.start_entry(entry)
+                if task_checkpoint is not None:
+                    task_checkpoint.close()
                 task_checkpoint = TaskResponseCheckpoint(
                     journal_paths[entry.run_id],
                     on_response=blink_recorder.record_response,
@@ -903,7 +905,10 @@ class RuntimeWorker:
         finally:
             try:
                 if task_checkpoint is not None:
-                    task_checkpoint.flush()
+                    try:
+                        task_checkpoint.flush()
+                    finally:
+                        task_checkpoint.close()
             except Exception as exc:
                 if execution_error is None:
                     execution_error = trigger_error or exc

@@ -6,10 +6,12 @@ The established interchange entry points and model imports remain available here
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
+import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TypeVar
 
 from pydantic import ValidationError
@@ -22,6 +24,7 @@ from fpvs_studio.core.enums import (
     StimulusModality,
 )
 from fpvs_studio.core.execution import AcquisitionEvidence
+from fpvs_studio.core.file_hash import file_sha256
 from fpvs_studio.core.library_origin import load_library_origin
 from fpvs_studio.core.models import (
     Condition,
@@ -37,11 +40,12 @@ from fpvs_studio.core.models import (
     validate_slug,
 )
 from fpvs_studio.core.paths import (
+    ProjectPathResolver,
     cache_dir,
+    filesystem_path,
     logs_dir,
     project_dir,
     project_json_path,
-    resolve_project_relative_path,
     runs_dir,
     stimuli_dir,
     stimulus_generated_variants_root,
@@ -90,8 +94,8 @@ from fpvs_studio.core.recording_hardware import (
     inactive_ttl_fields,
 )
 from fpvs_studio.core.serialization import (
+    model_to_json,
     read_json_file,
-    save_project_file,
 )
 from fpvs_studio.core.session_plan import SessionPlan
 from fpvs_studio.core.task_assets import owned_image_references
@@ -102,7 +106,7 @@ from fpvs_studio.core.trigger_codes import (
     supports_every_image_markers,
     validate_oddball_trigger_code_policy,
 )
-from fpvs_studio.preprocessing.manifest import create_empty_manifest, write_stimulus_manifest
+from fpvs_studio.preprocessing.manifest import create_empty_manifest
 from fpvs_studio.preprocessing.models import StimulusManifest
 
 __all__ = [
@@ -317,8 +321,54 @@ def create_project_from_config(parent_dir: Path, config: ProjectConfigFile) -> P
     except ValueError as exc:
         raise ProjectConfigError(f"Project config failed validation: {exc}") from exc
     require_config_category(config)
-    decoded_task_assets = _decoded_task_assets(config)
     target_dir, project_id = _unique_import_project_dir(parent_dir, config.project.project_id)
+    parent = filesystem_path(parent_dir)
+    if not parent.is_dir():
+        parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=parent, prefix=".fpvs-config-") as staging:
+        stage = Path(staging) / "project"
+        project = _write_config_project(stage, project_id, config)
+        destination = filesystem_path(target_dir)
+        try:
+            _publish_config_project(stage, destination)
+        except OSError as exc:
+            if destination.exists():
+                raise ProjectConfigError(f"Project folder already exists: {target_dir}") from exc
+            raise
+    return ProjectScaffold(project_root=target_dir, project=project)
+
+
+def _publish_config_project(stage: Path, destination: Path) -> None:
+    """Publish without replacing even an empty concurrent project directory."""
+    platform = sys.platform
+    if platform == "win32":
+        stage.rename(destination)
+        return
+
+    # A POSIX exists/rename pair leaves a window for a second creator.
+    import ctypes
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    source, target = os.fsencode(stage), os.fsencode(destination)
+    args: tuple[object, ...]
+    if platform == "darwin":
+        rename = getattr(libc, "renamex_np", None)
+        args = (source, target, 0x00000004)  # RENAME_EXCL
+    elif platform == "linux":
+        rename = getattr(libc, "renameat2", None)
+        args = (-100, source, -100, target, 1)  # AT_FDCWD, RENAME_NOREPLACE
+    else:
+        rename = None
+    if rename is None:
+        raise ProjectConfigError("This system cannot publish a project directory exclusively.")
+    if rename(*args) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), destination)
+
+
+def _write_config_project(
+    target_dir: Path, project_id: str, config: ProjectConfigFile,
+) -> ProjectFile:
     for folder in (
         target_dir,
         stimuli_dir(target_dir),
@@ -329,7 +379,7 @@ def create_project_from_config(parent_dir: Path, config: ProjectConfigFile) -> P
         cache_dir(target_dir),
         logs_dir(target_dir),
     ):
-        folder.mkdir(parents=True, exist_ok=True)
+        folder.mkdir()
 
     stimulus_sets = _placeholder_stimulus_sets(config)
     image_markers = config.toolbox.image_markers
@@ -341,10 +391,31 @@ def create_project_from_config(parent_dir: Path, config: ProjectConfigFile) -> P
                 exist_ok=True,
             )
 
-    for relative_path, payload in decoded_task_assets:
-        destination = resolve_project_relative_path(target_dir, relative_path)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(payload)
+    # Revalidation above checked every digest. Decode one image at a time.
+    paths = ProjectPathResolver(target_dir)
+    previous_folder = None
+    for asset in config.task_assets:
+        if os.name == "nt" and any(
+            part.endswith((".", " ")) or Path(part).is_reserved()
+            for part in asset.relative_path.split("/")[2:]
+        ):
+            raise ProjectConfigError(f"Invalid Windows task asset path: {asset.relative_path}")
+        destination = paths.resolve(asset.relative_path)
+        try:
+            if destination.parent != previous_folder:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                previous_folder = destination.parent
+            with destination.open("xb") as stream:
+                stream.write(asset.decoded_payload())
+        except (FileExistsError, IsADirectoryError, NotADirectoryError, PermissionError) as exc:
+            # As in copy_task_asset, two spellings may share one identical image.
+            if (isinstance(exc, FileExistsError) and destination.is_file()
+                    and file_sha256(destination) == asset.sha256):
+                continue
+            # Windows reports a write to a directory as access denied.
+            if isinstance(exc, PermissionError) and not destination.is_dir():
+                raise
+            raise ProjectConfigError(f"Conflicting task asset: {asset.relative_path}") from exc
 
     project = ProjectFile(
         # Imported authoring state uses the current internal project contract.
@@ -391,9 +462,16 @@ def create_project_from_config(parent_dir: Path, config: ProjectConfigFile) -> P
         task_modules=[task.model_copy(deep=True) for task in config.task_modules],
         condition_modifiers=[item.model_copy(deep=True) for item in config.condition_modifiers],
     )
-    save_project_file(project, project_json_path(target_dir))
-    write_stimulus_manifest(target_dir, create_empty_manifest(project.meta.project_id))
-    return ProjectScaffold(project_root=target_dir, project=project)
+    # The enclosing directory rename publishes both files together.
+    for path, model in (
+        (project_json_path(target_dir), project),
+        (stimulus_manifest_path(target_dir), create_empty_manifest(project_id)),
+    ):
+        with path.open("x", encoding="utf-8") as handle:
+            handle.write(model_to_json(model))
+            handle.flush()
+            os.fsync(handle.fileno())
+    return project
 
 
 def _portable_task_assets(
@@ -407,13 +485,14 @@ def _portable_task_assets(
         )
     assets: list[ProjectConfigTaskAsset] = []
     seen: set[str] = set()
+    paths = ProjectPathResolver(project_root) if project_root is not None else None
     for task_id, relative_path in references:
         if relative_path in seen:
             continue
         seen.add(relative_path)
-        assert project_root is not None
+        assert paths is not None
         try:
-            source = resolve_project_relative_path(project_root, relative_path)
+            source = paths.resolve(relative_path)
         except ValueError as exc:
             raise ProjectConfigError(f"Unsafe task asset path: {relative_path}") from exc
         if not source.is_file():
@@ -431,23 +510,6 @@ def _portable_task_assets(
             )
         )
     return assets
-
-
-def _decoded_task_assets(config: ProjectConfigFile) -> list[tuple[str, bytes]]:
-    decoded: list[tuple[str, bytes]] = []
-    for asset in config.task_assets:
-        try:
-            payload = base64.b64decode(asset.data_base64, validate=True)
-        except (binascii.Error, ValueError) as exc:
-            raise ProjectConfigError(
-                f"Unable to decode task asset: {asset.relative_path}"
-            ) from exc
-        if hashlib.sha256(payload).hexdigest() != asset.sha256:
-            raise ProjectConfigError(
-                f"Task asset hash does not match config: {asset.relative_path}"
-            )
-        decoded.append((asset.relative_path, payload))
-    return decoded
 
 
 def _resolve_manifest(
@@ -684,17 +746,17 @@ def _unique_import_project_dir(parent_dir: Path, source_project_id: str) -> tupl
     source_project_id = validate_slug(source_project_id, field_name="project_id")
     candidate_id = source_project_id
     candidate_dir = project_dir(parent_dir, candidate_id)
-    if not candidate_dir.exists():
-        return candidate_dir, candidate_id
-
-    base_id = f"{source_project_id}-from-config"
-    candidate_id = base_id
-    candidate_dir = project_dir(parent_dir, candidate_id)
-    suffix = 2
-    while candidate_dir.exists():
-        candidate_id = f"{base_id}-{suffix}"
+    number = 1
+    # Check the basename before Windows expands device names such as NUL.
+    while (
+        (os.name == "nt" and Path(candidate_id).is_reserved())
+        or filesystem_path(candidate_dir).exists()
+    ):
+        suffix = "-from-config" if number == 1 else f"-from-config-{number}"
+        # Leave room for the suffix within one 255-byte ASCII path component.
+        candidate_id = source_project_id[:255 - len(suffix)].rstrip("-") + suffix
         candidate_dir = project_dir(parent_dir, candidate_id)
-        suffix += 1
+        number += 1
     return candidate_dir, candidate_id
 
 

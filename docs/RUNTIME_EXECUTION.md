@@ -1969,8 +1969,12 @@ and SOA before presentation, completed stream timing before the questions, and
 each answer before the next question. `load_attentional_blink_data(project_root)`
 reads the latest complete checkpoint per participant, visit, session and run
 without modifying the project. This preserves T1 after a T2 abort and allows
-inspection of interrupted sessions. An incomplete final journal write is reported
-to the researcher; malformed records are not silently accepted.
+inspection of interrupted sessions. An incomplete final write, including one
+cut short within a UTF-8 character, raises a visible warning. Malformed complete
+records stop the read. Only physical line endings separate records. If an
+append fails during flush, sync or close, finalization checks the original
+file and exact submitted bytes before carrying the answer forward. The
+session still reports the write failure.
 
 Finalization regenerates `logs/attentional_blink_bursts_v1.csv` with one row per
 burst. Full mode also writes session and per-run CSV/JSON copies. Generic
@@ -2267,8 +2271,16 @@ Older result/config formats remain readable and omitted source fields stay omitt
 ## Readable post-condition responses
 
 Explicit Post-condition Questions retain their original compiled context and existing
-answer journals in both export modes. Runtime reconciles submitted answers after task
-exceptions. Full diagnostics also derives project-root `post_condition_responses.csv`
+answer journals in both export modes. If the final line lacks its newline, the
+reader can still recover complete answers. Further appends stop for review so a
+new answer cannot become part of an unfinished one. A run can hold one
+unbuffered reader to check the final byte. On Windows it permits renaming the
+file. Direct replacement can require closing the reader at the end of the run.
+After an append error, retry a deferred answer only if the same file grew by
+zero bytes or exactly one matching line. Sync a complete line without writing
+it again. If a backward-counting completion update writes zero bytes, keep
+the recorded start without adding a completion or notifying twice.
+Full diagnostics also derives project-root `post_condition_responses.csv`
 outside playback; compact mode uses the Task Answers workbook sheet and leaves any
 older CSV untouched. Explicit Rebuild responses remains available in either mode.
 The CSV separates stream completion, question status and session finalization; locked

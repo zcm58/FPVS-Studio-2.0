@@ -32,7 +32,12 @@ from fpvs_studio.core.paths import (
     stimulus_normalized_images_root,
 )
 from fpvs_studio.preprocessing.image_depth import grayscale16_to_8
-from fpvs_studio.preprocessing.source_files import generated_png_name, source_image_directory_files
+from fpvs_studio.preprocessing.source_files import (
+    generated_png_name,
+    output_identity,
+    remove_created_output,
+    source_image_directory_files,
+)
 
 NORMALIZATION_INPUT_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"})
 COMPILER_READY_SUFFIXES = frozenset({".jpg", ".jpeg", ".png"})
@@ -459,10 +464,13 @@ def optimize_image_folder_for_fpvs(
                 target_height=height,
                 custom_size=isinstance(target_size, tuple),
             )
-        except Exception as error:  # pragma: no cover - covered by integration paths
-            failed_files.append(
-                ImageFolderOptimizationIssue(filename=path.name, reason=str(error))
-            )
+        except Exception as error:
+            if isinstance(error, FileExistsError) and error.filename == str(destination_path):
+                skipped_files.append(
+                    ImageFolderOptimizationIssue(path.name, "Output file already exists")
+                )
+            else:
+                failed_files.append(ImageFolderOptimizationIssue(path.name, str(error)))
             continue
         processed_count += 1
         output_files.append(destination_path)
@@ -547,6 +555,24 @@ def _resize_center_crop_png(
 ) -> None:
     if not destination_prepared:
         destination_path.parent.mkdir(parents=True, exist_ok=True)
+
+    def save(pixels: Image.Image) -> None:
+        if destination_prepared:
+            pixels.save(destination_path, format="PNG")
+            return
+        # Other writers may claim a standalone output during processing.
+        # Only clean up a failed save if the same file still occupies the path.
+        stream = destination_path.open("xb")
+        created = None
+        try:
+            with stream:
+                created = output_identity(stream)
+                pixels.save(stream, format="PNG")
+        except BaseException:
+            if created is not None:
+                remove_created_output(destination_path, created)
+            raise
+
     image: Image.Image
     with Image.open(source_path, formats=("JPEG", "PNG", "BMP", "TIFF")) as image:
         ImageOps.exif_transpose(image, in_place=True)
@@ -554,21 +580,27 @@ def _resize_center_crop_png(
             image = grayscale16_to_8(image)
         if image.mode != "RGB":
             image = image.convert("RGB")
+        target = (target_width, target_height)
+        if image.size == target:
+            save(image)
+            return
         if custom_size:
             # Crop in source coordinates to avoid huge intermediates for wide/tall boxes.
-            fitted = ImageOps.fit(
-                image, (target_width, target_height), method=Image.Resampling.LANCZOS,
-            )
-            fitted.save(destination_path, format="PNG")
+            save(ImageOps.fit(image, target, method=Image.Resampling.LANCZOS))
             return
         original_width, original_height = image.size
         scale = max(target_width / original_width, target_height / original_height)
         resized_size = (round(original_width * scale), round(original_height * scale))
-        resized = image.resize(resized_size, Image.Resampling.LANCZOS)
+        resized = image if resized_size == image.size else image.resize(
+            resized_size, Image.Resampling.LANCZOS,
+        )
+        if resized_size == target:
+            save(resized)
+            return
         left = (resized_size[0] - target_width) // 2
         top = (resized_size[1] - target_height) // 2
         final = resized.crop((left, top, left + target_width, top + target_height))
-        final.save(destination_path, format="PNG")
+        save(final)
 
 
 def _unique_stimulus_sets(stimulus_sets: Iterable[StimulusSet]) -> tuple[StimulusSet, ...]:

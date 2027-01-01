@@ -79,6 +79,21 @@ def test_mask_preserves_original_and_multiplies_existing_opacity(mode) -> None:
     np.testing.assert_array_equal(result[:, :, 3], alpha)
     with pytest.raises(ValueError, match="dimensions"):
         apply_aperture(pixels, mask.resize((301, 182)))
+    mask_bytes = mask.tobytes()
+    prepared = apply_aperture(pixels, mask, inplace=True)
+    assert (prepared is pixels) == (mode in ("RGB", "RGBA"))
+    np.testing.assert_array_equal(prepared, result)
+    assert mask.tobytes() == mask_bytes
+
+
+def test_owned_aperture_retains_pillow_transparency_conversion():
+    pixels = Image.new("RGB", (8, 8), (15, 86, 153))
+    pixels.info["transparency"] = (15, 86, 153)
+    mask = aperture_mask(GaussianAperture(), pixels.size)
+    expected = apply_aperture(pixels, mask)
+    actual = apply_aperture(pixels, mask, inplace=True)
+    assert actual.info == expected.info
+    assert actual.tobytes() == expected.tobytes()
 
 
 @pytest.mark.parametrize("payload", [
@@ -276,6 +291,8 @@ def test_aperture_cannot_erase_all_visible_source_pixels() -> None:
     assert tight.getbbox() is not None
     with pytest.raises(ValueError, match="aperture"):
         apply_aperture(pixels, tight)
+    with pytest.raises(ValueError, match="aperture"):
+        apply_aperture(pixels, tight, inplace=True)
     assert pixels.tobytes() == data
     wide = aperture_mask(GaussianAperture(sigma_percent=35), pixels.size)
     assert apply_aperture(pixels, wide).getchannel("A").getbbox() is not None

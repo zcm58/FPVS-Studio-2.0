@@ -12,16 +12,20 @@ import sqlite3
 import stat
 import sys
 from collections.abc import Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Any, cast
 from uuid import uuid4
 
 from .models import ProjectFile
 from .paths import (
+    ProjectPathResolver,
     filesystem_path,
     resolve_project_relative_path,
     slugify_project_name,
@@ -53,7 +57,6 @@ from .study_lifecycle import (
 
 if sys.platform == "win32":
     import ctypes
-    import msvcrt
     from ctypes import wintypes
 
     class _FileBasicInfo(ctypes.Structure):
@@ -65,7 +68,17 @@ if sys.platform == "win32":
             ("attributes", wintypes.DWORD),
         ]
 
-    _basic_info = ctypes.windll.kernel32.GetFileInformationByHandleEx
+    _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    _open_file = _kernel.CreateFileW
+    _open_file.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+        wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    _open_file.restype = wintypes.HANDLE
+    _close_file = _kernel.CloseHandle
+    _close_file.argtypes = [wintypes.HANDLE]
+    _close_file.restype = wintypes.BOOL
+    _basic_info = _kernel.GetFileInformationByHandleEx
     _basic_info.argtypes = [
         wintypes.HANDLE,
         ctypes.c_int,
@@ -110,18 +123,37 @@ class ProtocolReviewRequired(ValueError):
 StudyVisitLookup = Callable[[Path], dict[str, set[str]]]
 
 
-def _recover_into_empty_path(source: Path, target: Path) -> None:
+def _recover_into_empty_path(source: Path, target: Path) -> os.stat_result:
+    owner = source.lstat()
     if os.name == "nt":
         source.rename(target)  # Windows rename refuses an occupied destination.
-        return
+        return owner
     try:
         os.link(source, target)
     except FileExistsError:
         raise
     except OSError:
-        with source.open("rb") as incoming, target.open("xb") as outgoing:
-            shutil.copyfileobj(incoming, outgoing)
-        shutil.copymode(source, target)
+        # A partial file under the final digest would block every later retry.
+        created = None
+        try:
+            with source.open("rb") as incoming, target.open("xb") as outgoing:
+                created = os.fstat(outgoing.fileno())
+                shutil.copyfileobj(incoming, outgoing)
+                outgoing.flush()
+                owner = os.fstat(outgoing.fileno())
+            if not os.path.samestat(owner, target.lstat()):
+                raise OSError(f"Destination changed during recovery: {target}")
+            shutil.copymode(source, target)
+        except BaseException as error:
+            try:
+                if created is not None and os.path.samestat(created, target.lstat()):
+                    target.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as cleanup_error:
+                error.add_note(f"Could not remove incomplete copy at {target}: {cleanup_error}")
+            raise
+    return owner
 
 
 def _restore_project_file(path: Path, backup: Path, project: ProjectFile) -> None:
@@ -433,10 +465,18 @@ def _regular(path: Path) -> os.stat_result:
     return info
 
 
-def _object(root: Path, digest: str) -> Path:
+def _object(root: Path | ProjectPathResolver, digest: str) -> Path:
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise ValueError("Invalid saved stimulus identity.")
-    return resolve_project_relative_path(root, f".fpvs-study/objects/{digest}")
+    resolver = root if isinstance(root, ProjectPathResolver) else ProjectPathResolver(root)
+    # Resolve the directory, then inspect the digest entry itself. Following
+    # the last link could turn an editable working file into its own backup.
+    blob = filesystem_path(resolver.resolve(".fpvs-study/objects") / digest)
+    try:
+        _regular(blob)
+    except FileNotFoundError:
+        pass  # A new object is published only to an empty path.
+    return blob
 
 
 def stage_saved_stimulus(root: Path, relative: str, digest: str, target: Path) -> bool:
@@ -462,21 +502,22 @@ def _copy_verified_stimulus(source: Path, target: Path, relative: str, digest: s
 def _asset_stamp(path: Path, info: os.stat_result) -> str | None:
     change = info.st_ctime_ns
     if sys.platform == "win32":
-        # Python 3.10 st_ctime is Windows creation time. Use the filesystem's
-        # change time so a same-size replacement with a restored mtime is caught.
-        with path.open("rb") as handle:
+        # Windows st_ctime is creation time. Query the actual change time without
+        # opening image data on each cache hit (FILE_READ_ATTRIBUTES, OPEN_EXISTING).
+        handle = _open_file(str(path), 0x80, 3, None, 3, 0, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
             basic = _FileBasicInfo()
             if (
-                not _basic_info(
-                    msvcrt.get_osfhandle(handle.fileno()),
-                    0,
-                    ctypes.byref(basic),
-                    ctypes.sizeof(basic),
-                )
+                not _basic_info(handle, 0, ctypes.byref(basic), ctypes.sizeof(basic))
                 or not basic.change
             ):
                 return None  # This volume cannot verify a cached digest. Read the bytes.
             change = basic.change
+        finally:
+            if not _close_file(handle):
+                raise ctypes.WinError(ctypes.get_last_error())
     return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{change}"
 
 
@@ -495,25 +536,90 @@ def _verify_asset_bytes(path: Path, relative: str, expected: str, size: int) -> 
     return current
 
 
+def _saved_stamp(blob: Path, relative: str, digest: str, trusted: str = "") -> str:
+    """Trust a saved object only while its own file identity is unchanged."""
+    info = _regular(blob)
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"Expected a regular saved stimulus file: {relative}")
+    stamp = _asset_stamp(blob, info)
+    if stamp and stamp == trusted:
+        return stamp
+    with blob.open("rb") as handle:
+        opened = os.fstat(handle.fileno())
+        if hashlib.file_digest(handle, "sha256").hexdigest() != digest:
+            raise ValueError(f"Saved stimulus is damaged: {relative}")
+    after = _regular(blob)
+    if not os.path.samestat(info, opened) or not os.path.samestat(opened, after):
+        raise ValueError(f"Saved stimulus changed during review: {relative}")
+    if not stamp or stamp != _asset_stamp(blob, after):
+        # As for a working file, verify the bytes again on an unstable volume.
+        _verify_asset_bytes(blob, relative, digest, info.st_size)
+        return ""
+    return stamp
+
+
+def _discard_capture(path: Path, owner: tuple[int, int]) -> None:
+    """On rollback only remove bytes still owned by this capture."""
+    try:
+        info = path.lstat()
+        if stat.S_ISREG(info.st_mode) and (info.st_dev, info.st_ino) == owner:
+            _saved_stamp(path, path.name, path.name)
+            if os.path.samestat(path.lstat(), info):
+                path.unlink()
+                return
+    except FileNotFoundError:
+        return
+    except ValueError as error:
+        logging.getLogger(__name__).warning("Retaining stimulus at %s (%s)", path, error)
+        return
+    logging.getLogger(__name__).warning("Retaining replacement stimulus at %s", path)
+
+
 def _capture_file(
-    root: Path, path: Path, relative: str, db: sqlite3.Connection, rollback: ExitStack | None
-) -> str:
+    resolver: ProjectPathResolver, path: Path, relative: str, db: sqlite3.Connection,
+    rollback: ExitStack | None, pool: ThreadPoolExecutor, publish: Lock,
+) -> str | Future[tuple[str, str]]:
     info = _regular(path)
     if not stat.S_ISREG(info.st_mode):
         raise ValueError(f"Expected a regular stimulus file: {relative}")
     stamp = _asset_stamp(path, info)
     cached = db.execute(
-        "SELECT digest FROM asset_cache WHERE path=? AND stamp=?", (relative, stamp)
+        "SELECT digest, stamp FROM asset_cache WHERE path=?", (relative,)
     ).fetchone()
-    if cached and _object(root, cached[0]).is_file():
-        return str(cached[0])
-    directory = resolve_project_relative_path(root, ".fpvs-study/objects")
+    if cached and stamp:
+        # Older cache entries contain just the working file's stamp. Verify
+        # their saved bytes once before reusing them in a new checkpoint.
+        previous, _, trusted = cached[1].partition("|")
+        if previous == stamp:
+            blob = _object(resolver, cached[0])
+            try:
+                # A worker may be rebuilding this same missing object on a
+                # volume where publication requires a copy instead of a link.
+                with publish:
+                    saved = _saved_stamp(blob, relative, cached[0], trusted)
+            except FileNotFoundError:
+                pass  # Recapture a missing object from the working file below.
+            else:
+                if saved != trusted:
+                    db.execute(
+                        "UPDATE asset_cache SET stamp=? WHERE path=?",
+                        (f"{stamp}|{saved}", relative),
+                    )
+                return str(cached[0])
+    return pool.submit(_store_file, resolver, path, relative, info, stamp, rollback, publish)
+
+
+def _store_file(
+    resolver: ProjectPathResolver, path: Path, relative: str, info: os.stat_result,
+    stamp: str | None, rollback: ExitStack | None, publish: Lock,
+) -> tuple[str, str]:
+    directory = resolver.resolve(".fpvs-study/objects")
     directory.mkdir(exist_ok=True)
     temp = directory / (uuid4().hex + ".tmp")
     digest = hashlib.sha256()
     try:
         with path.open("rb") as source, temp.open("xb") as target:
-            for block in iter(lambda: source.read(1024 * 1024), b""):
+            for block in iter(lambda: source.read(256 * 1024), b""):
                 digest.update(block)
                 target.write(block)
             size = target.tell()
@@ -528,15 +634,26 @@ def _capture_file(
             verified = _verify_asset_bytes(path, relative, key, size)
             final_stamp = _asset_stamp(path, verified)
             stamp = final_stamp if final_stamp == after_stamp else None
-        target_path = _object(root, key)
-        if not target_path.exists():
-            os.replace(temp, target_path)
-            if rollback is not None:
-                rollback.callback(target_path.unlink, missing_ok=True)
-        db.execute(
-            "INSERT OR REPLACE INTO asset_cache VALUES (?,?,?)", (relative, stamp or "", key)
-        )
-        return key
+        target_path = _object(resolver, key)
+        # Identical inputs share a blob. Only one thread publishes and registers rollback.
+        with publish:
+            if not target_path.exists():
+                owner = _recover_into_empty_path(temp, target_path)
+                if os.name != "nt":
+                    temp.unlink()  # Finalize the link count before caching its change time.
+                published = _regular(target_path)
+                if (
+                    not os.path.samestat(owner, published)
+                    or published.st_size != size
+                    or owner.st_mtime_ns != published.st_mtime_ns
+                ):
+                    raise ValueError(f"Saved stimulus changed during review: {relative}")
+                if rollback is not None:
+                    rollback.callback(_discard_capture, target_path, (owner.st_dev, owner.st_ino))
+        # A sync client can overwrite the published file in place and restore
+        # its mtime. Verify the saved bytes before trusting its first stamp.
+        saved = _saved_stamp(target_path, relative, key)
+        return key, f"{stamp}|{saved}" if stamp else ""
     finally:
         temp.unlink(missing_ok=True)
 
@@ -588,10 +705,29 @@ def _assets(
     *,
     rollback: ExitStack | None = None,
 ) -> dict[str, str]:
-    inventory = {
-        relative: _capture_file(root, path, relative, db, rollback)
-        for relative, path in _stimulus_files((source or root) / "stimuli")
-    }
+    resolver = ProjectPathResolver(root)
+    inventory: dict[str, str] = {}
+    files = _stimulus_files((source or root) / "stimuli")
+    workers = min(3, os.cpu_count() or 1)
+    publish = Lock()
+    # Keep SQLite and inventory order on the caller. Cache hits start no threads.
+    # Join all file owners before a failed transaction can run its rollback.
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        while group := list(islice(files, workers * 2)):
+            results = [
+                _capture_file(resolver, path, relative, db, rollback, pool, publish)
+                for relative, path in group
+            ]
+            for (relative, _), result in zip(group, results, strict=True):
+                if isinstance(result, str):
+                    inventory[relative] = result
+                else:
+                    key, stamp = result.result()
+                    db.execute(
+                        "INSERT OR REPLACE INTO asset_cache VALUES (?,?,?)",
+                        (relative, stamp, key),
+                    )
+                    inventory[relative] = key
     head = _latest(db)
     previous = json.loads(head["assets"]).get("manifest.json") if head else None
     current = inventory.get("manifest.json")
@@ -604,11 +740,14 @@ def _assets(
 
 def _manifest_content(root: Path, digest: str) -> dict:
     """Compare authored stimulus declarations independently of inspection timestamps."""
-    return _normalized_manifest(_object(root, digest))
+    return _normalized_manifest(_object(root, digest), digest)
 
 
-def _normalized_manifest(path: Path) -> dict:
-    data = json.loads(path.read_bytes())
+def _normalized_manifest(path: Path, saved_digest: str | None = None) -> dict:
+    payload = path.read_bytes()
+    if saved_digest is not None and hashlib.sha256(payload).hexdigest() != saved_digest:
+        raise ValueError("Saved stimulus is damaged: manifest.json")
+    data = json.loads(payload)
     data.pop("generated_at", None)
     for entry in data.get("sets", []):
         for asset in entry.get("assets", []):
@@ -1309,16 +1448,19 @@ def _materialize(
     available_assets: dict[str, str] | None = None,
 ) -> None:
     destination.mkdir()
+    output_paths = ProjectPathResolver(destination)
+    source_paths = ProjectPathResolver(source)
+    candidate_paths = ProjectPathResolver(candidate_root) if candidate_root is not None else None
     for relative, digest in assets.items():
-        target = resolve_project_relative_path(destination, relative)
+        target = output_paths.resolve(relative)
         target.parent.mkdir(parents=True, exist_ok=True)
-        live = candidate_root
+        live = candidate_paths
         if available_assets is not None and available_assets.get(relative) == digest:
-            live = source
+            live = source_paths
         blob = (
-            resolve_project_relative_path(live, f"stimuli/{relative}")
+            live.resolve(f"stimuli/{relative}")
             if live is not None
-            else _object(source, digest)
+            else _object(source_paths, digest)
         )
         if not blob.is_file():
             raise ValueError(f"Saved stimulus is missing: {relative}")
@@ -1493,7 +1635,10 @@ def _original_assets(root: Path, row: sqlite3.Row, candidate: dict[str, str]) ->
             target = _object(root, digest)
             target.parent.mkdir(exist_ok=True)
             if not target.exists():
-                target.write_bytes(content)
+                with TemporaryDirectory(dir=target.parent) as staging:
+                    pending = Path(staging) / "manifest.json"
+                    pending.write_bytes(content)
+                    _recover_into_empty_path(pending, target)
             original["manifest.json"] = digest
     return original
 
